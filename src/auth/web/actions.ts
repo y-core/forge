@@ -17,13 +17,13 @@ import type { EnrollableFactorService } from "../factors/types";
 import { redactSigninReason } from "../flows/signin";
 import type { AuthSigninNotice, AuthSigninReason } from "../flows/types";
 import type { AdminUserOutcome, AuthFactorKind, AuthStoreResult, AuthUser } from "../types";
+import { AUTH_COPY } from "./content";
 import { authDeviceLabel } from "./device";
 import { AUTH_STEP_UP_STALE, approvalCtx, signoutCsrfRecovery } from "./guards";
 import {
   AUTH_SITE_DATA_OWED_SESSION_KEY,
   authFactorCaller,
   authSessionTokenHash,
-  clearAuthSession,
   establishAuthSession,
   markAuthSigninPending,
   markAuthStepUp,
@@ -55,6 +55,7 @@ import {
   authEnrollable,
   authNow,
   authReplaceableTotp,
+  authAskedReturn,
   authReturnPath,
   authReturnQuery,
   authServices,
@@ -65,7 +66,15 @@ import {
   requireAuthTurnstile,
   unavailable,
 } from "./options";
-import { AUTH_RESENT_PARAM, AUTH_TOTP_REMOVED_PARAM, AUTH_UNLOCKED_PARAM, authEnrollTarget, listAuthEnrollmentPaths, authWithQuery } from "./paths";
+import {
+  AUTH_NOTICE_SESSION_KEY,
+  AUTH_RESENT_PARAM,
+  AUTH_TOTP_REMOVED_PARAM,
+  AUTH_UNLOCKED_PARAM,
+  authEnrollTarget,
+  listAuthEnrollmentPaths,
+  authWithQuery,
+} from "./paths";
 import { createAuthRedirect } from "./redirect";
 import {
   AUTH_FACTOR_LOCKED_NOTICE,
@@ -76,17 +85,20 @@ import {
   authStepUpStale,
   authVerifyDetour,
   forbidden,
+  isRecoveryOnboarding,
   resolveAdmittedViewer,
   resolveAuthVerifyDemand,
   resolveAuthViewer,
   resolveRecoveryStanding,
 } from "./resolve";
+import { signOutAuthHost } from "./return";
 import {
   createAuthAdminElevateSchema,
   createAuthAdminUserSchema,
   createAuthEmailChangeConfirmSchema,
   createAuthEmailChangeSchema,
   createAuthPasskeyLabelSchema,
+  createAuthRecoveryCodesConfirmSchema,
   createAuthSessionRevokeSchema,
   createAuthSigninSchema,
   createAuthSignupSchema,
@@ -98,11 +110,11 @@ import { clearSiteDataOwedCookie, hasSiteDataOwedCookie, markSiteDataOwedCookie 
 import type { AuthEntryPaths, AuthIdentity } from "./types";
 import type { AuthTurnstileCheck } from "./types";
 import type { AuthPageState, AuthRequestSurface, AuthWebOptions } from "./types";
-import type { EmailChangeConfirmState } from "./views/types";
+import type { AuthNotice, EmailChangeConfirmState } from "./views/types";
 
 const SIGNIN_NOTICE: Readonly<Record<Exclude<AuthSigninNotice, "throttled" | "unrecognized">, string>> = {
   locked: AUTH_FACTOR_LOCKED_NOTICE,
-  unavailable: "We could not reach the sign-in service. Please try again in a moment.",
+  unavailable: "We could not reach the sign-in service. Try again in a moment.",
   unusable: "This sign-in method can't be checked right now. Choose another method below.",
 };
 
@@ -121,13 +133,15 @@ const FIELD_REFUSAL: Readonly<Record<string, string>> = {
   status: "Pick a status from the list.",
 };
 
-const FIELD_REFUSAL_DEFAULT = "We could not read that. Please check the form and try again.";
+const FIELD_REFUSAL_DEFAULT = "We could not read that. Check the form and try again.";
 
-const CHALLENGE_REFUSAL = "Verification failed. Please try again.";
+const CHALLENGE_REFUSAL = "The security check did not pass. Try again.";
 
-const TOO_LARGE_REFUSAL = "That form was too large to read. Please try again.";
+const TOO_LARGE_REFUSAL = "That form was too large to read. Try again.";
 
-const RECOVERY_CODE_REFUSAL = "That is not one of the new codes. Enter one exactly as it is shown.";
+const RECOVERY_CODES_UNSAVED = "Select the box once you have saved your recovery codes.";
+
+const RECOVERY_CODES_LAPSED = "These codes are no longer waiting to be saved. Generate a new set.";
 
 const TOTP_ENROLL_REFUSAL = "That code did not match. Enter the code your app shows now.";
 
@@ -135,7 +149,7 @@ const UNRECOGNIZED_NOTICE: Readonly<Record<AuthFactorKind, string>> = {
   "email-otp": "That did not match. Ask for a new code and try again.",
   "totp-app": TOTP_ENROLL_REFUSAL,
   "recovery-code": "That recovery code did not match. Check it and try again.",
-  passkey: "That did not match. Please try again.",
+  passkey: "That did not match. Try again.",
 };
 
 function withRetryAfter(page: Response, windowMs: number | null): Response {
@@ -160,9 +174,7 @@ const EMAIL_CHANGE_NOTICE = "We could not start that change. Check the address a
 // No remaining time: the wait is the account's own, and counting it down would date its last request.
 const EMAIL_CHANGE_TOO_SOON_NOTICE = "A change of address was requested recently. Try again in a few minutes.";
 
-const TOTP_MANDATORY = "Your account requires an authenticator app, so it can't be removed. Replace it instead.";
-
-const PASSKEY_MANDATORY = "Your account requires a passkey. Add another before you remove this one.";
+const TOTP_MANDATORY = `${AUTH_COPY.totp.mandatory} ${AUTH_COPY.totp.replaceInstead}`;
 
 const CEREMONY_REFUSED = "The passkey was not accepted.";
 
@@ -520,6 +532,10 @@ const AUTH_SIGNOUT_CLEAR_SITE_DATA = '"cache"';
 
 const AUTH_SITE_DATA_CLEAR = '"storage"';
 
+function flashAuthNotice<Bindings>(c: AppContext<Bindings>, notice: AuthNotice): void {
+  sessionCtx.get(c, NO_SESSION).flash(AUTH_NOTICE_SESSION_KEY, notice);
+}
+
 /** The POST that ends a session, destroying it on the way out, and the one that clears the storage a sign-out owes. @public */
 export function createSignoutActions<Bindings>(options: AuthWebOptions<Bindings>): {
   readonly signout: RequestHandler;
@@ -530,7 +546,7 @@ export function createSignoutActions<Bindings>(options: AuthWebOptions<Bindings>
       const c = getAppContext<Bindings>(context);
       const session = sessionCtx.get(c, NO_SESSION);
       const services = await authServices(c, options);
-      const cleared = await clearAuthSession(session, services.sessions, options.signOut);
+      const cleared = await signOutAuthHost(c as AppContext<unknown>, session, services.sessions, options.signOut);
       if (!cleared.ok) return unavailable();
       const response = createAuthRedirect(c, options.paths.auth.signin());
       if (options.signoutClearsSiteData !== true) return response;
@@ -609,6 +625,7 @@ type CeremonyAdmission<Bindings> = (c: AppContext<Bindings>, services: AuthReque
 function passkeyEnrollCeremony<Bindings>(
   options: AuthWebOptions<Bindings>,
   admit: CeremonyAdmission<Bindings>,
+  notice?: AuthNotice,
 ): { readonly begin: RequestHandler; readonly finish: RequestHandler } {
   async function enrollmentService(c: AppContext<Bindings>, services: AuthRequestSurface) {
     const identity = resolveAdmittedViewer(c);
@@ -657,6 +674,7 @@ function passkeyEnrollCeremony<Bindings>(
       const completed = await held.service.completeEnrollment(held.identity.userId, envelope, at, await authFactorCaller(session));
       if (!completed.ok) return createJsonResponse({ error: CEREMONY_REFUSED }, 400);
       services.notices.send(held.identity.email, { type: "factor-added", factorKind: "passkey", at });
+      if (notice !== undefined) flashAuthNotice(c, notice);
       return createJsonResponse({});
     },
   };
@@ -680,8 +698,10 @@ export function createPasskeyAccountEnrollActions<Bindings>(options: AuthWebOpti
   readonly begin: RequestHandler;
   readonly finish: RequestHandler;
 } {
-  return passkeyEnrollCeremony(options, (c, _services, identity) =>
-    Promise.resolve(authStepUpStale(c, identity) ? createJsonResponse({ error: AUTH_STEP_UP_STALE }, 403) : null),
+  return passkeyEnrollCeremony(
+    options,
+    (c, _services, identity) => Promise.resolve(authStepUpStale(c, identity) ? createJsonResponse({ error: AUTH_STEP_UP_STALE }, 403) : null),
+    "passkey-added",
   );
 }
 
@@ -709,7 +729,8 @@ export function createPasskeyManageActions<Bindings>(options: AuthWebOptions<Bin
       const relabeled = await services.credentials.relabel(id, identity.userId, parsed.data.label, authNow(options));
       if (!relabeled.ok) return unavailable();
       if (!relabeled.data) return notFound();
-      return loadPasskeyEdit(c, options);
+      flashAuthNotice(c, "passkey-renamed");
+      return createAuthRedirect(c, options.paths.account.passkeys());
     },
 
     passkeyRemove: async (context) => {
@@ -732,10 +753,11 @@ export function createPasskeyManageActions<Bindings>(options: AuthWebOptions<Bin
       const at = authNow(options);
       const removed = await services.credentials.removeForUser(id, identity.userId, at, { sessionTokenHash: keep }, services.factors.mandatory);
       if (!removed.ok) return unavailable();
-      if (removed.data === "second-factor-required") return loadPasskeyList(c, options, { error: PASSKEY_MANDATORY, status: 409 });
+      if (removed.data === "second-factor-required") return loadPasskeyList(c, options, { error: AUTH_COPY.passkeyList.mandatory, status: 409 });
       if (removed.data === "not-found") return notFound();
       services.notices.send(identity.email, { type: "factor-removed", factorKind: "passkey", at });
-      return loadPasskeyList(c, options);
+      flashAuthNotice(c, "passkey-removed");
+      return createAuthRedirect(c, options.paths.account.passkeys());
     },
   };
 }
@@ -833,8 +855,11 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
       const c = getAppContext<Bindings>(context);
       const confirmed = await confirmTotp(c, options, loadTotpEnroll);
       if (!confirmed.ok) return confirmed.error;
-      const target = await authAfterStepUpTarget(c, options, confirmed.data, kind, options.paths.account.totp());
-      return target.ok ? createAuthRedirect(c, target.data) : target.error;
+      const settled = options.paths.account.home();
+      const target = await authAfterStepUpTarget(c, options, confirmed.data, kind, settled);
+      if (!target.ok) return target.error;
+      if (target.data === settled) flashAuthNotice(c, "totp-added");
+      return createAuthRedirect(c, target.data);
     },
 
     totpRemove: async (context) => {
@@ -864,8 +889,11 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
         if (dropped.data === "second-factor-required") return loadTotpEnroll(c, options, { error: TOTP_MANDATORY, status: 409 });
         removed ||= dropped.data === "changed" && factor.confirmedAt !== null;
       }
-      if (removed) services.notices.send(identity.email, { type: "factor-removed", factorKind: kind, at });
-      return createAuthRedirect(c, options.paths.account.totp());
+      if (removed) {
+        services.notices.send(identity.email, { type: "factor-removed", factorKind: kind, at });
+        flashAuthNotice(c, "totp-removed");
+      }
+      return createAuthRedirect(c, options.paths.account.home());
     },
 
     totpReplaceBegin: async (context) => {
@@ -906,6 +934,7 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
         return loadTotpReplace(c, options, { fieldError: TOTP_ENROLL_REFUSAL, status: 422 });
       }
       services.notices.send(identity.email, { type: "factor-replaced", factorKind: kind, at });
+      flashAuthNotice(c, "totp-replaced");
       return createAuthRedirect(c, account.totp());
     },
   };
@@ -914,7 +943,7 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
 async function recoveryCodeHolder<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
-): Promise<Result<{ readonly identity: AuthIdentity; readonly service: EnrollableFactorService }, Response>> {
+): Promise<Result<{ readonly identity: AuthIdentity; readonly service: EnrollableFactorService; readonly onboarding: boolean }, Response>> {
   const services = await authServices(c, options);
   const { auth, account } = options.paths;
   const identity = resolveAdmittedViewer(c);
@@ -927,10 +956,10 @@ async function recoveryCodeHolder<Bindings>(
   if (!standing.recoverable) return err(new Response(RECOVERY_CODES_UNOWED, { status: 409 }));
 
   const detour = authStaleStepUpDetour(c, options, identity, authReturnQuery(c, options, account.recoveryCodes()));
-  return detour === null ? ok({ identity, service: offered.data }) : err(detour);
+  return detour === null ? ok({ identity, service: offered.data, onboarding: isRecoveryOnboarding(services, standing) }) : err(detour);
 }
 
-/** The POSTs that stage a new set of recovery codes and confirm it by one of its codes. @public */
+/** The POSTs that stage a new set of recovery codes and confirm it once the user selects the box saying they saved it. @public */
 export function createRecoveryCodeActions<Bindings>(options: AuthWebOptions<Bindings>): {
   readonly recoveryCodesGenerate: RequestHandler;
   readonly recoveryCodesConfirm: RequestHandler;
@@ -957,18 +986,26 @@ export function createRecoveryCodeActions<Bindings>(options: AuthWebOptions<Bind
       const holder = await recoveryCodeHolder(c, options);
       if (!holder.ok) return holder.error;
 
-      const parsed = await readAuthSubmission(c, createAuthVerifySchema("recovery-code"));
+      const parsed = await readAuthSubmission(c, createAuthRecoveryCodesConfirmSchema());
       if (!parsed.ok) {
-        const fieldError = parsed.error.cause === "too-large" ? parsed.error.message : RECOVERY_CODE_REFUSAL;
-        return loadRecoveryCodes(c, options, { fieldError, status: parsed.error.status });
+        const error = parsed.error.cause === "too-large" ? parsed.error.message : RECOVERY_CODES_LAPSED;
+        return loadRecoveryCodes(c, options, { error, status: parsed.error.status });
+      }
+      if (parsed.data.saved === undefined) {
+        return loadRecoveryCodes(c, options, { stagedCode: parsed.data.code, fieldError: RECOVERY_CODES_UNSAVED, status: 422 });
       }
       const caller = await authFactorCaller(sessionCtx.get(c, NO_SESSION));
       const at = authNow(options);
+      // The code names the set the page showed, so a set staged since, in another tab, is refused rather than confirmed unseen.
       const confirmed = await holder.data.service.completeEnrollment(holder.data.identity.userId, parsed.data.code, at, caller);
-      if (!confirmed.ok) return loadRecoveryCodes(c, options, { fieldError: RECOVERY_CODE_REFUSAL, status: 422 });
+      if (!confirmed.ok) {
+        return confirmed.error === "unavailable" ? unavailable() : loadRecoveryCodes(c, options, { error: RECOVERY_CODES_LAPSED, status: 422 });
+      }
       const services = await authServices(c, options);
       services.notices.send(holder.data.identity.email, { type: "recovery-codes-issued", factorKind: "recovery-code", at });
-      return createAuthRedirect(c, authReturnPath(c, options));
+      if (authAskedReturn(c, options) !== null || holder.data.onboarding) return createAuthRedirect(c, authReturnPath(c, options));
+      flashAuthNotice(c, "recovery-codes-saved");
+      return createAuthRedirect(c, options.paths.account.home());
     },
   };
 }
@@ -994,6 +1031,7 @@ export function createSessionActions<Bindings>(options: AuthWebOptions<Bindings>
       const revoked = await services.sessions.revoke(identity.userId, parsed.data.session, authNow(options), origin);
       if (!revoked.ok) return unavailable();
       if (!revoked.data) return notFound();
+      flashAuthNotice(c, "session-revoked");
       return createAuthRedirect(c, options.paths.account.sessions());
     },
 
@@ -1008,6 +1046,7 @@ export function createSessionActions<Bindings>(options: AuthWebOptions<Bindings>
 
       const revoked = await revokeOtherAuthSessions(session, services.sessions, identity.userId, authNow(options));
       if (!revoked.ok) return unavailable();
+      flashAuthNotice(c, "sessions-revoked");
       return createAuthRedirect(c, options.paths.account.sessions());
     },
   };

@@ -25,6 +25,7 @@ import { createAdminUserStore } from "../stores/admin-users";
 import { createChallengeStore } from "../stores/challenges";
 import { createCredentialStore } from "../stores/credentials";
 import { EPHEMERAL_SEPARATOR, ephemeralPrefixFault } from "../stores/ephemera";
+import { createSecurityEventStore } from "../stores/events";
 import { createFactorStore } from "../stores/factors";
 import { createNonceStore } from "../stores/nonces";
 import { createOtpStateStore } from "../stores/otp-state";
@@ -222,6 +223,7 @@ async function buildServices<Bindings>(
     otpUnlock: createOtpUnlockFlow({ keys, state, nonces }),
     notices: createSecurityNotices({ notifier, defer, logger }),
     admin: createAdminUserStore(db),
+    events: createSecurityEventStore(db),
   };
 }
 

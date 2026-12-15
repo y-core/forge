@@ -2,24 +2,35 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 
 import type { FC } from "../../../render/jsx/types";
-import { Alert } from "../../../ui/core/alert";
 import { Button } from "../../../ui/core/button";
-import { Card } from "../../../ui/core/card";
+import { CheckboxGroup } from "../../../ui/core/checkbox-group";
+import { CopyButton } from "../../../ui/core/copy-button";
+import { DownloadButton } from "../../../ui/core/download-button";
+import { deriveFieldId } from "../../../ui/core/field";
 import { FormField } from "../../../ui/core/field-layout";
 import { Form } from "../../../ui/core/form";
 import { Input } from "../../../ui/core/input";
+import { PrintButton } from "../../../ui/core/print-button";
 import type { ForgeIcon } from "../../../ui/core/types";
-import { cn } from "../../../ui/core/utils/cn";
+import { AUTH_COPY } from "../content";
+import { AuthFormErrors } from "./form-errors";
+import { AuthJourneyLine } from "./journey";
+import { AuthSetupProgress, AuthViewFrame } from "./layout";
 import type { RecoveryCodesViewProps } from "./types";
 
-const CODE_BLOCK = "rounded-field border-field border-border px-3 py-2 font-mono text-sm text-foreground select-all";
+const SAVED_FIELD = "saved";
 
-/** The single field a recovery code is typed into, shared by the verify page and the confirmation below. @internal */
+// A cap below the 235 characters that leave `-recovery-codes` inside the 250 DownloadButton allows before `.txt`.
+const FILENAME_STEM_MAX = 200;
+
+const CODE_GRID = "grid gap-2 rounded-field border-field border-border p-4 font-mono text-sm tracking-wide text-foreground";
+
+/** The single field a recovery code is typed into on the verify page. @internal */
 export const RecoveryCodeField: FC<{ fieldError: string | undefined; icon: ForgeIcon<"alert"> }> = ({ fieldError, icon: AppIcon }) => (
   <FormField invalid={fieldError !== undefined}>
-    <FormField.Label name='code'>Recovery code</FormField.Label>
+    <FormField.Label name='code'>{AUTH_COPY.recoveryCodes.codeLabel}</FormField.Label>
     <Input type='text' autocomplete='off' spellcheck={false} required field={{ name: "code", error: fieldError, description: true }} />
-    <FormField.Description name='code'>Spaces, dashes and letter case are ignored.</FormField.Description>
+    <FormField.Description name='code'>{AUTH_COPY.recoveryCodes.codeDescription}</FormField.Description>
     {fieldError === undefined ? null : (
       <FormField.Error name='code'>
         <AppIcon name='alert' class='me-2 inline-block size-4' />
@@ -29,66 +40,126 @@ export const RecoveryCodeField: FC<{ fieldError: string | undefined; icon: Forge
   </FormField>
 );
 
-function standingNote(remaining: number | null): string {
-  if (remaining === null) return "You have no recovery codes yet.";
-  if (remaining === 1) return "You have 1 unused recovery code left.";
-  return `You have ${remaining} unused recovery codes left.`;
+/** The name a set is saved under, after the auth host, so a file among others says whose codes it holds. @internal */
+export function recoveryCodesFilename(host: string | undefined): string {
+  const stem = (host ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9.-]+/g, "-")
+    .slice(0, FILENAME_STEM_MAX)
+    .replace(/^[.-]+|[.-]+$/g, "");
+  return stem === "" ? "recovery-codes.txt" : `${stem}-recovery-codes.txt`;
 }
 
-/** The recovery-code page: the codes left, and a new set shown once until one of it is typed back. @public */
+const CodeSet: FC<{ readonly codes: readonly string[]; readonly host: string | undefined }> = ({ codes, host }) => (
+  <div class='flex flex-col gap-3'>
+    <ul data-ref='recovery-codes' class={CODE_GRID}>
+      {codes.map((code) => (
+        <li key={code}>{code}</li>
+      ))}
+    </ul>
+    <div class='flex flex-wrap gap-2'>
+      <DownloadButton value={`${codes.join("\n")}\n`} filename={recoveryCodesFilename(host)} data-ref='recovery-download'>
+        {AUTH_COPY.recoveryCodes.downloadLabel}
+      </DownloadButton>
+      <CopyButton value={codes.join("\n")} copiedMessage={AUTH_COPY.recoveryCodes.copied} data-ref='recovery-copy'>
+        {AUTH_COPY.recoveryCodes.copy}
+      </CopyButton>
+      <PrintButton data-ref='recovery-print'>{AUTH_COPY.recoveryCodes.print}</PrintButton>
+    </div>
+  </div>
+);
+
+const SavedField: FC<{ readonly replacing: boolean; readonly fieldError: string | undefined; readonly icon: ForgeIcon<"alert"> }> = ({
+  replacing,
+  fieldError,
+  icon: AppIcon,
+}) => (
+  <CheckboxGroup name={SAVED_FIELD} error={fieldError} description={replacing}>
+    <CheckboxGroup.Item name={SAVED_FIELD} value='yes' id={deriveFieldId(SAVED_FIELD)} required invalid={fieldError !== undefined}>
+      {AUTH_COPY.recoveryCodes.saved}
+    </CheckboxGroup.Item>
+    {replacing ? (
+      <CheckboxGroup.Description name={SAVED_FIELD} data-ref='recovery-old-codes'>
+        {AUTH_COPY.recoveryCodes.oldCodes}
+      </CheckboxGroup.Description>
+    ) : null}
+    {fieldError === undefined ? null : (
+      <CheckboxGroup.Error name={SAVED_FIELD}>
+        <AppIcon name='alert' class='me-2 inline-block size-4' />
+        {fieldError}
+      </CheckboxGroup.Error>
+    )}
+  </CheckboxGroup>
+);
+
+/** The recovery-code page: the codes left, or a new set shown once with its download, copy and print until the user confirms they saved it. @public */
 export const RecoveryCodesView: FC<RecoveryCodesViewProps> = ({
   remaining,
+  onboarding,
   generatePath,
   generateToken,
   issued,
+  stagedCode,
   confirmPath,
   confirmToken,
   csrfHeader,
   fieldError,
+  error,
+  host,
+  appName,
   icon: AppIcon,
   class: cls,
   level,
+  topBar,
 }) => {
-  const Heading = `h${level ?? 1}` as "h1";
-  const confirming = issued !== undefined || fieldError !== undefined;
+  const saving = stagedCode !== undefined;
+  const frame = {
+    class: cls,
+    level,
+    topBar,
+    heading: AUTH_COPY.recoveryCodes.heading({ remaining, stagedCode }),
+    progress: (
+      <>
+        <AuthJourneyLine appName={appName} />
+        <AuthSetupProgress onboarding={onboarding} current='recovery-code' />
+      </>
+    ),
+  };
+  const generate = (
+    <Form action={generatePath} csrfToken={generateToken} csrfHeader={csrfHeader} data-ref='recovery-generate'>
+      <Button type='submit' class='w-full' tone={saving ? "neutral" : "primary"} appearance={saving ? "ghost" : "solid"}>
+        {remaining === null && !saving ? AUTH_COPY.recoveryCodes.generate : AUTH_COPY.recoveryCodes.regenerate}
+      </Button>
+    </Form>
+  );
+  if (!saving) {
+    return (
+      <AuthViewFrame
+        {...frame}
+        description={
+          remaining === null ? (
+            <span data-ref='recovery-about'>{AUTH_COPY.recoveryCodes.about}</span>
+          ) : (
+            <span data-ref='recovery-remaining'>{AUTH_COPY.recoveryCodes.remaining(remaining)}</span>
+          )
+        }>
+        <AuthFormErrors title={AUTH_COPY.recoveryCodes.failed} error={error} fields={[]} icon={AppIcon} />
+        {generate}
+      </AuthViewFrame>
+    );
+  }
   return (
-    <Card class={cn("mx-auto w-full max-w-md", cls)}>
-      <Card.Header>
-        <Card.Title>
-          <Heading class='text-xl'>Recovery codes</Heading>
-        </Card.Title>
-        <Card.Description>
-          <span data-ref='recovery-remaining'>{standingNote(remaining)}</span> Each code works once, in place of a second factor you can't reach.
-        </Card.Description>
-      </Card.Header>
-      <Card.Content class='flex flex-col gap-6'>
-        {issued === undefined ? null : (
-          <div class='flex flex-col gap-3'>
-            <Alert tone='warning' data-ref='recovery-once'>
-              <AppIcon name='key' class='size-4' />
-              <Alert.Title>Copy these codes now</Alert.Title>
-              <Alert.Description data-ref='recovery-keep-safe'>
-                Keep them somewhere safe, such as a password manager. They won't be shown again. Your old codes keep working until you type one of
-                these back.
-              </Alert.Description>
-            </Alert>
-            <pre data-ref='recovery-codes' class={CODE_BLOCK}>
-              {issued.join("\n")}
-            </pre>
-          </div>
-        )}
-        {!confirming ? null : (
-          <Form action={confirmPath} csrfToken={confirmToken} csrfHeader={csrfHeader} class='flex flex-col gap-6' data-ref='recovery-confirm'>
-            <RecoveryCodeField fieldError={fieldError} icon={AppIcon} />
-            <Button type='submit'>Confirm the new codes</Button>
-          </Form>
-        )}
-        <Form action={generatePath} csrfToken={generateToken} csrfHeader={csrfHeader} data-ref='recovery-generate'>
-          <Button type='submit' tone={confirming ? "neutral" : "primary"} appearance={confirming ? "ghost" : "solid"}>
-            {remaining === null && !confirming ? "Generate recovery codes" : "Generate a new set"}
-          </Button>
-        </Form>
-      </Card.Content>
-    </Card>
+    <AuthViewFrame {...frame} description={<span data-ref='recovery-keep-safe'>{AUTH_COPY.recoveryCodes.keepSafe}</span>}>
+      <AuthFormErrors title={AUTH_COPY.recoveryCodes.failed} error={error} fields={[{ name: SAVED_FIELD, message: fieldError }]} icon={AppIcon} />
+      {issued === undefined ? null : <CodeSet codes={issued} host={host} />}
+      <Form action={confirmPath} csrfToken={confirmToken} csrfHeader={csrfHeader} class='flex flex-col gap-6' data-ref='recovery-confirm'>
+        <input type='hidden' name='code' value={stagedCode} />
+        <SavedField replacing={remaining !== null} fieldError={fieldError} icon={AppIcon} />
+        <Button type='submit' class='w-full' data-ref='recovery-continue'>
+          {AUTH_COPY.recoveryCodes.submit}
+        </Button>
+      </Form>
+      {issued === undefined ? generate : null}
+    </AuthViewFrame>
   );
 };

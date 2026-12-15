@@ -1,5 +1,4 @@
 import type { Forge } from "../../app/forge-app";
-import { SIGNIN_POPUP, SIGNIN_POPUP_PATH_ATTR, SIGNIN_POPUP_SCOPE } from "../signin-popup-contract";
 import { requireAuth, resolveAuth } from "../web/guards";
 import { renderAuthNav } from "../web/nav";
 import { AUTH_RETURN_PARAM, authWithQuery } from "../web/paths";
@@ -15,8 +14,8 @@ import type {
   AuthDeletionSyncOptions,
   AuthDeletionSyncReport,
   AuthRelyingKit,
+  AuthRelyingGlobalSignOut,
   AuthRelyingKitOptions,
-  AuthRelyingRegistration,
   AuthRelyingRouteOptions,
 } from "./types";
 
@@ -24,6 +23,11 @@ const OPERATION = "createAuthRelying";
 
 function defined<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
   return value === undefined ? {} : ({ [key]: value } as { [P in K]: V });
+}
+
+function globalSignOut(global: boolean | "back-channel" | undefined): { readonly global?: AuthRelyingGlobalSignOut } {
+  if (global === false) return {};
+  return { global: global === "back-channel" ? "back-channel" : true };
 }
 
 /** Mounts central mode from one set of options: the guards' contribution, the routes, the guards, the nav, the account page and the deletion cron, each built from the lower exports. @public */
@@ -55,10 +59,7 @@ export function createAuthRelying<Bindings extends object = Record<string, unkno
     services,
     issuerPaths: { authorize: options.issuerPaths?.authorize, signout: options.issuerPaths?.signout },
     returnParam,
-    signOut: {
-      ...defined("keepVisitorData", options.signOut?.keepVisitorData),
-      ...(options.signOut?.global === false ? {} : { global: true as const }),
-    },
+    signOut: { ...defined("keepVisitorData", options.signOut?.keepVisitorData), ...globalSignOut(options.signOut?.global) },
     ...defined("timeoutMs", options.timeoutMs),
     ...defined("logger", options.logger),
     ...defined("stepUpMaxAgeMs", options.stepUpMaxAgeMs),
@@ -68,19 +69,8 @@ export function createAuthRelying<Bindings extends object = Record<string, unkno
     ...defined("onFailure", options.onFailure),
   };
 
-  function register(app: Forge<Bindings>): AuthRelyingRegistration {
+  function register(app: Forge<Bindings>): void {
     registerAuthRelying(app, routes, routeOptions);
-    return {
-      signinPopup(next) {
-        const query = `?${returnParam}=${encodeURIComponent(next)}`;
-        return {
-          root: { "data-scope": SIGNIN_POPUP_SCOPE, [SIGNIN_POPUP_PATH_ATTR]: `${routes.signinPopup.href()}${query}` },
-          trigger: { "data-ref": SIGNIN_POPUP.trigger, href: `${routes.signin.href()}${query}` },
-          dialog: { "data-ref": SIGNIN_POPUP.dialog },
-          retry: { "data-ref": SIGNIN_POPUP.retry },
-        };
-      },
-    };
   }
 
   function requireSignedIn(guard: Pick<AuthGuardOptions<Bindings>, "medium" | "onRefuse"> = {}) {

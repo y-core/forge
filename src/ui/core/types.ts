@@ -1,6 +1,7 @@
 import type { JSX } from "../../render/jsx/types";
 import type { JSXNode } from "../../render/jsx/types";
 import type { FC } from "../../render/jsx/types";
+import type { QrEcc } from "../../render/qr/types";
 import type { Appearance } from "../contracts/types";
 import type { DialogAlertFlags } from "../contracts/types";
 import type { Shape } from "../contracts/types";
@@ -25,6 +26,33 @@ export interface ButtonProps extends Omit<JSX.IntrinsicElements["button"], "chil
   loadingIcon?: ForgeIcon<"spinner"> | undefined;
   children?: JSXNode | undefined;
 }
+
+/** Props for `CopyButton`: a `Button` that copies `value`, never a submit and never `asChild`. @public */
+export interface CopyButtonProps extends Omit<ButtonProps, "asChild" | "type" | "loading" | "loadingIcon"> {
+  /** The text written to the clipboard. */
+  value: string;
+  /** Spoken once the text is on the clipboard; defaults to `LABEL_DEFAULTS.copyButtonCopied`. */
+  copiedMessage?: string | undefined;
+  /** Spoken when the browser refuses the write; defaults to `LABEL_DEFAULTS.copyButtonFailed`. */
+  failedMessage?: string | undefined;
+}
+
+/** Props for `DownloadButton`: a `Button` that saves `value` as a file, never a submit and never `asChild`. @public */
+export interface DownloadButtonProps extends Omit<ButtonProps, "asChild" | "type" | "loading" | "loadingIcon"> {
+  /** The text the file holds. */
+  value: string;
+  /** The name the file is saved under: a basename with an extension, such as `recovery-codes.txt`. */
+  filename: string;
+  /** The file's media type; defaults to `text/plain;charset=utf-8`. */
+  mediaType?: string | undefined;
+  /** Spoken once the browser is handed the file; defaults to `LABEL_DEFAULTS.downloadButtonStarted`. */
+  startedMessage?: string | undefined;
+  /** Spoken when the browser cannot build the file; defaults to `LABEL_DEFAULTS.downloadButtonFailed`. */
+  failedMessage?: string | undefined;
+}
+
+/** Props for `PrintButton`: a `Button` that opens the browser's print dialog, never a submit and never `asChild`. @public */
+export type PrintButtonProps = Omit<ButtonProps, "asChild" | "type" | "loading" | "loadingIcon">;
 
 /** Where an item settles in the strip once scrolling stops. @public */
 export type CarouselSnap = "start" | "center";
@@ -94,6 +122,15 @@ export type MeterState = "optimum" | "suboptimum" | "poor";
 
 /** How many digits a one-time code holds. @public */
 export type OtpLength = 4 | 5 | 6 | 7 | 8;
+
+/** Props for {@link QrCode}. @public */
+export interface QrCodeProps extends Omit<JSX.IntrinsicElements["svg"], "children" | "viewBox" | "role" | "aria-label"> {
+  /** The text the symbol encodes, as UTF-8 bytes in byte mode. */
+  value: string;
+  /** What the code is for, announced in place of the image. */
+  label: string;
+  ecc?: QrEcc | undefined;
+}
 
 /** The edge the layers behind the first child fan out towards. @public */
 export type StackPlacement = "top" | "bottom" | "start" | "end";

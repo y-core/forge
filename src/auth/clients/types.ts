@@ -64,6 +64,14 @@ export interface AuthBackChannelSessionInput extends AuthBackChannelCredentials 
   readonly tokenHash: Uint8Array;
 }
 
+/** What a `revoke` ends: the app's child alone, or the parent it belongs to and every child with it. */
+export type AuthBackChannelRevokeScope = "child" | "parent";
+
+/** A `revoke` call: the SHA-256 of the token the app holds, and what to end, the child alone unless `scope` is `parent`. */
+export interface AuthBackChannelRevokeInput extends AuthBackChannelSessionInput {
+  readonly scope?: AuthBackChannelRevokeScope | undefined;
+}
+
 /** A `deletions` call: the last `seq` the app read, `0` before its first pull, and an optional page size. */
 export interface AuthBackChannelDeletionsInput extends AuthBackChannelCredentials {
   readonly after: number;
@@ -90,7 +98,7 @@ export interface AuthBackChannelSession {
   readonly clientSession: AuthClientSessionRecord;
 }
 
-/** The back channel's answer to `revoke`: whether a child went. */
+/** The back channel's answer to `revoke`: whether a child went, or with `scope: "parent"`, whether its parent did. */
 export interface AuthBackChannelRevoked {
   readonly revoked: boolean;
 }

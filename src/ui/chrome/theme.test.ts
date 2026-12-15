@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import { DARK_CLASS, DARK_THEME_PREF, DEFAULT_THEME_PREF, FOUC_SCRIPT, THEME_ATTR, THEME_PREFS, THEME_STORAGE_KEY } from "./theme";
+import { DEFAULT_THEME_PREF, THEME_ATTR, THEME_PREFS } from "../contracts/theme-toggle-contract";
+import { DARK_CLASS, DARK_THEME_PREF } from "../contracts/theme-toggle-contract";
+import { FOUC_SCRIPT, THEME_STORAGE_KEY } from "./theme";
 
 describe("theme constants", () => {
   it("exposes the documented constant values", () => {

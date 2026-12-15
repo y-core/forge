@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { derivePkceChallenge, verifyPkceProof } from "../auth/clients/pkce";
 import { hashClientSecret, verifyClientSecret } from "../auth/clients/secret";
 import { AuthStoreError } from "../auth/errors";
 import { createAuthClientStore } from "../auth/issuer/stores/clients";
@@ -11,7 +12,7 @@ import type { AuthClientAccess } from "../auth/issuer/types";
 import { ok } from "../result/result";
 import { createD1Client } from "../storage/db/client";
 import { generateUuidv7 } from "../storage/db/uuid";
-import { registerTestAuthClient } from "./auth-client";
+import { createPkcePair, registerTestAuthClient } from "./auth-client";
 import { nullLogger } from "./context";
 import { openBunD1 } from "./d1/bun";
 import type { TestD1 } from "./d1/bun";
@@ -158,5 +159,21 @@ describe("registerTestAuthClient", () => {
       'registerTestAuthClient: access.defaultRole "Editor" is not a role: 1 to 32 lowercase letters, digits, dashes and underscores, starting with a letter',
       0,
     ]);
+  });
+});
+
+describe("createPkcePair", () => {
+  it("answers a verifier and the S256 challenge derivePkceChallenge derives from it, which verifyPkceProof accepts", async () => {
+    const { verifier, challenge } = await createPkcePair();
+    expect([verifier.length, challenge, await verifyPkceProof({ method: "S256", verifier, challenge })]).toEqual([
+      43,
+      await derivePkceChallenge(verifier),
+      ok(),
+    ]);
+  });
+
+  it("draws a fresh verifier on each call", async () => {
+    const [first, second] = await Promise.all([createPkcePair(), createPkcePair()]);
+    expect(first.verifier).not.toBe(second.verifier);
   });
 });

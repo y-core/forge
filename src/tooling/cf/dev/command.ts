@@ -22,9 +22,9 @@ import type { ServedSecrets } from "../secrets/types";
 import type { WranglerConfig } from "../types";
 import { appendForgeDev, FORGE_DEV_DEFINE_ARG } from "./conditions";
 import { locateWorkerConfig } from "./deploy";
-import { buildDevProfile, DEV_SETTINGS_FILE, describeDevSettingsProblem, LOCAL_PROTOCOL, readDevOverride, readDevSettings } from "./settings";
+import { composeDevProfile, DEV_SETTINGS_FILE, describeDevSettingsProblem, LOCAL_PROTOCOL, readDevOverride, readDevSettings } from "./settings";
 import { acquireStateLock } from "./state-lock";
-import type { DevOverride, DevProfile, DevProfileName, StateLockDeps } from "./types";
+import type { DevOverride, DevProfile, DevProfileName, DevProfileOptions, ServedDevProfile, StateLockDeps } from "./types";
 
 const DEV_FLAGS = {
   tests: {
@@ -70,8 +70,8 @@ function devIO(ctx: CliContext | undefined): DevIO {
   };
 }
 
-function servedConfig(root: string): { path: string; config: WranglerConfig } {
-  const located = locateWorkerConfig(root, undefined);
+function servedConfig(root: string, named?: string): { path: string; config: WranglerConfig } {
+  const located = locateWorkerConfig(root, named);
   if ("message" in located) throw new CliError("invalid-args", [located.message, ...located.detail].join("\n"));
   return { path: resolve(root, located.file), config: located.config };
 }
@@ -85,7 +85,14 @@ async function declaration(configPath: string, module: string | undefined): Prom
   }
 }
 
-function refuseOwnedVars(profile: DevProfile, owned: ReadonlySet<string>): void {
+function declaredSecretNames(definitions: SecretDefinitions | undefined): string[] {
+  if (definitions === undefined) return [];
+  const names = listSecretBindingNames(definitions);
+  return [...names.required, ...names.optional, ...names.selectors];
+}
+
+function refuseOwnedVars(profile: DevProfile, served: ResolvedDeployment, secretNames: readonly string[]): void {
+  const owned = new Set([...secretNames, ...(served.effective.secrets?.required ?? []), SITE_ORIGIN]);
   const named = Object.keys(profile.vars).filter((name) => owned.has(name));
   if (named.length === 0) return;
   throw new CliError(
@@ -189,7 +196,7 @@ export function resolveServedProfile(
 ): { profile: DevProfile; served: ResolvedDeployment } {
   const settings = readDevSettings(configDir, override.port === undefined ? {} : { [name]: override.port });
   if (!settings.ok) throw new CliError("invalid-args", describeDevSettingsProblem(settings.error));
-  const profile = buildDevProfile(name, settings.data, override);
+  const profile = composeDevProfile(name, settings.data, override);
   if (name === "tests" && !declaresEnvironment(config, TEST_ENVIRONMENT)) {
     throw new CliError(
       "invalid-args",
@@ -204,6 +211,14 @@ export function resolveServedProfile(
     );
   }
   return { profile, served: served.data };
+}
+
+/** The vars, address and origin `forge cf dev` serves `options.profile` with from `root`, rejecting where it would refuse the settings, the environment or a var it sets itself. @public */
+export async function buildDevProfile(root: string = process.cwd(), options: DevProfileOptions = {}): Promise<ServedDevProfile> {
+  const { path, config } = servedConfig(root, options.config);
+  const { profile, served } = resolveServedProfile(dirname(path), config, options.profile ?? "dev");
+  refuseOwnedVars(profile, served, declaredSecretNames(await declaration(path, options.secrets)));
+  return { vars: { ...served.effective.vars, ...profile.vars, [SITE_ORIGIN]: profile.origin }, ip: profile.ip, origin: profile.origin };
 }
 
 /** Builds `forge cf dev`: `wrangler dev` under the `forge-dev` condition, each declared secret passed in its env. @public */
@@ -223,9 +238,8 @@ export function createDevCommand(spawn?: SpawnSync, cwd?: string, stateLock?: St
       const configDir = dirname(configPath);
       const { profile, served } = resolveServedProfile(configDir, config, flags.tests ? "tests" : "dev", override.data);
       const definitions = await declaration(configPath, flags.secrets);
-      const names = definitions === undefined ? { required: [], optional: [], selectors: [] } : listSecretBindingNames(definitions);
-      const secretNames = [...names.required, ...names.optional, ...names.selectors];
-      refuseOwnedVars(profile, new Set([...secretNames, ...(served.effective.secrets?.required ?? []), SITE_ORIGIN]));
+      const secretNames = declaredSecretNames(definitions);
+      refuseOwnedVars(profile, served, secretNames);
       let values: Record<string, string> = {};
       if (definitions !== undefined) {
         // Under an `--env` the config states no `env` block for, wrangler serves the top level.

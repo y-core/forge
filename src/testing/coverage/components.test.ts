@@ -70,7 +70,7 @@ describe("coverageComponents", () => {
           "server/Flash",
           "core/fieldLabelClasses",
           "core/cn",
-          "chrome/THEME_ATTR",
+          "chrome/THEME_STORAGE_KEY",
           "server/createFlash",
         ].map((key) => [key, keys.has(key)]),
       ),
@@ -83,7 +83,7 @@ describe("coverageComponents", () => {
       "server/Flash": true,
       "core/fieldLabelClasses": false,
       "core/cn": false,
-      "chrome/THEME_ATTR": false,
+      "chrome/THEME_STORAGE_KEY": false,
       "server/createFlash": false,
     });
   });

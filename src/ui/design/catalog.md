@@ -41,6 +41,9 @@ Every import names a subpath; the `ui` namespace publishes no bare barrel of its
 | Trigger the one action this surface exists for | `Button` (its default `tone="primary"`) | `@y-core/forge/ui/core` |
 | Offer a supporting action beside it | `Button` `tone="neutral" appearance="outline"` | `@y-core/forge/ui/core` |
 | Offer a low-stakes or repeated action (row action, dismiss) | `Button` `tone="neutral" appearance="ghost"` | `@y-core/forge/ui/core` |
+| Let the reader copy a value shown on the page, such as a setup key | `CopyButton` (needs `<Announcer />`) | `@y-core/forge/ui/core` |
+| Let the reader save a value shown on the page as a file, such as recovery codes | `DownloadButton` (needs `<Announcer />`) | `@y-core/forge/ui/core` |
+| Let the reader print the page, such as a list of recovery codes | `PrintButton` | `@y-core/forge/ui/core` |
 | Confirm a destructive action | `Dialog` + `Alert` `tone="destructive"` | `@y-core/forge/ui/core` |
 | Label a record's status or category | `Badge` | `@y-core/forge/ui/core` |
 | State a condition that persists on the page | `Alert` | `@y-core/forge/ui/core` |
@@ -84,6 +87,7 @@ Every import names a subpath; the `ui` namespace publishes no bare barrel of its
 | Show how far a task has run | `Progress` | `@y-core/forge/ui/core` |
 | Show a measurement within a known range | `Meter` | `@y-core/forge/ui/core` |
 | Represent a person or account | `Avatar` (`.Fallback`) | `@y-core/forge/ui/core` |
+| Hand a URI to a phone camera, such as an authenticator setup | `QrCode` | `@y-core/forge/ui/core` |
 | Draw a sprite glyph | `Icon` / `createIcon` / `ForgeIcon<Name>` | `@y-core/forge/ui/core` |
 
 ### 1e. Forms and input

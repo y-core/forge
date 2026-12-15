@@ -35,6 +35,11 @@ const PASSKEY_CONTRACT: AuthPasskeyContract = {
   verifyToken: "tok-verify",
 };
 
+const headingOf = (html: string) => /<h1[^>]*>(.*?)<\/h1>/s.exec(html)?.[1]?.replace(/<[^>]*>/g, "");
+const prompt = (html: string) => textOf(html, "p", 'data-slot="auth-step-description"').replace(/<svg.*?<\/svg>/s, "");
+const promptIcon = (html: string) => /<use href="([^"]*)"/.exec(elementOf(html, "p", 'data-slot="auth-step-description"'))?.[1] ?? "";
+const TOTP_PROMPT = "Open your authenticator app and enter the code it shows — nothing is sent by email.";
+
 function verify(props: Partial<VerifyViewProps> = {}) {
   return render(
     <VerifyView
@@ -61,19 +66,25 @@ describe("VerifyView", () => {
 
   it("sizes the field to the presented factor's width, and describes that width in words", async () => {
     const html = await verify({ codeDigits: 8 });
-    const editor = attrsOf(html, 'id="field-code"');
-    expect({ cap: attrOf(html, 'data-slot="otp-input-wrapper"', "data-otp-length"), name: editor.name, native: "maxlength" in editor }).toEqual({
-      name: "code",
-      cap: "8",
-      native: false,
-    });
+    expect({
+      cap: attrOf(html, 'data-slot="otp-input-wrapper"', "data-otp-length"),
+      name: attrOf(html, 'id="field-code"', "name"),
+      inputs: elementOf(html, "div", 'data-slot="otp-input-wrapper"').match(/<input[\s>]/g)?.length,
+    }).toEqual({ name: "code", cap: "8", inputs: 1 });
     expect(textOf(html, "p", 'id="field-code-description"')).toBe("8 digits. Spaces and dashes are ignored.");
   });
 
-  it("names the inbox the code went to, escaping whatever the address contains", async () => {
-    expect(textOf(await verify({ email: HOSTILE_TEXT }), "div", 'data-slot="card-description"')).toBe(
-      `Enter the code we emailed you. Sent to ${HOSTILE_TEXT_ESCAPED}.`,
-    );
+  it("sets no native cap or pattern on the code field, either of which would refuse a code typed with a separator where no script runs", async () => {
+    const editor = attrsOf(await verify({ codeDigits: 8 }), 'id="field-code"');
+    expect({ maxlength: editor.maxlength, pattern: editor.pattern }).toEqual({ maxlength: undefined, pattern: undefined });
+  });
+
+  it("names the inbox the code went to and the code's width, escaping whatever the address contains", async () => {
+    expect(prompt(await verify({ email: HOSTILE_TEXT, codeDigits: 8 }))).toBe(`We sent a 8-digit code to ${HOSTILE_TEXT_ESCAPED}.`);
+  });
+
+  it("says the code went to the visitor's address where the page was given none", async () => {
+    expect(prompt(await verify())).toBe("We sent a 6-digit code to your email address.");
   });
 
   it("carries the invalid triple on a refused code", async () => {
@@ -89,16 +100,14 @@ describe("VerifyView", () => {
 });
 
 describe("VerifyView per factor", () => {
-  const prompt = (html: string) => textOf(html, "div", 'data-slot="card-description"');
-
   it("asks for an emailed code, an app code, or a ceremony — one prompt per factor, never shared", async () => {
     const prompts: string[] = [];
     for (const factor of ["email-otp", "totp-app", "passkey", "recovery-code"] as AuthFactorKind[]) {
       prompts.push(prompt(await verify({ factor, passkey: PASSKEY_CONTRACT })));
     }
     expect(prompts).toEqual([
-      "Enter the code we emailed you.",
-      "Enter the current code from your authenticator app.",
+      "We sent a 6-digit code to your email address.",
+      TOTP_PROMPT,
       "Confirm with the passkey saved on this device.",
       "Enter one of your recovery codes.",
     ]);
@@ -224,16 +233,22 @@ describe("VerifyView and the step-up/enrollment distinction", () => {
     expect(await factorDemand(cell as never)).toEqual({ status: "step-up-required", kinds: ["totp-app"] });
 
     const html = await verify({ factor: "totp-app" });
-    expect(textOf(html, "div", 'data-slot="card-description"')).toBe("Enter the current code from your authenticator app.");
+    expect(prompt(html)).toBe(TOTP_PROMPT);
     expect(tagOf(html, 'id="field-code"') !== "").toBe(true);
     expect(tagOf(html, `data-scope="${PASSKEY_SCOPE}"`)).toBe("");
   });
 
   it("never renders the enrollment page's heading, so the two demands cannot read the same", async () => {
+    const headings: Record<string, string | undefined> = {};
     for (const factor of ["email-otp", "totp-app", "passkey", "recovery-code"] as AuthFactorKind[]) {
-      const html = await verify({ factor, passkey: PASSKEY_CONTRACT });
-      expect({ factor, heading: textOf(html, "h1", 'class="text-xl"') }).toEqual({ factor, heading: "Confirm it&#39;s you" });
+      headings[factor] = headingOf(await verify({ factor, passkey: PASSKEY_CONTRACT }));
     }
+    expect(headings).toEqual({
+      "email-otp": "Check your email",
+      "totp-app": "Confirm it&#39;s you",
+      passkey: "Confirm it&#39;s you",
+      "recovery-code": "Confirm it&#39;s you",
+    });
   });
 });
 
@@ -253,11 +268,27 @@ describe("VerifyView's step-up picker", () => {
     ]);
   });
 
-  it("offers the same switch beside a passkey ceremony, which renders no code form", async () => {
+  it("offers the same switch beside a passkey ceremony, which renders no code form, the recovery code first", async () => {
     expect(linksOf(await verify({ factor: "passkey", passkey: PASSKEY_CONTRACT, choices: CHOICES }))).toEqual([
-      ["/auth/verify?factor=totp-app", "Use your authenticator app instead"],
       ["/auth/verify?next=%2Fapp&amp;factor=recovery-code", "Use a recovery code instead"],
+      ["/auth/verify?factor=totp-app", "Use your authenticator app instead"],
     ]);
+  });
+
+  it("puts the recovery code directly under the submit button, in the form's own action group, apart from the other choices", async () => {
+    const html = await verify({ factor: "totp-app", choices: CHOICES });
+    const actions = elementOf(elementOf(html, "form", 'action="/auth/verify"'), "div", 'data-ref="verify-actions"');
+    const order = [...actions.matchAll(/<(button|a)\b/g)].map((tag) => tag[1]);
+    expect({ order, actions: linksOf(actions), list: linksOf(elementOf(html, "ul", 'data-ref="verify-choices"')) }).toEqual({
+      order: ["button", "a"],
+      actions: [["/auth/verify?next=%2Fapp&amp;factor=recovery-code", "Use a recovery code instead"]],
+      list: [["/auth/verify?factor=passkey", "Use a passkey instead"]],
+    });
+  });
+
+  it("renders no list when the recovery code is the only other choice", async () => {
+    const html = await verify({ factor: "totp-app", choices: [CHOICES[0]!, CHOICES[1]!] });
+    expect({ list: elementsOf(html, "ul", 'data-ref="verify-choices"'), links: linksOf(html).length }).toEqual({ list: [], links: 1 });
   });
 
   it("renders no picker when there is nothing to switch to", async () => {
@@ -342,27 +373,122 @@ describe("VerifyView and its Turnstile challenges", () => {
     ["with widgets", { turnstile: CODE_WIDGET, resendTurnstile: RESEND_WIDGET }],
     ["without them", {}],
   ] as const) {
-    it(`submits both forms over htmx into its own card, keeping each native action, ${label}`, async () => {
+    it(`submits both forms over htmx into its own page root, keeping each native action, ${label}`, async () => {
       const html = await verify(props);
       const routing = (action: string) => {
         const form = attrsOf(formOf(html, action), 'data-slot="form"');
         return { action: form.action, post: form["hx-post"], target: form["hx-target"], swap: form["hx-swap"] };
       };
-      expect({ code: routing("/auth/verify"), resend: routing("/auth/verify/resend"), card: attrsOf(html, 'data-slot="card"').id }).toEqual({
+      expect({ code: routing("/auth/verify"), resend: routing("/auth/verify/resend"), root: attrsOf(html, 'data-slot="auth-layout"').id }).toEqual({
         code: { action: "/auth/verify", post: "/auth/verify", target: "#auth-verify", swap: "outerHTML" },
         resend: { action: "/auth/verify/resend", post: "/auth/verify/resend", target: "#auth-verify", swap: "outerHTML" },
-        card: "auth-verify",
+        root: "auth-verify",
       });
     });
   }
 });
 
 describe("VerifyView and the app the sign-in continues to", () => {
-  it("names the registered app in the header when given one, and renders no journey line otherwise", async () => {
-    const named = elementOf(await verify({ appName: "Notes" }), "div", 'data-slot="card-header"');
+  it("names the registered app above the step when given one, escaped, and renders no journey line otherwise", async () => {
+    const named = elementOf(await verify({ appName: HOSTILE_TEXT }), "p", 'data-ref="journey-app"');
     expect({
       named: textOf(named, "span", 'data-ref="journey-app-name"'),
-      unnamed: elementsOf(await verify(), "div", 'data-ref="journey-app"'),
-    }).toEqual({ named: "Notes", unnamed: [] });
+      before: (await verify({ appName: "Notes" })).indexOf('data-ref="journey-app"') < (await verify({ appName: "Notes" })).indexOf("<h1"),
+      unnamed: elementsOf(await verify(), "p", 'data-ref="journey-app"'),
+    }).toEqual({ named: HOSTILE_TEXT_ESCAPED, before: true, unnamed: [] });
+  });
+});
+
+describe("VerifyView on the auth layout", () => {
+  const linksOf = (html: string) => elementOf(html, "div", 'data-slot="auth-step-links"');
+
+  it("is one step in the page's <main>: check your email, the code field, the action, and the two ways out", async () => {
+    const html = await verify({ email: "ada@example.com" });
+    const links = linksOf(html);
+    expect({
+      mains: html.match(/<main[\s>]/g)?.length,
+      heading: headingOf(html),
+      description: prompt(html),
+      label: textOf(html, "label", 'for="field-code"'),
+      action: textOf(elementOf(html, "form", 'action="/auth/verify"'), "button", 'type="submit"'),
+      different: [attrOf(links, 'data-slot="link"', "href"), textOf(links, "a", 'data-slot="link"')],
+      resend: textOf(links, "button", 'data-ref="verify-resend"'),
+      resendPosts: attrOf(links, 'data-slot="form"', "action"),
+    }).toEqual({
+      mains: 1,
+      heading: "Check your email",
+      description: "We sent a 6-digit code to ada@example.com.",
+      label: "Emailed code",
+      action: "Verify code",
+      different: ["/auth/signin", "Use a different email"],
+      resend: "Resend code",
+      resendPosts: "/auth/verify/resend",
+    });
+  });
+
+  it("is a step-up asking for the authenticator app: its own prompt, label and description, no resend, and a sign-out for a way off", async () => {
+    const html = await verify({ factor: "totp-app", resendPath: undefined, resendToken: undefined, signoutPath: "/auth/signout" });
+    const links = linksOf(html);
+    expect({
+      heading: headingOf(html),
+      description: prompt(html),
+      icon: promptIcon(html),
+      label: textOf(html, "label", 'for="field-code"'),
+      hint: textOf(html, "p", 'id="field-code-description"'),
+      resend: elementsOf(html, "button", 'data-ref="verify-resend"'),
+      signout: [attrOf(links, 'data-ref="verify-signout"', "href"), textOf(links, "a", 'data-ref="verify-signout"')],
+      exits: elementsOf(links, "a", 'data-slot="link"').map((link) => textOf(link, "a", 'data-slot="link"')),
+    }).toEqual({
+      heading: "Confirm it&#39;s you",
+      description: TOTP_PROMPT,
+      icon: "/assets/icons.svg#icon-key",
+      label: "Authenticator app code",
+      hint: "6 digits. Your app shows a new code every 30 seconds.",
+      resend: [],
+      signout: ["/auth/signout", "Not you? Sign out"],
+      exits: ["Not you? Sign out"],
+    });
+  });
+
+  it("names the brand the authenticator app files the code under, where the page has one", async () => {
+    const html = await verify({ factor: "totp-app", topBar: { brand: { name: "Forge Demo" } } });
+    expect(prompt(html)).toBe("Open your authenticator app and enter the code it shows for Forge Demo — nothing is sent by email.");
+  });
+
+  it("marks the recovery-code prompt with the key, and the emailed-code prompt with none", async () => {
+    expect([promptIcon(await verify({ factor: "recovery-code" })), promptIcon(await verify({}))]).toEqual(["/assets/icons.svg#icon-key", ""]);
+  });
+
+  it("offers to send the first code, under the confirmation heading, where none was mailed yet", async () => {
+    const html = await verify({ codeSent: false });
+    expect({ heading: headingOf(html), description: prompt(html), resend: textOf(linksOf(html), "button", 'data-ref="verify-resend"') }).toEqual({
+      heading: "Confirm it&#39;s you",
+      description: "Send yourself a code by email, then enter it here.",
+      resend: "Send a code",
+    });
+  });
+
+  it("marks a refused code inline and sums it up in an alert above the form that links to the field", async () => {
+    const html = await verify({ fieldError: "That code has expired." });
+    const summary = elementOf(html, "div", 'data-ref="auth-error-summary"');
+    expect({
+      title: textOf(summary, "div", 'data-slot="alert-title"'),
+      link: attrOf(summary, 'data-slot="link"', "href"),
+      above: html.indexOf('data-ref="auth-error-summary"') < html.indexOf('action="/auth/verify"'),
+    }).toEqual({ title: "1 problem to fix", link: "#field-code", above: true });
+  });
+
+  it("names the attempt's refusal in its own alert, with no field summary when no field was refused", async () => {
+    const html = await verify({ error: "Too many wrong codes." });
+    expect({
+      title: textOf(html, "div", 'data-slot="alert-title"'),
+      description: textOf(html, "div", 'data-slot="alert-description"'),
+      summary: elementsOf(html, "div", 'data-ref="auth-error-summary"'),
+    }).toEqual({ title: "We could not confirm that", description: "Too many wrong codes.", summary: [] });
+  });
+
+  it("summarizes no field beside a passkey ceremony, which has none to link to", async () => {
+    const html = await verify({ factor: "passkey", passkey: PASSKEY_CONTRACT, fieldError: "x" });
+    expect(elementsOf(html, "div", 'data-ref="auth-error-summary"')).toEqual([]);
   });
 });

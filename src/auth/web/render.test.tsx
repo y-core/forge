@@ -10,11 +10,13 @@ import type { PageShell } from "../../app/types";
 import { mergePendingHeaders } from "../../context/pending-headers";
 import type { FC } from "../../render/jsx/types";
 import { renderAuthDocument, renderAuthPage } from "./render";
+import { resolveThemeHint } from "./theme";
 import type { AuthViews } from "./types";
 import { PasskeyListView } from "./views/passkey-list";
-import type { AuthSiteDataProps } from "./views/types";
+import type { AuthSiteDataProps, EmailChangeConfirmViewProps, TotpEnrollViewProps } from "./views/types";
 import type { SigninViewProps } from "./views/types";
 import type { VerifyViewProps } from "./views/types";
+import { attrOf, createFakeAuthCredential, HOSTILE_TEXT, HOSTILE_TEXT_ESCAPED, tagOf } from "./web.fixture";
 
 const icon: VerifyViewProps["icon"] = () => null;
 
@@ -125,6 +127,85 @@ describe("renderAuthPage caching", () => {
   });
 });
 
+describe("renderAuthPage titles a page with the heading its view shows in each state", () => {
+  const SECRET = { secret: "JBSWY3DPEHPK3PXP", uri: "otpauth://totp/Forge:ada@example.com?secret=JBSWY3DPEHPK3PXP" };
+  const totp = (state: TotpEnrollViewProps["state"]) => () =>
+    renderAuthPage(context(), { name: "accountTotp", props: { state, enrollPath: "/account/totp", csrfToken: "tok", mandatory: false, icon } });
+  const confirm = (state: EmailChangeConfirmViewProps["state"]) => () =>
+    renderAuthPage(context(), {
+      name: "accountEmailChangeConfirm",
+      props: { state, submitPath: "/email/confirm", signinPath: "/auth/signin", accountPath: "/account", csrfToken: "tok", icon },
+    });
+  const credential = (label: string | null) => () =>
+    renderAuthPage(context(), {
+      name: "accountPasskeyEdit",
+      props: {
+        credential: { ...createFakeAuthCredential(), label },
+        renamePath: "/account/passkeys/c1/rename",
+        cancelPath: "/account/passkeys",
+        csrfToken: "tok",
+        icon,
+      },
+    });
+  const cases: readonly { label: string; page: () => Promise<Response>; title: string }[] = [
+    { label: "an unstarted enrollment", page: totp({ status: "unstarted", mode: "enroll", beginPath: "/b" }), title: "Add an authenticator app" },
+    {
+      label: "an unstarted replacement",
+      page: totp({ status: "unstarted", mode: "replace", beginPath: "/b" }),
+      title: "Replace your authenticator app",
+    },
+    { label: "an enrollment showing its secret", page: totp({ status: "enrolling", ...SECRET }), title: "Set up your authenticator app" },
+    { label: "a replacement showing its secret", page: totp({ status: "replacing", ...SECRET }), title: "Set up your new authenticator app" },
+    { label: "a settled authenticator app", page: totp({ status: "enrolled", enrolledAt: 0 }), title: "Your authenticator app" },
+    {
+      label: "an email change awaiting approval",
+      page: confirm({ status: "confirming", stage: "approve", address: "new@example.com", token: "t" }),
+      title: "Approve the new email address",
+    },
+    {
+      label: "an email change awaiting its move",
+      page: confirm({ status: "confirming", stage: "move", address: "new@example.com", token: "t" }),
+      title: "Confirm your new email address",
+    },
+    { label: "a forwarded email change", page: confirm({ status: "forwarded", sentTo: "new@example.com" }), title: "Check your new inbox" },
+    { label: "a moved email address", page: confirm({ status: "moved", address: "new@example.com" }), title: "Email address changed" },
+    { label: "a replaced email-change link", page: confirm({ status: "replaced" }), title: "Change your email address" },
+    { label: "an unusable email-change link", page: confirm({ status: "unusable" }), title: "Change your email address" },
+    { label: "a named passkey", page: credential(HOSTILE_TEXT), title: HOSTILE_TEXT_ESCAPED },
+    { label: "an unnamed passkey", page: credential(null), title: "Unnamed passkey" },
+  ];
+
+  it.each(cases)("titles $label as its h1 reads", async ({ page, title: expected }) => {
+    const body = await (await page()).text();
+    const title = /<title>([^<]*)<\/title>/.exec(body)?.[1];
+    const h1 = /<h1[^>]*>(.*?)<\/h1>/s.exec(body)?.[1]?.replace(/<[^>]*>/g, "");
+    expect({ title, h1 }).toEqual({ title: expected, h1: expected });
+  });
+});
+
+describe("renderAuthPage of an authenticator setup linking its otpauth URI", () => {
+  const uri = "otpauth://totp/Forge:ada%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Forge&algorithm=SHA1&digits=6&period=30";
+
+  it("still answers no-store and noindex, the page now carrying the URI in an href", async () => {
+    const res = await renderAuthPage(context(), {
+      name: "accountTotp",
+      props: {
+        state: { status: "enrolling", secret: "JBSWY3DPEHPK3PXP", uri },
+        enrollPath: "/account/totp",
+        csrfToken: "tok",
+        mandatory: false,
+        icon,
+      },
+    });
+    const body = await res.text();
+    expect({
+      cache: res.headers.get("cache-control"),
+      robots: tagOf(body, 'name="robots"'),
+      href: attrOf(body, 'data-ref="totp-open-app"', "href").replaceAll("&amp;", "&"),
+    }).toEqual({ cache: "no-store", robots: '<meta name="robots" content="noindex">', href: uri });
+  });
+});
+
 describe("renderAuthPage without a registered shell", () => {
   it("renders a complete document, titled for the page", async () => {
     const res = await renderAuthPage(context(), { name: "signin", view: ForgeSignin, props: signinProps("ada@example.com") });
@@ -143,7 +224,7 @@ describe("renderAuthPage without a registered shell", () => {
     });
     expect(await res.text()).toBe(
       '<!DOCTYPE html><html lang="cy"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-        '<title>Passkeys</title><meta name="robots" content="noindex">' +
+        '<title>Your passkeys</title><meta name="robots" content="noindex">' +
         '<link rel="stylesheet" href="/assets/app.css"><link rel="stylesheet" href="/assets/auth.css">' +
         '<script type="module" src="/assets/auth.js"></script></head>' +
         '<body><p data-view="forge">ada@example.com</p></body></html>',
@@ -283,5 +364,39 @@ describe("AuthViews holds an override to its own page's props", () => {
     // @ts-expect-error -- `accountPasskeyEdit` is held to `PasskeyEditViewProps`, not the list view's
     const views: AuthViews = { accountPasskeyEdit: PasskeyListView };
     expect(views.accountPasskeyEdit).toBe(PasskeyListView);
+  });
+});
+
+describe("renderAuthDocument and the app's theme", () => {
+  const THEME_COOKIE = `__Host-theme=${btoa("dark")}; HttpOnly; Max-Age=31536000; Path=/; SameSite=Lax; Secure`;
+
+  function themed(url: string, headers: Record<string, string> = {}): RequestContext {
+    const c = new RequestContext(new Request(url, { headers }));
+    shellCtx.set(c, createPageShell({ theme: resolveThemeHint }));
+    return c;
+  }
+
+  it("paints the page in the hint the URL carries and remembers it in __Host-theme", async () => {
+    const c = themed("http://localhost/auth/signin?theme=dark");
+    const res = await renderAuthDocument(c, <p>hi</p>, { page: "signin", title: "Sign in" });
+    expect({ body: await res.text(), set: mergePendingHeaders(c, res)?.getSetCookie() }).toEqual({
+      body:
+        '<!DOCTYPE html><html lang="en" data-theme-preference="dark" class="dark"><head><meta charset="utf-8">' +
+        '<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">' +
+        '<title>Sign in</title><meta name="robots" content="noindex"></head><body><p>hi</p></body></html>',
+      set: [THEME_COOKIE],
+    });
+  });
+
+  it("remembers the hint on an htmx fragment too, which renders no shell", async () => {
+    const c = themed("http://localhost/auth/signin?theme=dark", { "HX-Request": "true", "HX-Request-Type": "partial" });
+    const res = await renderAuthDocument(c, <p>hi</p>, { page: "signin", title: "Sign in" });
+    expect(mergePendingHeaders(c, res)?.getSetCookie()).toEqual([THEME_COOKIE]);
+  });
+
+  it("sets no cookie on a page whose request carries no hint", async () => {
+    const c = themed("http://localhost/auth/signin");
+    const res = await renderAuthDocument(c, <p>hi</p>, { page: "signin", title: "Sign in" });
+    expect(mergePendingHeaders(c, res)?.getSetCookie() ?? []).toEqual([]);
   });
 });

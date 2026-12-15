@@ -261,7 +261,7 @@ describe("the access page's writes", () => {
 });
 
 describe("a body over the auth form cap sent with a header CSRF token", () => {
-  const TOO_LARGE = "That form was too large to read. Please try again.";
+  const TOO_LARGE = "That form was too large to read. Try again.";
 
   it("refuses a grant in the banner with 413, granting nothing", async () => {
     const { browser, stores } = await signedIn();

@@ -1,7 +1,7 @@
 import { dirname, join } from "node:path";
 
 import { readDeployment } from "../cf/config/environment";
-import { buildDevProfile, describeDevSettingsProblem, readDevSettings } from "../cf/dev/settings";
+import { composeDevProfile, describeDevSettingsProblem, readDevSettings } from "../cf/dev/settings";
 import type { CfAuth } from "../cf/types";
 import { CliError } from "../cli/errors";
 import { createUndeclaredEnvError } from "./config";
@@ -21,7 +21,7 @@ function deployedDatabaseId(config: DbConfig): string | null {
 function deriveTestsStateDir(configDir: string): string {
   const settings = readDevSettings(configDir);
   if (!settings.ok) throw new CliError("invalid-args", describeDevSettingsProblem(settings.error));
-  return buildDevProfile("tests", settings.data).persistTo;
+  return composeDevProfile("tests", settings.data).persistTo;
 }
 
 function localStateDir(dir: string, tests: boolean): string {

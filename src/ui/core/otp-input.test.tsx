@@ -40,12 +40,13 @@ describe("OtpInput", () => {
     expect(diffClasses(four, await code(), FRAME)).toEqual({ added: ["[--otp-length:4]"], dropped: ["[--otp-length:6]"] });
   });
 
-  it("takes no pattern or maxlength from a caller, either of which would refuse a code pasted with a separator", () => {
-    // @ts-expect-error — the controller caps the digits, so a native pattern is not a prop.
-    const patterned = <OtpInput name='code' pattern='[0-9]*' />;
-    // @ts-expect-error — the length prop is the one cap.
-    const capped = <OtpInput name='code' maxlength={6} />;
-    void [patterned, capped];
+  it("forwards a caller's maxlength and pattern onto the one native input, and renders neither unasked", async () => {
+    const constrained = await code({ maxlength: 6, pattern: "[0-9]{6}" });
+    expect({
+      constrained: [readAttribute(constrained, "maxlength", EDITOR), readAttribute(constrained, "pattern", EDITOR)],
+      plain: [readAttribute(await code(), "maxlength", EDITOR), readAttribute(await code(), "pattern", EDITOR)],
+      inputs: constrained.match(/<input[\s>]/g)?.length,
+    }).toEqual({ constrained: ["6", "[0-9]{6}"], plain: ["", ""], inputs: 1 });
   });
 
   it("stamps the size on both boxes, which the cell utilities read, and scales the frame height with the type", async () => {

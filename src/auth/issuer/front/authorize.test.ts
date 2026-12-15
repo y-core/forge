@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { findElement, readAttribute, readInnerMarkup } from "../../../testing/markup";
+import { findElement, readAttribute, readAttributeValues, readInnerMarkup } from "../../../testing/markup";
 import type { AuthSessionStore } from "../../types";
 import {
   fixedAda,
@@ -20,19 +20,22 @@ const CALLBACK = NOTES.redirectUris[0] ?? "";
 
 const UNREGISTERED_REDIRECT_PAGE =
   '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
-  '<title>This sign-in link is not valid</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/assets/app.css"></head><body>' +
-  '<div data-slot="card" class="flex flex-col rounded-box border-field border-border bg-card text-card-foreground shadow-sm mx-auto w-full max-w-md" data-ref="issuer-refused">' +
-  '<div data-slot="card-header" class="grid auto-rows-min grid-cols-[1fr_auto] items-start gap-1.5 border-b border-border px-6 py-5">' +
-  '<div data-slot="card-title" class="col-start-1 leading-none font-semibold text-card-foreground"><h1 class="text-xl">This sign-in link is not valid</h1></div>' +
-  '<div data-slot="card-description" class="col-start-1 text-sm text-muted-foreground">' +
-  "The app that sent you here asked to return to an address it has not registered.</div>" +
-  "</div></div></body></html>";
+  '<title>This sign-in link can&#39;t be used</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/assets/app.css"></head><body>' +
+  '<main id="issuer-refused" data-slot="auth-layout" class="flex min-h-dvh w-full justify-center bg-muted sm:items-start">' +
+  '<div data-slot="auth-layout-frame" class="sm:min-h-auth-frame flex min-h-dvh w-full max-w-md flex-col bg-card sm:my-10 sm:rounded-auth-frame sm:border sm:border-border sm:shadow-sm">' +
+  '<header data-slot="auth-top-bar" class="flex h-14 shrink-0 items-center justify-between gap-4 px-6"><span></span></header>' +
+  '<div data-slot="auth-layout-column" class="flex flex-1 flex-col gap-8 px-6 pt-4 pb-10">' +
+  '<section data-slot="auth-step" class="flex flex-col gap-6"><div class="flex flex-col gap-2">' +
+  '<h1 class="text-xl font-semibold tracking-tight text-balance text-foreground">This sign-in link can&#39;t be used</h1>' +
+  '<p data-slot="auth-step-description" class="text-sm text-pretty text-muted-foreground">' +
+  "The app that sent you here asked to return to an address it has not registered.</p>" +
+  "</div></section></div></div></main></body></html>";
 
 function descriptionOf(html: string): string {
-  return readInnerMarkup(findElement(html, "div", 'data-slot="card-description"'));
+  return readInnerMarkup(findElement(html, "p", 'data-slot="auth-step-description"'));
 }
 
-async function signedIn(options: Pick<IssuerMountOptions<AuthSessionStore>, "stores" | "stepUpAt" | "views" | "publicOrigin"> = {}) {
+async function signedIn(options: Pick<IssuerMountOptions<AuthSessionStore>, "stores" | "stepUpAt" | "views" | "publicOrigin" | "web"> = {}) {
   const mounted = mountIssuer(options);
   const browser = issuerBrowser(mounted.app);
   expect((await browser.signIn()).status).toBe(204);
@@ -41,7 +44,7 @@ async function signedIn(options: Pick<IssuerMountOptions<AuthSessionStore>, "sto
 
 async function refusalOf(res: Response): Promise<[number, string | null, string]> {
   const html = await res.text();
-  return [res.status, res.headers.get("location"), /data-ref="(issuer-[a-z-]+)"/.exec(html)?.[1] ?? ""];
+  return [res.status, res.headers.get("location"), /<main id="(issuer-[a-z-]+)"/.exec(html)?.[1] ?? ""];
 }
 
 describe("/authorize — a visitor not signed in", () => {
@@ -117,15 +120,15 @@ describe("/authorize — a signed-in visitor", () => {
     ]);
   });
 
-  it("without a grant is offered a link back to the app's registered origin", async () => {
+  it("without a grant is offered the top bar's link back to the app's registered origin", async () => {
     const { browser } = await signedIn({ stores: createFakeIssuerStores([NOTES], []) });
     const res = await browser.get(authorizeUrl());
     const html = await res.text();
     expect([
       res.status,
-      readAttribute(html, "href", 'data-ref="auth-return-to-app"'),
-      readInnerMarkup(findElement(html, "a", 'data-ref="auth-return-to-app"')),
-    ]).toEqual([403, "https://notes.example.test", "Return to Notes"]);
+      readAttribute(html, "href", 'data-ref="auth-top-link"'),
+      readInnerMarkup(findElement(html, "a", 'data-ref="auth-top-link"')),
+    ]).toEqual([403, "https://notes.example.test", '<span aria-hidden="true">‹</span> Back to Notes']);
   });
 
   it("without a grant is linked to the client's first registered origin, never the one the request's redirect_uri named", async () => {
@@ -133,10 +136,10 @@ describe("/authorize — a signed-in visitor", () => {
     const { browser } = await signedIn({ stores: createFakeIssuerStores([twoOrigins], []) });
     const res = await browser.get(authorizeUrl({ redirect_uri: "https://b.example.test/cb" }));
     const html = await res.text();
-    expect([res.status, readAttribute(html, "href", 'data-ref="auth-return-to-app"'), html.includes("b.example.test")]).toEqual([
+    expect([res.status, readAttributeValues(html, "href"), readAttributeValues(html, "action")]).toEqual([
       403,
-      "https://a.example.test",
-      false,
+      ["/assets/app.css", "https://a.example.test", "/signout"],
+      [],
     ]);
   });
 
@@ -180,6 +183,23 @@ describe("/authorize — a signed-in visitor", () => {
   it("ignores a nonce, since no ID token carries one", async () => {
     const { browser } = await signedIn();
     expect((await browser.get(authorizeUrl({ nonce: "n-1" }))).status).toBe(302);
+  });
+});
+
+describe("/authorize — the auth host's brand", () => {
+  const BRAND = { name: "Acme ID" };
+  const brandOf = (html: string) => readInnerMarkup(findElement(html, "span", 'data-ref="auth-brand"'));
+
+  it("draws AuthWebOptions.brand in the top bar of a refusal", async () => {
+    const { browser } = await signedIn({ web: { brand: BRAND } });
+    const res = await browser.get("/authorize");
+    expect([res.status, brandOf(await res.text())]).toEqual([400, '<span class="text-sm font-semibold text-foreground">Acme ID</span>']);
+  });
+
+  it("draws AuthWebOptions.brand in the top bar of the access-denied page", async () => {
+    const { browser } = await signedIn({ stores: createFakeIssuerStores([NOTES], []), web: { brand: BRAND } });
+    const res = await browser.get(authorizeUrl());
+    expect([res.status, brandOf(await res.text())]).toEqual([403, '<span class="text-sm font-semibold text-foreground">Acme ID</span>']);
   });
 });
 
@@ -374,9 +394,9 @@ describe("/authorize — options.views", () => {
   }
 
   it.each([
-    ["malformed", authorizeUrl({ state: null }), "This sign-in link is not valid"],
+    ["malformed", authorizeUrl({ state: null }), "This sign-in link can&#39;t be used"],
     ["unknown-client", authorizeUrl({ client_id: "01920000-0000-7000-8000-0000000000ff" }), "This app cannot sign you in here"],
-    ["unregistered-redirect", authorizeUrl({ redirect_uri: "https://evil.example.test/auth/callback" }), "This sign-in link is not valid"],
+    ["unregistered-redirect", authorizeUrl({ redirect_uri: "https://evil.example.test/auth/callback" }), "This sign-in link can&#39;t be used"],
   ] as const)(
     "serves views.refused for the %s refusal with exactly its props, under the default page's 400 and headers",
     async (refusal, url, title) => {
@@ -407,7 +427,7 @@ describe("/authorize — options.views", () => {
       codes: stores.codes.issued.size,
     }).toStrictEqual({
       head: { ...headOf(fallback), status: 403, location: null },
-      body: issuerDocument("No access", OWN_PAGE),
+      body: issuerDocument("You do not have access to Notes", OWN_PAGE),
       refused: [],
       denied: [
         { clientName: "Notes", email: "ada@example.com", signoutPath: "/signout", returnTo: { name: "Notes", href: "https://notes.example.test" } },

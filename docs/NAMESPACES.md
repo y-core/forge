@@ -468,6 +468,11 @@ imports included, so `validate-namespace-graph` holds the limit (§4b).
 engine. Here it shares the viewport's one core and loads no CodeMirror, so an app without the peers can use it. It imports
 `src/render/markdown/editing.ts` and `src/ui/client/dom.ts` and nothing else from either namespace, and `EDGE_MODULES` narrows both edges.
 
+**`@y-core/forge/render/qr` encodes a QR Code symbol and writes no markup.** `encodeQr` returns the module matrix as data, and `ui/core`'s
+`QrCode` is what draws it as SVG, so another surface, such as a PDF, reads the same matrix rather than a second encoder. It is a leaf with no
+dependency, because it is the ISO/IEC 18004 algorithm and nothing an app decides. It writes one byte-mode segment of UTF-8 with no ECI header,
+which every reader of an `otpauth://` URI expects.
+
 ### 5k. `crypto/keyring` signs or seals under the app's secret
 
 <!-- rule:forge-keyring-not-auth-ring --> **A value an app stores and reads back under its own secret is sealed through

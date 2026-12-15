@@ -572,6 +572,15 @@ is [`src/app/README.md`][app-readme]'s.
 not mean writing a layout component. **It loads each `script` as a module in `<head>`, never in `<body>`**, because a `<script src>` in a body that
 a boosted navigation swaps in breaks that navigation under Trusted Types ([`SECURITY_HARDENING.md`][sh-2g] §2g).
 
+**`colorScheme: "system"` makes it follow the operating system's color scheme** with no theme script: it stamps the `system` theme preference on
+`<html>` and declares `<meta name="color-scheme" content="light dark">`, and forge's stylesheet darkens that root under a dark preference
+([`UI_CLASS_COMPOSITION.md`][ucc-2] §2). Absent or `"light"`, the page paints light, as a page with no theme toggle always did.
+
+**`theme: (c) => ThemePref` renders this request's theme on the server, with no script, and overrides `colorScheme`.** It stamps the
+preference on `<html data-theme-preference>`, adds `class="dark"` for `dark`, and declares `<meta name="color-scheme">` as `light`, `dark` or
+`light dark`, so `system` follows the OS as `colorScheme: "system"` does. An auth host passes `resolveThemeHint`, which reads the app's theme off
+the request ([`AUTH_CENTRAL.md`][ac-2f] §2f).
+
 **An app that registers no shell renders a bare document** — doctype, `<head>`, the slot's title, content in `<body>`. That is the floor, not a
 placeholder: handing a mount's content straight to `renderPage` would leave the page no `<head>`, and so no title and no stylesheet.
 
@@ -671,6 +680,7 @@ loop. Both are refused when the rule is built.
 because that is the only host whose surface was enumerated. The dynamic-redirect phase runs several phases before the custom firewall phase, so a
 `www` request is answered with its `301` and never reaches the allow-list.
 
+[ac-2f]: ./AUTH_CENTRAL.md#2f-the-auth-host-paints-in-the-apps-theme
 [am-1]: ./AUTH_MOUNTING.md#1-the-mount-in-order
 [app-readme]: ../src/app/README.md#wrapping-pages-in-a-document-shell
 [app-subpath]: ../src/app/README.md#serving-the-app-under-a-subpath
@@ -698,4 +708,5 @@ because that is the only host whose surface was enumerated. The dynamic-redirect
 [sh-4e]: ./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit
 [site-readme]: ../src/site/README.md
 [sot-3b]: ./SOURCE_OF_TRUTH.md#3b-the-namespace-graph-rows
+[ucc-2]: ./UI_CLASS_COMPOSITION.md#2-color-scheme-declaration-contract
 [wp-1b]: ../warden/canon/apps/WORKERS_PLATFORM.md#1b-safe-and-unsafe-module-scope

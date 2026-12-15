@@ -32,6 +32,7 @@ import type { AdminUserStore } from "../types";
 import type { AuthNotifier } from "../types";
 import type { AuthStoreResult } from "../types";
 import type { AuthFactorKind } from "../types";
+import type { AuthSecurityEventStore } from "../types";
 import type { AuthSessionStore } from "../types";
 import type { UserStore } from "../types";
 import type { AdminUserOutcome } from "../types";
@@ -41,10 +42,12 @@ import type { AUTH_VIEW_GUARDS } from "./resolve";
 import type { defineAccountRoutes } from "./routes";
 import type { defineAdminRoutes } from "./routes";
 import type { defineAuthRoutes } from "./routes";
+import type { AccountHomeViewProps } from "./views/types";
 import type { AdminElevateViewProps } from "./views/types";
 import type { AdminUserEditViewProps } from "./views/types";
 import type { AdminUsersViewProps } from "./views/types";
 import type { ApprovalViewProps } from "./views/types";
+import type { AuthBrand } from "./views/types";
 import type { AuthFactorsViewProps } from "./views/types";
 import type { AuthReturnLink } from "./views/types";
 import type { AuthSignoutProps } from "./views/types";
@@ -56,6 +59,7 @@ import type { PasskeyEditViewProps } from "./views/types";
 import type { PasskeyEnrollViewProps } from "./views/types";
 import type { PasskeyListViewProps } from "./views/types";
 import type { RecoveryCodesViewProps } from "./views/types";
+import type { SecurityEventListViewProps } from "./views/types";
 import type { SessionListViewProps } from "./views/types";
 import type { SigninViewProps } from "./views/types";
 import type { SignoutConfirmViewProps } from "./views/types";
@@ -102,6 +106,15 @@ export interface AuthGuardOptions<Bindings = Record<string, unknown>> {
 /** Where an owed enrollment is sent: each enrollable kind's own page. @public */
 export interface AuthEnrollmentPaths {
   readonly kinds: Partial<Record<AuthFactorKind, string>>;
+}
+
+/** What `requireFreshStepUp` demands a fresh step-up with, and the hook that may answer its refusal in place of the redirect. @public */
+export interface AuthFreshStepUpOptions<Bindings = Record<string, unknown>> extends Pick<
+  AuthEnrollmentGuardOptions<Bindings>,
+  "stepUpPath" | "freshStepUpMaxAgeMs" | "medium" | "now" | "returnParam"
+> {
+  /** Handed the `step-up` refusal of an html request, before the redirect to `stepUpPath`: a page of the app's own, such as one linking the step-up with its return-to, or `undefined` to redirect. The chain's hook is not asked. */
+  readonly onRefuse?: RefuseHook<Bindings> | undefined;
 }
 
 /** What the enrollment guards need to tell an owed enrollment from an owed step-up from neither. @public */
@@ -185,6 +198,8 @@ export interface ApprovalOptions<Bindings = Record<string, unknown>> {
   readonly turnstile: AuthTurnstileOptions<Bindings>;
   /** The icon a refused code's alert glyph is drawn with, handed to the view as `icon`; pass the one `AuthWebOptions.icon` holds. */
   readonly icon: ForgeIcon<"alert">;
+  /** The auth host's name and logo the prompt's top bar draws, handed to the view as `topBar.brand`; pass the one `AuthWebOptions.brand` holds. */
+  readonly brand?: AuthBrand | undefined;
   /** Markup for the prompt in place of `ApprovalView`, receiving exactly the props it does. */
   readonly view?: FC<ApprovalViewProps> | undefined;
 }
@@ -235,6 +250,8 @@ export interface AuthRequestServices {
   readonly notices: AuthSecurityNotices;
   /** The administrative store; forge builds `AdminUserService` over it, per request. */
   readonly admin: AdminUserStore;
+  /** Where the account's recent activity page reads its security events; build it with `createSecurityEventStore`. */
+  readonly events: AuthSecurityEventStore;
 }
 
 /** This request's services, with the administrative surface built over the store. @internal */
@@ -347,6 +364,8 @@ export interface AuthWebOptions<Bindings = Record<string, unknown>> {
   readonly guards?: false | undefined;
   /** Names the registered app a sign-in journey continues to on the sign-in, sign-up, verify and enroll pages; absent, no page reads anything. */
   readonly journey?: AuthJourneyOptions<Bindings> | undefined;
+  /** The auth host's name and logo, drawn in the top bar of every page forge frames in `AuthLayout` on the auth host — the approval prompt where `defineApproval` is given it too; absent, the bar's left side stays empty. */
+  readonly brand?: AuthBrand | undefined;
 }
 
 /** An auth form a Turnstile widget guards; `resend` is the verify page's ask for another code. @internal */
@@ -382,6 +401,8 @@ export interface AuthPageState {
   readonly outcome?: AdminUserOutcome | undefined;
   /** A recovery-code set just staged, shown on this render and never again. */
   readonly issuedCodes?: readonly string[] | undefined;
+  /** A code of the staged set a refused confirmation posted, which the form re-posts to name that set without showing it again. */
+  readonly stagedCode?: string | undefined;
   /** What answering an email-change link did, rendered in place of the link's form. */
   readonly emailChangeConfirm?: EmailChangeConfirmState | undefined;
   readonly status?: number | undefined;
@@ -414,6 +435,7 @@ export interface AuthViewProps {
   readonly verify: VerifyViewProps;
   readonly enrollPasskey: PasskeyEnrollViewProps;
   readonly enrollTotp: TotpEnrollViewProps;
+  readonly accountHome: AccountHomeViewProps;
   readonly accountPasskeys: PasskeyListViewProps;
   readonly accountPasskeyEnroll: PasskeyEnrollViewProps;
   readonly accountPasskey: PasskeyListViewProps;
@@ -425,6 +447,7 @@ export interface AuthViewProps {
   readonly accountFactors: AuthFactorsViewProps;
   readonly accountRecoveryCodes: RecoveryCodesViewProps;
   readonly accountSessions: SessionListViewProps;
+  readonly accountActivity: SecurityEventListViewProps;
   readonly adminUsers: AdminUsersViewProps;
   readonly adminUser: AdminUserEditViewProps;
   readonly adminUserEdit: AdminUserEditViewProps;
@@ -451,6 +474,8 @@ export interface AuthPageOptions<Name extends AuthViewName> {
   readonly headers?: Record<string, string>;
   /** Set while the session owes the storage clear a sign-out left, so the page asks for it whatever view renders it. */
   readonly siteData?: AuthSiteDataProps | undefined;
+  /** The query parameter whose return-to URL's theme the page remembers in `__Host-theme`; the loaders pass `AuthWebOptions.returnParam`. Defaults to `next`. */
+  readonly returnParam?: string | undefined;
 }
 
 /** Which factor the verify page is asking for, and whose account it is asking about. @internal */
@@ -540,4 +565,6 @@ export interface AuthNavOptions {
   readonly signout?: Omit<AuthSignoutProps, "action" | "csrfToken"> | undefined;
   /** The viewer's account page, linked in the `AUTH_NAV_ACCOUNT_SLOT` slot for a signed-in request. */
   readonly accountHref?: string | undefined;
+  /** Composed onto the account link; `newTab` opens it in a new tab, with `rel="noopener"`. */
+  readonly account?: { readonly newTab?: boolean | undefined } | undefined;
 }

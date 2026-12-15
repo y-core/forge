@@ -60,6 +60,7 @@ const ENVIRONMENT_ENTRIES = {
   routes: v.optional(v.array(WranglerRouteSchema)),
   route: v.optional(WranglerRouteSchema),
   d1_databases: v.optional(v.array(D1DatabaseSchema)),
+  vars: v.optional(v.record(v.string(), v.unknown())),
 };
 
 function hasOwnProto(value: unknown): boolean {
@@ -80,7 +81,6 @@ const WranglerConfigSchema = v.looseObject(
         v.record(v.string(), EnvironmentSchema),
       ),
     ),
-    vars: v.optional(v.record(v.string(), v.unknown())),
     kv_namespaces: v.optional(v.array(v.looseObject({ binding: v.string() }))),
     queues: v.optional(
       v.looseObject({

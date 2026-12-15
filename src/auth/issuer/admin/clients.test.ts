@@ -679,12 +679,12 @@ describe("options.views on the app pages", () => {
 });
 
 describe("a body over the auth form cap sent with a header CSRF token", () => {
-  const FIELD_ERROR = { field: "", message: "That form was too large to read. Please try again." };
+  const FIELD_ERROR = { field: "", message: "That form was too large to read. Try again." };
 
   it("refuses the status form with 413 and the form refusal, changing no row", async () => {
     const { browser, stores } = await signedIn();
     const res = await browser.postSizedWithHeaderToken(clients.status.href({ id }), { status: "disabled" });
-    expect([res.status, await res.text(), stores.clientRows.get(id)]).toEqual([413, "That form was too large to read. Please try again.", NOTES]);
+    expect([res.status, await res.text(), stores.clientRows.get(id)]).toEqual([413, "That form was too large to read. Try again.", NOTES]);
   });
 
   it("hands clientNew empty values and the too-large refusal under 413, registering nothing", async () => {
@@ -768,7 +768,7 @@ describe("a body over the auth form cap sent with a header CSRF token", () => {
     const html = await res.text();
     expect([res.status, formRefusalsOf(html), fieldErrorsOf(html)]).toEqual([
       413,
-      [["That change was refused", "That form was too large to read. Please try again."]],
+      [["That change was refused", "That form was too large to read. Try again."]],
       [],
     ]);
   });

@@ -209,6 +209,12 @@ inbox, often with no session, and a completed move signs every session out anywa
 check and the CSRF policy, and it inherits `account`'s limit per route unless `rateLimit` keys `account.emailChangeConfirm`. A `groups` table of
 your own names it, or `createAuthGuards` refuses the route.
 
+**`account` holds the hub and every page under it, `activity` included.** `/account/activity` reads the security events through
+`AuthRequestServices.events`, which `createAuthRequestServices` builds and a `resolveServices` of your own shall supply. A settled write in the
+group redirects to its parent page with an `AuthNotice` in the session's flash, so the session middleware has to run on every `account` route, as
+§1's single session mount already does. The account pages remember the app `?client=` named in the `__Host-auth-return` cookie, which sign-out
+clears; how the link is drawn is [`src/auth/README.md`][auth-readme], "The account pages".
+
 **`require-fresh-step-up` gates only what changes something, and it is on unless you turn it off.** Every `POST`, `PATCH` or `DELETE` in a group
 that carries it needs a step-up inside the window — what stands between a long-lived session and removing a second factor, moving the address, or
 changing somebody's role. A `GET` is always admitted: reading the page that offers an action is not the action. The pages that hand out a way past
@@ -249,7 +255,7 @@ Every item here is a seam with a contract and no implementation, and the matchin
 | A `csrf` policy on `applyMiddlewareChain`, taking [`@y-core/forge/form`][form-readme]'s `CsrfPolicyOptions` | `issueCsrfToken` has no minter without it, so every rendered form carries no token. Pass it as `csrf` on the chain, never in `globals`. |
 | `import "@y-core/forge/auth/client"` before `resume()` | Nothing registers the passkey scope otherwise, and every ceremony button renders correctly and does nothing. |
 | For `AuthWebOptions.turnstile`, which every mount sets: `import "@y-core/forge/ui/client/htmx"` before `resume()`, the `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` bindings, and a CSP that admits Cloudflare's challenge | Without that import nothing mounts the widget or holds the press, so no token reaches the server and every guarded form is refused (§8). Without either binding every guarded page answers 500 naming it. The CSP takes either `nonceKey` with `'strict-dynamic'` in `scriptSrc`, or `TURNSTILE_CSP` there, and `TURNSTILE_CSP` in `frameSrc` and `connectSrc` either way — [`src/security/README.md`][security-readme] section “Widening the policy for a third-party origin”. Where Trusted Types are enforced, the `trusted-types` directive lists `TURNSTILE_TRUSTED_TYPES_POLICY` beside `HTMX_TRUSTED_TYPES_POLICY` ([`SECURITY_HARDENING.md`][sh-2g] §2g). |
-| `@import "@y-core/forge/auth/sources.css";` in your stylesheet | `forge.css` does not scan the auth views, so their utility classes are not generated in your build. The file carries the `@source` lines for `src/auth/`; [`src/auth/README.md`][auth-readme] has the detail. |
+| `@import "@y-core/forge/auth/sources.css";` in your stylesheet | `forge.css` does not scan the auth views, so their utility classes are not generated in your build. The file carries the `@source` lines for `src/auth/` and the `--spacing-auth-frame` token the page frame's height reads; [`src/auth/README.md`][auth-readme] has the detail. |
 | A `ForgeIcon<AuthIconName>` covering every name in that union | The views draw from **your** sprite, not a bundled one. Build it with `createIcon`, documented at [`src/ui/README.md`][ui-readme] section “Bind the icon sprite once”. Lucide covers the whole union, but names one glyph differently: its file is `triangle-alert.svg`, so map it to `alert` when you assemble the sprite. |
 
 **`AuthIconName` owns its own membership.** The type in `src/auth/web/types.ts` is the machine-checked source and the register names it
@@ -299,6 +305,7 @@ one reopens the race it closes. How to build and wire one is [`src/auth/README.m
 | `AuthClientGrantStore.ensure` | Insert the grant only where the user holds none for that client, record `grant-added` only where that insert landed, and read the held grant back, in one batch. Never change the role of a grant already held, and answer `created` from whether the insert landed. An upsert in its place, as `put` writes, overwrites a role an administrator set |
 | `AuthClientGrantStore.grantOpenDefault` | Insert the grant from the client row itself, only where it is `open` and not disabled, in its `default_role`, and never over a grant already held; record `grant-auto` with no administrator only where that insert landed; then read the grant back, all in one batch. Answer `null` where none is held. Taking the policy or the role from a read made earlier lets a request in flight grant access after a switch to `invite` or a disable ([`AUTH_CENTRAL.md`][ac-2b] §2b) |
 | Every `AuthClientStore` and `AuthClientGrantStore` write | Record one `auth_client_events` row naming `stamp.adminId`, in the batch of the change and only where it matched a row, so a failed write, or one that matched nothing, records nothing ([`AUTH_CENTRAL.md`][ac-11] §11). `put` writes the event before its upsert, so the event reads the grant as it stood; `grantOpenDefault` records no administrator |
+| `AuthClientSessionStore.removeParent` | Record `sessions-revoked`, naming the parent, from the child the client holds under the hash, then delete that parent, in one batch, so the event lands only where a parent goes and the delete reads the same child. Delete every child with it; the shipped adapter deletes the parent alone and the schema's `ON DELETE CASCADE` removes the children |
 
 Every method keeps these rules:
 
@@ -571,9 +578,9 @@ only where it is used, the hostname from the request and, under the chain's `tru
 
 **A refused token is the flow's ordinary failure, and it never reaches the flow.** Sign-in, sign-up, the code form and the email-change request
 answer `422` naming the schema's first declared field, the shape every guard refusal takes; the residual oracle that leaves is
-[`INPUT_VALIDATION.md`][iv-4b] §4b's. The copy is "Verification failed. Please try again." rather than that field's own, because a visitor whose
-challenge fails has typed nothing wrong, and telling them to fix the field sends them to correct what is already correct. So the words tell a
-refused challenge from a malformed field, which that shape alone is built not to do; the status and the named field still match.
+[`INPUT_VALIDATION.md`][iv-4b] §4b's. The copy is "The security check did not pass. Try again." rather than that field's own, because a
+visitor whose challenge fails has typed nothing wrong, and telling them to fix the field sends them to correct what is already correct. So the
+words tell a refused challenge from a malformed field, which that shape alone is built not to do; the status and the named field still match.
 
 A resend refused by the challenge answers `422` with the verify page re-rendered under the same copy, a resend whose body cannot be read answers
 it under the submission copy, and neither issues a code. On the sign-in path, only the outcomes that depend on the account share the `resent`
@@ -612,6 +619,12 @@ real service bindings. Copy the wiring from there; how each call is made is [`sr
 4. **Serve the back channel from the class `createAuthBackChannelEntrypoint` builds over `WorkerEntrypoint`**, exported under a name of
    your choosing, and over the service `createAuthBackChannelService` builds with §1's `createAuthRequestServices` resolver as `services`,
    which sets its session bounds (§5).
+5. **Register the shell with `theme: resolveThemeHint`**, from `@y-core/forge/auth/web`, so each page paints in the theme the app sent
+   ([`AUTH_CENTRAL.md`][ac-2f] §2f). A host whose `AuthWebOptions` name a `returnParam` passes `createThemeHintResolver(webOptions)` instead.
+   The `__Host-theme` cookie needs nothing more: forge sets it where it renders the auth pages.
+6. **Name the host with `AuthWebOptions.brand`**, `{ name, logo? }`, which the top bar of every page forge frames in `AuthLayout` draws,
+   rather than rendering a brand header in your shell above each page, and hand `defineApproval` the same value as `brand` for the approval
+   prompt ([`src/auth/README.md`][auth-readme]).
 
 **The entrypoint's export name is part of every app's binding**, so keep that name after an app binds to it. The class declares one method
 per call of the service and nothing else, for the reason [`AUTH_CENTRAL.md`][ac-3] §3 gives, and forge adds a method when it adds a call.
@@ -647,7 +660,8 @@ per call of the service and nothing else, for the reason [`AUTH_CENTRAL.md`][ac-
 
 **The kit's `nav` is `renderAuthNav` with the sign-out route and the auth host's account page set.** `renderAuthNav` links an account page only
 when `accountHref` is given, which the kit always passes; an embedded mount passes it when it has an account page to link. A public page shows the
-signed-in viewer only behind `resolveSignedIn()`, since `nav` reads the identity a guard established.
+signed-in viewer only behind `resolveSignedIn()`, since `nav` reads the identity a guard established. `nav: { account: { newTab: true } }`
+opens the account page in a new tab, with `rel="noopener"`, so the app's page stays where it was.
 
 ### 9c. Registering an app with the auth host
 
@@ -702,6 +716,7 @@ opens its contributions with `{ bindings: [{ name: "LIMITER", … }] }` and pass
 [ac-2]: ./AUTH_CENTRAL.md#2-the-front-channel-is-a-code-with-pkce
 [ac-2b]: ./AUTH_CENTRAL.md#2b-a-client-admits-invitees-or-anyone-signed-in
 [ac-2c]: ./AUTH_CENTRAL.md#2c-the-sign-in-pages-name-a-registered-app-only
+[ac-2f]: ./AUTH_CENTRAL.md#2f-the-auth-host-paints-in-the-apps-theme
 [ac-3]: ./AUTH_CENTRAL.md#3-the-back-channel-runs-over-a-service-binding
 [ac-7]: ./AUTH_CENTRAL.md#7-deletions-are-pulled-from-a-tombstone-feed
 [af]: ./AUTH_FLOWS.md

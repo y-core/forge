@@ -67,6 +67,16 @@ export interface TurnstileVerifyOptions {
   signal?: AbortSignal;
 }
 
+/** A CSRF token as `createCsrfToken` lays it out: the signed payload, its MAC, and the payload's fields, before any is verified. @internal */
+export interface CsrfWireToken {
+  readonly payload: string;
+  readonly signature: Uint8Array<ArrayBuffer>;
+  readonly kid: string;
+  readonly path: string;
+  readonly subject: string;
+  readonly timestamp: string;
+}
+
 /** Why `verifyCsrfToken` refused a token. @public */
 export type CsrfFailure = Exclude<CsrfRefusal, "unbound-subject" | "no-policy">;
 

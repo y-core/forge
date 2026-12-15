@@ -26,12 +26,13 @@ async function authPage<Name extends AuthViewName, Bindings>(
 ): Promise<Response> {
   const resolved = await resolveAuthView(c, options, request);
   if (!resolved.ok) return resolved.error;
-  const { views } = options;
+  const { views, returnParam } = options;
   const { props, status } = resolved.data;
   const siteData = await owedSiteData(c, options);
   return renderAuthPage(c, {
     name: request.name,
     props,
+    returnParam,
     ...(views === undefined ? {} : { views }),
     ...(status === undefined ? {} : { status }),
     ...(siteData === undefined ? {} : { siteData }),
@@ -145,6 +146,15 @@ export function loadEmailChangeConfirm<Bindings>(
   return authPage(c, options, { name: "accountEmailChangeConfirm", state, guarded: AUTH_VIEW_GUARDS.accountEmailChangeConfirm });
 }
 
+/** The account home: who is signed in, the account pages, and the link back to the app a `client` names. @public */
+export function loadAccountHome<Bindings>(
+  c: AppContext<Bindings>,
+  options: AuthWebOptions<Bindings>,
+  state: AuthPageState = {},
+): Promise<Response> {
+  return authPage(c, options, { name: "accountHome", state, guarded: AUTH_VIEW_GUARDS.accountHome });
+}
+
 /** The visitor's own factors, as the panel an htmx press swaps in. @public */
 export function loadAccountFactors<Bindings>(
   c: AppContext<Bindings>,
@@ -170,6 +180,15 @@ export function loadAccountSessions<Bindings>(
   state: AuthPageState = {},
 ): Promise<Response> {
   return authPage(c, options, { name: "accountSessions", state, guarded: AUTH_VIEW_GUARDS.accountSessions });
+}
+
+/** The visitor's recent security events, newest first. @public */
+export function loadAccountActivity<Bindings>(
+  c: AppContext<Bindings>,
+  options: AuthWebOptions<Bindings>,
+  state: AuthPageState = {},
+): Promise<Response> {
+  return authPage(c, options, { name: "accountActivity", state, guarded: AUTH_VIEW_GUARDS.accountActivity });
 }
 
 /** One named account's factors, as an administrator reads them — the same panel, minus the management links. @public */

@@ -12,6 +12,8 @@ var ANNOUNCER_REGION_SLOTS = {
 var ANNOUNCE_SETTLE_MS = 200;
 var ANNOUNCE_LINGER_MS = 7e3;
 var ANNOUNCE_BUSY_CHANNEL = "busy";
+var ANNOUNCE_COPY_CHANNEL = "copy";
+var ANNOUNCE_DOWNLOAD_CHANNEL = "download";
 var ANNOUNCE_FORM_ERROR_CHANNEL = "form-error";
 var ANNOUNCE_FAILURE_CHANNEL = "failure";
 var ANNOUNCE_FAILURE_ATTR = "data-announce-failure";
@@ -91,6 +93,20 @@ function parseBindAttr(value) {
 // src/ui/contracts/composite-contract.ts
 var ACTIVE_COMPOSITE_ITEM = "data-composite-item-active";
 
+// src/ui/contracts/copy-button-contract.ts
+var COPY_BUTTON_SCOPE = "copy-button";
+var COPY_BUTTON_ATTRS = { value: "data-copy-value", copied: "data-copy-copied", failed: "data-copy-failed" };
+
+// src/ui/contracts/download-button-contract.ts
+var DOWNLOAD_BUTTON_SCOPE = "download-button";
+var DOWNLOAD_BUTTON_ATTRS = {
+  value: "data-download-value",
+  filename: "data-download-filename",
+  mediaType: "data-download-type",
+  started: "data-download-started",
+  failed: "data-download-failed"
+};
+
 // src/ui/contracts/naming.ts
 var deriveTitleId = (rootId) => `${rootId}-title`;
 var deriveDescriptionId = (rootId) => `${rootId}-description`;
@@ -131,13 +147,20 @@ var LABEL_DEFAULTS = {
   carouselSlide: "Slide",
   carouselSlideRoleDescription: "slide",
   carouselStrip: "Slides",
+  copyButton: "Copy",
+  copyButtonCopied: "Copied to the clipboard",
+  copyButtonFailed: "Copy failed. Select the text and copy it yourself.",
   dock: "Primary",
+  downloadButton: "Download",
+  downloadButtonFailed: "Download failed. Copy the text from the page instead.",
+  downloadButtonStarted: "Download started",
   filterReset: "Clear",
   navbarToggle: "Menu",
   numberFieldDecrement: "Decrement",
   numberFieldIncrement: "Increment",
   pagination: "Pagination",
   paginationEllipsis: "More pages",
+  printButton: "Print",
   spinner: "Loading\u2026",
   themeDark: "Switch theme \u2014 currently dark",
   themeLight: "Switch theme \u2014 currently light",
@@ -282,6 +305,9 @@ var NUMBER_FIELD_STEPPER_SLOTS = {
 var OTP_INPUT_SCOPE = "otp-input";
 var OTP_LENGTH_ATTR = "data-otp-length";
 
+// src/ui/contracts/print-button-contract.ts
+var PRINT_BUTTON_SCOPE = "print-button";
+
 // src/ui/contracts/overlay-contract.ts
 var POPOVER_COORDS_ATTR = "data-coords";
 var ANCHOR_X_PROPERTY = "--anchor-x";
@@ -311,6 +337,14 @@ var SLIDER_OUTPUT_SLOT = "slider-output";
 
 // src/ui/contracts/theme-toggle-contract.ts
 var THEME_SCOPE = "theme";
+var THEME_ATTR = "data-theme-preference";
+var DARK_CLASS = "dark";
+var DARK_THEME_PREF = "dark";
+var DEFAULT_THEME_PREF = "system";
+var THEME_PREFS = ["light", DARK_THEME_PREF, DEFAULT_THEME_PREF];
+function isThemePref(value) {
+  return THEME_PREFS.includes(value);
+}
 
 // src/ui/contracts/toast-contract.ts
 var TOAST_SCOPE = "toast";
@@ -421,6 +455,8 @@ export {
   ANNOUNCER_REGION_SLOTS,
   ANNOUNCER_SCOPE,
   ANNOUNCE_BUSY_CHANNEL,
+  ANNOUNCE_COPY_CHANNEL,
+  ANNOUNCE_DOWNLOAD_CHANNEL,
   ANNOUNCE_FAILURE_ATTR,
   ANNOUNCE_FAILURE_CHANNEL,
   ANNOUNCE_FORM_ERROR_CHANNEL,
@@ -431,8 +467,14 @@ export {
   APPEARANCES,
   BIND_ATTR_ATTR,
   BIND_TEXT_ATTR,
+  COPY_BUTTON_ATTRS,
+  COPY_BUTTON_SCOPE,
+  DARK_CLASS,
+  DEFAULT_THEME_PREF,
   DIALOG_OPEN_MODAL_ATTR,
   DIALOG_SCOPE,
+  DOWNLOAD_BUTTON_ATTRS,
+  DOWNLOAD_BUTTON_SCOPE,
   FAILURE_FRAGMENT_HEADER,
   FILTER_SCOPE,
   HTMX_TRUSTED_TYPES_POLICY,
@@ -456,6 +498,7 @@ export {
   POPOVER_COORDS_ATTR,
   POPOVER_SCOPE,
   PRESENTATION_ATTRS,
+  PRINT_BUTTON_SCOPE,
   SCOPE_EVENTS,
   SLIDER_OUTPUT_SLOT,
   SLIDER_SCOPE,
@@ -465,6 +508,8 @@ export {
   TABS_MOUNTED_ATTR,
   TABS_SCOPE,
   TAB_SELECTOR,
+  THEME_ATTR,
+  THEME_PREFS,
   THEME_SCOPE,
   TOAST_CONTAINER_SCOPE,
   TOAST_DURATION_KEY,
@@ -510,6 +555,7 @@ export {
   deriveTitleId,
   deriveTriggerId,
   isBindAttrRefused,
+  isThemePref,
   islandStateKey,
   parseBindAttr,
   sanitizeBindAttrValue,

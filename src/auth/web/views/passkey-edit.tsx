@@ -4,18 +4,18 @@
 import { createHxAttrs } from "../../../render/htmx/htmx-attrs";
 import type { FC } from "../../../render/jsx/types";
 import { Button } from "../../../ui/core/button";
-import { Card } from "../../../ui/core/card";
 import { FormField } from "../../../ui/core/field-layout";
 import { Form } from "../../../ui/core/form";
 import { Input } from "../../../ui/core/input";
-import { cn } from "../../../ui/core/utils/cn";
+import { Link } from "../../../ui/core/link";
+import { AUTH_COPY } from "../content";
+import { AuthFormErrors } from "./form-errors";
+import { AuthViewFrame } from "./layout";
 import { AuthTimestamp } from "./timestamp";
 import type { PasskeyEditViewProps } from "./types";
 
 /** The id on the passkey edit view's root, which its rename form swaps the re-rendered view into. @public */
 export const AUTH_PASSKEY_EDIT_ID = "auth-passkey-edit";
-
-const UNNAMED_CREDENTIAL = "Unnamed passkey";
 
 /** The rename page for one registered passkey. @public */
 export const PasskeyEditView: FC<PasskeyEditViewProps> = ({
@@ -28,51 +28,44 @@ export const PasskeyEditView: FC<PasskeyEditViewProps> = ({
   icon: AppIcon,
   class: cls,
   level,
-}) => {
-  const Heading = `h${level ?? 1}` as "h1";
-  return (
-    <Card id={AUTH_PASSKEY_EDIT_ID} class={cn("mx-auto w-full max-w-sm", cls)}>
-      <Card.Header>
-        <Card.Title>
-          <Heading class='text-xl' data-ref='credential-label'>
-            {credential.label ?? UNNAMED_CREDENTIAL}
-          </Heading>
-        </Card.Title>
-        <Card.Description>
-          <span data-ref='credential-created'>
-            Added <AuthTimestamp at={credential.createdAt} />
-          </span>
-        </Card.Description>
-      </Card.Header>
-      <Card.Content>
-        <Form
-          csrfToken={csrfToken}
-          csrfHeader={csrfHeader}
-          {...createHxAttrs({ patch: renamePath, target: `#${AUTH_PASSKEY_EDIT_ID}`, swap: "outerHTML" })}
-          class='flex flex-col gap-6'>
-          <FormField invalid={fieldError !== undefined}>
-            <FormField.Label name='label'>Name</FormField.Label>
-            <Input value={credential.label ?? ""} autofocus field={{ name: "label", error: fieldError, description: true }} />
-            <FormField.Description name='label'>This is how the passkey is named in your list.</FormField.Description>
-            {fieldError === undefined ? null : (
-              <FormField.Error name='label'>
-                <AppIcon name='alert' class='me-2 inline-block size-4' />
-                {fieldError}
-              </FormField.Error>
-            )}
-          </FormField>
-          <div class='flex items-center gap-2'>
-            <Button type='submit' data-ref='credential-rename-submit'>
-              Save this name
-            </Button>
-            <Button asChild tone='neutral' appearance='outline'>
-              <a href={cancelPath} data-ref='credential-rename-cancel'>
-                Cancel
-              </a>
-            </Button>
-          </div>
-        </Form>
-      </Card.Content>
-    </Card>
-  );
-};
+  topBar,
+}) => (
+  <AuthViewFrame
+    id={AUTH_PASSKEY_EDIT_ID}
+    class={cls}
+    level={level}
+    topBar={topBar}
+    heading={<span data-ref='credential-label'>{AUTH_COPY.passkeyEdit.heading({ credential })}</span>}
+    description={
+      <span data-ref='credential-created'>
+        {AUTH_COPY.passkeyEdit.added} <AuthTimestamp at={credential.createdAt} />
+      </span>
+    }
+    links={
+      <Link href={cancelPath} data-ref='credential-rename-cancel'>
+        {AUTH_COPY.backToPasskeys}
+      </Link>
+    }>
+    <AuthFormErrors title={AUTH_COPY.passkeyEdit.failed} error={undefined} fields={[{ name: "label", message: fieldError }]} icon={AppIcon} />
+    <Form
+      csrfToken={csrfToken}
+      csrfHeader={csrfHeader}
+      {...createHxAttrs({ patch: renamePath, target: `#${AUTH_PASSKEY_EDIT_ID}`, swap: "outerHTML" })}
+      class='flex flex-col gap-6'>
+      <FormField invalid={fieldError !== undefined}>
+        <FormField.Label name='label'>{AUTH_COPY.passkeyEdit.nameLabel}</FormField.Label>
+        <Input value={credential.label ?? ""} autofocus field={{ name: "label", error: fieldError, description: true }} />
+        <FormField.Description name='label'>{AUTH_COPY.passkeyEdit.nameDescription}</FormField.Description>
+        {fieldError === undefined ? null : (
+          <FormField.Error name='label'>
+            <AppIcon name='alert' class='me-2 inline-block size-4' />
+            {fieldError}
+          </FormField.Error>
+        )}
+      </FormField>
+      <Button type='submit' class='w-full' data-ref='credential-rename-submit'>
+        {AUTH_COPY.passkeyEdit.submit}
+      </Button>
+    </Form>
+  </AuthViewFrame>
+);

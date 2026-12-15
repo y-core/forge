@@ -1,20 +1,40 @@
 import { getAppContext } from "../../context/types";
-import type { RequestHandler } from "../../context/types";
+import type { AppContext, RequestHandler } from "../../context/types";
+import { sanitizeRedirectPath } from "../../http/redirect-path";
 import { err, ok } from "../../result/result";
 import { sessionCtx } from "../../session/session";
+import type { AuthBackChannelRevokeScope } from "../clients/types";
 import { AuthStoreError } from "../errors";
 import { clearAuthSession, NO_SESSION } from "../web/identity";
-import { createAuthRedirect } from "../web/redirect";
+import { createAuthRedirect, createAuthReload } from "../web/redirect";
 import { resolveAuthBackChannelClient, logAuthBackChannelFailure } from "./back-channel";
 import type { AuthRelyingSettings } from "./types";
 
 const OPERATION = "registerAuthRelying";
 
-// Revoking the child first and clearing the cookie only once it went: a sign-out that answered success
-// while the auth host still resolved the token would leave a session behind that a copied cookie could use.
-/** The sign-out: deletes this app's child session over the binding, clears the session, and lands on `signedOutPath` — or, with `signOut.global`, on the auth host's sign-out, which ends every app's session (`AUTH_CENTRAL.md` §5). @internal */
+const NO_STORE = { "cache-control": "no-store" } as const;
+
+function signedOutFrom<Bindings>(c: AppContext<Bindings>, settings: AuthRelyingSettings<Bindings>): string {
+  // Only a path on this app's public origin, so a forged `Referer` sends nobody off it.
+  const referer = c.request.headers.get("referer");
+  if (referer === null || !URL.canParse(referer)) return settings.signedOutPath;
+  const page = new URL(referer);
+  if (page.origin !== settings.publicOrigin(c)) return settings.signedOutPath;
+  return sanitizeRedirectPath(`${page.pathname}${page.search}`, settings.signedOutPath);
+}
+
+function answerInPlace<Bindings>(c: AppContext<Bindings>, settings: AuthRelyingSettings<Bindings>): Response {
+  const response = createAuthReload(c, signedOutFrom(c, settings));
+  response.headers.set("cache-control", "no-store");
+  return response;
+}
+
+// Revoking first and clearing the cookie only once it went: a sign-out that answered success while the
+// auth host still resolved the token would leave a session behind that a copied cookie could use.
+/** The sign-out: deletes this app's child session over the binding, clears the session, and lands on `signedOutPath` — or, with `signOut.global`, ends every app's session, through the auth host's sign-out page, or over the binding and back on the page signed out from with `"back-channel"` (`AUTH_CENTRAL.md` §5). @internal */
 export function createAuthRelyingSignoutAction<Bindings>(settings: AuthRelyingSettings<Bindings>): RequestHandler {
   const { signOut } = settings.options;
+  const scope: AuthBackChannelRevokeScope = signOut?.global === "back-channel" ? "parent" : "child";
   return async (context) => {
     const c = getAppContext<Bindings>(context);
     const session = sessionCtx.get(c, NO_SESSION);
@@ -22,7 +42,7 @@ export function createAuthRelyingSignoutAction<Bindings>(settings: AuthRelyingSe
     const log = settings.logger(c);
     const revoking = {
       async remove(tokenHash: Uint8Array<ArrayBuffer>) {
-        const revoked = await client.revokeSession(tokenHash);
+        const revoked = await client.revokeSession(tokenHash, scope);
         settings.options.services.evictSession(tokenHash);
         if (revoked.ok) return ok(revoked.data);
         logAuthBackChannelFailure(log, "revoke", revoked.error);
@@ -31,7 +51,8 @@ export function createAuthRelyingSignoutAction<Bindings>(settings: AuthRelyingSe
       },
     };
     const cleared = await clearAuthSession(session, revoking, signOut?.keepVisitorData === true ? { keepVisitorData: true } : undefined);
-    if (!cleared.ok) return new Response("Service Unavailable", { status: 503, headers: { "cache-control": "no-store" } });
+    if (!cleared.ok) return new Response("Service Unavailable", { status: 503, headers: NO_STORE });
+    if (signOut?.global === "back-channel") return answerInPlace(c, settings);
     if (signOut?.global !== true) return createAuthRedirect(c, settings.signedOutPath);
 
     const target = new URL(settings.signoutUrl);

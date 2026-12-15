@@ -33,6 +33,9 @@ export const APPROVAL_RETURN_PARAM = "next";
 /** The query parameter naming the registered client a page links back to. @internal */
 export const AUTH_RETURN_PARAM = "client";
 
+/** The session flash key an account write leaves its `AuthNotice` under, for the page it redirects to. @internal */
+export const AUTH_NOTICE_SESSION_KEY = "auth:notice";
+
 /** `path` with `name=value` added to whatever query it already carries; an href builder takes `searchParams` instead. @internal */
 export function authWithQuery(path: string, name: string, value: string): string {
   return `${path}${path.includes("?") ? "&" : "?"}${new URLSearchParams({ [name]: value }).toString()}`;

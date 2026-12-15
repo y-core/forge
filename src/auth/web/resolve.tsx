@@ -20,7 +20,8 @@ import type {
   TotpAppEnrollment,
 } from "../factors/types";
 import type { AuthSecondFactorKind } from "../factors/types";
-import type { AuthFactor, AuthFactorKind } from "../types";
+import type { AuthCredential, AuthFactor, AuthFactorKind } from "../types";
+import { AUTH_COPY, authAdminRefusal } from "./content";
 import {
   adminRefusalCtx,
   approvalCtx,
@@ -38,6 +39,7 @@ import {
   authEnrollable,
   authPasskeyContract,
   authReplaceableTotp,
+  authAskedReturn,
   authReturnPath,
   authReturnQuery,
   authServices,
@@ -50,6 +52,7 @@ import {
 import {
   AUTH_EMAIL_CHANGE_TOKEN_PARAM,
   AUTH_FACTOR_PARAM,
+  AUTH_NOTICE_SESSION_KEY,
   AUTH_RECOVERED_PARAM,
   AUTH_RESENT_PARAM,
   AUTH_RETURN_PARAM,
@@ -60,22 +63,26 @@ import {
 import { authEnrollTarget, listAuthEnrollmentPaths, authWithQuery } from "./paths";
 import { createAuthRedirect } from "./redirect";
 import { AUTH_VIEWS } from "./render";
-import { createAuthAdminSearchSchema } from "./schemas";
+import { readAuthReturnCookie, rememberAuthReturn } from "./return";
+import { createAuthActivityPageSchema, createAuthAdminSearchSchema } from "./schemas";
 import type { AuthIdentity } from "./types";
-import type { AuthJourneyClient, AuthPageState, AuthRequestSurface, AuthWebOptions } from "./types";
+import type { AuthJourneyClient, AuthJourneyOptions, AuthPageState, AuthRequestSurface, AuthWebOptions, AuthWebPaths } from "./types";
 import type { AuthViewName, AuthViewProps } from "./types";
 import type { AuthGuardName } from "./types";
 import type { AuthVerifyDemand, AuthViewRequest, AuthViewResolved } from "./types";
 import type { AuthOnboardingRefusal, AuthRecoveryStanding } from "./types";
-import { ADMIN_REFUSAL_REASON } from "./views/admin-user-edit";
+import { authBackToApp } from "./views/journey";
+import { isAuthNotice } from "./views/layout";
 import type { AuthFactorRow, AuthFactorsViewProps } from "./views/types";
 import type { AuthFactorChoice, AuthPasskeyContract } from "./views/types";
-import type { AuthReturnLink } from "./views/types";
+import type { AuthOnboarding, AuthReturnLink, AuthTopBar, AuthTopBarLink } from "./views/types";
 import type { EmailChangeConfirmState } from "./views/types";
 import type { PasskeyListViewProps } from "./views/types";
 import type { TotpEnrollState, TotpEnrollViewProps } from "./views/types";
 
 const ADMIN_PAGE_SIZE = 25;
+
+const ACTIVITY_PAGE_SIZE = 25;
 
 const FORBIDDEN = "Forbidden";
 
@@ -218,6 +225,11 @@ export async function resolveRecoveryStanding(services: AuthRequestSurface, user
   return enrollments === null ? null : standingOf(services, userId, confirmedKindsOf(enrollments));
 }
 
+/** Whether the recovery-code page is onboarding's last step: a factor is mandatory and no set was ever confirmed. @internal */
+export function isRecoveryOnboarding(services: AuthRequestSurface, standing: AuthRecoveryStanding): boolean {
+  return services.factors.mandatory.length > 0 && !standing.confirmed;
+}
+
 function heldSecondKinds(resolution: AuthFactorResolution): readonly AuthFactorKind[] {
   if (resolution.status === "enrollment-required") return resolution.stepUpKinds;
   if (resolution.status === "step-up-required") return resolution.kinds;
@@ -251,6 +263,13 @@ async function afterFactorTarget<Bindings>(
   return ok(owesCodes ? onwardTo(c, options, options.paths.account.recoveryCodes(), otherwise) : otherwise);
 }
 
+function recoveredFactorsPath<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, otherwise: string): string {
+  const factors = options.paths.account.factors();
+  const next = sanitizeRedirectPath(otherwise, "");
+  const carried = next === "" || new URL(next, c.url).pathname === factors ? {} : { [options.returnParam ?? "next"]: next };
+  return options.paths.account.factors({}, { searchParams: { [AUTH_RECOVERED_PARAM]: "1", ...carried } });
+}
+
 /** Where a completed step-up sends the visitor — to repair, to an enrollment still owed, to codes still owed, or `otherwise` — or the 503 a failed read answers. @internal */
 export function authAfterStepUpTarget<Bindings>(
   c: AppContext<Bindings>,
@@ -260,8 +279,7 @@ export function authAfterStepUpTarget<Bindings>(
   otherwise: string,
   resolution?: AuthFactorResolution,
 ): Promise<Result<string, Response>> {
-  if (verified === "recovery-code")
-    return Promise.resolve(ok(options.paths.account.factors({}, { searchParams: { [AUTH_RECOVERED_PARAM]: "1" } })));
+  if (verified === "recovery-code") return Promise.resolve(ok(recoveredFactorsPath(c, options, otherwise)));
   return afterFactorTarget(c, options, identity, null, otherwise, resolution);
 }
 
@@ -309,6 +327,11 @@ export async function authOnboardingRefusal<Bindings>(
   const signedIn = await authSignedInAt(sessionCtx.get(c, NO_SESSION), services.sessions, fresh.now);
   if (!signedIn.ok) return "unavailable";
   return stepUpHolds(signedIn.data, fresh.maxAgeMs, fresh.now) ? null : "signin";
+}
+
+function authOnboarding(services: AuthRequestSurface): AuthOnboarding {
+  const codes: readonly AuthFactorKind[] = services.factors.find("recovery-code") === undefined ? [] : ["recovery-code"];
+  return { steps: [services.factors.primary.kind, ...services.factors.mandatory, ...codes] };
 }
 
 /** The page answer to an onboarding refusal: a stale proof is sent to renew it and brought back to `page`. @internal */
@@ -494,6 +517,7 @@ async function resolveVerify<Bindings>(
     submitPath: stepUp === null ? authReturnQuery(c, options, submitPath) : asking(submitPath, demand.factor),
     ...(resendPath === undefined ? {} : { resendPath: authReturnQuery(c, options, resendPath) }),
     signinPath: auth.signin(),
+    ...(stepUp === null ? {} : { signoutPath: auth.signout() }),
     csrfToken: await issueCsrfToken(c, submitPath),
     // Its own token: the CSRF policy binds one to the path it was minted for, and this page posts to two.
     ...(resendPath === undefined ? {} : { resendToken: await issueCsrfToken(c, resendPath) }),
@@ -684,6 +708,7 @@ async function totpPage<Bindings>(
   state: AuthPageState,
   targets: TotpPageTargets,
   staleDetour: Response | null,
+  onboarding?: AuthOnboarding,
 ): Promise<Result<TotpEnrollViewProps, Response>> {
   const services = await authServices(c, options);
   const offered = authTotpApp(services);
@@ -703,12 +728,13 @@ async function totpPage<Bindings>(
   if (session === undefined) return err(unavailable());
   const pending = await service.peekEnrollment(identity.userId, authNow(options), await authFactorCaller(session));
   if (!pending.ok) return err(unavailable());
+  const setup = onboarding === undefined ? {} : { onboarding };
   if (pending.data !== null) {
     const enrolling: TotpEnrollState = { status: "enrolling", ...(pending.data.options as TotpAppEnrollment) };
-    return ok(await totpViewProps(c, options, service, enrolling, targets, false, state));
+    return ok({ ...(await totpViewProps(c, options, service, enrolling, targets, false, state)), ...setup });
   }
   const unstarted: TotpEnrollState = { status: "unstarted", mode: "enroll", beginPath: targets.beginPath };
-  return ok(await totpViewProps(c, options, service, unstarted, targets, false, lapsedSetupState(state)));
+  return ok({ ...(await totpViewProps(c, options, service, unstarted, targets, false, lapsedSetupState(state))), ...setup });
 }
 
 function lapsedSetupState(state: AuthPageState): AuthPageState {
@@ -771,7 +797,8 @@ async function resolveEnrollTotp<Bindings>(
   state: AuthPageState,
 ): Promise<Result<AuthViewProps["enrollTotp"], Response>> {
   const { enroll } = options.paths.auth;
-  const refusal = await authOnboardingRefusal(c, options, await authServices(c, options), identity, "totp-app");
+  const services = await authServices(c, options);
+  const refusal = await authOnboardingRefusal(c, options, services, identity, "totp-app");
   if (refusal !== null) return err(authOnboardingDetour(c, options, refusal, enroll.totp()));
   return totpPage(
     c,
@@ -780,6 +807,7 @@ async function resolveEnrollTotp<Bindings>(
     state,
     { enrollPath: authReturnQuery(c, options, enroll.totpEnroll()), beginPath: authReturnQuery(c, options, enroll.totpBegin()) },
     null,
+    authOnboarding(services),
   );
 }
 
@@ -826,22 +854,29 @@ async function resolveEmailChangeConfirm<Bindings>(
     state: state.emailChangeConfirm ?? (await inspectEmailChangeLink(c, options)),
     submitPath,
     signinPath: options.paths.auth.signin(),
+    accountPath: options.paths.account.home(),
     csrfToken: await issueCsrfToken(c, submitPath),
     ...authCsrfHeader(c),
     icon: options.icon,
   });
 }
 
-function factorRowsOf(services: AuthRequestSurface, enrollments: readonly AuthFactor[]): AuthFactorRow[] {
+function newestUseOf(credentials: readonly AuthCredential[]): number | null {
+  const used = credentials.flatMap((credential) => (credential.lastUsedAt === null ? [] : [credential.lastUsedAt]));
+  return used.length === 0 ? null : Math.max(...used);
+}
+
+function factorRowsOf(services: AuthRequestSurface, enrollments: readonly AuthFactor[], credentials: readonly AuthCredential[]): AuthFactorRow[] {
   return services.factors.offered.map((service): AuthFactorRow => {
-    if (service === services.factors.primary) return { kind: service.kind, state: "always", at: null };
+    const lastUsedAt = service.kind === "passkey" ? newestUseOf(credentials) : null;
+    if (service === services.factors.primary) return { kind: service.kind, state: "always", at: null, lastUsedAt };
     const enrolled = enrollments.filter((factor) => factor.kind === service.kind);
     const confirmed = enrolled.find((factor) => factor.confirmedAt !== null);
-    if (confirmed?.confirmedAt != null) return { kind: service.kind, state: "enrolled", at: confirmed.confirmedAt };
+    if (confirmed?.confirmedAt != null) return { kind: service.kind, state: "enrolled", at: confirmed.confirmedAt, lastUsedAt };
     const started = enrolled[0];
     return started === undefined
-      ? { kind: service.kind, state: "none", at: null }
-      : { kind: service.kind, state: "pending", at: started.createdAt };
+      ? { kind: service.kind, state: "none", at: null, lastUsedAt }
+      : { kind: service.kind, state: "pending", at: started.createdAt, lastUsedAt };
   });
 }
 
@@ -849,7 +884,7 @@ async function factorsPanel<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
   userId: string,
-  extra: Pick<AuthFactorsViewProps, "manage" | "reset" | "clearLocks" | "error">,
+  extra: Pick<AuthFactorsViewProps, "manage" | "onward" | "reset" | "clearLocks" | "error">,
   recovered = false,
 ): Promise<Result<AuthFactorsViewProps, Response>> {
   const services = await authServices(c, options);
@@ -864,8 +899,7 @@ async function factorsPanel<Bindings>(
       : undefined;
 
   return ok({
-    factors: factorRowsOf(services, enrollments),
-    passkeys: listed.data,
+    factors: factorRowsOf(services, enrollments, listed.data),
     ...extra,
     ...(standing === null ? {} : { recovered: standing.remaining ?? 0 }),
     ...(replaceAppPath === undefined ? {} : { replaceAppPath }),
@@ -879,7 +913,9 @@ function resolveAccountFactors<Bindings>(
   options: AuthWebOptions<Bindings>,
   identity: AuthIdentity,
 ): Promise<Result<AuthViewProps["accountFactors"], Response>> {
-  return factorsPanel(c, options, identity.userId, { manage: options.paths.account }, c.url.searchParams.has(AUTH_RECOVERED_PARAM));
+  const next = authAskedReturn(c, options);
+  const onward = next === null ? {} : { onward: { href: next, appName: null } };
+  return factorsPanel(c, options, identity.userId, { manage: options.paths.account, ...onward }, c.url.searchParams.has(AUTH_RECOVERED_PARAM));
 }
 
 async function resolveAdminUserFactors<Bindings>(
@@ -893,7 +929,7 @@ async function resolveAdminUserFactors<Bindings>(
   if (id === undefined) return err(notFound());
   const found = await services.admin.view(id);
   if (!found.ok) return err(unavailable());
-  const error = state.outcome === undefined ? undefined : ADMIN_REFUSAL_REASON[state.outcome];
+  const error = state.outcome === undefined ? undefined : authAdminRefusal(state.outcome);
   const refusal = error === undefined ? {} : { error };
   if (found.data === null) return error === undefined ? err(notFound()) : factorsPanel(c, options, id, refusal);
   if (viewer.userId === found.data.id) return factorsPanel(c, options, found.data.id, refusal);
@@ -922,15 +958,21 @@ async function resolveRecoveryCodes<Bindings>(
 
   const generatePath = account.recoveryCodesGenerate();
   const confirmPath = account.recoveryCodesConfirm();
+  const stagedCode = state.issuedCodes?.[0] ?? state.stagedCode;
+  const onboarding = isRecoveryOnboarding(services, standing);
   return ok({
     remaining: standing.confirmed ? (standing.remaining ?? 0) : null,
+    ...(onboarding ? { onboarding: authOnboarding(services) } : {}),
     generatePath: authReturnQuery(c, options, generatePath),
     generateToken: await issueCsrfToken(c, generatePath),
     ...(state.issuedCodes === undefined ? {} : { issued: state.issuedCodes }),
+    ...(stagedCode === undefined ? {} : { stagedCode }),
     confirmPath: authReturnQuery(c, options, confirmPath),
     confirmToken: await issueCsrfToken(c, confirmPath),
     ...authCsrfHeader(c),
     fieldError: state.fieldError,
+    error: state.error,
+    host: c.url.hostname,
     icon: options.icon,
   });
 }
@@ -955,6 +997,48 @@ async function resolveAccountSessions<Bindings>(
     revokeOthersPath,
     revokeOthersToken: await issueCsrfToken(c, revokeOthersPath),
     ...authCsrfHeader(c),
+  });
+}
+
+async function resolveAccountHome<Bindings>(
+  c: AppContext<Bindings>,
+  options: AuthWebOptions<Bindings>,
+  identity: AuthIdentity,
+): Promise<Result<AuthViewProps["accountHome"], Response>> {
+  const services = await authServices(c, options);
+  return ok({
+    email: identity.email,
+    paths: options.paths.account,
+    offered: services.factors.offered.map((service) => service.kind),
+    icon: options.icon,
+    ...(isPartial(c) ? { level: 2 as const } : {}),
+  });
+}
+
+async function resolveAccountActivity<Bindings>(
+  c: AppContext<Bindings>,
+  options: AuthWebOptions<Bindings>,
+  identity: AuthIdentity,
+): Promise<Result<AuthViewProps["accountActivity"], Response>> {
+  const services = await authServices(c, options);
+  const { account } = options.paths;
+
+  const asked = c.url.searchParams;
+  const parsed = v.safeParse(createAuthActivityPageSchema(), asked.has("after") ? { after: asked.get("after") } : {}, { abortEarly: true });
+  if (!parsed.success) return err(createAuthRedirect(c, account.activity(), 302));
+  const after = parsed.output.after;
+
+  const page = after === undefined ? { limit: ACTIVITY_PAGE_SIZE + 1 } : { limit: ACTIVITY_PAGE_SIZE + 1, after };
+  const listed = await services.events.listByUser(identity.userId, page);
+  if (!listed.ok) return err(unavailable());
+
+  const rows = listed.data.slice(0, ACTIVITY_PAGE_SIZE);
+  const last = rows[rows.length - 1];
+  return ok({
+    rows,
+    olderPath: listed.data.length > ACTIVITY_PAGE_SIZE && last !== undefined ? account.activity({}, { searchParams: { after: last.id } }) : null,
+    newestPath: after === undefined ? null : account.activity(),
+    icon: options.icon,
   });
 }
 
@@ -1047,6 +1131,7 @@ const AUTH_VIEW_RESOLVERS: { readonly [Name in AuthViewName]: AuthViewResolver<N
   verify: resolveVerify,
   enrollPasskey: resolveEnrollPasskey,
   enrollTotp: resolveEnrollTotp,
+  accountHome: resolveAccountHome,
   accountPasskeys: resolvePasskeyList,
   accountPasskeyEnroll: resolveAccountEnrollPasskey,
   accountPasskey: resolvePasskey,
@@ -1058,6 +1143,7 @@ const AUTH_VIEW_RESOLVERS: { readonly [Name in AuthViewName]: AuthViewResolver<N
   accountFactors: resolveAccountFactors,
   accountRecoveryCodes: resolveRecoveryCodes,
   accountSessions: resolveAccountSessions,
+  accountActivity: resolveAccountActivity,
   adminUsers: resolveAdminUsers,
   adminUser: adminUserPage,
   adminUserEdit: adminUserPage,
@@ -1074,6 +1160,7 @@ export const AUTH_VIEW_GUARDS = {
   verify: ["resolve-auth"],
   enrollPasskey: ["require-auth", "require-pending-enrollment"],
   enrollTotp: ["require-auth", "require-pending-enrollment"],
+  accountHome: ["require-auth", "require-enrollment", "require-fresh-step-up"],
   accountPasskeys: ["require-auth", "require-enrollment", "require-fresh-step-up"],
   accountPasskeyEnroll: ["require-auth", "require-enrollment", "require-fresh-step-up"],
   accountPasskey: ["require-auth", "require-enrollment", "require-fresh-step-up"],
@@ -1085,6 +1172,7 @@ export const AUTH_VIEW_GUARDS = {
   accountFactors: ["require-auth", "require-enrollment", "require-fresh-step-up"],
   accountRecoveryCodes: ["require-auth", "require-enrollment", "require-fresh-step-up"],
   accountSessions: ["require-auth", "require-enrollment", "require-fresh-step-up"],
+  accountActivity: ["require-auth", "require-enrollment", "require-fresh-step-up"],
   adminUsers: ["require-auth", "require-enrollment", "require-admin", "require-fresh-step-up"],
   adminUser: ["require-auth", "require-enrollment", "require-admin", "require-fresh-step-up"],
   adminUserEdit: ["require-auth", "require-enrollment", "require-admin", "require-fresh-step-up"],
@@ -1092,22 +1180,110 @@ export const AUTH_VIEW_GUARDS = {
   adminElevate: ["require-auth", "require-enrollment", "require-fresh-step-up", "require-approval"],
 } as const satisfies { readonly [Name in AuthViewName]: readonly AuthGuardName[] };
 
-const AUTH_JOURNEY_VIEWS: ReadonlySet<AuthViewName> = new Set<AuthViewName>(["signin", "signup", "verify", "enrollPasskey", "enrollTotp"]);
+const AUTH_JOURNEY_VIEWS: ReadonlySet<AuthViewName> = new Set<AuthViewName>([
+  "signin",
+  "signup",
+  "verify",
+  "enrollPasskey",
+  "enrollTotp",
+  "accountRecoveryCodes",
+]);
+
+function journeyNamed<Name extends AuthViewName>(name: Name, props: AuthViewProps[Name], client: AuthJourneyClient | null): AuthViewProps[Name] {
+  if (client === null) return props;
+  if (AUTH_JOURNEY_VIEWS.has(name)) return { ...props, appName: client.name };
+  const { onward } = props as Partial<AuthFactorsViewProps>;
+  return onward === undefined ? props : { ...props, onward: { ...onward, appName: client.name } };
+}
 
 async function resolveJourneyClient<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): Promise<AuthJourneyClient | null> {
   if (options.journey === undefined) return null;
-  const next = sanitizeRedirectPath(c.url.searchParams.get(options.returnParam ?? "next"), "");
-  if (next === "") return null;
+  const next = authAskedReturn(c, options);
+  if (next === null) return null;
   return options.journey.resolveClient(c, next);
 }
 
-/** The link back to the registered app this GET's single well-formed `client` names, or null without one. @public */
-export async function resolveAuthReturn<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): Promise<AuthReturnLink | null> {
-  if (options.journey === undefined || c.method !== "GET") return null;
+function askedReturn<Bindings>(c: AppContext<Bindings>): string | undefined {
+  if (c.method !== "GET") return undefined;
   const asked = c.url.searchParams.getAll(AUTH_RETURN_PARAM);
   const clientId = asked.length === 1 ? asked[0] : undefined;
-  if (clientId === undefined || !AUTH_UUID_SHAPE.test(clientId)) return null;
-  return options.journey.resolveReturn(c, clientId);
+  return clientId !== undefined && AUTH_UUID_SHAPE.test(clientId) ? clientId : undefined;
+}
+
+async function rememberAsked<Bindings>(
+  c: AppContext<Bindings>,
+  journey: AuthJourneyOptions<Bindings>,
+  asked: string,
+): Promise<AuthReturnLink | null> {
+  const link = await journey.resolveReturn(c, asked);
+  if (link !== null) await rememberAuthReturn(c as AppContext<unknown>, asked);
+  return link;
+}
+
+/** The link back to the registered app this GET's single well-formed `client` names, remembered in `__Host-auth-return` for later pages, else the one that cookie names; `null` for neither, or a client `journey.resolveReturn` refuses. @public */
+export async function resolveAuthReturn<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): Promise<AuthReturnLink | null> {
+  if (options.journey === undefined) return null;
+  const asked = askedReturn(c);
+  if (asked !== undefined) return rememberAsked(c, options.journey, asked);
+  const remembered = readAuthReturnCookie(c as AppContext<unknown>);
+  return remembered === null ? null : options.journey.resolveReturn(c, remembered);
+}
+
+type AuthTopLinkSource<Name extends AuthViewName> = (paths: AuthWebPaths, props: AuthViewProps[Name]) => AuthTopBarLink | undefined;
+
+const upTo = (href: string, label: string): AuthTopBarLink => ({ href, label, kind: "up" });
+
+const toAccount = (paths: AuthWebPaths): AuthTopBarLink => upTo(paths.account.home(), AUTH_COPY.topBar.account);
+
+const toPasskeys = (paths: AuthWebPaths): AuthTopBarLink => upTo(paths.account.passkeys(), AUTH_COPY.topBar.passkeys);
+
+// A journey page has none: its Continue is the way on, and a link off it would strand the journey. `app`
+// is the way back to the app `resolveAuthReturn` names.
+const AUTH_VIEW_TOP_LINK: { readonly [Name in AuthViewName]?: AuthTopLinkSource<Name> | "app" } = {
+  accountHome: "app",
+  accountPasskeys: toAccount,
+  accountPasskey: toPasskeys,
+  accountPasskeyEdit: toPasskeys,
+  accountPasskeyEnroll: toPasskeys,
+  accountTotp: toAccount,
+  accountTotpReplace: (paths) => upTo(paths.account.totp(), AUTH_COPY.topBar.totp),
+  accountEmailChange: toAccount,
+  accountFactors: toAccount,
+  accountRecoveryCodes: (paths, props) => (props.onboarding === undefined ? toAccount(paths) : undefined),
+  accountSessions: toAccount,
+  accountActivity: toAccount,
+};
+
+function isAccountPage(name: AuthViewName): boolean {
+  return name.startsWith("account") && (AUTH_VIEW_GUARDS[name] as readonly AuthGuardName[]).includes("require-auth");
+}
+
+async function resolveTopLink<Name extends AuthViewName, Bindings>(
+  c: AppContext<Bindings>,
+  options: AuthWebOptions<Bindings>,
+  name: Name,
+  props: AuthViewProps[Name],
+): Promise<AuthTopBarLink | undefined> {
+  const source = AUTH_VIEW_TOP_LINK[name] as AuthTopLinkSource<Name> | "app" | undefined;
+  if (source === "app") return authBackToApp(await resolveAuthReturn(c, options));
+  const asked = askedReturn(c);
+  if (options.journey !== undefined && asked !== undefined && isAccountPage(name)) await rememberAsked(c, options.journey, asked);
+  return source?.(options.paths, props);
+}
+
+async function resolveTopBar<Name extends AuthViewName, Bindings>(
+  c: AppContext<Bindings>,
+  options: AuthWebOptions<Bindings>,
+  name: Name,
+  props: AuthViewProps[Name],
+): Promise<AuthTopBar> {
+  const flashed = sessionCtx.getOptional(c)?.get(AUTH_NOTICE_SESSION_KEY);
+  return { brand: options.brand, link: await resolveTopLink(c, options, name, props), notice: isAuthNotice(flashed) ? flashed : undefined };
+}
+
+function withTopBar<Name extends AuthViewName>(props: AuthViewProps[Name], topBar: AuthTopBar): AuthViewProps[Name] {
+  const drawn = Object.fromEntries(Object.entries(topBar).filter(([, value]) => value !== undefined));
+  return Object.keys(drawn).length === 0 ? props : { ...props, topBar: drawn };
 }
 
 async function refuseUnguarded<Bindings>(
@@ -1155,7 +1331,8 @@ export async function resolveAuthView<Name extends AuthViewName, Bindings>(
 
   const client = await resolveJourneyClient(c, options);
   if (client !== null) addFormActionOrigin(c, client.origin);
-  const props = client !== null && AUTH_JOURNEY_VIEWS.has(name) ? { ...resolved.data, appName: client.name } : resolved.data;
+  const named = journeyNamed(name, resolved.data, client);
+  const props = withTopBar(named, await resolveTopBar(c, options, name, named));
   const View = options.views?.[name] ?? AUTH_VIEWS[name];
   return ok({
     name,

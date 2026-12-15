@@ -9,6 +9,7 @@ import { err, ok } from "../../result/result";
 import { createSignedCookie } from "../../session/cookie";
 import { sessionCtx } from "../../session/session";
 import { generateUuidv7 } from "../../storage/db/uuid";
+import { readQrCode } from "../../ui/core/qr-code.fixture";
 import type { ForgeIcon } from "../../ui/core/types";
 import { AUTH_OTP_COOLDOWN_MS, AUTH_OTP_DIGITS, AUTH_OTP_TTL_MS, AUTH_SESSION_IDLE_MS, AUTH_SESSION_MAX_MS } from "../config";
 import { AuthStoreError } from "../errors";
@@ -33,6 +34,8 @@ import type {
   AuthCredential,
   AuthFactor,
   AuthFactorKind,
+  AuthSecurityEvent,
+  AuthSecurityEventStore,
   AuthSecurityNotice,
   AuthSessionRecord,
   AuthSessionStore,
@@ -89,9 +92,22 @@ function rx(literal: string): string {
   return literal.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function openingOf(html: string, selector: string): RegExpExecArray | null {
+  return new RegExp(`<[a-z][a-z0-9-]*[^>]*\\s${rx(selector)}(?=[\\s>=])[^>]*>`).exec(html);
+}
+
 /** The opening tag of the first element whose attributes include `selector`, or `""`. @internal */
 export function tagOf(html: string, selector: string): string {
-  return new RegExp(`<[a-z][a-z0-9-]*[^>]*\\s${rx(selector)}(?=[\\s>=])[^>]*>`).exec(html)?.[0] ?? "";
+  return openingOf(html, selector)?.[0] ?? "";
+}
+
+/** `selectors` in the document order of the first element each one matches, one matching none dropped. @internal */
+export function documentOrderOf(html: string, ...selectors: string[]): string[] {
+  const opened = selectors.flatMap((selector) => {
+    const at = openingOf(html, selector)?.index;
+    return at === undefined ? [] : [{ selector, at }];
+  });
+  return opened.sort((a, b) => a.at - b.at).map(({ selector }) => selector);
 }
 
 /** The value `attr` carries on the first element whose attributes include `selector`, or `""`. @internal */
@@ -141,10 +157,28 @@ export function textOf(html: string, tag: string, selector: string): string {
   return elementOf(html, tag, selector).replace(new RegExp(`^<${tag}[^>]*>|</${tag}>$`, "g"), "");
 }
 
+/** The authenticator-app key a setup page offers to copy, ungrouped, or `""` where the page shows none. @internal */
+export function totpSecretOf(html: string): string {
+  return attrOf(html, 'data-ref="totp-copy"', "data-copy-value");
+}
+
+/** The `otpauth://` URI a setup page's QR code encodes, read back out of the symbol, or `""` where the page shows none. @internal */
+export function totpUriOf(html: string): string {
+  return tagOf(html, 'data-ref="totp-qr"') === "" ? "" : readQrCode(html);
+}
+
+/** The recovery codes a codes page shows, in order, or `[]` where it shows none. @internal */
+export function recoveryCodesOf(html: string): string[] {
+  return [...elementOf(html, "ul", 'data-ref="recovery-codes"').matchAll(/<li>([^<]*)<\/li>/g)].map((match) => match[1] ?? "");
+}
+
 /** Every value `attr` takes across `html`, in document order. @internal */
 export function valuesOf(html: string, attr: string): string[] {
   return [...html.matchAll(new RegExp(`\\s${rx(attr)}="([^"]*)"`, "g"))].map((match) => match[1] ?? "");
 }
+
+/** The class on an `AuthStep` heading, which a spec reading a page's heading selects it by. @internal */
+export const AUTH_STEP_HEADING_CLASS = "text-xl font-semibold tracking-tight text-balance text-foreground";
 
 /** A display string carrying every character the renderer escapes. @internal */
 export const HOSTILE_TEXT = `Ada & "Bob" <script>'x'`;
@@ -588,6 +622,17 @@ export function createFakeAuthIcon(): ForgeIcon<AuthIconName> {
   return () => null;
 }
 
+/** An `AuthSecurityEventStore` answering `rows` for their user, newest first as given, those with an id below `page.after` up to `page.limit`. @internal */
+export function createFakeSecurityEventStore(rows: readonly AuthSecurityEvent[]): AuthSecurityEventStore {
+  return {
+    listByUser: async (userId, page = {}) => {
+      const { after, limit } = page;
+      const own = rows.filter((row) => row.userId === userId && (after === undefined || row.id < after));
+      return ok(own.slice(0, limit));
+    },
+  };
+}
+
 /** This request's services, defaulted to the smallest deployment a page can render against. @internal */
 export function createFakeAuthServices(overrides: Partial<AuthRequestServices> = {}): AuthRequestServices {
   const users = [createFakeAuthUser()];
@@ -603,6 +648,7 @@ export function createFakeAuthServices(overrides: Partial<AuthRequestServices> =
     otpUnlock: createFakeOtpUnlockFlow(),
     notices: createFakeSecurityNotices(),
     admin: createFakeAdminUserStore(users),
+    events: createFakeSecurityEventStore([]),
     ...overrides,
   };
 }

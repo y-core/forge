@@ -2,79 +2,95 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 
 import type { FC } from "../../../render/jsx/types";
-import { Card } from "../../../ui/core/card";
+import { Button } from "../../../ui/core/button";
 import { EmptyState } from "../../../ui/core/empty-state";
-import { cn } from "../../../ui/core/utils/cn";
-import type { AuthSecurityEventType } from "../../types";
-import { FACTOR_LABEL } from "./factors";
+import { Pagination } from "../../../ui/core/pagination";
+import { Table } from "../../../ui/core/table";
+import type { AuthSecurityEvent } from "../../types";
+import { AUTH_COPY, EVENT_LABEL, FACTOR_LABEL } from "../content";
 import { nestedHeadingLevel } from "./heading";
-import { AuthTimestamp } from "./timestamp";
+import { AuthViewFrame } from "./layout";
+import { authMoment } from "./timestamp";
 import type { SecurityEventListViewProps } from "./types";
 
 /** The id on the security event list's root. @public */
 export const AUTH_SECURITY_EVENT_LIST_ID = "auth-security-event-list";
 
-const EVENT_LABEL: Readonly<Record<AuthSecurityEventType, string>> = {
-  "signed-in": "Signed in",
-  "stepped-up": "Verified again",
-  "sessions-revoked": "Sessions signed out",
-  "factor-added": "Factor added",
-  "factor-removed": "Factor removed",
-  "factor-replaced": "Factor replaced",
-  "factor-locked": "Factor locked",
-  "factor-guesses": "Many wrong codes entered",
-  "otp-locked": "Sign-in codes locked",
-  "locks-cleared": "Locks cleared",
-  "recovery-codes-issued": "New recovery codes issued",
-  "recovery-code-used": "Recovery code used",
-  "email-changed": "Email address changed",
-  "admin-granted": "Administrator role granted",
-  "admin-revoked": "Administrator role removed",
-  "factors-reset": "Factors reset",
-  "account-deactivated": "Account deactivated",
-  "account-reactivated": "Account reactivated",
+const SecurityEventRow: FC<{ readonly row: AuthSecurityEvent }> = ({ row }) => {
+  const moment = authMoment(row.at);
+  const factor = row.factorKind === null ? null : <span data-ref='security-event-factor'>{FACTOR_LABEL[row.factorKind]}</span>;
+  const admin = row.adminId === null ? null : <span data-ref='security-event-admin'>{AUTH_COPY.activity.byAdmin}</span>;
+  return (
+    <Table.Row data-ref='security-event'>
+      <Table.Cell>
+        <span class='flex flex-col'>
+          <span data-ref='security-event-type' class='text-sm font-medium text-foreground'>
+            {EVENT_LABEL[row.type]}
+          </span>
+          {factor === null && admin === null ? null : (
+            <span data-ref='security-event-meta' class='text-sm text-muted-foreground'>
+              {factor}
+              {factor === null || admin === null ? null : " · "}
+              {admin}
+            </span>
+          )}
+        </span>
+      </Table.Cell>
+      <Table.Cell class='text-end align-top'>
+        <time data-ref='security-event-at' datetime={moment.datetime} class='flex flex-col text-sm whitespace-nowrap tabular-nums'>
+          <span class='text-foreground'>{moment.date}</span>
+          <span class='text-muted-foreground'>{AUTH_COPY.activity.time(moment.time)}</span>
+        </time>
+      </Table.Cell>
+    </Table.Row>
+  );
 };
 
-/** An account's security events, each named with its factor, its time and whether an administrator made it. @public */
-export const SecurityEventListView: FC<SecurityEventListViewProps> = ({ rows, class: cls, level }) => {
-  const own = level ?? 1;
-  const Heading = `h${own}` as "h1";
-
+/** One page of an account's security events as a table of event and time, with links to the older page and back to the newest. @public */
+export const SecurityEventListView: FC<SecurityEventListViewProps> = ({ rows, olderPath, newestPath, icon, class: cls, level, topBar }) => {
+  const copy = AUTH_COPY.activity;
   return (
-    <Card id={AUTH_SECURITY_EVENT_LIST_ID} class={cn("mx-auto w-full max-w-2xl", cls)}>
-      <Card.Header>
-        <Card.Title>
-          <Heading class='text-xl'>Recent activity</Heading>
-        </Card.Title>
-        <Card.Description>Sign-ins and changes to how this account is secured, newest first.</Card.Description>
-      </Card.Header>
-      <Card.Content>
-        {rows.length === 0 ? (
-          <EmptyState>
-            <EmptyState.Title level={nestedHeadingLevel(own)}>No activity recorded</EmptyState.Title>
-            <EmptyState.Description>Nothing has happened to this account in the time its activity is kept.</EmptyState.Description>
-          </EmptyState>
-        ) : (
-          <ul data-ref='security-event-list' class='flex flex-col gap-4'>
+    <AuthViewFrame id={AUTH_SECURITY_EVENT_LIST_ID} class={cls} level={level} topBar={topBar} heading={copy.heading} description={copy.description}>
+      {rows.length === 0 ? (
+        <EmptyState>
+          <EmptyState.Title level={nestedHeadingLevel(level ?? 1)}>{copy.emptyTitle}</EmptyState.Title>
+          <EmptyState.Description>{copy.emptyDescription}</EmptyState.Description>
+        </EmptyState>
+      ) : (
+        <Table label={copy.table} size='sm' class='text-sm' data-ref='security-event-table'>
+          <Table.Header>
+            <Table.Row>
+              <Table.Head scope='col'>{copy.event}</Table.Head>
+              <Table.Head scope='col' class='text-end'>
+                {copy.when}
+              </Table.Head>
+            </Table.Row>
+          </Table.Header>
+          <Table.Body>
             {rows.map((row) => (
-              <li key={row.id} data-ref='security-event' class='flex flex-col gap-1'>
-                <span data-ref='security-event-type' class='text-sm font-medium text-foreground'>
-                  {EVENT_LABEL[row.type]}
-                </span>
-                {row.factorKind === null ? null : (
-                  <span data-ref='security-event-factor' class='text-sm text-muted-foreground'>
-                    {FACTOR_LABEL[row.factorKind]}
-                  </span>
-                )}
-                <span class='text-sm text-muted-foreground'>
-                  <AuthTimestamp at={row.at} data-ref='security-event-at' />
-                  {row.adminId === null ? null : <span data-ref='security-event-admin'> by an administrator</span>}
-                </span>
-              </li>
+              <SecurityEventRow key={row.id} row={row} />
             ))}
-          </ul>
-        )}
-      </Card.Content>
-    </Card>
+          </Table.Body>
+        </Table>
+      )}
+      {olderPath === null && newestPath === null ? null : (
+        <Pagination label={copy.pages} class='flex justify-end' data-ref='security-event-pages'>
+          {newestPath === null ? null : (
+            <li>
+              <Button asChild tone='neutral' appearance='ghost' size='sm'>
+                <a href={newestPath} data-ref='security-event-newest'>
+                  {copy.newest}
+                </a>
+              </Button>
+            </li>
+          )}
+          {olderPath === null ? null : (
+            <Pagination.Next icon={icon} label={copy.olderLabel} href={olderPath} data-ref='security-event-older'>
+              {copy.older}
+            </Pagination.Next>
+          )}
+        </Pagination>
+      )}
+    </AuthViewFrame>
   );
 };

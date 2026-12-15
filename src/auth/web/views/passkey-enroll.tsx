@@ -4,11 +4,9 @@
 import type { FC } from "../../../render/jsx/types";
 import { Alert } from "../../../ui/core/alert";
 import { Button } from "../../../ui/core/button";
-import { Card } from "../../../ui/core/card";
 import { FormField } from "../../../ui/core/field-layout";
 import { Input } from "../../../ui/core/input";
 import { Link } from "../../../ui/core/link";
-import { cn } from "../../../ui/core/utils/cn";
 import {
   PASSKEY,
   PASSKEY_CSRF_HEADER_ATTR,
@@ -20,7 +18,9 @@ import {
   PASSKEY_VERIFY_PATH_ATTR,
   PASSKEY_VERIFY_TOKEN_ATTR,
 } from "../../passkey-contract";
-import { AuthJourneyApp } from "./journey";
+import { AUTH_COPY } from "../content";
+import { AuthJourneyLine } from "./journey";
+import { AuthViewFrame } from "./layout";
 import { AuthSignout } from "./signout";
 import type { AuthPasskeyContract, PasskeyEnrollViewProps } from "./types";
 
@@ -64,56 +64,44 @@ export const PasskeyEnrollView: FC<PasskeyEnrollViewProps> = ({
   icon: AppIcon,
   class: cls,
   level,
-}) => {
-  const Heading = `h${level ?? 1}` as "h1";
-  return (
-    <Card class={cn("mx-auto w-full max-w-md", cls)}>
-      <Card.Header>
-        <Card.Title>
-          <Heading class='text-xl'>Add a passkey</Heading>
-        </Card.Title>
-        <Card.Description>
-          {exit.kind === "signout"
-            ? "Your account needs a second factor before you can continue."
-            : "Use this device's screen lock or a security key as a second factor."}{" "}
-          Signed in as {email}.
-        </Card.Description>
-        <AuthJourneyApp appName={appName} />
-      </Card.Header>
-      <Card.Content class='flex flex-col gap-6'>
-        {error === undefined ? null : (
-          <Alert tone='destructive'>
-            <AppIcon name='alert' class='size-4' />
-            <Alert.Title>Enrollment failed</Alert.Title>
-            <Alert.Description>{error}</Alert.Description>
-          </Alert>
-        )}
-        <AuthPasskeyScope contract={contract} class='flex flex-col gap-3'>
-          <FormField>
-            <FormField.Label name='nickname'>Name this passkey</FormField.Label>
-            <Input data-ref={PASSKEY.nickname} field={{ name: "nickname", description: true }} autocomplete='off' />
-            <FormField.Description name='nickname'>So you can tell your devices apart later.</FormField.Description>
-          </FormField>
-          <Button type='button' data-ref={PASSKEY.trigger} class='w-full'>
-            <AppIcon name='key' class='size-4' />
-            Create a passkey
-          </Button>
-          <AuthPasskeyStatus unsupported='This browser cannot create passkeys. Open this page in a current Chrome, Edge, Firefox or Safari.' />
-        </AuthPasskeyScope>
-      </Card.Content>
-      <Card.Footer>
-        {exit.kind === "signout" ? (
-          <div class='flex max-w-prose flex-wrap items-baseline gap-1 text-sm text-pretty text-muted-foreground'>
-            <span>Not now?</span>
-            <AuthSignout action={exit.path} csrfToken={exit.csrfToken} csrfHeader={csrfHeader} appearance='ghost' size='sm' />
-            <span>and finish on a device you have to hand.</span>
-          </div>
-        ) : (
-          <p class='max-w-prose text-sm text-pretty text-muted-foreground'>
-            <Link href={exit.path}>Back to your passkeys</Link>
-          </p>
-        )}
-      </Card.Footer>
-    </Card>
-  );
-};
+  topBar,
+}) => (
+  <AuthViewFrame
+    class={cls}
+    level={level}
+    topBar={topBar}
+    progress={<AuthJourneyLine appName={appName} />}
+    heading={AUTH_COPY.passkeyEnroll.heading}
+    description={AUTH_COPY.passkeyEnroll.description(exit.kind === "signout", email)}
+    links={
+      exit.kind === "signout" ? (
+        <div class='flex flex-wrap items-baseline justify-center gap-1 text-pretty text-muted-foreground'>
+          <span>{AUTH_COPY.passkeyEnroll.notNow}</span>
+          <AuthSignout action={exit.path} csrfToken={exit.csrfToken} csrfHeader={csrfHeader} appearance='ghost' size='sm' />
+          <span>{AUTH_COPY.passkeyEnroll.finishLater}</span>
+        </div>
+      ) : (
+        <Link href={exit.path}>{AUTH_COPY.backToPasskeys}</Link>
+      )
+    }>
+    {error === undefined ? null : (
+      <Alert tone='destructive'>
+        <AppIcon name='alert' class='size-4' />
+        <Alert.Title>{AUTH_COPY.passkeyEnroll.failed}</Alert.Title>
+        <Alert.Description>{error}</Alert.Description>
+      </Alert>
+    )}
+    <AuthPasskeyScope contract={contract} class='flex flex-col gap-3'>
+      <FormField>
+        <FormField.Label name='nickname'>{AUTH_COPY.passkeyEnroll.nameLabel}</FormField.Label>
+        <Input data-ref={PASSKEY.nickname} field={{ name: "nickname", description: true }} autocomplete='off' />
+        <FormField.Description name='nickname'>{AUTH_COPY.passkeyEnroll.nameDescription}</FormField.Description>
+      </FormField>
+      <Button type='button' data-ref={PASSKEY.trigger} class='w-full'>
+        <AppIcon name='key' class='size-4' />
+        {AUTH_COPY.passkeyEnroll.submit}
+      </Button>
+      <AuthPasskeyStatus unsupported={AUTH_COPY.passkeyEnroll.unsupported} />
+    </AuthPasskeyScope>
+  </AuthViewFrame>
+);

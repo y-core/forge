@@ -376,7 +376,7 @@ describe("the CSRF policy over a passkey list of more than one row", () => {
     const second = JSON.parse((headers[1] as string).replaceAll("&quot;", '"')) as Record<string, string>;
 
     const res = await fetch("/account/passkeys/c2/remove", { method: "POST", headers: second, body: new URLSearchParams() });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(303);
   });
 });
 
@@ -406,7 +406,7 @@ describe("the CSRF header a renamed deployment writes into an hx-post row", () =
     const headers = JSON.parse((valuesOf(html, "hx-headers")[0] as string).replaceAll("&quot;", '"')) as Record<string, string>;
 
     const res = await fetch("/account/passkeys/c1/remove", { method: "POST", headers, body: new URLSearchParams() });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(303);
   });
 });
 

@@ -20,7 +20,7 @@ Which subpath you reach for is decided by what you are building:
 | --- | --- |
 | `@y-core/forge/auth` | calling the domain — key rings, stores, factors, flows. It builds no `Response`, touches no `Session`, renders nothing |
 | `@y-core/forge/auth/web` | mounting pages, guarding routes, or replacing forge's markup |
-| `@y-core/forge/auth/client` | bundling the browser half of the passkey ceremony, of `signoutClearsSiteData`, or of `auth-signin-popup`, the relying popup sign-in ([Signing in in a popup][relying-popup]) — a side-effect import, and `registerPasskeyPrfHandler` for a page that derives a key from a passkey. The popup's contract is `SIGNIN_POPUP`, `SIGNIN_POPUP_SCOPE`, `SIGNIN_POPUP_PATH_ATTR`, `SIGNIN_POPUP_CHANNEL`, `SIGNIN_POPUP_SIGNED_IN`, `SIGNIN_POPUP_OUTCOME_EVENT`, `SigninPopupOutcome` and `SigninPopupOutcomeDetail` from `@y-core/forge/auth` |
+| `@y-core/forge/auth/client` | bundling the browser half of the passkey ceremony, of `signoutClearsSiteData`, or of `auth-theme-link` (`AUTH_THEME_LINK_SCOPE`, adding `AUTH_THEME_PARAM` to the kit's account link and to an app's links to the relying sign-in routes ([Linking to the sign-in][relying-links]), [`AUTH_CENTRAL.md` §2f][ac-2f]) — a side-effect import, and `registerPasskeyPrfHandler` for a page that derives a key from a passkey |
 | `@y-core/forge/auth/issuer` | running the central auth host that signs in every app ([`src/auth/issuer/README.md`][issuer-readme]) |
 | `@y-core/forge/auth/relying` | building an app that signs in at that auth host ([`src/auth/relying/README.md`][relying-readme]) |
 
@@ -397,8 +397,8 @@ is an `EmailChangeConfirmState`, discriminated on `status`:
 
 | `status` | When | HTTP status |
 | --- | --- | --- |
-| `confirming` | The `GET` of a link that reads | 200 |
-| `forwarded` | An `approve` link answered; the page says one step is left | 200 |
+| `confirming` | The `GET` of a link that reads; the page links to the account | 200 |
+| `forwarded` | An `approve` link answered; the page says one step is left and links to the account | 200 |
 | `moved` | The address changed and every session was signed out; the page links to sign-in | 200 |
 | `replaced` | The `POST` of a link a newer request or a completed change retired | 422 |
 | `unusable` | A missing, expired, reused or unreadable link | 422 |
@@ -461,6 +461,7 @@ const approval = defineApproval<Env>({
   ring: csrfRing,
   turnstile: {},
   icon,
+  brand: authOptions.brand,
 });
 
 const authGuards = createAuthGuards<Env>({ ...guardOptions, approval });
@@ -744,12 +745,13 @@ import { SecurityEventListView } from "@y-core/forge/auth/web";
 
 const events = await createSecurityEventStore(db).listByUser(identity.userId, { limit: 20 });
 if (!events.ok) throw events.error;
-<SecurityEventListView rows={events.data} level={2} />;
+<SecurityEventListView rows={events.data} olderPath={null} newestPath={null} icon={icon} level={2} />;
 ```
 
-Each row names the event, the factor it concerned, the date, and says "by an administrator" where one made it. It never shows a session id or
-an administrator's id. The labels are forge's, so a new `AuthSecurityEventType` arrives labeled. The view does not page: pass the page you read.
-Its root carries `AUTH_SECURITY_EVENT_LIST_ID`.
+Each row names the event, then on one muted line the factor it concerned and "by an administrator" where one made it, beside the UTC date and
+minute. It never shows a session id or an administrator's id. The labels are forge's, so a new `AuthSecurityEventType` arrives labeled. The view
+does not read: pass the page you read, and `olderPath` and `newestPath` where an older or a first page exists, which it links as "Older" and
+"Newest". Its root carries `AUTH_SECURITY_EVENT_LIST_ID`.
 
 ---
 
@@ -779,9 +781,57 @@ To put one page inside a page of your own rather than replacing it, see
 Some shipped views take props an override shall supply as well: `PasskeyEnrollView` needs `exit` and `csrfHeader`,
 `AdminUserEditView` needs `self`, and `TotpEnrollView` needs `codeDigits` and `codePeriodSeconds` — read off the factor, never hard-coded.
 
-**The sign-in, sign-up, verify, passkey-enroll and authenticator-app views receive `appName`** through `AuthJourneyProps`: the registered app
-the sign-in continues to, set on every render, a refused submission's re-render included, where `AuthWebOptions.journey` resolved the
+**The sign-in, sign-up, verify, passkey-enroll, authenticator-app and recovery-codes views receive `appName`** through `AuthJourneyProps`: the
+registered app the sign-in continues to, set on every render, a refused submission's re-render included, where `AuthWebOptions.journey` resolved the
 return-to to one. Render it as forge's own views do, or leave it out; an override that ignores it still compiles.
+
+**Name your auth host with `AuthWebOptions.brand`**, `{ name, logo? }`. The top bar of every page forge frames in `AuthLayout` draws the
+name at its left, beside the `logo` image URL where you give one: the auth pages, and the issuer's refusal and access-denied pages. The
+approval prompt draws it where you hand `defineApproval` the same value as `brand`. The admin pages are not on the frame and draw no brand. The
+image is decorative, since the name already says whose sign-in it is. Without `brand` the left of the bar stays empty and the bar keeps its
+place:
+
+```ts
+import type { AuthWebOptions } from "@y-core/forge/auth/web";
+
+const options: AuthWebOptions<Env> = { resolveServices, paths, icon, turnstile: {}, brand: { name: "Acme ID", logo: "/assets/logo.svg" } };
+```
+
+**Lay an override out with `AuthLayout`, `AuthStep` and `AuthStepIndicator`** from `@y-core/forge/auth/web`. `AuthLayout` renders one
+phone-width column: it fills a small screen, and from `sm:` up it sits in a thin frame on a muted backdrop, under a top bar holding your brand at
+the left and one ghost link at the right. Hand it the `topBar` your view receives and the bar draws what `resolveAuthView` resolved. `AuthStep`
+renders one task: its `heading`, `description`, body, a full-width `action` and a row of `links`, with an `AuthStepIndicator` in its `progress`
+slot where the journey has several steps:
+
+```tsx
+import { AuthLayout, AuthStep, AuthStepIndicator, type SigninViewProps } from "@y-core/forge/auth/web";
+import { Button, Form, Link } from "@y-core/forge/ui/core";
+
+const MySignin = ({ topBar, submitPath, signupPath, csrfToken, csrfHeader }: SigninViewProps) => (
+  <AuthLayout topBar={topBar}>
+    <AuthStep
+      heading='Sign in'
+      progress={<AuthStepIndicator steps={["Email", "Code"]} current={0} label='Sign-in steps' />}
+      action={
+        <Button type='submit' form='signin'>
+          Send a code
+        </Button>
+      }
+      links={<Link href={signupPath}>Create an account</Link>}>
+      <Form id='signin' action={submitPath} csrfToken={csrfToken} csrfHeader={csrfHeader}>
+        {/* the email field */}
+      </Form>
+    </AuthStep>
+  </AuthLayout>
+);
+```
+
+`AuthStep`'s heading is an `<h1>` unless `level` says otherwise, and its `action` sits outside the form, so a submit there names the form with
+`form`. `AuthStepIndicator` needs its `label`, since the list names nothing by its contents.
+
+Forge's own views are built this way. Each puts its root id on the `<main>` (`AuthLayoutProps` takes `id`), which its htmx form swaps the
+re-rendered view over. At a `level` below 1 each renders the bare `AuthStep`, carrying the id and your `class`, and no `<main>` or top bar, so it
+nests in a page of yours that holds its own.
 
 **Some views update themselves in place.** Their htmx forms swap the action's answer, which is the whole view re-rendered, over the view's root
 with `outerHTML`. `PasskeyListView`, `PasskeyEditView`, `TotpEnrollView` and `AdminUserEditView` do, and each root id is a constant exported from
@@ -848,7 +898,7 @@ own view where you have none. Render a view from `props` yourself to place it di
 
 **Place the view with `class` and `level`.** Every view accepts both. `class` is composed onto the root after the view's own classes, so your
 width or margin wins. `level` sets the heading tag from the view's place in your document, never from its size: a page with its own `<h1>` passes
-`level={2}`. Pass neither and the markup is byte-identical to forge's own route.
+`level={2}`. A view built on `AuthLayout` drops its `<main>` at that level too. Pass neither and the markup is byte-identical to forge's own route.
 
 **Pass `guarded` for a guarded page, and run those guards on your route.** `AUTH_VIEW_GUARDS` names them per page, and a guarded page called
 without `guarded` throws. Your route also sits under the same `csrf` policy as the path the form posts to. Why both hold, and which guards the
@@ -856,33 +906,67 @@ call checks again, is [`AUTH_MOUNTING.md`][am-6] §6.
 
 ---
 
-## Linking back to the app from your account page
+## The account pages
 
-On a central auth host, an app's account link carries `?client=` with its client id. A host `/account` page of your own renders the way back
-with `resolveAuthReturn` and `AuthReturnToApp`:
+**The account home is the hub.** `registerAccount` serves it as the `home` route of `defineAccountRoutes`, the `accountHome` view: who is signed
+in, then one full-width row per account page, split by separators, each opening it: Sign-in methods, Passkeys, Authenticator app, Recovery
+codes, Sessions, Recent activity and Email. The passkey, authenticator-app and recovery-code rows show only where the deployment offers that
+factor. The home has no primary button on an ordinary visit.
+
+**Every account subpage's top bar goes up one level.** The sign-in methods, passkeys, authenticator-app, recovery-code, sessions, activity and
+email pages link "‹ Account"; a passkey's own page, its rename page and the passkey enrollment link "‹ Passkeys"; the authenticator-app
+replacement links "‹ Authenticator app". A journey page (sign-in, sign-up, verify, an owed enrollment, the recovery codes that end an onboarding)
+has no top-bar link: its Continue is the way on.
+
+**A settled account write sends the visitor to the parent page, which confirms it in a toast.** Renaming or removing a passkey lands on the
+passkey list, adding, replacing or removing an authenticator app lands on the account home or, for a replacement, the authenticator-app page,
+confirming recovery codes lands on the account home, and signing sessions out stays on the session list. The write leaves an `AuthNotice` in the
+session's flash, and the page it redirects to draws it as a success `Toast` above its column. An htmx form gets `HX-Redirect` instead of a 303.
+A write inside a journey keeps its journey's target and flashes nothing: a recovery-code confirmation carrying `next`, or ending an onboarding,
+and an authenticator app added while recovery codes are still owed.
+
+**`/account/activity` lists the account's security events** in a table, newest first and 25 to a page, as the `accountActivity` view behind
+the account section's guards. "Older" pages on by `?after=` the last event's id, "Newest" returns to the first page, and a cursor that is not
+a UUID redirects to the plain path. It reads `AuthRequestServices.events`, which `createAuthRequestServices` builds with
+`createSecurityEventStore`; a `resolveServices` of your own adds it. A failed read answers 503.
+
+### Linking back to the app
+
+On a central auth host, an app's account link carries `?client=` with its client id. The account home's top bar then shows a ghost "‹ Back to
+{name}" linking to that app, and no Continue. **The account pages remember the app in the `__Host-auth-return` cookie**, so a visitor who moves
+from the home to a subpage and back still has the way out. The cookie holds only the client id, unsigned, host-only, `Secure`, `HttpOnly`,
+`SameSite=Lax`, for `AUTH_SESSION_MAX_MS`, and sign-out clears it. Every read goes through `journey.resolveReturn` again, so a client disabled
+since the visit links nowhere.
+
+A page of your own renders the same way back with `resolveAuthReturn`, handing the link to `AuthLayout`'s top bar:
 
 ```tsx
-import { AuthReturnToApp, requireAuth, resolveAuthReturn } from "@y-core/forge/auth/web";
+import { AuthLayout, AuthStep, requireAuth, resolveAuthReturn } from "@y-core/forge/auth/web";
 import { getAppContext } from "@y-core/forge/context";
 import { renderToString } from "@y-core/forge/render/jsx";
 import { get } from "@y-core/forge/router";
 
-app.map(get("/account"), {
+app.map(get("/help"), {
   middleware: [requireAuth<Env>({ services, signinPath, factors, stepUpPath })],
   handler: async (context) => {
     const returnTo = await resolveAuthReturn(getAppContext<Env>(context), authOptions);
-    const link = await renderToString(AuthReturnToApp({ returnTo }));
-    return new Response(`<h1>Account</h1>${link}`, { headers: { "content-type": "text/html; charset=utf-8" } });
+    const link = returnTo === null ? undefined : { href: returnTo.href, label: `Back to ${returnTo.name}`, kind: "app" as const };
+    const page = await renderToString(
+      <AuthLayout topBar={{ brand: authOptions.brand, link }}>
+        <AuthStep heading='Help' />
+      </AuthLayout>,
+    );
+    return new Response(String(page), { headers: { "content-type": "text/html; charset=utf-8" } });
   },
 });
 ```
 
-**`resolveAuthReturn` reads only on a `GET` with exactly one well-formed `client`**, and calls `AuthWebOptions.journey.resolveReturn` once with
-it. Anything else, and an auth host without `journey`, answers `null` without a read. `createAuthIssuerJourney` from
+**`resolveAuthReturn` asks for the `client` of a `GET` carrying exactly one well-formed one, and otherwise for the client the cookie names.** It
+calls `AuthWebOptions.journey.resolveReturn` once, and remembers a client that resolver vouched for. An auth host without `journey`, a repeated,
+empty or non-UUID `client` with no cookie behind it, and a cookie holding no UUID answer `null` without a read. `createAuthIssuerJourney` from
 `@y-core/forge/auth/issuer` implements `resolveReturn` over its stores: an enabled client links to the origin of its first registered redirect
-URI, and an unknown or disabled client, a store failure or an origin that is not https links nowhere. `AuthReturnToApp` renders nothing for
-`null` or for an `href` that is not a serialized https origin, whatever resolver produced it, and the query value is never echoed
-([`AUTH_CENTRAL.md`][ac-2e] §2e).
+URI, and an unknown or disabled client, a store failure or an origin that is not https links nowhere. `AuthLayout` draws no `app` link whose
+`href` is not a serialized https origin, whatever resolver produced it, and the query value is never echoed ([`AUTH_CENTRAL.md`][ac-2e] §2e).
 
 ---
 
@@ -896,7 +980,8 @@ URI, and an unknown or disabled client, a store failure or an origin that is not
 
 Those paths are relative to the file that declares them, so they resolve wherever the package landed — a hoisted install, pnpm, a workspace or a git
 dependency. **Do not judge the import by comparing built stylesheets**: forge's `ui` scan set can already produce every class the auth views use, so
-both builds may come out the same. Keep the import even when they match.
+both builds may come out the same. Keep the import even when they match. The file also registers the `--spacing-auth-frame` token, the
+minimum height of the frame `AuthLayout` draws from `sm:` up; without it the frame shrinks to its content.
 
 The views also draw their glyphs from **your** sprite rather than a bundled one. `AuthWebOptions.icon` is a `ForgeIcon<AuthIconName>`, and that
 union names every symbol your sprite shall cover; where to get them is [`AUTH_MOUNTING.md`][am-3] §3.
@@ -1402,6 +1487,7 @@ the Workers binding ([`FORGE_ERRORS.md`][fe-3e] §3e, [`AUTH_FLOWS.md`][af-8] §
 - [`docs/CRYPTOGRAPHY.md`][c-5] §5 — the passkey algorithms, their post-quantum exposure, and the ML-DSA opt-in
 
 [ac-2e]: ../../docs/AUTH_CENTRAL.md#2e-account-and-denied-pages-link-to-the-app
+[ac-2f]: ../../docs/AUTH_CENTRAL.md#2f-the-auth-host-paints-in-the-apps-theme
 [ac-7]: ../../docs/AUTH_CENTRAL.md#7-deletions-are-pulled-from-a-tombstone-feed
 [af]: ../../docs/AUTH_FLOWS.md
 [af-1]: ../../docs/AUTH_FLOWS.md#1-sign-up-challenges-an-address-never-refuses-it
@@ -1452,7 +1538,7 @@ the Workers binding ([`FORGE_ERRORS.md`][fe-3e] §3e, [`AUTH_FLOWS.md`][af-8] §
 [ram-1e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#1e-the-unmatched-url
 [ram-3e]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder
 [ram-6]: ../../docs/ROUTING_AND_MIDDLEWARE.md#6-the-page-shell
-[relying-popup]: relying/README.md#signing-in-in-a-popup
+[relying-links]: relying/README.md#linking-to-the-sign-in
 [relying-readme]: relying/README.md
 [session-readme]: ../session/README.md
 [sh-4e]: ../../docs/SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit

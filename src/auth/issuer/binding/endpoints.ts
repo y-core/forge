@@ -3,6 +3,7 @@ import { PKCE_METHOD, verifyPkceProof } from "../../clients/pkce";
 import type {
   AuthBackChannelDeletions,
   AuthBackChannelErrorCode,
+  AuthBackChannelRevokeScope,
   AuthBackChannelRevoked,
   AuthBackChannelSession,
   AuthBackChannelUserExists,
@@ -72,9 +73,16 @@ export const resolveChildSession: AuthBackChannelEndpoint<SessionInput, AuthBack
   return ok(ok(resolved.data === null ? null : describeChildSession(resolved.data)));
 };
 
-/** Serves `AuthBackChannelService.revoke`. @internal */
-export const revokeChildSession: AuthBackChannelEndpoint<SessionInput, AuthBackChannelRevoked> = async (input, { client, stores }) => {
-  const removed = await stores.clientSessions.remove(input.tokenHash, client.id);
+interface RevokeInput extends SessionInput {
+  readonly scope: AuthBackChannelRevokeScope;
+}
+
+/** Serves `AuthBackChannelService.revoke`: the child alone, or with `scope: "parent"` the parent and every child of it. @internal */
+export const revokeSession: AuthBackChannelEndpoint<RevokeInput, AuthBackChannelRevoked> = async (input, { client, stores, at }) => {
+  const removed =
+    input.scope === "parent"
+      ? await stores.clientSessions.removeParent(input.tokenHash, client.id, at)
+      : await stores.clientSessions.remove(input.tokenHash, client.id);
   return removed.ok ? ok(ok({ revoked: removed.data })) : removed;
 };
 

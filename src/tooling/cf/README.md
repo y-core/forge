@@ -890,6 +890,21 @@ To make code of your own behave differently under `forge cf dev`, put it on your
 A `with` Worker gets no port of its own and is not armed. A Worker a browser must reach, such as a central-mode auth host, runs as its own
 `forge cf dev` instead, on its own port ([`AUTH_MOUNTING.md`][am-9d] §9d).
 
+**A script that starts such a Worker reads the app's profile with `buildDevProfile`** rather than `.forge/settings.json` itself. It resolves to
+the `vars`, `ip` and `origin` that `forge cf dev` serves from the root it is given, the working directory by default. The `vars` are the served
+environment's, `env.dev` unless `dev.env` names another, under `dev.vars` and under `SITE_ORIGIN`. It rejects what `forge cf dev` would refuse,
+with the same message, a `dev.vars` naming `SITE_ORIGIN` or a declared secret, slot or selector among it:
+
+```ts
+import { buildDevProfile } from "@y-core/forge/tooling/cf";
+
+const { vars, ip } = await buildDevProfile();
+const issuer = vars["AUTH_ISSUER"]; // `unknown`: a wrangler var may be any JSON value
+```
+
+Pass `{ profile: "tests" }` for the `tests` profile, which serves `env.test`, `{ config }` to read another wrangler config, or `{ secrets }`
+for the secrets declaration `forge cf dev --secrets` would name.
+
 **Never export `forge-dev` in `WRANGLER_BUILD_CONDITIONS` yourself.** `forge cf dev` and `forge cf build --dev` set it for wrangler's own
 process alone, and `validate-deploy-unarmed` fails while your shell carries it ([`CLOUDFLARE_TOOLING.md`][ct-2] §2,
 [`src/tooling/gate/README.md`][gate-readme]).

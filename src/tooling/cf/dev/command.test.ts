@@ -12,7 +12,7 @@ import { readTerminalWidth } from "../../term/terminal";
 import { assessLocalSecrets, renderSecretStatus } from "../secrets/status";
 import type { SecretStatusReport, SecretStatusRow } from "../secrets/types";
 import type { WranglerConfig } from "../types";
-import { createDevCommand } from "./command";
+import { buildDevProfile, createDevCommand } from "./command";
 import { FORGE_DEV_DEFINE_ARG } from "./conditions";
 import type { StateLockDeps, StateLockHolder } from "./types";
 
@@ -1744,5 +1744,87 @@ describe("createDevCommand — the tests state lock", () => {
       trapSignals.mock.calls.length,
       existsSync(lockOf(bare)),
     ]).toEqual([[], ["wrangler", "wrangler"], before, 0, 0, false]);
+  });
+});
+
+describe("buildDevProfile", () => {
+  const ENVS = {
+    dev: { vars: { AUTH_ISSUER: "https://auth.dev.test", MODE: "dev" } },
+    staging: { vars: { AUTH_ISSUER: "https://auth.staging.test" } },
+    test: { vars: { AUTH_ISSUER: "https://auth.test.test" } },
+  };
+  let app = "";
+
+  beforeEach(() => {
+    app = mkdtempSync(join(tmpdir(), "forge-dev-profile-"));
+    writeFileSync(join(app, "wrangler.jsonc"), JSON.stringify({ name: "profile-fixture", vars: { TOP: "level" }, env: ENVS }));
+  });
+
+  afterEach(() => rmSync(app, { recursive: true, force: true }));
+
+  function writeSettings(body: unknown): void {
+    mkdirSync(join(app, ".forge"), { recursive: true });
+    writeFileSync(join(app, ".forge", "settings.json"), JSON.stringify(body));
+  }
+
+  it("serves env.dev's vars on forge's default address when no settings file exists", async () => {
+    expect(await buildDevProfile(app)).toEqual({
+      vars: { AUTH_ISSUER: "https://auth.dev.test", MODE: "dev", SITE_ORIGIN: "https://127.0.0.1:8787" },
+      ip: "127.0.0.1",
+      origin: "https://127.0.0.1:8787",
+    });
+  });
+
+  it("lays dev.vars over the served environment's vars, and the profile's origin over both as SITE_ORIGIN", async () => {
+    writeSettings({ dev: { ip: "0.0.0.0", origin: "https://app.devbox.test", vars: { AUTH_ISSUER: "https://auth.mine.test" } } });
+    expect(await buildDevProfile(app)).toEqual({
+      vars: { AUTH_ISSUER: "https://auth.mine.test", MODE: "dev", SITE_ORIGIN: "https://app.devbox.test" },
+      ip: "0.0.0.0",
+      origin: "https://app.devbox.test",
+    });
+  });
+
+  it("reads the environment dev.env names in place of env.dev", async () => {
+    writeSettings({ dev: { env: "staging" } });
+    expect((await buildDevProfile(app)).vars).toEqual({ AUTH_ISSUER: "https://auth.staging.test", SITE_ORIGIN: "https://127.0.0.1:8787" });
+  });
+
+  it("serves the tests profile on env.test, without dev's vars", async () => {
+    writeSettings({ dev: { vars: { AUTH_ISSUER: "https://auth.mine.test" } }, tests: { port: 9100 } });
+    expect(await buildDevProfile(app, { profile: "tests" })).toEqual({
+      vars: { AUTH_ISSUER: "https://auth.test.test", SITE_ORIGIN: "https://127.0.0.1:9100" },
+      ip: "127.0.0.1",
+      origin: "https://127.0.0.1:9100",
+    });
+  });
+
+  it("reads the wrangler config options.config names", async () => {
+    writeFileSync(join(app, "other.jsonc"), JSON.stringify({ name: "other", env: { dev: { vars: { AUTH_ISSUER: "https://auth.other.test" } } } }));
+    expect((await buildDevProfile(app, { config: "other.jsonc" })).vars["AUTH_ISSUER"]).toBe("https://auth.other.test");
+  });
+
+  it("rejects what forge cf dev refuses: an environment the config does not declare, and settings it cannot use", async () => {
+    writeSettings({ dev: { env: "nowhere" } });
+    await expect(buildDevProfile(app)).rejects.toThrow("`nowhere` is not an environment the wrangler config declares");
+    writeSettings({ dev: { ip: "not-an-ip" } });
+    await expect(buildDevProfile(app)).rejects.toThrow("`dev.ip` must be an IPv4 address or `localhost`");
+  });
+
+  const ownedRefusal = (names: string): string =>
+    `\`.forge/settings.json\` \`dev.vars\` names ${names}, which forge cf dev sets itself: SITE_ORIGIN to the profile's origin, and each secret, slot and selector from the secrets declaration and the wrangler config`;
+
+  it("rejects a dev.vars SITE_ORIGIN, which forge cf dev sets itself", async () => {
+    writeSettings({ dev: { vars: { SITE_ORIGIN: "https://elsewhere.test" } } });
+    await expect(buildDevProfile(app)).rejects.toThrow(ownedRefusal("SITE_ORIGIN"));
+  });
+
+  it("rejects a dev.vars naming a secret, a slot or a selector, as forge cf dev does", async () => {
+    const root = securedApp({ ...READY_CONFIG, env: { dev: { secrets: READY_CONFIG.secrets, vars: READY_CONFIG.vars } } });
+    mkdirSync(join(root, ".forge"), { recursive: true });
+    writeFileSync(
+      join(root, ".forge", "settings.json"),
+      JSON.stringify({ dev: { vars: { TURNSTILE_SECRET_KEY: PASSTHROUGH_VALUE, APP_KEY_A: PASSTHROUGH_VALUE, APP_KEY_ACTIVE: "B" } } }),
+    );
+    await expect(buildDevProfile(root)).rejects.toThrow(ownedRefusal("TURNSTILE_SECRET_KEY, APP_KEY_A, APP_KEY_ACTIVE"));
   });
 });

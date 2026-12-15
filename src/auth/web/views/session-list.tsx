@@ -4,19 +4,66 @@
 import type { FC } from "../../../render/jsx/types";
 import { Badge } from "../../../ui/core/badge";
 import { Button } from "../../../ui/core/button";
-import { Card } from "../../../ui/core/card";
 import { Form } from "../../../ui/core/form";
-import { cn } from "../../../ui/core/utils/cn";
-import { FACTOR_LABEL } from "./factors";
+import { Table } from "../../../ui/core/table";
+import type { AuthSessionRecord } from "../../types";
+import { AUTH_COPY } from "../content";
+import { AuthViewFrame } from "./layout";
 import { AuthTimestamp } from "./timestamp";
 import type { SessionListViewProps } from "./types";
 
 /** The id on the session list's root. @public */
 export const AUTH_SESSION_LIST_ID = "auth-session-list";
 
-const UNKNOWN_DEVICE = "Unknown device";
+type SessionRowProps = Pick<SessionListViewProps, "revokePath" | "revokeToken" | "csrfHeader"> & {
+  readonly row: AuthSessionRecord;
+  readonly current: boolean;
+};
 
-/** Every live session on the account, the current one marked, each other one with its own sign-out. @public */
+const SessionRow: FC<SessionRowProps> = ({ row, current, revokePath, revokeToken, csrfHeader }) => (
+  <Table.Row data-ref='session'>
+    <Table.Cell>
+      <span class='flex flex-col'>
+        <span class='flex flex-wrap items-center gap-2'>
+          <span data-ref='session-device' class='text-sm font-medium text-foreground'>
+            {row.device ?? AUTH_COPY.sessions.unknownDevice}
+          </span>
+          {current ? (
+            <Badge tone='info' data-ref='session-current'>
+              {AUTH_COPY.sessions.thisDevice}
+            </Badge>
+          ) : null}
+        </span>
+        <span class='text-sm text-muted-foreground'>
+          <span data-ref='session-signed-in'>
+            {AUTH_COPY.sessions.signedIn} <AuthTimestamp at={row.signedInAt} />
+          </span>
+          {row.stepUpKind === null ? null : (
+            <>
+              {" · "}
+              <span data-ref='session-step-up'>{AUTH_COPY.sessions.verifiedWith(row.stepUpKind)}</span>
+            </>
+          )}
+        </span>
+      </span>
+    </Table.Cell>
+    <Table.Cell class='text-sm whitespace-nowrap text-muted-foreground'>
+      <AuthTimestamp at={row.lastSeenAt} data-ref='session-seen' />
+    </Table.Cell>
+    <Table.Cell class='text-end'>
+      {current ? null : (
+        <Form action={revokePath} csrfToken={revokeToken} csrfHeader={csrfHeader} data-ref='session-revoke'>
+          <input type='hidden' name='session' value={row.id} />
+          <Button type='submit' tone='neutral' appearance='ghost' size='sm'>
+            {AUTH_COPY.sessions.revoke}
+          </Button>
+        </Form>
+      )}
+    </Table.Cell>
+  </Table.Row>
+);
+
+/** Every live session on the account in one table, the current one first and marked "This device", each other one with its own sign-out. @public */
 export const SessionListView: FC<SessionListViewProps> = ({
   rows,
   currentId,
@@ -27,64 +74,50 @@ export const SessionListView: FC<SessionListViewProps> = ({
   csrfHeader,
   class: cls,
   level,
+  topBar,
 }) => {
-  const Heading = `h${level ?? 1}` as "h1";
   const others = rows.some((row) => row.id !== currentId);
-
+  const ordered = [...rows.filter((row) => row.id === currentId), ...rows.filter((row) => row.id !== currentId)];
   return (
-    <Card id={AUTH_SESSION_LIST_ID} class={cn("mx-auto w-full max-w-2xl", cls)}>
-      <Card.Header>
-        <Card.Title>
-          <Heading class='text-xl'>Your sessions</Heading>
-        </Card.Title>
-        <Card.Description>Each browser signed in to this account. Sign out any you do not recognize.</Card.Description>
-        {others ? (
-          <Card.Action>
-            <Form action={revokeOthersPath} csrfToken={revokeOthersToken} csrfHeader={csrfHeader} data-ref='sessions-revoke-others'>
-              <Button type='submit' tone='destructive' appearance='outline' size='sm'>
-                Sign out everywhere else
-              </Button>
-            </Form>
-          </Card.Action>
-        ) : null}
-      </Card.Header>
-      <Card.Content>
-        <ul data-ref='session-list' class='flex flex-col gap-6'>
-          {rows.map((row) => (
-            <li key={row.id} data-ref='session' class='flex flex-col gap-2'>
-              <span class='flex items-center gap-2'>
-                <span data-ref='session-device' class='text-sm font-medium text-foreground'>
-                  {row.device ?? UNKNOWN_DEVICE}
-                </span>
-                {row.id === currentId ? (
-                  <Badge tone='info' data-ref='session-current'>
-                    This device
-                  </Badge>
-                ) : null}
-              </span>
-              <span data-ref='session-signed-in' class='text-sm text-muted-foreground'>
-                Signed in <AuthTimestamp at={row.signedInAt} />
-              </span>
-              <span data-ref='session-seen' class='text-sm text-muted-foreground'>
-                Last active <AuthTimestamp at={row.lastSeenAt} />
-              </span>
-              {row.stepUpKind === null ? null : (
-                <span data-ref='session-step-up' class='text-sm text-muted-foreground'>
-                  Verified with {FACTOR_LABEL[row.stepUpKind]}
-                </span>
-              )}
-              {row.id === currentId ? null : (
-                <Form action={revokePath} csrfToken={revokeToken} csrfHeader={csrfHeader} data-ref='session-revoke'>
-                  <input type='hidden' name='session' value={row.id} />
-                  <Button type='submit' tone='destructive' appearance='outline' size='sm' class='self-start'>
-                    Sign out
-                  </Button>
-                </Form>
-              )}
-            </li>
+    <AuthViewFrame
+      id={AUTH_SESSION_LIST_ID}
+      class={cls}
+      level={level}
+      topBar={topBar}
+      heading={AUTH_COPY.sessions.heading}
+      description={AUTH_COPY.sessions.description}
+      action={
+        others ? (
+          <Form action={revokeOthersPath} csrfToken={revokeOthersToken} csrfHeader={csrfHeader} data-ref='sessions-revoke-others'>
+            <Button type='submit' class='w-full'>
+              {AUTH_COPY.sessions.revokeOthers}
+            </Button>
+          </Form>
+        ) : undefined
+      }>
+      <Table label={AUTH_COPY.sessions.table} size='sm' class='text-sm' data-ref='session-table'>
+        <Table.Header>
+          <Table.Row>
+            <Table.Head scope='col'>{AUTH_COPY.sessions.device}</Table.Head>
+            <Table.Head scope='col'>{AUTH_COPY.sessions.lastActive}</Table.Head>
+            <Table.Head scope='col'>
+              <span class='sr-only'>{AUTH_COPY.sessions.action}</span>
+            </Table.Head>
+          </Table.Row>
+        </Table.Header>
+        <Table.Body>
+          {ordered.map((row) => (
+            <SessionRow
+              key={row.id}
+              row={row}
+              current={row.id === currentId}
+              revokePath={revokePath}
+              revokeToken={revokeToken}
+              csrfHeader={csrfHeader}
+            />
           ))}
-        </ul>
-      </Card.Content>
-    </Card>
+        </Table.Body>
+      </Table>
+    </AuthViewFrame>
   );
 };

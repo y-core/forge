@@ -54,6 +54,7 @@ export function resolveAuthRelyingSettings<Bindings>(
     authorizeUrl: `${issuer}${authorizePath}`,
     signoutUrl: `${issuer}${signoutPath}`,
     callbackPath: routes.callback.href(),
+    signinPath: routes.signin.href(),
     publicOrigin: resolveAuthPublicOrigin(OPERATION, options.publicOrigin),
     stepUpMaxAge: stepUpMaxAge(options.stepUpMaxAgeMs),
     settledPath: assertAuthRelyingPath(OPERATION, "settledPath", options.settledPath ?? "/"),

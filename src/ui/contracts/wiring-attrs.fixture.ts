@@ -1,19 +1,21 @@
 import { ANNOUNCE_FAILURE_ATTR } from "./announcer-contract";
 import { BIND_ATTR_ATTR, BIND_TEXT_ATTR } from "./bind-contract";
 import { ACTIVE_COMPOSITE_ITEM } from "./composite-contract";
+import { COPY_BUTTON_ATTRS } from "./copy-button-contract";
 import { DIALOG_OPEN_MODAL_ATTR } from "./dialog-contract";
+import { DOWNLOAD_BUTTON_ATTRS } from "./download-button-contract";
 import { INPUT_FORMAT_ATTR } from "./input-format-contract";
 import { MENU_KEEP_OPEN_ATTR } from "./menu-contract";
 import { NAVBAR_DRAWER_ATTR } from "./navbar-contract";
 import { OTP_LENGTH_ATTR } from "./otp-input-contract";
 import { POPOVER_COORDS_ATTR } from "./overlay-contract";
 import { TABS_ACTIVATION_ATTR, TABS_MOUNTED_ATTR } from "./tabs-contract";
+import { THEME_ATTR } from "./theme-toggle-contract";
 import { TOGGLE_GROUP_MULTIPLE_ATTR } from "./toggle-contract";
 import { TOOLBAR_ITEM_ATTR } from "./toolbar-contract";
 import { TOOLTIP_MOUNTED_ATTR } from "./tooltip-contract";
 import { TURNSTILE_ATTRS } from "./turnstile-contract";
 
-// `data-theme-preference` is literal because its constant, `THEME_ATTR`, lives in `ui/chrome`, which LEAF `ui/contracts` cannot import.
 /** Every `data-*` name that addresses structure or wires a controller, with the reason it exists. @internal */
 export const WIRING_ATTRS: Record<string, string> = {
   "data-slot": "the addressable-element token itself",
@@ -49,10 +51,18 @@ export const WIRING_ATTRS: Record<string, string> = {
   [NAVBAR_DRAWER_ATTR]: "arms the drawer controller on a narrow viewport",
   [POPOVER_COORDS_ATTR]: "the anchor rect a popover is positioned against",
   [ANNOUNCE_FAILURE_ATTR]: "the message a failure panel is announced with when it arrives",
+  [COPY_BUTTON_ATTRS.value]: "the text a copy button writes to the clipboard",
+  [COPY_BUTTON_ATTRS.copied]: "the message a copy button speaks once the text is on the clipboard",
+  [COPY_BUTTON_ATTRS.failed]: "the message a copy button speaks when the browser refuses the write",
+  [DOWNLOAD_BUTTON_ATTRS.value]: "the text a download button saves as a file",
+  [DOWNLOAD_BUTTON_ATTRS.filename]: "the name a download button saves its file under",
+  [DOWNLOAD_BUTTON_ATTRS.mediaType]: "the media type a download button gives its file",
+  [DOWNLOAD_BUTTON_ATTRS.started]: "the message a download button speaks once the download is handed to the browser",
+  [DOWNLOAD_BUTTON_ATTRS.failed]: "the message a download button speaks when the browser cannot build the file",
 
   "data-filter": "the auth tokens an element is shown for",
 
-  "data-theme-preference": "the stored light/dark preference a page boots with",
+  [THEME_ATTR]: "the stored light/dark preference a page boots with",
 };
 
 /** The `data-*` prefixes under which every name is wiring. @internal */

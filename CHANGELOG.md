@@ -20,6 +20,56 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Breaking Changes
 
+- **`createAuthIssuerGuards` reads the auth host's sign-up page off `web.paths`, so `AuthIssuerGuardOptions.web` is
+  `Pick<AuthWebOptions, "returnParam" | "paths">`.** `/authorize` sends an anonymous visitor whose `prompt` lists `create` to
+  `paths.auth.signup()` (Added, "`/authorize` honors `prompt=create`"). A host passing its `AuthWebOptions` as `web`, as the documented mount
+  does, changes nothing; one passing `{ returnParam }` alone no longer type-checks. Migration step 191.
+- **`AuthClientSessionStore` requires `removeParent(tokenHash, clientId, at)`**, which the back channel's `revoke` calls for
+  `scope: "parent"`. `createAuthClientSessionStore` implements it; a store of your own does not type-check until it does, deleting the
+  parent and recording `sessions-revoked` in one batch ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §3a). Migration step 192.
+- **`THEME_ATTR`, `DEFAULT_THEME_PREF` and `DARK_CLASS` are exported from `@y-core/forge/ui/contracts`, not `@y-core/forge/ui/chrome`**, so `app`, which
+  may import `ui/contracts` and not `ui/chrome`, stamps the `system` root `createPageShell({ colorScheme: "system" })` renders (Added). Their
+  values are unchanged. Migration step 193.
+- **`registerAccount` answers `GET /account`, the account home** (Added, "`registerAccount` serves the account home"). A host that mapped its
+  own `GET /account`, as an earlier `src/auth/README.md` recipe did, now has two routes on that path, one shadowing the other. Migration
+  step 194.
+- **Forge drops popup sign-in: a relying app signs in, signs up and steps up by full-page redirect only.** `defineAuthRelyingRoutes` builds no
+  `/signin/popup`, `/signup/popup` or `/step-up/popup`, and `createAuthRelyingGuards` limits none. `createAuthRelying(...).register(app)`
+  answers `void`, so `signinPopup`, `signupPopup`, `stepUpPopup`, `AuthRelyingRegistration` and `AuthRelyingSigninPopupMarkup` are gone. The
+  callback's "You're signed in" page is gone, and forge's failure page runs no script. `@y-core/forge/auth` no longer exports `SIGNIN_POPUP`,
+  `SIGNIN_POPUP_SCOPE`, `SIGNIN_POPUP_PATH_ATTR`, `SIGNIN_POPUP_NEXT_ATTR`, `SIGNIN_POPUP_CHANNEL`, `SIGNIN_POPUP_SIGNED_IN`,
+  `SIGNIN_POPUP_FAILED`, `SIGNIN_POPUP_FAILURE_HEARD`, `SIGNIN_POPUP_OUTCOME_EVENT`, `SigninPopupOutcome` or `SigninPopupOutcomeDetail`, and
+  `@y-core/forge/auth/client` registers no `auth-signin-popup` scope; `auth-theme-link` stays. The auth host's COOP severs an opener's handle on
+  the popup, so its outcome could reach the page only over a channel any script on the origin may post to, and a blocked popup needed the
+  full-page route anyway ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2a). Migration step 195.
+- **`AuthBrandHeader` and `AuthBrandHeaderProps` are gone from `@y-core/forge/auth/web`, and `AuthLayout` takes `topBar` in place of
+  `brand`.** Every page forge frames in `AuthLayout` now draws a top bar holding the brand from `AuthWebOptions.brand` and one ghost link
+  (Added, "`AuthWebOptions.brand` names the auth host in the top bar of every page `AuthLayout` frames"), so a host no longer renders a brand
+  header of its own above each page, and the layout has no free slot above its column. A view that destructured or passed `brand` no longer
+  type-checks. Migration step 196.
+- **`AuthReturnToApp` and `AuthReturnToAppProps` are gone from `@y-core/forge/auth/web`, and `AccountHomeViewProps` drops `returnTo` and
+  requires `offered` and `icon`.** The way back to an app is the account home's top-bar link, `topBar.link`, a ghost "‹ Back to {name}" (Added,
+  "The account home is a hub"), and the access-denied page draws it in its top bar too. An override of `accountHome` reading `returnTo`, or a
+  page rendering `AuthReturnToApp`, no longer type-checks. Migration step 197.
+- **`AuthRequestServices` requires `events`, an `AuthSecurityEventStore`**, which `/account/activity` reads (Added). `createAuthRequestServices`
+  builds it with `createSecurityEventStore`; a `resolveServices` of your own does not type-check until it adds one. Migration step 198.
+- **A settled account write redirects to its parent page instead of re-rendering the page it was posted from.** Renaming or removing a passkey
+  answers a 303 to the passkey list, where it answered 200 with the edit page or the list; adding an authenticator app from the account pages
+  and removing one land on the account home, where they landed on the authenticator-app page; confirming recovery codes with no `next` outside
+  an onboarding lands on the account home, where it landed on `settledPath`. An htmx request gets a 204 with `HX-Redirect`. Each leaves an
+  `AuthNotice` the next page confirms (Added). Migration step 199.
+- **`AuthFactorsViewProps` drops `passkeys`, and `AuthFactorRow` requires `lastUsedAt`.** The sign-in methods page is one table of method,
+  status and action (Changed), and the registered passkeys are listed on the passkeys page alone. `lastUsedAt` is the passkey row's newest
+  credential use and `null` for every other kind. An override of `accountFactors` or `adminUserFactors` reading `passkeys`, or code building
+  an `AuthFactorRow` without `lastUsedAt`, no longer type-checks. Migration step 200.
+- **`EmailChangeConfirmViewProps` requires `accountPath`**, the account home, which a link still being answered and one forwarded to the new
+  inbox now offer as "Go to your account", so no state of the email-change link page is a dead end (Changed). `resolveAuthView` fills it from
+  `paths.account.home()`; code building the props itself no longer type-checks until it passes one. Migration step 201.
+- **`SecurityEventListViewProps` requires `olderPath`, `newestPath` and `icon`.** The activity page shows one page of events in a table and links
+  the pages beside it (Changed, "The activity page is a paged table"); each path is `null` where no such page exists, and `icon` draws the
+  "Older" chevron. `resolveAuthView` fills all three; code rendering `SecurityEventListView` itself no longer type-checks until it passes them.
+  Migration step 202.
+
 - **`definePage` throws at registration, naming the page, when it declares a `schema` and no `action`.** Such a page ran none of its
   submission guards, so a `turnstile`, `rateLimit` or `maxBytes` stated beside the schema guarded nothing. v0.8.4 built it and ran the pipeline
   only behind an `action` (`git show v0.8.4:src/app/page.ts`, line 113) (`ROUTING_AND_MIDDLEWARE.md` §2a). Migration step 72.
@@ -1529,6 +1579,136 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Added
 
+- **`VerifyViewProps.signoutPath`, the way off a signed-in step-up.** `resolveAuthView` passes `paths.auth.signout()` on a step-up only, and
+  `VerifyView` then links "Not you? Sign out" in place of "Use a different email", which has no meaning for a visitor already signed in.
+  The prop is optional; a host rendering `VerifyView` itself without it keeps the sign-in link.
+
+- **The account home is a hub, every account subpage goes up a level, and a settled write confirms itself on the page it lands on.** The
+  `accountHome` view lists one full-width row per account page, split by separators, the factor rows only where the deployment offers that
+  factor, and offers no Continue on an ordinary visit. `resolveAuthView` fills each page's top-bar link: "‹ Account" on the account subpages,
+  "‹ Passkeys" under the passkey list, "‹ Authenticator app" on the replacement page, and on the account home "‹ Back to {name}" for the app
+  `?client=` names. **`resolveAuthReturn` remembers that app in the `__Host-auth-return` cookie** for `AUTH_SESSION_MAX_MS`, reads it on a
+  page with no `client`, vets it through `journey.resolveReturn` on every read, and sign-out clears it. A settled account write leaves an
+  `AuthNotice` in the session's flash, which the next page draws as a success toast (`AuthTopBar.notice`)
+  ([`src/auth/README.md`](src/auth/README.md), "The account pages").
+- **`/account/activity` lists the account's security events, 25 to a page.** `defineAccountRoutes` declares `activity`, `registerAccount`
+  mounts it behind the account section's guards, and `loadAccountActivity` renders it on a route of your own; the view name is
+  `accountActivity`, guarded as `AUTH_VIEW_GUARDS.accountActivity`, and a failed read answers 503.
+- **`AuthWebOptions.brand` names the auth host in the top bar of every page `AuthLayout` frames, and `AuthLayout` frames each auth page
+  like a phone.** `brand`, an `AuthBrand` `{ name, logo? }`, reaches every view `resolveAuthView` resolves as `topBar.brand` (`AuthTopBar`,
+  beside the bar's `link`, an `AuthTopBarLink`, and its `notice`), and a view hands `topBar` to `AuthLayout`; `AuthStep` takes no `topBar`.
+  The issuer's refusal and access-denied pages draw it too, their views receiving it as `brand` on `AuthIssuerRefusedViewProps` and
+  `AuthIssuerDeniedViewProps`, and so does the approval prompt where `ApprovalOptions.brand` is given the same value. The admin pages are not
+  on the frame and draw no brand. The layout is one `max-w-md` column that fills a phone's screen and,
+  from `sm:` up, sits in a thin rounded frame of a fixed minimum height on a muted backdrop, under a top bar that keeps its place with or
+  without a brand or a link. The frame's height is the `--spacing-auth-frame` token `@y-core/forge/auth/sources.css` registers, so a host
+  importing that file, as the auth views already require, needs nothing more ([`src/auth/README.md`](src/auth/README.md)).
+- **`buildDevProfile` in `@y-core/forge/tooling/cf` answers the `vars`, `ip` and `origin` `forge cf dev` serves**, so a script that
+  starts a second Worker beside the app stops reading `.forge/settings.json` itself. `buildDevProfile(root?, { profile?, config?, secrets? })`
+  reads the wrangler config and secrets declaration `forge cf dev` reads from `root`, the working directory by default, and resolves to the
+  served environment's `vars` (`env.dev` unless `dev.env` names another; `env.test` for `profile: "tests"`) under `dev.vars` and under
+  `SITE_ORIGIN`, as `ServedDevProfile`; it rejects what `forge cf dev` would refuse, with the same message, a `dev.vars` naming `SITE_ORIGIN`
+  or a declared secret among it. The types `DevProfileName` and `DevProfileOptions` are exported beside it. `WranglerEnvironmentConfig`
+  now types `vars`, so an `env.<name>.vars` read off `parseWranglerConfig` needs no cast, and the config check holds an environment's `vars` to
+  a table as it holds the top level's ([`src/tooling/cf/README.md`](src/tooling/cf/README.md)).
+- **`readCsrfSubject(token)` in `@y-core/forge/testing` and `@y-core/forge/testing/form` reads the session subject a CSRF token was minted
+  for**, `""` for a path-only token, without verifying it, so a spec mints a token under the session of one the app rendered through
+  `issueTestCsrfToken` without decoding the token's layout. It throws on a string that is not a CSRF token
+  ([`src/testing/README.md`](src/testing/README.md)).
+- **`createPkcePair()` in `@y-core/forge/testing` and `@y-core/forge/testing/auth-client` answers a fresh RFC 7636 `verifier` and its `S256`
+  `challenge`** as a `Promise<TestPkcePair>`, from the relying kit's own `generatePkceVerifier` and `derivePkceChallenge`, so a workerd spec
+  running under node drives `/authorize` and the token endpoint without a PKCE helper of its own
+  ([`src/testing/README.md`](src/testing/README.md)).
+- **`parseOtpauthTotpUri` in `@y-core/forge/html` vets an `otpauth://totp/` provisioning URI, and the JSX renderer admits the
+  `OtpauthTotpUri` it returns on an `<a href>` alone.** It answers the branded value for a URI of exactly the shape the authenticator-app
+  factor emits — label, then `secret`, `issuer`, `algorithm=SHA1`, `digits` and `period` in that order, the label's issuer equal to the
+  parameter — and `null` for any other scheme, an `otpauth://hotp/` URI, an added or reordered parameter, or a `javascript:` string. On any
+  other URL attribute the value is collapsed to `#` as a string is, and `sanitizeUrl` still collapses a plain `otpauth:` URL on every link
+  ([`SECURITY_HARDENING.md`](docs/SECURITY_HARDENING.md) §2d). `OtpauthTotpUri` is exported as a type only, and `AnchorAttributes.href`
+  accepts it.
+- **`@y-core/forge/render/qr` encodes text as a QR Code symbol, and `QrCode` in `@y-core/forge/ui/core` draws it on the server.** `encodeQr(text, {
+  ecc })` writes the text's UTF-8 bytes as one byte-mode segment at level `L`, `M`, `Q` or `H` (`M` when absent), in the smallest of versions 1 to
+  40 that holds it, with the data mask of lowest penalty score, and returns the module matrix as a `Result`; text past version 40's capacity is
+  refused as `{ reason: "too-long", bytes, maxBytes }`. `<QrCode value label ecc? />` renders one `<svg role="img" aria-label>` holding one
+  `currentColor` path on a `bg-background` plate pinned to `scheme-light`, so it reads dark on light in a dark theme too (some scanners read no
+  reversed symbol), with a four-module quiet zone; it needs no script, no image request and no CSP source; a value too long for any symbol throws a
+  `RangeError` while rendering. The types are `QrMatrix`, `QrEcc`, `QrEncodeOptions` and `QrEncodeRefusal` from `render/qr`, and `QrCodeProps` from
+  `ui/core`. Neither adds a dependency ([`NAMESPACES.md`](docs/NAMESPACES.md) §5j).
+- **`CopyButton`, `DownloadButton` and `PrintButton` in `@y-core/forge/ui/core` copy a value, save it as a file and print the page, with no
+  inline script.** `<CopyButton value
+  copiedMessage? failedMessage? />` writes `value` to the clipboard when pressed and speaks `copiedMessage` through `<Announcer />` on the new
+  `ANNOUNCE_COPY_CHANNEL`; a browser with no `navigator.clipboard`, as outside a secure context, or one that refuses the write, speaks
+  `failedMessage` instead. `<DownloadButton value filename mediaType? startedMessage? failedMessage? />` builds a `Blob` of `value` as `mediaType`
+  (`text/plain;charset=utf-8` when absent) in the browser and clicks a temporary `<a download={filename}>` on its `blob:` URL, which it removes
+  at once and revokes later; it speaks on the new `ANNOUNCE_DOWNLOAD_CHANNEL`, and the server renders no `data:` or `blob:` URL. A `filename`
+  that is not one basename with an extension, or that holds a path separator, a control character or a Windows-reserved character, throws a
+  `RangeError` while rendering. `<PrintButton />` calls `window.print()`. Each is a neutral outline `Button` carrying `print:hidden`, and each
+  is a scope `@y-core/forge/ui/core/client` registers (`COPY_BUTTON_SCOPE`, `COPY_BUTTON_ATTRS`, `DOWNLOAD_BUTTON_SCOPE`,
+  `DOWNLOAD_BUTTON_ATTRS` and `PRINT_BUTTON_SCOPE` in `@y-core/forge/ui/contracts`). `LABEL_DEFAULTS` gains `copyButton`, `copyButtonCopied`,
+  `copyButtonFailed`, `downloadButton`, `downloadButtonFailed`, `downloadButtonStarted` and `printButton`. The props are `CopyButtonProps`,
+  `DownloadButtonProps` and `PrintButtonProps`.
+- **`OtpInput` takes `maxlength` and `pattern`**, which it renders on its one native input and renders neither unasked. Its client scope now
+  pastes only a pasted code's digits, so a `maxlength` counting digits never cuts "123 456" short and a paste is never refused (WCAG 2.2 SC
+  3.3.8).
+- **`AuthLayout`, `AuthBrandHeader`, `AuthStep` and `AuthStepIndicator` in `@y-core/forge/auth/web` lay out an auth page.** `AuthLayout` renders
+  one full-width `<main>` padded `px-4 py-8 sm:py-12`, holding its `brand` slot and then its content in one centered `max-w-md` column.
+  `AuthBrandHeader` names the auth `host` (its name, or a logo carrying its own accessible name) and, given `appName`,
+  "Sign in to {appName}". `AuthStep` renders a `progress` slot, the task's `heading` at `level` (`1` when absent) and `description`, its body,
+  a full-width `action` and a `links` row. `AuthStepIndicator` renders `steps` on `ui/core`'s `Steps`, numbered, those before `current`
+  complete, named by a required `label`. The props are `AuthLayoutProps`, `AuthBrandHeaderProps`, `AuthStepProps` and `AuthStepIndicatorProps`.
+- **`AuthAccountSection` in `@y-core/forge/auth/web` lays out one section of an account page.** It renders a `<section>` with the given `id`,
+  labeled by its `heading` (`id` `{id}-heading`) at the `level` given, then an optional `description` and its body, with an optional `action`
+  beside the heading. The account views pass it the level one below their own. The props are `AuthAccountSectionProps`.
+- **`createPageShell({ colorScheme: "system" })` follows the operating system's color scheme with no theme script.** It stamps
+  `data-theme-preference="system"` on `<html>` and declares `<meta name="color-scheme" content="light dark">`; `theme-base.css` sets
+  `color-scheme: dark` on that root under `prefers-color-scheme: dark`, and `forge.css`'s `dark:` variant matches there too, so a page with no
+  theme toggle paints dark for a reader who asked for dark. Absent or `"light"`, the shell renders as before
+  ([`ROUTING_AND_MIDDLEWARE.md`](docs/ROUTING_AND_MIDDLEWARE.md) §6a, [`UI_CLASS_COMPOSITION.md`](docs/UI_CLASS_COMPOSITION.md) §2, §2d).
+- **The auth host paints in the relying app's theme from its first paint.** A link carrying the new `auth-theme-link` scope
+  (`AUTH_THEME_LINK_SCOPE`) reads the page's `data-theme-preference` as it is followed and adds it to its `href` as `theme`
+  (`AUTH_THEME_PARAM`), both exported from `@y-core/forge/auth`. The kit's account link carries the scope, and an app puts it on its own links
+  to the sign-in, sign-up and step-up routes. The relying sign-in, sign-up and step-up routes forward a valid `theme` onto `/authorize`, never into the
+  `__Host-auth-signin` cookie. On the auth host, `resolveThemeHint(c)` in `@y-core/forge/auth/web` answers the request's `theme`, else the one
+  inside the URL `next` returns to, else the `__Host-theme` cookie, else `system`; every page `auth/web` renders sets `__Host-theme` (`Secure`,
+  `HttpOnly`, `Path=/`, `SameSite=Lax`, one year) from a valid hint. An auth host passes `theme: resolveThemeHint` to `createPageShell`, or
+  `createThemeHintResolver(webOptions)` where its `AuthWebOptions` name a `returnParam`, which reads the return-to under that name; the
+  loaders' pages remember the hint under that `returnParam` too, through `AuthPageOptions.returnParam`, new
+  ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2f, [`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §9a).
+- **`createPageShell({ theme })` renders a request's theme on the server, with no script.** `theme: (c) => ThemePref` stamps the preference on
+  `<html data-theme-preference>`, adds `class="dark"` for `dark`, and declares `<meta name="color-scheme">` as `light`, `dark` or
+  `light dark`; it overrides `colorScheme`. `ShellDocument` takes the app's `Bindings` as an optional type parameter for it
+  ([`ROUTING_AND_MIDDLEWARE.md`](docs/ROUTING_AND_MIDDLEWARE.md) §6a).
+- **`@y-core/forge/ui/contracts` exports `THEME_PREFS`, the `ThemePref` type and `isThemePref(value)`**, the three theme preferences in the
+  toggle's cycle order and the check every reader of a preference uses.
+- **`/authorize` honors `prompt=create`, OpenID Connect's "Initiating User Registration".** `createAuthIssuerGuards` sends an anonymous
+  visitor whose `prompt` lists `create` to the auth host's sign-up page, carrying the whole `/authorize` request as the return-to, so the
+  sign-up's verify, enrollment and recovery codes come back to it and through it to the app's callback. A signed-in visitor is issued a code
+  as without the prompt ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2).
+- **`defineAuthRelyingRoutes` adds `signup` (`GET /signup`)**, which sends the browser to `/authorize` with `prompt=create`, carrying the
+  page to return to under `returnParam` as `/signin` does. `createAuthRelyingGuards` puts it under the per-IP limit
+  ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2a).
+- **The back channel's `revoke` takes `scope: "parent"`, typed `AuthBackChannelRevokeInput` and `AuthBackChannelRevokeScope` in
+  `@y-core/forge/auth`.** It deletes the parent session the app's child belongs to, and with it every app's child, recording
+  `sessions-revoked` on the account in the same batch. Without `scope`, or with `"child"`, it deletes the child alone, as before
+  ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §3, §5).
+- **`signOut.global: "back-channel"` on `createAuthRelying`, typed `AuthRelyingGlobalSignOut` on `registerAuthRelying`'s `signOut`, signs
+  out of every app with no navigation to the auth host.** The sign-out revokes the parent over the binding, clears the app's session, and
+  answers an htmx request with a 204 carrying `HX-Refresh: true`, and a plain form with a 303 to the page it was on, read off a same-origin
+  `Referer`, else `signedOutPath`. A failed revoke answers 503 and keeps the cookie, as every sign-out does. `true`, the kit's default, still
+  sends the browser to the auth host's `/signout` ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §5).
+- **`requireFreshStepUp` takes `onRefuse`, typed `AuthFreshStepUpOptions`, and `Refusal` gains
+  `{ guard: "step-up", status: 403, reason: "stale", returnTo }`.** An html request outside the window is handed to the guard's own hook
+  first, `returnTo` being the same-origin path the step-up would return to, or `null`; an answer replaces the redirect, so an app can render
+  a page linking the step-up route, and `undefined` redirects to `stepUpPath` as before. The chain's hook is not asked, so a hook that
+  answers every refusal, as `refuseAsFragment` does, keeps redirecting a step-up ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §5).
+- **`registerAccount` serves the account home at the account base path, `defineAccountRoutes`' `home` (`GET /`, so `/account`).** The
+  kit's `accountUrl` links an auth host's `/account?client=<id>`, which no route answered, so the nav's Account item reached a 404. The page
+  is the `accountHome` view, `AccountHomeView` with `AccountHomeViewProps`, titled "Your account": who is signed in, links to the sign-in
+  methods, email and sessions pages, and `AuthReturnToApp` for the enabled client `?client=` names through `resolveAuthReturn`. It runs the
+  account section's guards, the fresh step-up included (`AUTH_VIEW_GUARDS.accountHome`), and `loadAccountHome` loads it on a route of your
+  own. A host that mapped its own `GET /account` removes it, since forge's route now answers that path (Breaking Changes,
+  "`registerAccount` answers `GET /account`"; migration step 194; [`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2e).
+
 - **`@y-core/forge/tooling/build-time`, a types-only subpath for an app's build-time program.** It builds on `testing/node` and
   `testing/bun` and adds what forge's tooling source needs: the global `process` and `Buffer`, `import.meta.main` and `import.meta.dir`, and
   the extra `node:*` and `bun` members. Only `tsconfig.config.json` names it; `testing/node` still adds no global
@@ -1574,8 +1754,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`createAuthRelying(options)` in `@y-core/forge/auth/relying` mounts an app's central mode from one set of options**, and answers an
   `AuthRelyingKit`: the guards' `contribution`, `register(app)`, `resolveSignedIn`, `requireSignedIn`, `requireRole`, `nav`, `accountUrl` and
   `scheduled(env)`. `accountUrl` carries `?client=` with the app's `clientId`, so the auth host's account page can link back to it.
-  `AuthRelyingKitOptions` states `issuer` once and reads the back channel's `binding` and `clientSecret` off `env`; `register` answers an
-  `AuthRelyingRegistration` whose `signinPopup(next)` builds an `AuthRelyingSigninPopupMarkup`. Its sign-out is global unless
+  `AuthRelyingKitOptions` states `issuer` once and reads the back channel's `binding` and `clientSecret` off `env`; `register` mounts the
+  kit's routes. Its sign-out is global unless
   `signOut: { global: false }`. `scheduled` runs `syncAuthDeletions` over `AuthRelyingDeletionOptions`, and on a `gap` hands an
   `AuthRelyingDeletionGap` to `reconcileGap`, marking the gap and pulling once more only when it resolves `true`. `resolveSignedIn()` is
   `resolveAuth` over the kit's services, so `nav` shows a signed-in viewer on a public page; it admits no one and answers 503 when the auth host
@@ -1583,6 +1763,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §1, §5, §6, §7).
 - **`AuthNavOptions.accountHref` has `renderAuthNav` link the viewer's account page in the `AUTH_NAV_ACCOUNT_SLOT` slot** for a signed-in
   request. A `slot` naming that slot while `accountHref` is set throws at construction ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §9b).
+- **`AuthNavOptions.account: { newTab?: boolean }` has `renderAuthNav` open the account link in a new tab**, with `target="_blank"` and
+  `rel="noopener"`; without it the link opens in place, as before. `createAuthRelying`'s `nav` option passes it through, so an app keeps the
+  kit's account slot rather than re-rendering it.
 - **`CspDirectiveOptions.formAction` sets the policy's `form-action`, which defaults to `'self'`, and admits only `'self'` and serialized https
   origins.** A wildcard, a bare scheme, a keyword, a path, a placeholder symbol and an empty list each throw where the options are validated.
   `mergeSecurityHeaders` and `createRouteSecurityHeaders` append to the list and collapse duplicates
@@ -1598,8 +1781,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`registerAuthRelying` takes `onFailure`, so a failed sign-in callback renders in the app's own page.** The hook receives an
   `AuthRelyingFailure`, a `400` or `503` with an `AuthRelyingFailureReason`: `missing-params`, `unknown-state`, `state-mismatch`,
   `issuer-mismatch`, `invalid-grant` or `unavailable`, and is typed `AuthRelyingFailureHook`. forge keeps its own status and sets
-  `cache-control: no-store` on what the hook returns, and returning `undefined` keeps the plain-text answer. A popup-mode callback fails
-  through the same hook ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2d).
+  `cache-control: no-store` on what the hook returns, and returning `undefined` keeps forge's own failure page ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2d).
 - **`markAuthDeletionGapReconciled(db, oldest)` in `@y-core/forge/auth/relying` moves the deletion cursor to `oldest - 1` after a `gap`**, so an app
   recovers without raw SQL on `auth_deletion_cursor`. It moves the cursor only forward and answers `ok(true)` when it moved, `ok(false)` when it
   already stood there or further, and an `AuthStoreError` for an invalid `oldest` or a failed write. It runs no reconcile
@@ -1616,7 +1798,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `client` id into an `AuthReturnLink` (`name`, `href`), and `createAuthIssuerJourney` implements it: an enabled client links to the origin of
   its first registered redirect URI, and an unknown or disabled client, a failed read (logged) or an origin that is not https links nowhere.
   `resolveAuthReturn(c, options)` in `@y-core/forge/auth/web` reads only on a `GET` carrying exactly one well-formed `client`, with one
-  primary-key read, and `AuthReturnToApp` (`AuthReturnToAppProps`) renders "Return to {name}", or nothing for `null` or a non-https-origin `href`; the query value is
+  primary-key read, and `AuthReturnToApp` (`AuthReturnToAppProps`) renders "Continue to {name}", or nothing for `null` or a non-https-origin `href`; the query value is
   never echoed. The access-denied page renders the same link from
   `AuthIssuerDeniedViewProps.returnTo`, whatever `redirect_uri` the request named. The link is navigation and adds nothing to `form-action`
   ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2e, §10).
@@ -1653,13 +1835,6 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`@y-core/forge/services/mail/dev`, a dev-only subpath, holds `createLoggingMailTransport` and `createRecordingMailTransport`.** The first
   writes each message to the log, in full only in an armed build; the second keeps each message for a test to assert on. A Worker bundled
   without `forge-dev` cannot resolve it ([`NAMESPACES.md`](docs/NAMESPACES.md) §5o).
-- **An app in central mode can sign in through a popup while its page stays in place.** `defineAuthRelyingRoutes` mounts
-  `GET /signin/popup` beside `GET /signin`, and its sign-in's callback answers a page that signals the opener over a same-origin
-  `BroadcastChannel` instead of redirecting. `@y-core/forge/auth/client` registers the `auth-signin-popup` scope, whose contract
-  (`SIGNIN_POPUP`, `SIGNIN_POPUP_SCOPE`, `SIGNIN_POPUP_PATH_ATTR`, `SIGNIN_POPUP_CHANNEL`, `SIGNIN_POPUP_SIGNED_IN`,
-  `SIGNIN_POPUP_OUTCOME_EVENT`, and the event's `SigninPopupOutcomeDetail` over `SigninPopupOutcome`) `@y-core/forge/auth` exports. The app
-  hand-renders a trigger link and a `<dialog>`; the controller holds the page under the dialog, dispatches `auth-signin-popup:outcome`,
-  reloads on `signed-in` unless the app prevents it, and falls back to the full-page sign-in when the browser blocks the popup. The auth host is unchanged (`AUTH_CENTRAL.md` §2a).
 - **A provided secret can be declared `optional: true`, so an app can retire it without undeclaring it.** `secret("NAME")` resolves to
   `T | undefined`: an unset or `""` binding resolves to `undefined`, and a value that is set still runs the declared `schema`.
   `listSecretBindingNames` returns the name under a new `optional` list and keeps it out of `required`. `validate-secrets-config` accepts it
@@ -1727,7 +1902,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   as `AuthRelyingServices.issuer`. `registerAuthRelying` takes the `services` the guards read and nothing that repeats them: it sends a sign-in
   to their `issuer`, checks a callback's `iss` against it, calls the auth host over their `client` (binding, client id and secret), and a
   sign-out or re-sign-in evicts the session it revoked from their cache. Its `publicOrigin`, a string or `(c) => string`, is the https origin
-  every redirect URI it sends the auth host is built on: the sign-in, popup and step-up callbacks, the code's redemption and a global
+  every redirect URI it sends the auth host is built on: the sign-in and step-up callback, the code's redemption and a global
   sign-out's `post_logout_redirect_uri`, so an app behind a proxy or a custom route sends the one its client registered. Without it the
   request's origin is used.
   `syncAuthDeletions` pages the auth host's deletion feed from a cron and advances its cursor only after the app's handler succeeds; a
@@ -1990,6 +2165,141 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Changed
 
+- **The verify page says which code it asks for.** An authenticator-app step-up read almost exactly like the emailed-code page, so a
+  visitor waited for mail that never came. Its prompt now reads "Open your authenticator app and enter the code it shows for {brand} —
+  nothing is sent by email", naming `AuthWebOptions.brand` where one is set. The field is labelled "Authenticator app code" over
+  "{n} digits. Your app shows a new code every 30 seconds.", and an emailed code's field is labelled "Emailed code", not "Verification
+  code". The authenticator-app and recovery-code prompts carry the `key` icon. "Use a recovery code instead" moves to sit directly under
+  the submit button, or the passkey button, ahead of the other choices. `AUTH_COPY.verify.codeLabel` is a function of the factor, and
+  `codeDescription` takes the factor and the period.
+
+- **The sign-in methods page is one table, not a list of factor cards.** `AuthFactorsView` renders one `Table` labelled "Sign-in methods",
+  with no card or section around it: a Method column (the factor's name over a muted "Last used", "Added" or "Started" date), a Status column
+  (a `Status` dot beside the words "Always on", "On", "Unconfirmed" or "Off", where it read "Always available", "Enrolled", "Unconfirmed" or
+  "Not enrolled" on a badge) and an action column holding a ghost "Manage", or "Set up" for a method that is off. Each factor's note leaves the
+  page, and the passkeys, authenticator-app and recovery-code pages each describe their method in one sentence. The "Available methods" and
+  "Registered passkeys" sections leave this page, registered passkeys being listed on the passkeys page alone; "Administrator actions" stays
+  below the table.
+- **The passkey enrollment page is laid out on `AuthLayout`, and the sessions page is one table, the current session first.** `PasskeyEnrollView`
+  renders one `AuthStep` in the page's frame and top bar, where it rendered a `<Card>`: its heading is the step's `h1`, its "Continue to
+  {app}" line a `<p data-ref="journey-app">` above it, and its sign-out or "Back to your passkeys" sits in the step's links. `SessionListView`
+  renders one `Table` labelled "Active sessions", where v0.8.4 rendered a `<Card>` holding a `<ul>` with a line per date: a Device column (the
+  device, or "Unknown device", with the "This device" badge beside it, over one muted line "Signed in {date}" joined by " · " to "Verified
+  with {factor}"), a muted Last active date and an action column holding each other session's ghost "Sign out", empty for the current one.
+  "Sign out everywhere else" is now the page's one primary, reading "Sign out other sessions". The `session`, `session-device`,
+  `session-current`, `session-signed-in`, `session-seen`, `session-step-up` and `session-revoke` refs stay; `session` is now a `<tr>`, so a
+  test reading it by tag reads it anew; the list's `session-list` ref is removed, replaced by `session-table` on the table. The email-change link page offers "Go to your account" while the link is still being answered and
+  once it is forwarded to the new inbox, where it offered no way off.
+- **The activity page is a paged table.** `SecurityEventListView` renders one `Table` labelled "Recent activity", where v0.8.4 rendered a
+  `<Card>` holding a `<ul>` of events: an Event column (the event's label over one muted line joining its factor and "by an administrator"
+  with " · ") and a right-aligned When column holding the UTC date over the minute in one `<time datetime>`. The page holds 25 events, newest
+  first: "Older" pages on by `?after=` the last event's id, "Newest" returns to the first page, and a cursor that is not a UUID redirects to
+  the plain path. The `security-event`, `-type`, `-factor`, `-admin` and `-at` refs stay, `security-event` now a `<tr>`; the list's `security-event-list` ref is removed, replaced by `security-event-table` on the table, and the new `security-event-meta`, `security-event-pages`, `security-event-older` and `security-event-newest` refs mark the muted line and the page links.
+- **Every auth page states its task in one heading and at most one muted sentence.** `AuthStep`'s heading is `text-xl`, where it was
+  `text-2xl`. The passkey explanation, the authenticator-app setup paragraph and the recovery-code paragraph are each one sentence; what they
+  also said moves beside the control it concerns: "the QR code and key are not shown again" into the code field's description, and "your old
+  codes keep working until you continue" into the saved-codes checkbox's. The sign-up, unlock, passkey enrollment, email-change and
+  email-change link pages say theirs in one sentence; the unlock page still says it signs nobody in. The administrator's reset and clear-locks
+  notes are gone, and the reset's confirmation adds that it signs the account out everywhere. The activity page's "Newest first." section
+  description is gone. A first recovery-code set reads "Each code works once, in place of a second factor you can't reach." where it read "You
+  have no recovery codes yet.", and the passkey enrollment page names the account only when it owes the factor. Every word the auth views
+  and the issuer's framed pages draw for themselves, the admin views' included, lives in one internal module, a test failing any view that
+  renders a literal; a message an action hands a view stays where it is handed, and no export changes.
+
+- **Each auth page's `<title>` repeats its view's `<h1>`.** `signin` is titled "Sign in to {app}" ("Sign in" with no registered app),
+  `signup` "Create your {app} account" ("Create your account"), `verify` "Check your email" once a code was emailed and "Confirm it's you"
+  otherwise, `accountPasskeys` and `accountPasskey` "Your
+  passkeys", `accountSessions` "Your sessions", `accountEmailChange` "Change your email address" and `adminElevate` "Claim the administrator
+  role"; the authenticator-app and email-change confirmation pages take the heading of the state they render, `accountPasskeyEdit` the passkey's
+  name and `adminUser`/`adminUserEdit` the account's address. A `meta.title` the mount passes still wins.
+- **The sign-in, sign-up and verify pages are laid out on `AuthLayout`, with new copy that consumers' tests may pin.** Each renders one
+  `AuthStep` in the page's `<main>`, which carries the view's root id (`AUTH_SIGNIN_ID`, `AUTH_SIGNUP_ID`, `AUTH_VERIFY_ID`) and its `class`; at a
+  `level` below 1 the view renders the bare `AuthStep` with that id and class and no `<main>`, for a host page that holds its own. The `<Card>`
+  root is gone. Sign-in reads "Sign in to {app}", its email field takes `autocomplete="username"` (was `"email"`) and its button reads "Send a code"
+  (was "Sign in"), with "Create an account" under it. Sign-up reads "Create your {app} account" (was "Create an account"), its button "Create
+  account" (was "Sign up"), with "Sign in instead". Both name the app in the heading, inside `data-ref="journey-app-name"`, in place of the
+  "Continue to {app}" line, which the verify page now renders above its step as a `<p data-ref="journey-app">`. Verify reads "Check your email"
+  and "We sent a 6-digit code to {email}." once a code was emailed (was "Confirm it's you" and "Enter the code we emailed you. Sent to {email}."),
+  its button "Verify code" (was "Confirm"), its resend "Resend code" (was "Send another code") beside "Use a different email" (was "Wrong
+  address? Start again."), and its code field carries no `maxlength` or `pattern`, so a code typed with spaces or dashes is taken where
+  no script runs. A refused field is marked inline as
+  before and summed up in a destructive `Alert` above the form, `data-ref="auth-error-summary"`, titled with the count ("1 problem to fix")
+  and linking to the field; the attempt's own refusal keeps its titled alert. `AuthLayoutProps` takes `id`, and `AuthStep`'s description carries
+  `data-slot="auth-step-description"`.
+- **The authenticator-app page is laid out on `AuthLayout` and sets up the app from a QR code, with new copy and markup that consumers' tests may
+  pin.** Every state renders one `AuthStep` in the page's `<main id="auth-totp">` (`AUTH_TOTP_ID`), or the bare step below `level` 1, as the
+  sign-in pages do; the `<Card>` root is gone. Only the owed onboarding's `enroll.totp` page sits under an `AuthStepIndicator`, naming its
+  steps from the new `onboarding` prop (`AuthOnboarding`, `{ steps }`: the primary factor, each mandatory second factor in offer order, then
+  recovery codes where offered), such as "Step 2 of 3" (Email, Authenticator app, Recovery codes); the account's own page and a replacement
+  draw none. While a setup is pending the page reads "Set up your authenticator app" ("Set up your new
+  authenticator app" for a replacement, which also titles the page; was "Add an authenticator app" and "Replace your authenticator app"), draws
+  the `otpauth://` URI as a `QrCode` (`data-ref="totp-qr"`, named "QR code that adds this account to your authenticator app"), and under "Can't
+  scan it? Enter this key" shows the key grouped in fours in `data-ref="totp-secret"` beside a "Copy key" `CopyButton` (`data-ref="totp-copy"`)
+  that copies it ungrouped. The URI is no longer printed: `data-ref="totp-uri"` is gone, so a spec reads the key off the copy button's
+  `data-copy-value` (`src/testing/README.md`, "Answering an authenticator-app prompt"). The code field reads "Enter the 6-digit code from the
+  app" (was "Code from your app") and, like the verify page's, carries no `maxlength` or `pattern`; a refused code is summed up in the
+  `data-ref="auth-error-summary"` alert. Under the key an "Open in authenticator app" link (`data-ref="totp-open-app"`) takes the setup's own
+  `otpauth://` URI as its `href`, through `parseOtpauthTotpUri` (Added); a URI not of the factor's shape renders no link, and the URI is
+  printed nowhere else on the page. The copy button needs `@y-core/forge/ui/core/client` and the page's
+  `<Announcer />`; without them the key is still shown to select.
+- **The recovery-code page names the registered app a sign-in journey continues to**, as the sign-in, sign-up, verify and enrollment pages
+  do: `RecoveryCodesViewProps` takes `AuthJourneyProps`, and `resolveAuthView` sets its `appName` when the return-to resolves to a registered app.
+- **The recovery-code confirmation no longer asks for a code: the user selects "I have saved my recovery codes" and continues, so a consumer's
+  test that types a code back breaks.** `POST /account/recovery-codes/confirm` reads `createAuthRecoveryCodesConfirmSchema()`: `code`, now a
+  hidden field holding one code of the set the page showed, which names that set so a set staged since in another tab is refused, and `saved`,
+  which must be `yes`. Without it the handler answers 422 with the refusal on the box, posting the same code back and showing no code again;
+  a set that lapsed, ran out of guesses or was replaced answers 422 with "These codes are no longer waiting to be saved. Generate a new set.",
+  and a factor that cannot be read answers 503 (each was the 422 "That is not one of the new codes"). A spec selects the box with
+  `page.getByLabel("I have saved my recovery codes").check()` and presses "Continue" (was "Confirm the new codes"). The page is laid out on
+  `AuthLayout` as the authenticator-app page is, the `<Card>` root gone: a new set reads "Save your recovery codes", under the
+  onboarding's `AuthStepIndicator` ("Step 3 of 3") where a mandatory second factor is held and no set is confirmed, and none on a
+  regeneration or a first set after an optional factor, and is shown in a grid,
+  `<ul data-ref="recovery-codes">` with one `<li>` per code (was one `<pre>`), beside a `DownloadButton` saving the set one code per line as
+  `{auth host}-recovery-codes.txt`, a `CopyButton` and a `PrintButton`. Before a set is staged the page reads "Set up recovery codes", or "Your
+  recovery codes" once one is confirmed, and its `<title>` repeats the heading (was "Recovery codes"). `RecoveryCodesViewProps` takes
+  `onboarding`, `stagedCode`, which alone renders the confirmation, `error` and `host`, and its `icon` needs only `alert`; `AuthPageState` takes
+  `stagedCode`. The buttons need `@y-core/forge/ui/core/client` and the page's `<Announcer />`; without them the codes are still shown to
+  select. Rule `forge-auth-recovery-codes-no-file` now admits the `DownloadButton` and still fails a download link, a `data:` URL, a blob or a
+  `Content-Disposition` of the auth layer's own ([`AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §9c).
+- **The account pages are laid out on `AuthLayout` with one section layout, with new copy and markup that consumers' tests may pin.** The
+  account home, sign-in methods (`AuthFactorsView`), passkey list and rename, session list, security events and email-change pages, and the
+  page an email-change link opens, each render one `AuthStep` in the page's `<main>`, which carries the view's root id (`AUTH_FACTORS_ID`,
+  `AUTH_PASSKEY_LIST_ID`, `AUTH_PASSKEY_EDIT_ID`, `AUTH_SESSION_LIST_ID`, `AUTH_SECURITY_EVENT_LIST_ID`, `AUTH_EMAIL_CHANGE_ID`) and its
+  `class`, or the bare step with that id below `level` 1; the `<Card>` roots are gone. Each page holds one `h1`, its sections `h2`
+  `AuthAccountSection`s. The account home reads "Your account" over a "Security" section (Sign-in methods, Sessions) and an "Email address"
+  section ("Change email address", was "Email address"), with the way back to the app under them. The factors page reads "Sign-in methods"
+  (was "Factors"), which also titles `accountFactors` and `adminUserFactors`, over "Available methods" (was "Factors offered"), "Registered
+  passkeys" and, for an administrator, "Administrator actions"; its empty state reads "No sign-in methods offered", its "Continue" button after a
+  recovery-code step-up spans the column, and the "Sessions" link sits under the sections; the panel an admin page fetches stays a
+  `<section id="auth-factors">`, the bare step at `level` 2. The passkey list keeps its explanation in view as the description
+  (`data-ref="passkey-explanation"`), lists each passkey in a `Card` of its own under "Registered passkeys", its name an `h3`
+  `data-ref="credential-label"` (was a `<span>`) and its mandatory reason a `<p>`, and offers "Add a passkey" (`data-ref="passkey-enroll"`) as
+  the page's one action, the empty state's own button (`data-ref="passkey-enroll-empty"`) gone. The rename page's button reads "Save name" (was
+  "Save this name") and "Back to your passkeys" replaces "Cancel" (`data-ref="credential-rename-cancel"`); its heading's passkey name sits in a
+  `<span data-ref="credential-label">`. The session list puts each session in a `Card` under "Signed-in browsers", its device an `h3`
+  `data-ref="session-device"`, the "This device" `Badge` on the current session alone, and "Sign out everywhere else" as the page's action. The
+  security events list sits under "Events". The email-change page's button reads "Send confirmation link" (was "Send the confirmation link"), a
+  refusal is titled "Your address was not changed" (was "We could not use that address") and a refused field is summed up in the
+  `data-ref="auth-error-summary"` alert; its sent notice carries `data-ref="email-change-sent"`.
+- **The issuer's refused and access-denied pages and the approval, unlock and sign-out pages are laid out on `AuthLayout`, with new copy and
+  markup that consumers' tests may pin.** Each renders one `AuthStep` in the page's `<main>`, or the bare step below `level` 1; the `<Card>`
+  roots are gone. The refused page's `<main>` carries `id="issuer-refused"` and the access-denied page's `id="issuer-denied"`, in place of
+  those `data-ref`s. The refused page reads "This sign-in link can't be used" and "This sign-out link can't be used" (was "… is not valid"). The
+  access-denied page offers "Sign out" (`data-ref="issuer-switch-account"`) as a full-width button, with the way back to the app under it, and
+  is titled with its heading, "You do not have access to {app}" (was "No access"). The approval prompt's `<main>` carries `AUTH_APPROVAL_ID`; it
+  reads "Enter the administrator code to continue." (was "Enter a valid administrator code to continue."), its button "Approve" (was
+  "Continue"), a refused code is summed up in the `data-ref="auth-error-summary"` alert, and the one refusal a failed challenge and a wrong code
+  share reads "That approval did not go through. Try again." (was "Approval failed. Please try again."). The unlock page's dead-link state puts "Go to sign-in" under its
+  alert, and the sign-out page's button spans the column.
+- **The relying kit's failure page renders through the app's own document shell**, so its stylesheet and theme paint it, as one
+  `AuthStep` in an `AuthLayout` in the slot `{ mount: "auth", page: "signinFailure" }`, titled with the heading
+  ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2d). An app that registers no shell gets forge's bare document, as before. The page reads
+  "Sign-in didn't finish", "It was interrupted or took too long. Start it again from here." for a `400` and "Sign-in is unavailable", "The
+  sign-in service did not answer. Try again in a few minutes." for a `503`, with "Sign in again" a full-width button, and runs no script.
+  A shell that wraps content in its own `<main>` should leave it out for the `auth` mount.
+- **A refused Turnstile challenge on an auth form reads "The security check did not pass. Try again."** (was "Verification failed. Please try
+  again."). The auth refusals and passkey messages that said "Please" drop it the same way, for example "That did not match. Try again." and
+  "This browser cannot use passkeys. Use a current version of Chrome, Edge, Firefox or Safari."; a test pinning the old text changes with it.
 - **`apps-testing-origin-spelling` admits a `*.localhost` host per Worker for a multi-Worker browser run served through `enableLocalOrigins`**
   (`TESTING.md` §6d). A single Worker's browser set still spells its origin `127.0.0.1`; one IP cannot serve several Workers, since a `__Host-`
   cookie ignores ports and a passkey RP ID cannot be an IP. The detector now flags a bare `localhost` origin and passes a `*.localhost` one.
@@ -2166,6 +2476,32 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Fixed
 
+- **A sign-in started in a second tab no longer cancels the first.** The `__Host-auth-signin` cookie held one pending sign-in, so each start
+  overwrote it and the earlier tab's callback was refused as `state-mismatch`. It now holds up to three, newest first: the callback matches
+  its `state` against each, consumes that one alone and rewrites the cookie with the rest, or clears it once none is left. A fourth start
+  drops the oldest, as does a start whose list would outgrow the cookie, which stays under 4 KB ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2a).
+  A sign-in in flight under the previous release lands on the failure page, whose "Sign in again" starts it fresh.
+- **"Sign in again" on forge's relying failure page returns to the page the failed sign-in started from.** It linked the bare sign-in route,
+  so a recovered sign-in always landed on `settledPath`. After an `issuer-mismatch`, `invalid-grant` or `unavailable` failure it now links the
+  sign-in route with the matched sign-in's `next` under `returnParam`, sanitized again; a `missing-params`, `unknown-state` or
+  `state-mismatch` failure matched no sign-in and keeps the bare route ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2d).
+- **A sign-in left idle past 15 minutes no longer ends on a bare `Bad Request`.** The `__Host-auth-signin` cookie holding the pending
+  sign-in lived 900 seconds, so a visitor who paused on the auth host's sign-in page came back to a callback refused as `unknown-state`, in
+  plain text, logged nowhere. The cookie now lives 3600 seconds. A callback the app's `onFailure` does not render answers forge's failure
+  page, "Sign-in didn't finish" (`400`) or "Sign-in is unavailable" (`503`) with a "Sign in again" link to the sign-in route, instead of
+  `Bad Request` or `Service Unavailable`. `missing-params`, `unknown-state`, `state-mismatch` and `invalid-grant` are now logged at info
+  as `auth relying callback refused` ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2a, §2d).
+- **A sign-in finished with a recovery code reaches the app again.** The step-up landed on `/account/factors?recovered=1` and dropped its
+  return-to, so a sign-in an app started at `/authorize` never came back to its callback. The factors page now also carries that return-to as
+  `next`, left off when it is the factors page itself, and `AuthFactorsView` renders a primary "Continue to {name}" button to it, or "Continue"
+  where it names no registered app, from the new optional `onward` prop (`AuthOnward`, `{ href, appName }`, exported from
+  `@y-core/forge/auth/web`). The recovered notice reads "{n} unused codes left. Replace the sign-in method you lost, or continue and do it later
+  from your account.", and the button shares its wording with `AuthReturnToApp`
+  ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2e, §2g, [`AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §9d).
+- **Navbar slots inside a menu popup stack as rows.** A slot carrying `filters` or a `label` was wrapped in an `inline-flex` `div` at every
+  depth, so two such slots in a `Menu.Popup`, such as a sign-in and a sign-up link or `renderAuthNav`'s account and sign-out pair, shared one
+  line. The wrapper is `flex flex-col` inside a menu and stays `inline-flex items-center gap-2` in the bar. `renderAuthNav`'s account link
+  renders as a `Menu.LinkItem` row inside a menu (`data-slot="menu-link-item"`), and as the ghost button outside one.
 - **`requireFreshStepUp` carries the return-to onto the step-up page for an htmx request.** It answered a stale mark with the bare
   `stepUpPath`, so a visitor whose htmx action needed a fresh step-up landed, once stepped up, on the step-up page's settled path instead of
   the page that sent the action. An htmx request now redirects with `?<returnParam>=<path of HX-Current-URL>`, as `requireEnrollment` does,
@@ -3298,6 +3634,40 @@ Take these steps in order.
      `name`, as forge's own auth-central issuer fixture does, or rename every `harness.getWorker("<name>")`, `setVars({ "<name>": … })` key
      and companion service binding to `<name>-test`, the primary's included. A launch script that spawns `wrangler dev ...args` from
      `loadFixtureEnv` needs no change, since `args` now carries `--env test`; drop any `--env test` it adds by hand.
+191. **Pass the auth host's `AuthWebOptions` as `createAuthIssuerGuards`' `web`**, or at least its `returnParam` and `paths` (Breaking Changes,
+     "`createAuthIssuerGuards` reads the auth host's sign-up page off `web.paths`").
+192. **Add `removeParent(tokenHash, clientId, at)` to an `AuthClientSessionStore` of your own** (Breaking Changes, "`AuthClientSessionStore`
+     requires `removeParent`"): delete the parent of the child the client holds under `tokenHash`, its children with it, and record
+     `sessions-revoked` naming that parent, in one batch, answering whether a parent went.
+193. **Import `THEME_ATTR`, `DEFAULT_THEME_PREF` and `DARK_CLASS` from `@y-core/forge/ui/contracts`** (Breaking Changes, "`THEME_ATTR`,
+     `DEFAULT_THEME_PREF` and `DARK_CLASS` are exported from `@y-core/forge/ui/contracts`"); `ui/chrome` no longer exports them.
+194. **Remove your own `GET /account` route, or move it to another path** (Breaking Changes, "`registerAccount` answers `GET /account`"):
+     `registerAccount` serves the account home there, `loadAccountHome` renders it on a route of your own.
+195. **Replace each popup sign-in with a link** (Breaking Changes, "Forge drops popup sign-in"): drop the `signinPopup`, `signupPopup` and
+     `stepUpPopup` markup and its `<dialog>`, and render a plain link to the kit's route with the page to return to,
+     `` `${routes.signin.href()}?${returnParam}=${encodeURIComponent(next)}` ``, likewise `routes.signup` and `routes.stepUp`, `returnParam`
+     being `next` unless you set it. Add `data-scope` `AUTH_THEME_LINK_SCOPE` to the link to keep carrying the page's theme. A step-up
+     `onRefuse` page links `routes.stepUp` with `refusal.returnTo ?? "/"`. Remove any listener for `auth-signin-popup:outcome`.
+196. **Drop your own brand header and name the host in `AuthWebOptions.brand`** (Breaking Changes, "`AuthBrandHeader` and
+     `AuthBrandHeaderProps` are gone"): delete the `AuthBrandHeader` your shell or an override rendered, set `brand: { name, logo? }` on the
+     options you pass `registerAuth` and as `brand` on `defineApproval`'s, and in an override replace `<AuthLayout brand={…}>` with
+     `<AuthLayout topBar={topBar}>`, `topBar` being the prop your view receives.
+197. **Draw the way back to an app in the top bar** (Breaking Changes, "`AuthReturnToApp` and `AuthReturnToAppProps` are gone"): in an
+     `accountHome` override, drop `returnTo` and pass `topBar` to `AuthLayout`, which carries the link; on a page of your own, build
+     `` { href: returnTo.href, label: `Back to ${returnTo.name}`, kind: "app" } `` from `resolveAuthReturn` and pass it as `topBar.link`.
+198. **Add `events: createSecurityEventStore(db)` to a `resolveServices` of your own** (Breaking Changes, "`AuthRequestServices` requires
+     `events`").
+199. **Expect a 303 to the parent page from a settled account write** (Breaking Changes, "A settled account write redirects to its parent
+     page"): a test asserting a passkey rename or removal answers 200, or that an authenticator-app enrollment or removal lands on
+     `/account/totp`, follows the redirect instead.
+200. **Read a passkey's use off the passkeys page, not the factors view** (Breaking Changes, "`AuthFactorsViewProps` drops `passkeys`"): in an
+     `accountFactors` or `adminUserFactors` override, drop `passkeys` and read the passkey row's `lastUsedAt`; give every `AuthFactorRow` you
+     build `lastUsedAt`, `null` where the kind is not a passkey.
+201. **Pass `accountPath` to an `EmailChangeConfirmView` you render yourself** (Breaking Changes, "`EmailChangeConfirmViewProps` requires
+     `accountPath`"): `paths.account.home()`, or the page your host treats as the account's.
+202. **Pass the page links to a `SecurityEventListView` you render yourself** (Breaking Changes, "`SecurityEventListViewProps` requires
+     `olderPath`, `newestPath` and `icon`"): read one row past your page size, pass `olderPath` built from the last shown event's id where that
+     extra row came back and `null` otherwise, `newestPath` where the page was read with a cursor, and your `AuthWebOptions.icon`.
 
 ---
 

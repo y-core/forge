@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { CSRF_FIELD_DEFAULT } from "../../../form/constants";
-import { readAttribute } from "../../../testing/markup";
+import { findElement, readAttribute, readInnerMarkup } from "../../../testing/markup";
 import type { AuthSessionStore } from "../../types";
 import { authorizeUrl, createFakeIssuerStores, issuerBrowser, issuerDocument, mountIssuer, NOTES, recordingView, tokenIn } from "./front.fixture";
 import type { IssuerMountOptions } from "./front.fixture";
@@ -31,6 +31,22 @@ function formOf(html: string): [string, boolean] {
   return [(/action="([^"]*)"/.exec(html)?.[1] ?? "").replaceAll("&amp;", "&"), tokenIn(html) !== ""];
 }
 
+describe("/signout — the auth host's brand", () => {
+  const brandOf = async (res: Response) => readInnerMarkup(findElement(await res.text(), "span", 'data-ref="auth-brand"'));
+
+  it("draws AuthWebOptions.brand in the top bar of the confirm page and of a refusal", async () => {
+    const { browser } = await signedIn(createFakeIssuerStores(), { brand: { name: "Acme ID" } });
+    const confirm = await browser.get(toNotes);
+    const refused = await browser.get(signoutUrl({ client_id: NOTES.id }));
+    expect([confirm.status, await brandOf(confirm), refused.status, await brandOf(refused)]).toEqual([
+      200,
+      '<span class="text-sm font-semibold text-foreground">Acme ID</span>',
+      400,
+      '<span class="text-sm font-semibold text-foreground">Acme ID</span>',
+    ]);
+  });
+});
+
 describe("/signout — the confirm page", () => {
   it("posts back to the sign-out path with a token, carrying the app's query", async () => {
     const { browser } = await signedIn();
@@ -52,7 +68,7 @@ describe("/signout — the confirm page", () => {
   ])("refuses %s on its own page, redirecting nowhere", async (_name, url) => {
     const { browser } = await signedIn();
     const res = await browser.get(url);
-    expect([res.status, res.headers.get("location"), readAttribute(await res.text(), "data-ref", 'data-slot="card"')]).toEqual([
+    expect([res.status, res.headers.get("location"), readAttribute(await res.text(), "id", 'data-slot="auth-layout"')]).toEqual([
       400,
       null,
       "issuer-refused",
@@ -71,6 +87,14 @@ describe("/signout — the submission", () => {
     const { browser, sessions } = await signedIn();
     const res = await browser.submit("/signout");
     expect([res.status, res.headers.get("location"), sessions.rows.size]).toEqual([303, "/auth/signin", 0]);
+  });
+
+  it("expires __Host-auth-return, so the next account on this browser is linked back to no app", async () => {
+    const { browser } = await signedIn();
+    const res = await browser.submit(toNotes);
+    expect(res.headers.getSetCookie().filter((header) => header.startsWith("__Host-auth-return="))).toEqual([
+      "__Host-auth-return=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax; Secure",
+    ]);
   });
 
   it("leaves the visitor signed out, so the next /authorize sends them to sign in", async () => {
@@ -134,7 +158,7 @@ describe("/signout — options.views.refused", () => {
   }
 
   it.each([
-    ["unregistered-post-logout", unregistered, "This sign-out link is not valid"],
+    ["unregistered-post-logout", unregistered, "This sign-out link can&#39;t be used"],
     ["unknown-client", unknown, "This app cannot sign you in here"],
   ] as const)(
     "serves the override for a %s refusal of the confirm page, under the default's 400 and headers, keeping the session",
@@ -161,7 +185,7 @@ describe("/signout — options.views.refused", () => {
     const res = await browser.post(unregistered, { [CSRF_FIELD_DEFAULT]: token });
     expect({ head: headOf(res), body: await res.text(), seen: refused.seen, sessions: sessions.rows.size }).toStrictEqual({
       head: { ...headOf(fallbackRes), status: 400, location: null },
-      body: issuerDocument("This sign-out link is not valid", OWN_PAGE),
+      body: issuerDocument("This sign-out link can&#39;t be used", OWN_PAGE),
       seen: [{ refusal: "unregistered-post-logout" }],
       sessions: 1,
     });

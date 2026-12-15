@@ -310,7 +310,7 @@ test.describe("passkey controller — a real ceremony against a virtual authenti
     await expect.poll(() => outcomes(page)).toEqual([{ mode: "registration", reason: "verification-failed" }]);
     expect(page.url()).toBe(before);
     await expect(page.locator(`[data-ref='${PASSKEY.status}']`)).not.toBeEmpty();
-    await expect(page.locator(`[data-slot='${ANNOUNCER_REGION_SLOTS.assertive}']`)).toHaveText("That passkey wasn't accepted. Please try again.");
+    await expect(page.locator(`[data-slot='${ANNOUNCER_REGION_SLOTS.assertive}']`)).toHaveText("That passkey wasn't accepted. Try again.");
   });
 
   test("reveals the unsupported message before any press when the realm has no WebAuthn", async ({ page }) => {
@@ -333,7 +333,7 @@ test.describe("passkey controller — a real ceremony against a virtual authenti
     await expect(page.locator(`[data-ref='${PASSKEY.trigger}']`)).toBeDisabled();
     expect(await outcomes(page)).toEqual([{ mode: "registration", reason: "unsupported" }]);
     await expect(page.locator(`[data-slot='${ANNOUNCER_REGION_SLOTS.assertive}']`)).toHaveText(
-      "This browser cannot use passkeys. Please try again in a current version of Chrome, Edge, Firefox or Safari.",
+      "This browser cannot use passkeys. Use a current version of Chrome, Edge, Firefox or Safari.",
     );
   });
 

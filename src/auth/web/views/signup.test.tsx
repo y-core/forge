@@ -13,6 +13,9 @@ import type { SignupViewProps } from "./types";
 
 const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"alert">;
 
+const headingOf = (html: string) => /<h1[^>]*>(.*?)<\/h1>/s.exec(html)?.[1]?.replace(/<[^>]*>/g, "");
+const descriptionOf = (html: string) => textOf(html, "p", 'data-slot="auth-step-description"');
+
 function signup(props: Partial<SignupViewProps> = {}) {
   return render(
     <SignupView submitPath='/auth/signup' signinPath='/auth/signin' csrfToken='csrf-1' addsSecondFactor={false} icon={AppIcon} {...props} />,
@@ -28,20 +31,18 @@ describe("SignupView", () => {
   });
 
   it("tells the visitor a six-digit code is coming where no length is given, which is forge's own OTP length", async () => {
-    expect(textOf(await signup(), "div", 'data-slot="card-description"')).toBe("We email you a six-digit code to confirm the address.");
+    expect(descriptionOf(await signup())).toBe("We email you a six-digit code to confirm the address.");
   });
 
   it("states the length of the code the deployment emails", async () => {
-    expect(textOf(await signup({ codeDigits: 8 }), "div", 'data-slot="card-description"')).toBe(
-      "We email you an eight-digit code to confirm the address.",
-    );
+    expect(descriptionOf(await signup({ codeDigits: 8 }))).toBe("We email you an eight-digit code to confirm the address.");
   });
 
   it("promises a second factor only where one is mandatory, without naming a kind", async () => {
-    const described = async (addsSecondFactor: boolean) => textOf(await signup({ addsSecondFactor }), "div", 'data-slot="card-description"');
+    const described = async (addsSecondFactor: boolean) => descriptionOf(await signup({ addsSecondFactor }));
 
     expect({ adds: await described(true), none: await described(false) }).toEqual({
-      adds: "We email you a six-digit code to confirm the address. You then add a second factor.",
+      adds: "We email you a six-digit code to confirm the address, then you add a second factor.",
       none: "We email you a six-digit code to confirm the address.",
     });
   });
@@ -91,7 +92,7 @@ describe("SignupView and the second factor it may announce", () => {
   it("offers no passkey and no authenticator affordance at all", async () => {
     const html = await signup();
     expect(tagOf(html, `data-scope="${PASSKEY_SCOPE}"`)).toBe("");
-    expect(/passkey|authenticator/.test(textOf(html, "div", 'data-slot="card-content"'))).toBe(false);
+    expect(/passkey|authenticator/.test(elementOf(html, "form", 'data-slot="form"'))).toBe(false);
   });
 });
 
@@ -124,7 +125,7 @@ describe("SignupView and its Turnstile challenge", () => {
     const submit = elementOf(form, "button", 'type="submit"');
     expect({ follows: form.indexOf(widget) + widget.length === form.indexOf(submit), label: textOf(submit, "button", 'type="submit"') }).toEqual({
       follows: true,
-      label: "Sign up",
+      label: "Create account",
     });
   });
 
@@ -136,7 +137,7 @@ describe("SignupView and its Turnstile challenge", () => {
     ["with a widget", { turnstile: WIDGET }],
     ["without one", {}],
   ] as const) {
-    it(`submits over htmx into its own card, keeping the native action, ${label}`, async () => {
+    it(`submits over htmx into its own page root, keeping the native action, ${label}`, async () => {
       const html = await signup(props);
       const form = attrsOf(html, 'data-slot="form"');
       expect({
@@ -144,18 +145,55 @@ describe("SignupView and its Turnstile challenge", () => {
         post: form["hx-post"],
         target: form["hx-target"],
         swap: form["hx-swap"],
-        card: attrsOf(html, 'data-slot="card"').id,
-      }).toEqual({ action: "/auth/signup", post: "/auth/signup", target: "#auth-signup", swap: "outerHTML", card: "auth-signup" });
+        root: attrsOf(html, 'data-slot="auth-layout"').id,
+      }).toEqual({ action: "/auth/signup", post: "/auth/signup", target: "#auth-signup", swap: "outerHTML", root: "auth-signup" });
     });
   }
 });
 
 describe("SignupView and the app the sign-in continues to", () => {
-  it("names the registered app in the header when given one, and renders no journey line otherwise", async () => {
-    const named = elementOf(await signup({ appName: "Notes" }), "div", 'data-slot="card-header"');
+  it("names the registered app in its heading when given one, escaped, and the visitor's own account otherwise", async () => {
+    const named = await signup({ appName: HOSTILE_TEXT });
+    expect({ named: headingOf(named), unnamed: headingOf(await signup()), line: elementsOf(named, "div", 'data-ref="journey-app"') }).toEqual({
+      named: `Create your ${HOSTILE_TEXT_ESCAPED} account`,
+      unnamed: "Create your account",
+      line: [],
+    });
+  });
+});
+
+describe("SignupView on the auth layout", () => {
+  it("is one step in the page's <main>: the heading, the address field, the action and the way back to sign-in", async () => {
+    const html = await signup({ appName: "Notes" });
     expect({
-      named: textOf(named, "span", 'data-ref="journey-app-name"'),
-      unnamed: elementsOf(await signup(), "div", 'data-ref="journey-app"'),
-    }).toEqual({ named: "Notes", unnamed: [] });
+      mains: html.match(/<main[\s>]/g)?.length,
+      heading: headingOf(html),
+      label: textOf(html, "label", 'for="field-email"'),
+      hint: textOf(html, "p", 'id="field-email-description"'),
+      action: textOf(html, "button", 'type="submit"'),
+      link: textOf(elementOf(html, "div", 'data-slot="auth-step-links"'), "a", 'data-slot="link"'),
+    }).toEqual({
+      mains: 1,
+      heading: "Create your Notes account",
+      label: "Email address",
+      hint: "This is the address you will sign in with.",
+      action: "Create account",
+      link: "Sign in instead",
+    });
+  });
+
+  it("asks the browser to fill the address field with an email address", async () => {
+    expect(attrOf(await signup(), 'id="field-email"', "autocomplete")).toBe("email");
+  });
+
+  it("marks a refused address inline and sums it up in an alert above the form that links to the field", async () => {
+    const html = await signup({ fieldError: "That address is already in use." });
+    const summary = elementOf(html, "div", 'data-ref="auth-error-summary"');
+    expect({
+      inline: textOf(html, "p", 'id="field-email-error"').replace(/<svg.*<\/svg>/, ""),
+      title: textOf(summary, "div", 'data-slot="alert-title"'),
+      link: attrOf(summary, 'data-slot="link"', "href"),
+      above: html.indexOf('data-ref="auth-error-summary"') < html.indexOf('data-slot="form"'),
+    }).toEqual({ inline: "That address is already in use.", title: "1 problem to fix", link: "#field-email", above: true });
   });
 });

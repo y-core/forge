@@ -283,6 +283,11 @@ on the dark theme. **A documented requirement that fails silently is a design de
 file a consumer replaces, and the mode wiring is the file they do not. Declaring it also hands the mode to the user agent, so the UA-rendered
 controls forge cannot paint follow the theme rather than contradicting it.
 
+**A root stamped `data-theme-preference="system"` follows the operating system with no script.** `theme-base.css` sets `color-scheme: dark` on it
+under `prefers-color-scheme: dark`, so a page `createPageShell({ colorScheme: "system" })` renders — one that loads no theme toggle — still paints
+dark for a reader who asked for dark. The rule declares no custom property, so it is a mode site and not a second value site. Where the theme
+script does run, it resolves `system` into `.dark` as well, and the two agree.
+
 The generator that produces such a file — its dials, its pipeline, and the contrast audit it reports against — is [`THEME_GENERATION.md`][tg]'s. **A
 generated scheme is standalone-complete**: `formatSchemeCss` emits every property a scheme owns, because a file that is correct only when layered
 over forge's default is the same silent half-supply in a different shape.
@@ -323,7 +328,8 @@ pointed at. An app that means to change what "failed" _looks like_ re-points the
 
 **`forge.css` redefines Tailwind's `dark:` variant to follow the theme class rather than `prefers-color-scheme`,** because otherwise a `dark:`
 utility follows the _operating system_ while every forge token follows the _user's choice_ — and the two disagree the moment someone picks a theme
-that is not `system`.
+that is not `system`. **It also matches under `prefers-color-scheme: dark` beneath a `system` root**, in the block form of `@custom-variant`,
+because that root's tokens follow the operating system (§2), and a `dark:` utility that did not would stay light on a page painted dark.
 
 **It reconfigures a consumer's own `dark:` utilities too, and nothing catches that**: no gate checks a consumer's `dark:` utilities against the
 redefined variant. Stating the takeover is the obligation this section carries. The escape hatch is the cascade, since `@custom-variant` is

@@ -70,7 +70,7 @@ describe("the sign-in route", () => {
     });
   });
 
-  it("keeps the state and verifier in a short-lived, host-only, httpOnly, Lax cookie", async () => {
+  it("keeps the state and verifier in an hour-long, host-only, httpOnly, Lax cookie", async () => {
     const set = signinCookieOf(await relyingBrowser(mountRelying().app).get("/auth/signin")) ?? "";
     const attributes = set
       .split(";")
@@ -78,7 +78,7 @@ describe("the sign-in route", () => {
       .map((part) => part.trim().toLowerCase())
       .sort();
 
-    expect(attributes).toEqual(["httponly", "max-age=900", "path=/", "samesite=lax", "secure"]);
+    expect(attributes).toEqual(["httponly", "max-age=3600", "path=/", "samesite=lax", "secure"]);
   });
 
   it("mints a fresh state and challenge on every sign-in", async () => {
@@ -186,14 +186,13 @@ describe("the callback route", () => {
     }).toEqual({ status: 400, redeemed: false, cleared: undefined, kept: true });
   });
 
-  it("refuses the callback of a sign-in a second one in the same browser replaced, before spending the code", async () => {
-    const { app, issuer } = mountRelying();
-    const browser = relyingBrowser(app);
+  it("finishes the callback of a sign-in a second one in the same browser started after it", async () => {
+    const browser = relyingBrowser(mountRelying().app);
     const first = authorizeOf(await browser.get("/auth/signin")).searchParams.get("state") ?? "";
     await browser.get("/auth/signin");
     const res = await browser.get(`/auth/callback?code=c0de&state=${encodeURIComponent(first)}&iss=${encodeURIComponent(ISSUER)}`);
 
-    expect({ status: res.status, redeemed: issuer.calls.some((call) => call.method === "token") }).toEqual({ status: 400, redeemed: false });
+    expect([res.status, (await browser.get("/notes")).status]).toEqual([303, 200]);
   });
 
   it("refuses a callback in a browser that started no sign-in", async () => {
@@ -327,47 +326,49 @@ describe("the sign-in routes behind requireAuth", () => {
   });
 });
 
-function pendingModeOf(browser: ReturnType<typeof relyingBrowser>): unknown {
+type PendingEntry = { readonly state: string; readonly verifier: string; readonly next: string };
+
+function pendingOf(browser: ReturnType<typeof relyingBrowser>): readonly PendingEntry[] | undefined {
   const held = browser.jar.get("__Host-auth-signin");
-  return held === undefined ? undefined : (JSON.parse(atob(decodeURIComponent(held))) as { mode: unknown }).mode;
+  return held === undefined ? undefined : (JSON.parse(atob(decodeURIComponent(held))) as PendingEntry[]);
 }
 
 function stateOf(res: Response): string {
   return authorizeOf(res).searchParams.get("state") ?? "";
 }
 
-function callbackPath(state: string): string {
-  return `/auth/callback?code=c0de&state=${encodeURIComponent(state)}&iss=${encodeURIComponent(ISSUER)}`;
+function callbackPath(state: string, iss = ISSUER): string {
+  // A code per state, as the auth host mints one per sign-in: a second callback must not replay a spent one.
+  return `/auth/callback?code=c0de-${encodeURIComponent(state)}&state=${encodeURIComponent(state)}&iss=${encodeURIComponent(iss)}`;
 }
 
-const SIGNAL = [
-  'const channel = new BroadcastChannel("forge:auth-signin-popup");',
-  'channel.postMessage({"kind":"signed-in"});',
-  "channel.close();",
-  "window.close();",
-];
+const FAILED_HEADING = { 400: "Sign-in didn&#39;t finish", 503: "Sign-in is unavailable" } as const;
 
-function statementsOf(body: string): string[] | null {
-  return (
-    /<script nonce="[^"]*">([\s\S]*?)<\/script>/
-      .exec(body)?.[1]
-      ?.trim()
-      .split(/\s*\n\s*/) ?? null
-  );
+async function failurePageOf(res: Response) {
+  const body = await res.text();
+  return {
+    status: res.status,
+    type: res.headers.get("content-type"),
+    cache: res.headers.get("cache-control"),
+    title: /<title>([^<]*)<\/title>/.exec(body)?.[1] ?? null,
+    heading: /<h1[^>]*>([^<]*)<\/h1>/.exec(body)?.[1] ?? null,
+    link: /<a href="([^"]*)"[^>]*>Sign in again<\/a>/.exec(body)?.[1] ?? null,
+    script: /<script\b[^>]*>/.exec(body)?.[0] ?? null,
+  };
 }
 
-async function signalOf(res: Response): Promise<string[] | null> {
-  return statementsOf(await res.text());
+// A failure after the callback matched its sign-in links back to that sign-in's next; `signIn` starts one returning to `/`.
+const SIGNIN_AGAIN = "/auth/signin";
+const SIGNIN_AGAIN_TO_ROOT = "/auth/signin?next=%2F";
+
+function failurePage(status: 400 | 503, link: string = SIGNIN_AGAIN) {
+  const heading = FAILED_HEADING[status];
+  return { status, type: "text/html; charset=utf-8", cache: "no-store", title: heading, heading, link, script: null };
 }
 
-async function linkOf(res: Response): Promise<string | null> {
-  return /<a href="([^"]*)">Continue in this window<\/a>/.exec(await res.text())?.[1] ?? null;
-}
-
-describe("the popup sign-in route", () => {
-  it("sends the browser to /authorize exactly as the sign-in route does, and marks its sign-in for a popup", async () => {
-    const browser = relyingBrowser(mountRelying().app);
-    const res = await browser.get("/auth/signin/popup");
+describe("the sign-up route", () => {
+  it("sends the browser to /authorize as the sign-in route does, adding prompt=create", async () => {
+    const res = await relyingBrowser(mountRelying().app).get("/auth/signup?next=%2Fnotes");
     const target = authorizeOf(res);
 
     expect({
@@ -375,119 +376,155 @@ describe("the popup sign-in route", () => {
       cache: res.headers.get("cache-control"),
       at: `${target.origin}${target.pathname}`,
       params: [...target.searchParams.keys()],
-      clientId: target.searchParams.get("client_id"),
+      prompt: target.searchParams.get("prompt"),
       redirectUri: target.searchParams.get("redirect_uri"),
-      method: target.searchParams.get("code_challenge_method"),
-      challenge: /^[A-Za-z0-9_-]{43}$/.test(target.searchParams.get("code_challenge") ?? ""),
-      mode: pendingModeOf(browser),
     }).toEqual({
       status: 302,
       cache: "no-store",
       at: `${ISSUER}/authorize`,
-      params: ["client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method"],
-      clientId: CLIENT_ID,
+      params: ["client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "prompt"],
+      prompt: "create",
       redirectUri: CALLBACK,
-      method: "S256",
-      challenge: true,
-      mode: "popup",
     });
   });
 
-  it("marks the full-page sign-in and the step-up as page sign-ins", async () => {
+  it("sends prompt from neither the sign-in route nor the step-up", async () => {
     const browser = relyingBrowser(mountRelying().app);
-    await browser.get("/auth/signin");
-    const signin = pendingModeOf(browser);
-    await browser.get("/auth/step-up");
-    expect([signin, pendingModeOf(browser)]).toEqual(["page", "page"]);
+    const prompts = [];
+    for (const path of ["/auth/signin", "/auth/step-up"]) prompts.push(authorizeOf(await browser.get(path)).searchParams.get("prompt"));
+    expect(prompts).toEqual([null, null]);
   });
 
-  it.each(["//evil.example/x", "https://evil.example/"])("sanitizes next=%p to the settled path, as the sign-in route does", async (next) => {
-    const browser = relyingBrowser(mountRelying(createFakeIssuer(), { settledPath: "/home" }).app);
-    const started = await browser.get(`/auth/signin/popup?next=${encodeURIComponent(next)}`);
-    const res = await browser.get(callbackPath(stateOf(started)));
-    expect(await linkOf(res)).toBe("/home");
+  it("lands the sign-up's callback on its next", async () => {
+    const browser = relyingBrowser(mountRelying().app);
+    const res = await browser.get(callbackPath(stateOf(await browser.get("/auth/signup?next=%2Fnotes"))));
+    expect([res.status, res.headers.get("location")]).toEqual([303, "/notes"]);
   });
 });
 
-describe("the callback of a popup sign-in", () => {
-  it("answers the page that signals the opener in place of the redirect, with the session set", async () => {
+describe("sign-ins started side by side in one browser", () => {
+  it("holds each started sign-in, newest first", async () => {
     const browser = relyingBrowser(mountRelying().app);
-    const started = await browser.get("/auth/signin/popup?next=%2Fnotes");
-    const res = await browser.get(callbackPath(stateOf(started)));
-    const body = await res.text();
-    const signal = statementsOf(body);
-    const link = /<a href="([^"]*)">Continue in this window<\/a>/.exec(body)?.[1];
+    const first = stateOf(await browser.get("/auth/signin?next=%2Fa"));
+    const second = stateOf(await browser.get("/auth/signup?next=%2Fb"));
+
+    expect(pendingOf(browser)?.map((entry) => [entry.state, entry.next])).toEqual([
+      [second, "/b"],
+      [first, "/a"],
+    ]);
+  });
+
+  it("finishes the first sign-in after a second one started, and the second one after it", async () => {
+    const browser = relyingBrowser(mountRelying().app);
+    const first = stateOf(await browser.get("/auth/signin?next=%2Fa"));
+    const second = stateOf(await browser.get("/auth/signin?next=%2Fb"));
+    const landedFirst = await browser.get(callbackPath(first));
+    const left = pendingOf(browser)?.map((entry) => entry.state);
+    const landedSecond = await browser.get(callbackPath(second));
 
     expect({
-      status: res.status,
-      type: res.headers.get("content-type"),
-      cache: res.headers.get("cache-control"),
-      location: res.headers.get("location"),
-      signal,
-      link,
+      first: [landedFirst.status, landedFirst.headers.get("location")],
+      left,
+      second: [landedSecond.status, landedSecond.headers.get("location")],
+      cleared: /max-age=0/i.test(signinCookieOf(landedSecond) ?? ""),
       session: (await browser.get("/notes")).status,
-    }).toEqual({ status: 200, type: "text/html; charset=utf-8", cache: "no-store", location: null, signal: SIGNAL, link: "/notes", session: 200 });
+    }).toEqual({ first: [303, "/a"], left: [second], second: [303, "/b"], cleared: true, session: 200 });
   });
 
-  it("still redirects a page sign-in to its next", async () => {
+  it("consumes the matched sign-in alone, so a replay of its callback is refused and the other still finishes", async () => {
+    const { app, issuer } = mountRelying();
+    const browser = relyingBrowser(app);
+    const first = stateOf(await browser.get("/auth/signin"));
+    const second = stateOf(await browser.get("/auth/signin"));
+    await browser.get(callbackPath(second));
+    const replay = await browser.get(callbackPath(second));
+    const landed = await browser.get(callbackPath(first));
+
+    expect({ replay: replay.status, landed: landed.status, redeemed: issuer.calls.filter((call) => call.method === "token").length }).toEqual({
+      replay: 400,
+      landed: 303,
+      redeemed: 2,
+    });
+  });
+
+  it("drops the oldest sign-in once a fourth starts, refusing its callback before spending the code", async () => {
+    const { app, issuer } = mountRelying();
+    const browser = relyingBrowser(app);
+    const states = [];
+    for (let started = 0; started < 4; started++) states.push(stateOf(await browser.get("/auth/signin")));
+    const held = pendingOf(browser)?.map((entry) => entry.state);
+    const oldest = await browser.get(callbackPath(states[0] ?? ""));
+
+    expect({ held, oldest: oldest.status, redeemed: issuer.calls.some((call) => call.method === "token") }).toEqual({
+      held: [states[3], states[2], states[1]],
+      oldest: 400,
+      redeemed: false,
+    });
+  });
+
+  it("leaves every pending sign-in in place on a state none of them sent", async () => {
     const browser = relyingBrowser(mountRelying().app);
-    const res = await browser.signIn();
-    expect([res.status, res.headers.get("location")]).toEqual([303, "/"]);
-  });
+    await browser.get("/auth/signin");
+    await browser.get("/auth/signin");
+    const before = pendingOf(browser);
+    const res = await browser.get(callbackPath("s-forged"));
 
-  it("refuses an iss mismatch with 400 and no signal", async () => {
-    const res = await relyingBrowser(mountRelying().app).signInPopup({ iss: "https://evil.example.test" });
-    expect([res.status, await signalOf(res)]).toEqual([400, null]);
-  });
-
-  it("refuses a code the auth host refuses with 400 and no signal", async () => {
-    const issuer = createFakeIssuer();
-    issuer.state.faults.token = "invalid_grant";
-    const res = await relyingBrowser(mountRelying(issuer).app).signInPopup();
-    expect([res.status, await signalOf(res)]).toEqual([400, null]);
-  });
-
-  it("answers 503 and no signal when the auth host is down", async () => {
-    const issuer = createFakeIssuer();
-    issuer.state.faults.token = "unavailable";
-    const res = await relyingBrowser(mountRelying(issuer).app).signInPopup();
-    expect([res.status, await signalOf(res)]).toEqual([503, null]);
-  });
-
-  it("refuses another state with 400, keeping the popup sign-in it holds", async () => {
-    const browser = relyingBrowser(mountRelying().app);
-    const res = await browser.signInPopup({ state: "s-forged" });
-    expect([res.status, await signalOf(res), pendingModeOf(browser)]).toEqual([400, null, "popup"]);
+    expect({ status: res.status, cleared: signinCookieOf(res), held: pendingOf(browser) }).toEqual({
+      status: 400,
+      cleared: undefined,
+      held: before,
+    });
   });
 });
 
-describe("a popup sign-in racing a page sign-in in the same browser", () => {
-  it("refuses the popup's callback once a page sign-in replaced it, and lands the page sign-in", async () => {
-    const browser = relyingBrowser(mountRelying().app);
-    const popup = stateOf(await browser.get("/auth/signin/popup"));
-    const page = stateOf(await browser.get("/auth/signin"));
-    const refused = await browser.get(callbackPath(popup));
-    const refusedSignal = await signalOf(refused);
-    const landed = await browser.get(callbackPath(page));
+describe("the failure page's Sign in again", () => {
+  it.each([
+    { label: "another iss", token: undefined, iss: "https://evil.test", status: 400 },
+    { label: "a code the auth host refuses", token: "invalid_grant", iss: ISSUER, status: 400 },
+    { label: "an auth host that is down", token: "unavailable", iss: ISSUER, status: 503 },
+  ] as const)("returns to the matched sign-in's next after $label", async ({ token, iss, status }) => {
+    const issuer = createFakeIssuer();
+    issuer.state.faults.token = token;
+    const browser = relyingBrowser(mountRelying(issuer).app);
+    const started = await browser.get("/auth/signin?next=%2Fnotes%3Fpage%3D2");
+    const res = await browser.get(callbackPath(stateOf(started), iss));
 
-    expect([refused.status, refusedSignal, landed.status]).toEqual([400, null, 303]);
+    expect(await failurePageOf(res)).toEqual(failurePage(status, "/auth/signin?next=%2Fnotes%3Fpage%3D2"));
   });
 
-  it("refuses the page's callback once a popup sign-in replaced it, and signals the popup's", async () => {
-    const browser = relyingBrowser(mountRelying().app);
-    const page = stateOf(await browser.get("/auth/signin"));
-    const popup = stateOf(await browser.get("/auth/signin/popup"));
-    const refused = await browser.get(callbackPath(page));
-    const landed = await browser.get(callbackPath(popup));
+  it("carries next under the app's returnParam", async () => {
+    const browser = relyingBrowser(mountRelying(createFakeIssuer(), { returnParam: "to" }).app);
+    const started = await browser.get("/auth/signin?to=%2Fnotes");
+    const res = await browser.get(callbackPath(stateOf(started), "https://evil.test"));
 
-    expect([refused.status, landed.status, await signalOf(landed)]).toEqual([400, 200, SIGNAL]);
+    expect((await failurePageOf(res)).link).toBe("/auth/signin?to=%2Fnotes");
+  });
+
+  it("sanitizes again a next the sign-in cookie was made to hold, linking the settled path in its place", async () => {
+    const browser = relyingBrowser(mountRelying(createFakeIssuer(), { settledPath: "/home" }).app);
+    const planted = [{ state: "s-planted", verifier: "v".repeat(43), next: "//evil.example/x" }];
+    browser.jar.set("__Host-auth-signin", btoa(JSON.stringify(planted)));
+    const res = await browser.get(callbackPath("s-planted", "https://evil.test"));
+
+    expect((await failurePageOf(res)).link).toBe("/auth/signin?next=%2Fhome");
+  });
+
+  it.each([
+    ["no sign-in cookie", (browser: ReturnType<typeof relyingBrowser>, state: string) => (browser.jar.delete("__Host-auth-signin"), state)],
+    ["a state no pending sign-in sent", () => "s-forged"],
+  ] as const)("links the bare sign-in path for %s, which leaves no next to trust", async (_label, tamper) => {
+    const browser = relyingBrowser(mountRelying().app);
+    const state = stateOf(await browser.get("/auth/signin?next=%2Fnotes"));
+    const res = await browser.get(callbackPath(tamper(browser, state)));
+
+    expect(await failurePageOf(res)).toEqual(failurePage(400));
   });
 });
 
 const INTERNAL = "https://notes.internal:8787";
 
 describe("the sign-in routes behind a proxy", () => {
-  it.each(["/auth/signin", "/auth/step-up", "/auth/signin/popup"])(
+  it.each(["/auth/signin", "/auth/step-up", "/auth/signup"])(
     "sends the public callback from %s, whatever origin the request reached",
     async (path) => {
       const res = await relyingBrowser(mountRelying(createFakeIssuer(), { publicOrigin: APP_ORIGIN }).app, { origin: INTERNAL }).get(path);
@@ -561,6 +598,67 @@ async function callbackStarted(browser: Browser, overrides: Record<string, strin
 async function served(res: Response) {
   return { status: res.status, type: res.headers.get("content-type"), cache: res.headers.get("cache-control"), body: await res.text() };
 }
+
+describe("the callback's refusals without onFailure", () => {
+  it.each([
+    {
+      reason: "missing-params",
+      token: undefined,
+      act: (b: Browser) => b.get(`/auth/callback?state=s&iss=${encodeURIComponent(ISSUER)}`),
+      status: 400,
+      logged: ["info", "auth relying callback refused", { operation: "callback", reason: "missing-params" }],
+    },
+    {
+      reason: "unknown-state",
+      token: undefined,
+      act: (b: Browser) => b.get(callbackPath("s-123")),
+      status: 400,
+      logged: ["info", "auth relying callback refused", { operation: "callback", reason: "unknown-state" }],
+    },
+    {
+      reason: "state-mismatch",
+      token: undefined,
+      act: (b: Browser) => b.signIn({ state: "s-forged" }),
+      status: 400,
+      logged: ["info", "auth relying callback refused", { operation: "callback", reason: "state-mismatch" }],
+    },
+    {
+      reason: "issuer-mismatch",
+      token: undefined,
+      act: (b: Browser) => b.signIn({ iss: "https://evil.test" }),
+      status: 400,
+      link: SIGNIN_AGAIN_TO_ROOT,
+      logged: ["warn", "auth relying callback refused", { operation: "callback", reason: "issuer-mismatch" }],
+    },
+    {
+      reason: "invalid-grant",
+      token: "invalid_grant",
+      act: (b: Browser) => b.signIn(),
+      status: 400,
+      link: SIGNIN_AGAIN_TO_ROOT,
+      logged: ["info", "auth relying callback refused", { operation: "callback", reason: "invalid-grant" }],
+    },
+    {
+      reason: "unavailable",
+      token: "unavailable",
+      act: (b: Browser) => b.signIn(),
+      status: 503,
+      link: SIGNIN_AGAIN_TO_ROOT,
+      logged: ["error", "auth relying back channel failure", { operation: "token", reason: "refused", error: "unavailable" }],
+    },
+  ] as const)("answers $reason with forge's uncached $status failure page, logging it", async (row) => {
+    const { token, act, status, logged } = row;
+    const logs = captureLogs();
+    const issuer = createFakeIssuer();
+    issuer.state.faults.token = token;
+    const res = await act(relyingBrowser(mountRelying(issuer, { logger: () => logs.logger }).app));
+
+    expect({ page: await failurePageOf(res), logged: logs.records.map((record) => [record.level, record.message, record.data]) }).toEqual({
+      page: failurePage(status, "link" in row ? row.link : SIGNIN_AGAIN),
+      logged: [logged],
+    });
+  });
+});
 
 describe("the callback's onFailure", () => {
   it.each([
@@ -663,19 +761,17 @@ describe("the callback's onFailure", () => {
   });
 
   it.each([
-    ["400", undefined, { iss: "https://evil.test" }, 400, "Bad Request"],
-    ["503", "unavailable", {}, 503, "Service Unavailable"],
-  ] as const)("serves forge's plain-text %s, uncached, when the hook declines with undefined", async (_label, token, overrides, status, body) => {
+    ["400", undefined, { iss: "https://evil.test" }, { status: 400, reason: "issuer-mismatch" }],
+    ["503", "unavailable", {}, { status: 503, reason: "unavailable" }],
+  ] as const)("serves forge's %s failure page, uncached, when the hook declines with undefined", async (_label, token, overrides, failure) => {
     const hook = recordingHook(() => undefined);
     const issuer = createFakeIssuer();
     issuer.state.faults.token = token;
     const res = await relyingBrowser(mountRelying(issuer, { onFailure: hook.onFailure }).app).signIn(overrides);
 
-    expect({ called: hook.calls.length, status: res.status, cache: res.headers.get("cache-control"), body: await res.text() }).toEqual({
-      called: 1,
-      status,
-      cache: "no-store",
-      body,
+    expect({ failures: hook.calls.map((call) => call.failure), page: await failurePageOf(res) }).toEqual({
+      failures: [failure],
+      page: failurePage(failure.status, SIGNIN_AGAIN_TO_ROOT),
     });
   });
 
@@ -691,21 +787,21 @@ describe("the callback's onFailure", () => {
     answers.push(await browser.get(callbackPath("s-123")));
     answers.push(await browser.signIn({ state: "s-forged" }));
     answers.push(await browser.signIn({ iss: "https://evil.test" }));
+    // The body is the one fixed page for its status whatever the reason, so only the headers can carry one.
     const leaked = await Promise.all(
       answers.map(async (res) => {
-        const said = [await res.text(), ...[...res.headers].map(([, value]) => value)].join("\n");
-        // oxlint-disable-next-line forge/exact-markup-assertion -- a closed-world sweep: each reason is looked up to prove it appears nowhere
-        return [res.status, REASONS.filter((reason) => said.includes(reason))];
+        const said = [...res.headers].map(([, value]) => value).join("\n");
+        return [await failurePageOf(res), REASONS.filter((reason) => said.includes(reason))];
       }),
     );
 
     expect(leaked).toEqual([
-      [400, []],
-      [503, []],
-      [400, []],
-      [400, []],
-      [400, []],
-      [400, []],
+      [failurePage(400, SIGNIN_AGAIN_TO_ROOT), []],
+      [failurePage(503, SIGNIN_AGAIN_TO_ROOT), []],
+      [failurePage(400), []],
+      [failurePage(400), []],
+      [failurePage(400), []],
+      [failurePage(400, SIGNIN_AGAIN_TO_ROOT), []],
     ]);
   });
 
@@ -760,20 +856,7 @@ describe("the callback's onFailure", () => {
     expect([res.status, hook.calls]).toEqual([303, []]);
   });
 
-  it("answers a popup sign-in's failure through the hook, with no signal to the opener", async () => {
-    const hook = recordingHook();
-    const res = await relyingBrowser(mountRelying(createFakeIssuer(), { onFailure: hook.onFailure }).app).signInPopup({ iss: "https://evil.test" });
-    const body = await res.text();
-
-    expect([res.status, hook.calls.map((call) => call.failure), body, statementsOf(body)]).toEqual([
-      400,
-      [{ status: 400, reason: "issuer-mismatch" }],
-      FAILED_PAGE,
-      null,
-    ]);
-  });
-
-  it("logs the failures it logged without a hook, and no more", async () => {
+  it("logs the same failures with a hook as without one", async () => {
     const run = async (onFailure: AuthRelyingFailureHook<RelyingEnv> | undefined) => {
       const logs = captureLogs();
       const issuer = createFakeIssuer();
@@ -789,9 +872,45 @@ describe("the callback's onFailure", () => {
 
     const logged = [
       ["warn", "auth relying callback refused", { operation: "callback", reason: "issuer-mismatch" }],
+      ["info", "auth relying callback refused", { operation: "callback", reason: "state-mismatch" }],
+      ["info", "auth relying callback refused", { operation: "callback", reason: "invalid-grant" }],
       ["error", "auth relying back channel failure", { operation: "token", reason: "refused", error: "unavailable" }],
     ];
 
     expect([await run(recordingHook().onFailure), await run(undefined)]).toEqual([logged, logged]);
+  });
+});
+
+describe("the theme the app's page carries to /authorize", () => {
+  it.each([
+    ["/auth/signin", "dark"],
+    ["/auth/step-up", "light"],
+    ["/auth/signup", "system"],
+  ] as const)("forwards %s?theme=%s onto /authorize, last, and keeps it out of the sign-in cookie", async (path, theme) => {
+    const browser = relyingBrowser(mountRelying().app);
+    const target = authorizeOf(await browser.get(`${path}?next=%2Fnotes&theme=${theme}`));
+
+    expect({
+      theme: target.searchParams.get("theme"),
+      last: [...target.searchParams.keys()].at(-1),
+      pending: Object.keys(pendingOf(browser)?.[0] ?? {}).sort(),
+    }).toEqual({ theme, last: "theme", pending: ["next", "state", "verifier"] });
+  });
+
+  it("returns to next alone once the callback lands, the theme having gone no further than /authorize", async () => {
+    const browser = relyingBrowser(mountRelying().app);
+    const started = await browser.get("/auth/signin?next=%2Fnotes&theme=dark");
+    const res = await browser.get(callbackPath(stateOf(started)));
+    expect(res.headers.get("location")).toBe("/notes");
+  });
+
+  it.each(["sepia", "", "Dark", "dark%20"])("forwards no theme for theme=%p, which names no preference", async (theme) => {
+    const target = authorizeOf(await relyingBrowser(mountRelying().app).get(`/auth/signin?theme=${theme}`));
+    expect(target.searchParams.has("theme")).toBe(false);
+  });
+
+  it("forwards no theme when the page sent none", async () => {
+    const target = authorizeOf(await relyingBrowser(mountRelying().app).get("/auth/signin?next=%2Fnotes"));
+    expect(target.searchParams.has("theme")).toBe(false);
   });
 });

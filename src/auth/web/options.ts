@@ -13,7 +13,7 @@ import type { AuthFactorService, EnrollableFactorService, TotpAppFactorService, 
 import { PASSKEY_CSRF_HEADER_DEFAULT } from "../passkey-contract";
 import type { AuthFactorKind, PasskeyMode } from "../types";
 import type { AuthPerRequest, AuthRequestSurface, AuthTurnstileCheck, AuthTurnstileFlow, AuthTurnstileOptions, AuthWebOptions } from "./types";
-import type { AuthPasskeyContract, AuthTurnstileWidget } from "./views/types";
+import type { AuthBrand, AuthPasskeyContract, AuthTopBar, AuthTurnstileWidget } from "./views/types";
 
 type AuthServicesMemo = ContextVar<Promise<AuthRequestSurface>>;
 
@@ -68,24 +68,36 @@ export function authSettledPath<Bindings>(options: AuthWebOptions<Bindings>): st
   return options.settledPath ?? options.paths.account.passkeys();
 }
 
+function authReturnParam<Bindings>(options: AuthWebOptions<Bindings>): string {
+  return options.returnParam ?? "next";
+}
+
+/** The same-origin path this request carried under `returnParam`, or `null` where it carried none safe to follow. @internal */
+export function authAskedReturn<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): string | null {
+  const safe = sanitizeRedirectPath(c.url.searchParams.get(authReturnParam(options)), "");
+  return safe === "" ? null : safe;
+}
+
 /** The same-origin path this request asked to return to, or the settled one. @internal */
 export function authReturnPath<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): string {
-  const asked = c.url.searchParams.get(options.returnParam ?? "next");
-  return sanitizeRedirectPath(asked, authSettledPath(options));
+  return authAskedReturn(c, options) ?? authSettledPath(options);
 }
 
 /** `path` carrying this request's return-to, when it asked for one that is safe to follow. @internal */
 export function authReturnQuery<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, path: string): string {
-  const param = options.returnParam ?? "next";
-  const asked = c.url.searchParams.get(param);
-  const safe = asked === null ? "" : sanitizeRedirectPath(asked, "");
-  return safe === "" ? path : `${path}?${new URLSearchParams({ [param]: safe }).toString()}`;
+  const asked = authAskedReturn(c, options);
+  return asked === null ? path : `${path}?${new URLSearchParams({ [authReturnParam(options)]: asked }).toString()}`;
 }
 
 /** The header a rendered form must send its token on, absent when the CSRF policy uses the default. @internal */
 export function authCsrfHeader<Bindings>(c: AppContext<Bindings>): { csrfHeader?: string } {
   const csrfHeader = csrfHeaderCtx.getOptional(c);
   return csrfHeader === undefined || csrfHeader === CSRF_HEADER_DEFAULT ? {} : { csrfHeader };
+}
+
+/** The top bar drawing `brand` on a page `resolveAuthView` does not resolve, absent with no brand to draw. @internal */
+export function authBrandTopBar(brand: AuthBrand | undefined): { topBar?: AuthTopBar } {
+  return brand === undefined ? {} : { topBar: { brand } };
 }
 
 /** The plain-text 404 an auth page or submission answers where its route has nothing to serve. @internal */

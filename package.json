@@ -332,6 +332,10 @@
       "types": "./src/render/pdf/jsx-runtime.ts",
       "import": "./src/render/pdf/jsx-runtime.ts"
     },
+    "./render/qr": {
+      "types": "./src/render/qr/mod.ts",
+      "import": "./src/render/qr/mod.ts"
+    },
     "./result": {
       "types": "./src/result/mod.ts",
       "workerd": "./src/result/mod.ts",

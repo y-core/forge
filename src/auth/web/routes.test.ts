@@ -140,6 +140,7 @@ describe("defineAccountRoutes", () => {
   it("produces every self-service path", () => {
     expect(listRoutePaths(defineAccountRoutes("/account")).sort()).toEqual(
       [
+        "/account",
         "/account/passkeys",
         "/account/passkeys/new",
         "/account/passkeys/register/begin",
@@ -166,6 +167,7 @@ describe("defineAccountRoutes", () => {
         "/account/sessions",
         "/account/sessions/revoke",
         "/account/sessions/revoke-others",
+        "/account/activity",
       ].sort(),
     );
   });

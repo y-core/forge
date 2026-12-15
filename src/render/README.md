@@ -14,6 +14,7 @@ is no top-level `render` barrel.** Import from the subpath for what you are prod
   `HX-*` response directives and the status banners that a swap answers with
 - [`@y-core/forge/render/markdown`][markdown-readme] — parses CommonMark and GFM to a tree and renders the tree to HTML; it also ships the
   constructs that an app picks from to [compose its own markdown dialect][markdown-dialect], and an editor for that markdown
+- [`@y-core/forge/render/qr`][qr-readme] — encodes text as a QR Code symbol's module matrix, which `ui/core`'s `QrCode` draws as SVG
 - [`@y-core/forge/render/pdf`][pdf-readme] — builds a PDF document from components in the same style, then measures, paginates and writes it in the
   Worker
 
@@ -37,3 +38,4 @@ Each renderer's README teaches its use. To send what a renderer produced, use [`
 [markdown-readme]: ./markdown/README.md
 [n-5j]: ../../docs/NAMESPACES.md#5j-render--one-namespace-per-renderer
 [pdf-readme]: ./pdf/README.md
+[qr-readme]: ./qr/README.md

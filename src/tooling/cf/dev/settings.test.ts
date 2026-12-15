@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { buildDevProfile, describeDevSettingsProblem, readDevOverride, readDevSettings } from "./settings";
+import { composeDevProfile, describeDevSettingsProblem, readDevOverride, readDevSettings } from "./settings";
 import type { DevOverride, DevOverrideFlags, DevProfile, DevSettings } from "./types";
 
 const roots: string[] = [];
@@ -407,29 +407,29 @@ const TESTS: DevProfile = {
   origin: "https://127.0.0.1:8788",
 };
 
-describe("buildDevProfile", () => {
+describe("composeDevProfile", () => {
   it("serves forge's dev profile with no settings", () => {
-    expect(buildDevProfile("dev", {})).toEqual(DEV);
+    expect(composeDevProfile("dev", {})).toEqual(DEV);
   });
 
   it("serves forge's tests profile with no settings", () => {
-    expect(buildDevProfile("tests", {})).toEqual(TESTS);
+    expect(composeDevProfile("tests", {})).toEqual(TESTS);
   });
 
   it("applies a tests section to the tests profile alone", () => {
     const settings: DevSettings = { tests: { port: 9100 } };
-    expect([buildDevProfile("dev", settings), buildDevProfile("tests", settings)]).toEqual([
+    expect([composeDevProfile("dev", settings), composeDevProfile("tests", settings)]).toEqual([
       DEV,
       { ...TESTS, port: 9100, origin: "https://127.0.0.1:9100" },
     ]);
   });
 
   it("keeps a dev section's env and vars on the dev profile", () => {
-    expect(buildDevProfile("dev", { dev: { env: "staging", vars: { A: "b" } } })).toEqual({ ...DEV, env: "staging", vars: { A: "b" } });
+    expect(composeDevProfile("dev", { dev: { env: "staging", vars: { A: "b" } } })).toEqual({ ...DEV, env: "staging", vars: { A: "b" } });
   });
 
   it("serves env test and no settings var on the tests profile under a dev section's env and vars", () => {
-    expect(buildDevProfile("tests", { dev: { env: "staging", vars: { A: "b" } } })).toEqual(TESTS);
+    expect(composeDevProfile("tests", { dev: { env: "staging", vars: { A: "b" } } })).toEqual(TESTS);
   });
 
   const overrides: { settings: DevSettings["dev"]; expected: DevProfile }[] = [
@@ -443,36 +443,36 @@ describe("buildDevProfile", () => {
   ];
   for (const { settings, expected } of overrides) {
     it(`overrides only ${JSON.stringify(settings)}`, () => {
-      expect(buildDevProfile("dev", { dev: settings })).toEqual(expected);
+      expect(composeDevProfile("dev", { dev: settings })).toEqual(expected);
     });
   }
 
   it("reports `localhost` as the origin's host", () => {
-    expect(buildDevProfile("tests", { tests: { ip: "localhost" } }).origin).toBe("https://localhost:8788");
+    expect(composeDevProfile("tests", { tests: { ip: "localhost" } }).origin).toBe("https://localhost:8788");
   });
 
   it("listens on 0.0.0.0 but reports the loopback origin", () => {
-    const profile = buildDevProfile("tests", { tests: { ip: "0.0.0.0", port: 9100 } });
+    const profile = composeDevProfile("tests", { tests: { ip: "0.0.0.0", port: 9100 } });
     expect([profile.ip, profile.origin]).toEqual(["0.0.0.0", "https://127.0.0.1:9100"]);
   });
 
   it("defaults the origin to the served one", () => {
-    const profile = buildDevProfile("dev", { dev: { ip: "10.0.0.2", port: 9001 } });
+    const profile = composeDevProfile("dev", { dev: { ip: "10.0.0.2", port: 9001 } });
     expect([profile.ip, profile.port, profile.origin]).toEqual(["10.0.0.2", 9001, "https://10.0.0.2:9001"]);
   });
 
   it("reports a section's origin while serving on its own ip and port", () => {
-    const profile = buildDevProfile("dev", { dev: { ip: "0.0.0.0", port: 9001, origin: "https://app.devbox.test" } });
+    const profile = composeDevProfile("dev", { dev: { ip: "0.0.0.0", port: 9001, origin: "https://app.devbox.test" } });
     expect([profile.ip, profile.port, profile.origin]).toEqual(["0.0.0.0", 9001, "https://app.devbox.test"]);
   });
 
   it("takes neither interactive nor clearState from a section that slipped past the reader", () => {
     const settings = { dev: { interactive: false, clearState: true }, tests: { interactive: true, clearState: false } } as DevSettings;
-    expect([buildDevProfile("dev", settings), buildDevProfile("tests", settings)]).toEqual([DEV, TESTS]);
+    expect([composeDevProfile("dev", settings), composeDevProfile("tests", settings)]).toEqual([DEV, TESTS]);
   });
 });
 
-describe("buildDevProfile — a run's override", () => {
+describe("composeDevProfile — a run's override", () => {
   const SECTION = { ip: "10.0.0.2", port: 9001, origin: "https://app.devbox.test" };
   const OVERRIDE = { ip: "localhost", port: 9300, origin: "https://auth.localhost:9300" };
   const keys = ["ip", "port", "origin"] as const;
@@ -488,22 +488,22 @@ describe("buildDevProfile — a run's override", () => {
     ];
     for (const { name, section, override, expected } of layers) {
       it(`serves ${key} from ${name}`, () => {
-        expect(buildDevProfile("dev", { dev: section }, override)[key]).toBe(expected);
+        expect(composeDevProfile("dev", { dev: section }, override)[key]).toBe(expected);
       });
     }
   }
 
   it("derives the origin from the overridden ip and port, reporting loopback for 0.0.0.0", () => {
-    const profile = buildDevProfile("tests", { tests: { ip: "10.0.0.2", port: 9001 } }, { ip: "0.0.0.0", port: 9200 });
+    const profile = composeDevProfile("tests", { tests: { ip: "10.0.0.2", port: 9001 } }, { ip: "0.0.0.0", port: 9200 });
     expect([profile.ip, profile.port, profile.origin]).toEqual(["0.0.0.0", 9200, "https://127.0.0.1:9200"]);
   });
 
   it("keeps the file's origin when only the port is overridden", () => {
-    const profile = buildDevProfile("dev", { dev: { port: 9001, origin: "https://app.devbox.test" } }, { port: 9300 });
+    const profile = composeDevProfile("dev", { dev: { port: 9001, origin: "https://app.devbox.test" } }, { port: 9300 });
     expect([profile.port, profile.origin]).toEqual([9300, "https://app.devbox.test"]);
   });
 
   it("changes nothing else in the profile", () => {
-    expect(buildDevProfile("tests", {}, OVERRIDE)).toEqual({ ...TESTS, ...OVERRIDE });
+    expect(composeDevProfile("tests", {}, OVERRIDE)).toEqual({ ...TESTS, ...OVERRIDE });
   });
 });

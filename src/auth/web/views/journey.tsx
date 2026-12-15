@@ -3,25 +3,35 @@
 
 import type { FC } from "../../../render/jsx/types";
 import { isSerializedHttpsOrigin } from "../../../security/url";
-import { Card } from "../../../ui/core/card";
-import { Link } from "../../../ui/core/link";
-import type { AuthJourneyProps, AuthReturnToAppProps } from "./types";
+import { Button } from "../../../ui/core/button";
+import { AUTH_COPY } from "../content";
+import type { AuthContinueProps, AuthJourneyProps, AuthReturnLink, AuthTopBarLink } from "./types";
 
-/** The line naming the registered app a sign-in journey continues to, or nothing when none was resolved. @internal */
-export const AuthJourneyApp: FC<AuthJourneyProps> = ({ appName }) =>
+/** The registered app's name inside a sentence or heading, marked as the app's name. @internal */
+export const AuthJourneyAppName: FC<{ readonly appName: string }> = ({ appName }) => <span data-ref='journey-app-name'>{appName}</span>;
+
+/** "Continue to {app}" above an `AuthLayout` column, centered under no card, or nothing when no registered app was resolved. @internal */
+export const AuthJourneyLine: FC<AuthJourneyProps> = ({ appName }) =>
   appName === undefined ? null : (
-    <Card.Description data-ref='journey-app'>
-      Continue to{" "}
+    <p data-ref='journey-app' class='text-center text-sm text-muted-foreground'>
+      {AUTH_COPY.journey.continueTo}{" "}
       <span data-ref='journey-app-name' class='font-semibold text-foreground'>
         {appName}
       </span>
-    </Card.Description>
+    </p>
   );
 
-/** The link back to a registered app, or nothing when none was resolved or its `href` is not an https origin. @public */
-export const AuthReturnToApp: FC<AuthReturnToAppProps> = ({ returnTo }) =>
-  returnTo === null || !isSerializedHttpsOrigin(returnTo.href) ? null : (
-    <Link href={returnTo.href} data-ref='auth-return-to-app'>
-      Return to {returnTo.name}
-    </Link>
-  );
+/** The top bar's "Back to {app}" link, or none where no app was resolved or its `href` is not an https origin. @internal */
+export function authBackToApp(returnTo: AuthReturnLink | null): AuthTopBarLink | undefined {
+  if (returnTo === null || !isSerializedHttpsOrigin(returnTo.href)) return undefined;
+  return { href: returnTo.href, label: AUTH_COPY.topBar.backToApp(returnTo.name), kind: "app" };
+}
+
+/** The primary button that sends the visitor on to `onward`, naming its app where one is known. @internal */
+export const AuthContinue: FC<AuthContinueProps> = ({ onward, class: cls }) => (
+  <Button asChild class={cls}>
+    <a href={onward.href} data-ref='auth-continue'>
+      {AUTH_COPY.journey.continue(onward.appName)}
+    </a>
+  </Button>
+);

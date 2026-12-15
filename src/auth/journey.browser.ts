@@ -8,6 +8,7 @@ import { deriveTotpCodes } from "../testing/totp";
 import { serveTurnstileStandIn } from "../testing/turnstile";
 import { addVirtualAuthenticator } from "../testing/webauthn";
 import { bundleModules, pasteText } from "../ui/client/browser.fixture";
+import { readQrCode } from "../ui/core/qr-code.fixture";
 import { AUTH_FACTOR_GUESS_CEILING, AUTH_OTP_GUESS_CEILING, AUTH_OTP_MAX_ATTEMPTS, AUTH_TOTP_MAX_ATTEMPTS } from "./config";
 import { JOURNEY_NOTICE, JOURNEY_RESET, JOURNEY_SCRIPT, JOURNEY_SEED } from "./journey.fixture";
 import type { JourneyNotice, JourneySeed } from "./journey.fixture";
@@ -16,7 +17,7 @@ import { AUTH_FACTOR_LOCKED_NOTICE } from "./web/resolve";
 const configUrl = new URL("../../tests/fixtures/auth-web/wrangler.jsonc", import.meta.url).pathname;
 
 // The emailed code's success redirects to the same `/auth/verify` over htmx, so the step-up is waited on by its prompt, not its URL.
-const TOTP_PROMPT = "Enter the current code from your authenticator app.";
+const TOTP_PROMPT = "Open your authenticator app and enter the code it shows — nothing is sent by email.";
 
 // `localhost` rather than the loopback address the harness binds: WebAuthn refuses an IP address as an RP ID.
 const test = harnessTest({ config: configUrl, siteHost: "localhost", protocol: "https" }).extend<object, { schema: undefined }>({
@@ -106,13 +107,45 @@ async function totpAfter(uri: string, usedAt: number): Promise<{ code: string; a
 async function submitSignUp(page: Page, email: string): Promise<void> {
   await page.goto("/auth/signup");
   await page.getByLabel("Email address").fill(email);
-  await page.getByRole("button", { name: "Sign up" }).click();
+  await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/auth\/verify$/);
+}
+
+async function scannedTotpUri(page: Page): Promise<string> {
+  const qr = page.getByRole("img", { name: "QR code that adds this account to your authenticator app" });
+  const uri = readQrCode(await qr.evaluate((svg) => svg.outerHTML));
+  const secret = new URL(uri).searchParams.get("secret") ?? "";
+  await expect(page.locator("[data-ref='totp-secret']")).toHaveText((secret.match(/.{1,4}/g) ?? []).join(" "));
+  await expect(page.getByRole("button", { name: "Copy key" })).toHaveAttribute("data-copy-value", secret);
+  await expect(page.getByRole("link", { name: "Open in authenticator app" })).toHaveAttribute("href", uri);
+  expect([new URL(uri).protocol, secret.length > 0]).toEqual(["otpauth:", true]);
+  return uri;
 }
 
 async function confirmCode(page: Page, label: string, code: string): Promise<void> {
   await page.getByLabel(label).fill(code);
-  await page.getByRole("button", { name: "Confirm" }).click();
+  await page.getByRole("button", { name: /^(Verify code|Confirm the code)$/ }).click();
+}
+
+async function savedRecoveryCodes(page: Page): Promise<string[]> {
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Save your recovery codes");
+  await expect(page.getByRole("list", { name: "Step 3 of 3" })).toBeVisible();
+  const codes = await page.locator("[data-ref='recovery-codes'] li").allTextContents();
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download", exact: true }).click()]);
+  const saved = await download.createReadStream().then((stream) => new Response(stream as unknown as ReadableStream).text());
+  expect({ count: codes.length, file: download.suggestedFilename(), saved }).toEqual({
+    count: 10,
+    file: "localhost-recovery-codes.txt",
+    saved: `${codes.join("\n")}\n`,
+  });
+  await expect(page.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Print", exact: true })).toBeVisible();
+  const box = page.getByLabel("I have saved my recovery codes");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page).toHaveURL(/\/account\/recovery-codes$/);
+  expect(await box.evaluate((input: HTMLInputElement) => input.validity.valueMissing)).toBe(true);
+  await box.check();
+  return codes;
 }
 
 async function enrollNewAccount(
@@ -121,23 +154,19 @@ async function enrollNewAccount(
   email: string,
 ): Promise<{ totpUri: string; recoveryCodes: string[]; totpUsedAt: number }> {
   await submitSignUp(page, email);
-  await confirmCode(page, "Verification code", await emailedCode(served, email, 1));
+  await confirmCode(page, "Emailed code", await emailedCode(served, email, 1));
   await expect(page).toHaveURL(/\/auth\/enroll\/totp$/);
   await page.getByRole("button", { name: "Set up authenticator app" }).click();
   await expect(page).toHaveURL(/\/auth\/enroll\/totp$/);
-  const totpUri = (await page.locator("[data-ref='totp-uri']").textContent())?.trim() ?? "";
+  const totpUri = await scannedTotpUri(page);
   const t0 = Date.now();
-  await confirmCode(page, "Code from your app", (await deriveTotpCodes(totpUri, t0)).current);
+  await confirmCode(page, "Enter the 6-digit code from the app", (await deriveTotpCodes(totpUri, t0)).current);
   await expect(page).toHaveURL(/\/auth\/verify$/);
-  await confirmCode(page, "Verification code", (await deriveTotpCodes(totpUri, t0 + 30_000)).current);
+  await confirmCode(page, "Authenticator app code", (await deriveTotpCodes(totpUri, t0 + 30_000)).current);
   await expect(page).toHaveURL(/\/account\/recovery-codes$/);
   await page.getByRole("button", { name: "Generate recovery codes" }).click();
-  const recoveryCodes = ((await page.locator("[data-ref='recovery-codes']").textContent()) ?? "")
-    .split("\n")
-    .map((code) => code.trim())
-    .filter((code) => code !== "");
-  await page.getByLabel("Recovery code").fill(recoveryCodes[0] ?? "");
-  await page.getByRole("button", { name: "Confirm the new codes" }).click();
+  const recoveryCodes = await savedRecoveryCodes(page);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page).toHaveURL(/\/account\/passkeys$/);
   return { totpUri, recoveryCodes, totpUsedAt: t0 + 30_000 };
 }
@@ -145,33 +174,33 @@ async function enrollNewAccount(
 async function requestCode(page: Page, email: string): Promise<void> {
   await page.goto("/auth/signin");
   await page.getByLabel("Email address").fill(email);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Send a code" }).click();
   await expect(page).toHaveURL(/\/auth\/verify$/);
 }
 
 async function signIn(page: Page, served: ServedWorker, email: string, nth: number): Promise<void> {
   await requestCode(page, email);
-  await confirmCode(page, "Verification code", await emailedCode(served, email, nth));
+  await confirmCode(page, "Emailed code", await emailedCode(served, email, nth));
 }
 
-async function guessCode(page: Page, code: string): Promise<void> {
-  const field = page.getByLabel("Verification code");
+async function guessCode(page: Page, label: "Emailed code" | "Authenticator app code", code: string): Promise<void> {
+  const field = page.getByLabel(label);
   await field.fill(code);
   await Promise.all([
     page.waitForResponse((answer) => answer.request().method() === "POST" && new URL(answer.url()).pathname === "/auth/verify"),
-    page.getByRole("button", { name: "Confirm" }).click(),
+    page.getByRole("button", { name: "Verify code" }).click(),
   ]);
   await expect(field).toHaveValue("");
 }
 
 async function pasteCode(page: Page, text: string, digits: string): Promise<void> {
-  const field = page.getByLabel("Verification code");
+  const field = page.getByLabel("Emailed code");
   await field.focus();
   await pasteText(page, text);
   await expect(field).toHaveValue(digits);
   const [request] = await Promise.all([
     page.waitForRequest((sent) => sent.method() === "POST" && new URL(sent.url()).pathname === "/auth/verify"),
-    page.getByRole("button", { name: "Confirm" }).click(),
+    page.getByRole("button", { name: "Verify code" }).click(),
   ]);
   expect(new URLSearchParams(request.postData() ?? "").get("code")).toBe(digits);
 }
@@ -197,18 +226,16 @@ test("signs up onto the mandatory authenticator app, replaces it in place, canno
   await expect(page).toHaveURL(/\/auth\/enroll\/totp$/);
 
   // Enrollment spends the current step, so the step-up takes the next one: inside the server's one-step drift and above the recorded counter.
-  const totpUri = (await page.locator("[data-ref='totp-uri']").textContent())?.trim() ?? "";
-  await confirmCode(page, "Code from your app", (await deriveTotpCodes(totpUri, Date.now())).current);
+  const totpUri = await scannedTotpUri(page);
+  await confirmCode(page, "Enter the 6-digit code from the app", (await deriveTotpCodes(totpUri, Date.now())).current);
   await expect(page).toHaveURL(/\/auth\/verify$/);
-  await confirmCode(page, "Verification code", (await deriveTotpCodes(totpUri, Date.now() + 30_000)).current);
+  await confirmCode(page, "Authenticator app code", (await deriveTotpCodes(totpUri, Date.now() + 30_000)).current);
   await expect(page).toHaveURL(/\/account\/recovery-codes$/);
   await expect(signout).toHaveCount(1);
 
   await page.getByRole("button", { name: "Generate recovery codes" }).click();
-  const issued = ((await page.locator("[data-ref='recovery-codes']").textContent()) ?? "").split("\n").filter((code) => code.trim() !== "");
-  expect(issued.length).toBeGreaterThan(0);
-  await page.getByLabel("Recovery code").fill(issued[0] ?? "");
-  await page.getByRole("button", { name: "Confirm the new codes" }).click();
+  await savedRecoveryCodes(page);
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page).toHaveURL(/\/account\/passkeys$/);
 
   // Still inside the enrollment's fresh step-up, so the replacement page opens without another one. The replacement spends the current step, so
@@ -218,22 +245,22 @@ test("signs up onto the mandatory authenticator app, replaces it in place, canno
   await expect(page).toHaveURL(/\/account\/totp\/replace$/);
   await page.getByRole("button", { name: "Set up the new app" }).click();
   await expect(page).toHaveURL(/\/account\/totp\/replace$/);
-  const replacedUri = (await page.locator("[data-ref='totp-uri']").textContent())?.trim() ?? "";
+  const replacedUri = await scannedTotpUri(page);
   expect(replacedUri).not.toBe(totpUri);
-  await confirmCode(page, "Code from your app", (await deriveTotpCodes(replacedUri, Date.now())).current);
+  await confirmCode(page, "Enter the 6-digit code from the app", (await deriveTotpCodes(replacedUri, Date.now())).current);
   await expect(page).toHaveURL(/\/account\/totp$/);
 
   await signout.click();
   await expect(page).toHaveURL(/\/auth\/signin$/);
   await page.getByLabel("Email address").fill(email);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Send a code" }).click();
   await expect(page).toHaveURL(/\/auth\/verify$/);
   const replacedSigninCode = await emailedCode(served, email, 2);
   await pasteCode(page, replacedSigninCode, replacedSigninCode);
   await expect(page.getByText(TOTP_PROMPT)).toBeVisible();
-  await confirmCode(page, "Verification code", (await deriveTotpCodes(totpUri, Date.now())).current);
+  await confirmCode(page, "Authenticator app code", (await deriveTotpCodes(totpUri, Date.now())).current);
   await expect(page.getByText("That code did not match. Enter the code your app shows now.")).toBeVisible();
-  await confirmCode(page, "Verification code", (await deriveTotpCodes(replacedUri, Date.now() + 30_000)).current);
+  await confirmCode(page, "Authenticator app code", (await deriveTotpCodes(replacedUri, Date.now() + 30_000)).current);
   await expect(page).not.toHaveURL(/\/auth\//);
   await expect(signout).toHaveCount(1);
 
@@ -258,7 +285,7 @@ test("signs up onto the mandatory authenticator app, replaces it in place, canno
   await expect(signout).toHaveCount(0);
 
   await page.getByLabel("Email address").fill(email);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Send a code" }).click();
   await expect(page).toHaveURL(/\/auth\/verify$/);
   const signinCode = await emailedCode(served, email, 3);
   await pasteCode(page, `${signinCode.slice(0, 3)}-${signinCode.slice(3)}`, signinCode);
@@ -292,7 +319,7 @@ test(
   async ({ page, served }) => {
     const email = `session-${Date.now()}@example.com`;
     await submitSignUp(page, email);
-    await confirmCode(page, "Verification code", await emailedCode(served, email, 1));
+    await confirmCode(page, "Emailed code", await emailedCode(served, email, 1));
     await expect(page).toHaveURL(/\/auth\/enroll\/totp$/);
     expect((await page.context().cookies()).find((cookie) => cookie.name === "__Host-session")).toMatchObject({ secure: true, path: "/" });
   },
@@ -318,19 +345,20 @@ test(
 
     const wrong = wrongCode((await deriveTotpCodes(totpUri, Date.now())).current);
     for (let guess = 1; guess < AUTH_TOTP_MAX_ATTEMPTS; guess += 1) {
-      await guessCode(page, wrong);
+      await guessCode(page, "Authenticator app code", wrong);
       await expect(page.getByText("That code did not match. Enter the code your app shows now.")).toBeVisible();
     }
-    await guessCode(page, wrong);
+    await guessCode(page, "Authenticator app code", wrong);
     await expect(locked).toBeVisible();
-    await guessCode(page, (await totpAfter(totpUri, totpUsedAt)).code);
+    await guessCode(page, "Authenticator app code", (await totpAfter(totpUri, totpUsedAt)).code);
     await expect(locked).toBeVisible();
 
     await page.getByRole("link", { name: "Use a recovery code instead" }).click();
     await expect(page).toHaveURL(/\/auth\/verify\?factor=recovery-code$/);
     await confirmCode(page, "Recovery code", recoveryCodes[1] ?? "");
-    await expect(page).toHaveURL(/\/account\/factors\?recovered=1$/);
+    await expect(page).toHaveURL(/\/account\/factors\?recovered=1&next=%2Faccount%2Fpasskeys$/);
     await expect(page.getByText("You signed in with a recovery code")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Continue", exact: true })).toHaveAttribute("href", "/account/passkeys");
 
     const mailed = (type: string): Promise<Record<string, unknown>[]> =>
       awaitNotice(served, email, () => (securityNotices(served, email, type).length > 0 ? securityNotices(served, email, type) : undefined), type);
@@ -343,7 +371,7 @@ test(
     await signIn(page, served, email, 3);
     await expect(page.getByText(TOTP_PROMPT)).toBeVisible();
     await expect(locked).toHaveCount(0);
-    await confirmCode(page, "Verification code", (await totpAfter(totpUri, totpUsedAt)).code);
+    await confirmCode(page, "Authenticator app code", (await totpAfter(totpUri, totpUsedAt)).code);
     await expect(page).not.toHaveURL(/\/auth\//);
     await expect(signout).toHaveCount(1);
     expect(errors).toEqual([]);
@@ -371,12 +399,12 @@ test(
     await seed(served, { email, otpFailedTotal: AUTH_OTP_GUESS_CEILING - AUTH_OTP_MAX_ATTEMPTS + 1, otpCooldownLapsed: true });
 
     for (let guess = 0; guess < AUTH_OTP_MAX_ATTEMPTS; guess += 1) {
-      await guessCode(page, wrongCode(sent));
+      await guessCode(page, "Emailed code", wrongCode(sent));
       await expect(refused).toBeVisible();
     }
     const url = await awaitNotice(served, email, () => unlockLinks()[0], "unlock link");
     expect([new URL(url).pathname, new URL(url).searchParams.has("token")]).toEqual(["/auth/unlock", true]);
-    await guessCode(page, sent);
+    await guessCode(page, "Emailed code", sent);
     await expect(refused).toBeVisible();
     expect(unlockLinks()).toEqual([url]);
 
@@ -396,7 +424,7 @@ test(
 
     await signIn(page, served, email, 3);
     await expect(page.getByText(TOTP_PROMPT)).toBeVisible();
-    await confirmCode(page, "Verification code", (await totpAfter(totpUri, totpUsedAt)).code);
+    await confirmCode(page, "Authenticator app code", (await totpAfter(totpUri, totpUsedAt)).code);
     await expect(page).not.toHaveURL(/\/auth\//);
     await expect(signout).toHaveCount(1);
     expect(errors).toEqual([]);

@@ -1,7 +1,9 @@
 import { dismissAlert } from "../client/alert";
 import { announceFailure, announceFieldError } from "../client/announce";
 import { mountRovingFocus } from "../client/composite";
-import { readOwnerDocument } from "../client/dom";
+import { copyToClipboard } from "../client/copy";
+import { readOwnerDocument, readOwnerWindow } from "../client/dom";
+import { downloadValue } from "../client/download";
 import { mountFilter } from "../client/filter";
 import { mountInputFormat } from "../client/input-format";
 import { checkMenuItem, mountMenu } from "../client/menu";
@@ -15,13 +17,16 @@ import { mountTooltip } from "../client/tooltip";
 import { mountTurnstile } from "../client/turnstile";
 import { ALERT_SCOPE } from "../contracts/alert-contract";
 import { ANNOUNCER_SCOPE } from "../contracts/announcer-contract";
+import { COPY_BUTTON_SCOPE } from "../contracts/copy-button-contract";
 import { DIALOG_OPEN_MODAL_ATTR, DIALOG_SCOPE } from "../contracts/dialog-contract";
+import { DOWNLOAD_BUTTON_SCOPE } from "../contracts/download-button-contract";
 import { FILTER_SCOPE } from "../contracts/filter-contract";
 import { INPUT_FORMAT_SCOPE } from "../contracts/input-format-contract";
 import { MENU_SCOPE } from "../contracts/menu-contract";
 import { NUMBER_FIELD_SCOPE } from "../contracts/number-field-contract";
 import { OTP_INPUT_SCOPE } from "../contracts/otp-input-contract";
 import { POPOVER_SCOPE } from "../contracts/overlay-contract";
+import { PRINT_BUTTON_SCOPE } from "../contracts/print-button-contract";
 import { SLIDER_OUTPUT_SLOT, SLIDER_SCOPE } from "../contracts/slider-contract";
 import { TABS_SCOPE } from "../contracts/tabs-contract";
 import { TOAST_CONTAINER_SCOPE, TOAST_DURATION_KEY, TOAST_SCOPE } from "../contracts/toast-contract";
@@ -53,6 +58,12 @@ registerScope(ANNOUNCER_SCOPE, {
 });
 
 registerScope<"dismiss">(ALERT_SCOPE, { on: { dismiss: ({ root }) => dismissAlert(root) } });
+
+registerScope<"copy">(COPY_BUTTON_SCOPE, { on: { copy: ({ root }) => void copyToClipboard(root) } });
+
+registerScope<"download">(DOWNLOAD_BUTTON_SCOPE, { on: { download: ({ root }) => downloadValue(root) } });
+
+registerScope<"print">(PRINT_BUTTON_SCOPE, { on: { print: ({ root }) => readOwnerWindow(root).print() } });
 
 registerScope(TOOLBAR_SCOPE, {
   eager: true,

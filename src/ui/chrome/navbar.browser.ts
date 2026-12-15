@@ -129,6 +129,45 @@ test.describe("Navbar — anatomy the bar actually claims", { tag: "@cross-engin
   });
 });
 
+test.describe("Navbar — slots inside a menu", { tag: "@cross-engine" }, () => {
+  test("two filtered slots in an open menu stand on separate rows, one under the other", async ({ page }) => {
+    const config: NavDefinition = {
+      sections: [
+        {
+          items: [
+            {
+              label: "Account",
+              items: [
+                { slot: "signin", filters: ["guest"] },
+                { slot: "signup", filters: ["guest"] },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const slots = { signin: jsx("a", { href: "#in", children: "Sign in" }), signup: jsx("a", { href: "#up", children: "Sign up" }) };
+    const html = await render(Navbar({ config, resolveHref: (key: string) => `#${key}`, icon, activeFilters: ["guest"], slots }));
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await mount(page, `${DETAILS_CONTENT_RULE}<style>${await compiledCss(renderedClasses(html))}</style>${html}`, EXPOSE);
+    await page.evaluate(() => window.forgeResume.resume());
+
+    await page.click("[data-slot~='menu-trigger']");
+    await expect.poll(() => isOpen(page, "navbar-menu-top-0")).toBe(true);
+    const rows = await page.evaluate(() =>
+      [...document.querySelectorAll("#navbar-menu-top-0 [data-slot~='navbar-slot']")].map((el) => {
+        const box = el.getBoundingClientRect();
+        return { x: Math.round(box.x), y: Math.round(box.y), height: Math.round(box.height) };
+      }),
+    );
+
+    expect(rows).toHaveLength(2);
+    const [first, second] = rows as [{ x: number; y: number; height: number }, { x: number; y: number; height: number }];
+    expect(first.height).toBeGreaterThan(0);
+    expect({ sameColumn: second.x === first.x, below: second.y >= first.y + first.height }).toEqual({ sameColumn: true, below: true });
+  });
+});
+
 test.describe("Navbar — keyboard", { tag: "@cross-engine" }, () => {
   test("opening a bar menu focuses its first row", async ({ page }) => {
     await mountNavbar(page);

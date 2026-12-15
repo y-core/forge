@@ -1,10 +1,10 @@
 import { expect } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
 
-import { fixtures } from "../../../tests/fixtures/auth-central/issuer/secrets.fixtures";
 import {
   AUTH_CENTRAL_WORKER,
   authCentralTest,
+  emailedCode,
   reloadAt,
   signedInAtIssuer,
   standInTurnstile,
@@ -14,9 +14,8 @@ import type { AuthCentralFleet } from "../../../tests/workerd/auth-central-brows
 import { createD1Client } from "../../storage/db/client";
 import type { D1Database } from "../../storage/db/types";
 import { deriveTotpCodes } from "../../testing/totp";
+import { readQrCode } from "../../ui/core/qr-code.fixture";
 import { AUTH_FRESH_STEP_UP_MS } from "../config";
-import { importAuthKeyRing } from "../keys/ring";
-import { openAuthToken } from "../keys/token";
 import { createUserStore } from "../stores/users";
 
 // The issuer pages a case submits a form from; each answers its GET with the page itself, never a redirect.
@@ -41,26 +40,13 @@ async function emailOf(fleet: AuthCentralFleet, userId: string): Promise<string>
   return found.data.email;
 }
 
-async function emailedCode(fleet: AuthCentralFleet, userId: string): Promise<string> {
-  const ring = await importAuthKeyRing([fixtures.AUTH_KEY_A, fixtures.AUTH_KEY_B]);
-  const { results } = await (fleet.issuerEnv.DB as D1Database)
-    .prepare("SELECT token FROM auth_otp_state ORDER BY issued_at DESC")
-    .all<{ token: string }>();
-  for (const { token } of results) {
-    const opened = await openAuthToken(ring, "verify", token);
-    const [subject, code] = opened.ok ? opened.data.payload.split("\0") : [];
-    if (subject === userId && code !== undefined) return code;
-  }
-  throw new Error(`emailedCode: no live code for ${userId}`);
-}
-
 function wrongCode(code: string): string {
   return code.replace(/\d/g, (digit) => String((Number(digit) + 1) % 10));
 }
 
-async function confirmCode(page: Page, label: string, code: string): Promise<void> {
+async function confirmCode(page: Page, label: string, code: string, button: string): Promise<void> {
   await page.getByLabel(label).fill(code);
-  await page.getByRole("button", { name: "Confirm" }).click();
+  await page.getByRole("button", { name: button, exact: true }).click();
 }
 
 async function signInThroughNotes(page: Page, fleet: AuthCentralFleet): Promise<void> {
@@ -113,6 +99,35 @@ test(
 );
 
 test(
+  "ends every app's session through the back-channel sign-out, whose form returns to its own page without leaving the app",
+  { tag: "@cross-engine" },
+  async ({ context, fleet }) => {
+    const csp = collectFormActionRefusals(context);
+    const userId = await signedInAtIssuer(context, fleet);
+    const page = await context.newPage();
+    await signInThroughNotes(page, fleet);
+    const navigated: string[] = [];
+    page.on("request", (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) navigated.push(request.url());
+    });
+
+    await page.goto(`${fleet.notes}/here/page`);
+    await expect(page.locator("#who")).toHaveText(userId);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.locator("#who")).toHaveText("Nobody signed in.");
+
+    expect([page.url(), navigated]).toEqual([
+      `${fleet.notes}/here/page`,
+      [`${fleet.notes}/here/page`, `${fleet.notes}/here/signout`, `${fleet.notes}/here/page`],
+    ]);
+    const fresh = await context.newPage();
+    await fresh.goto(`${fleet.notes}/notes`);
+    await expect(fresh).toHaveURL(startsWith(`${fleet.issuer}/auth/signin`));
+    expect(csp).toEqual([]);
+  },
+);
+
+test(
   "signs in with an emailed code from the app, through a wrong code, the authenticator app and the recovery codes, back to the app",
   { tag: "@cross-engine" },
   async ({ context, fleet }) => {
@@ -124,7 +139,7 @@ test(
     await page.goto(`${fleet.notes}/notes`);
     await reloadAt(page, `${fleet.issuer}/auth/signin`);
     await page.getByLabel("Email address").fill(await emailOf(fleet, userId));
-    await page.getByRole("button", { name: "Sign in" }).click();
+    await page.getByRole("button", { name: "Send a code" }).click();
     await reloadAt(page, `${fleet.issuer}/auth/verify`);
     const verifyUrl = page.url();
     const code = await emailedCode(fleet, userId);
@@ -132,27 +147,23 @@ test(
     turnstile.rerender();
     const [refused] = await Promise.all([
       page.waitForResponse((answer) => answer.request().method() === "POST" && answer.url() === verifyUrl),
-      confirmCode(page, "Verification code", wrongCode(code)),
+      confirmCode(page, "Emailed code", wrongCode(code), "Verify code"),
     ]);
     expect([refused.status(), page.url()]).toEqual([422, verifyUrl]);
-    await confirmCode(page, "Verification code", code);
+    await confirmCode(page, "Emailed code", code, "Verify code");
 
     await reloadAt(page, `${fleet.issuer}/auth/enroll/totp`);
     await page.getByRole("button", { name: "Set up authenticator app" }).click();
-    const totpUri = (await page.locator("[data-ref='totp-uri']").textContent())?.trim() ?? "";
+    const totpUri = readQrCode(await page.locator("[data-ref='totp-qr']").evaluate((svg) => svg.outerHTML));
     const t0 = Date.now();
-    await confirmCode(page, "Code from your app", (await deriveTotpCodes(totpUri, t0)).current);
+    await confirmCode(page, "Enter the 6-digit code from the app", (await deriveTotpCodes(totpUri, t0)).current, "Confirm the code");
     await reloadAt(page, `${fleet.issuer}/auth/verify`);
-    await confirmCode(page, "Verification code", (await deriveTotpCodes(totpUri, t0 + 30_000)).current);
+    await confirmCode(page, "Authenticator app code", (await deriveTotpCodes(totpUri, t0 + 30_000)).current, "Verify code");
 
     await expect(page).toHaveURL(startsWith(`${fleet.issuer}/account/recovery-codes`));
     await page.getByRole("button", { name: "Generate recovery codes" }).click();
-    const recoveryCodes = ((await page.locator("[data-ref='recovery-codes']").textContent()) ?? "")
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line !== "");
-    await page.getByLabel("Recovery code").fill(recoveryCodes[0] ?? "");
-    await page.getByRole("button", { name: "Confirm the new codes" }).click();
+    await page.getByLabel("I have saved my recovery codes").check();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
 
     await expect(page).toHaveURL(`${fleet.notes}/notes`);
     expect(JSON.parse((await page.locator("body").textContent()) ?? "null")).toMatchObject({ userId });

@@ -1,6 +1,6 @@
 import type { CfCredentialEnv } from "../types";
 
-/** The profiles `forge cf dev` serves: `dev`, and `tests` under `--tests`, serving `env.test`. @internal */
+/** The profiles `forge cf dev` serves: `dev`, and `tests` under `--tests`, serving `env.test`. @public */
 export type DevProfileName = "dev" | "tests";
 
 interface ProfileSettingsSection {
@@ -36,6 +36,21 @@ export interface DevProfile {
   readonly clearState: boolean;
   readonly with: readonly string[];
   readonly vars: Readonly<Record<string, string>>;
+  readonly origin: string;
+}
+
+/** Which profile `buildDevProfile` reads, `dev` by default, the wrangler config it reads it against, found as `forge cf dev` finds it by default, and the secrets declaration `--secrets` would name. @public */
+export interface DevProfileOptions {
+  readonly profile?: DevProfileName;
+  readonly config?: string;
+  readonly secrets?: string;
+}
+
+/** What `forge cf dev` serves a profile with, for a launcher beside it: the Worker's vars, the listening address and the public origin. @public */
+export interface ServedDevProfile {
+  /** The served environment's `vars`, under the dev profile's `vars` from `.forge/settings.json`, under `SITE_ORIGIN` set to `origin`. */
+  readonly vars: Readonly<Record<string, unknown>>;
+  readonly ip: string;
   readonly origin: string;
 }
 

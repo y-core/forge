@@ -48,12 +48,12 @@ let prfHandler: PasskeyPrfHandler | null = null;
 const SUCCESS_MESSAGES: Record<PasskeyMode, string> = { registration: "Passkey created.", authentication: "Passkey accepted." };
 
 const FAILURE_MESSAGES: Record<PasskeyFailureReason, string> = {
-  unsupported: "This browser cannot use passkeys. Please try again in a current version of Chrome, Edge, Firefox or Safari.",
+  unsupported: "This browser cannot use passkeys. Use a current version of Chrome, Edge, Firefox or Safari.",
   declined: "The passkey prompt was dismissed. Press the button to try again.",
   "already-enrolled": "This device already has a passkey for your account.",
-  "options-failed": "Couldn't start the passkey check. Please reload the page and try again.",
-  "ceremony-failed": "The passkey couldn't be used on this device. Please try again.",
-  "verification-failed": "That passkey wasn't accepted. Please try again.",
+  "options-failed": "Couldn't start the passkey check. Reload the page and try again.",
+  "ceremony-failed": "The passkey couldn't be used on this device. Try again.",
+  "verification-failed": "That passkey wasn't accepted. Try again.",
 };
 
 const ref = (name: string, scope: Element): HTMLElement | null => scope.querySelector<HTMLElement>(`[data-ref='${name}']`);

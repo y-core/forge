@@ -5,6 +5,7 @@ import type { Route } from "@remix-run/fetch-router/routes";
 import type {
   AuthBackChannelDeletionsInput,
   AuthBackChannelErrorCode,
+  AuthBackChannelRevokeInput,
   AuthBackChannelSession,
   AuthBackChannelSessionInput,
   AuthBackChannelTokenInput,
@@ -162,7 +163,8 @@ export interface FakeAuthBackChannelState {
 /** One call a `createFakeAuthBackChannel` received, with its input as sent and its `tokenHash` as base64url, or `null` for a call carrying none. @public */
 export type FakeAuthBackChannelCall =
   | { readonly method: "token"; readonly tokenHash: string | null; readonly input: AuthBackChannelTokenInput }
-  | { readonly method: "resolve" | "revoke"; readonly tokenHash: string | null; readonly input: AuthBackChannelSessionInput }
+  | { readonly method: "resolve"; readonly tokenHash: string | null; readonly input: AuthBackChannelSessionInput }
+  | { readonly method: "revoke"; readonly tokenHash: string | null; readonly input: AuthBackChannelRevokeInput }
   | { readonly method: "deletions"; readonly tokenHash: string | null; readonly input: AuthBackChannelDeletionsInput }
   | { readonly method: "userExists"; readonly tokenHash: string | null; readonly input: AuthBackChannelUserExistsInput };
 
@@ -184,6 +186,12 @@ export interface TestAuthClientInput extends Omit<AuthClientInput, "secretHash">
 export interface TestAuthClient {
   readonly id: string;
   readonly secret: string;
+}
+
+/** An RFC 7636 code verifier and the `S256` challenge derived from it. @public */
+export interface TestPkcePair {
+  readonly verifier: string;
+  readonly challenge: string;
 }
 
 /** The part of a harness the generation probe reads: each served Worker's bindings, by served name. @internal */

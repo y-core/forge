@@ -136,8 +136,8 @@ async function givePageAnOrigin(page: Page, origin: string): Promise<void> {
 
 const tailwindEntry = resolve(srcRoot, "ui/assets/css/tailwind.css");
 
-/** The stylesheet compiled against exactly `candidates`. */
-export async function compiledCss(candidates: readonly string[]): Promise<string> {
+/** The stylesheet compiled against exactly `candidates`, with each of `imports` (paths resolved from `src/`) imported after forge's own. */
+export async function compiledCss(candidates: readonly string[], imports: readonly string[] = []): Promise<string> {
   const { compile } = (await import("tailwindcss")) as {
     compile: (css: string, options: unknown) => Promise<{ build: (candidates: string[]) => string }>;
   };
@@ -145,11 +145,12 @@ export async function compiledCss(candidates: readonly string[]): Promise<string
     const path = stylesheetPath(id, base);
     return { path, base: dirname(path), content: readFileSync(path, "utf-8") };
   };
-  const sheet = await compile(readFileSync(tailwindEntry, "utf-8"), { base: dirname(tailwindEntry), loadStylesheet });
+  const entry = [readFileSync(tailwindEntry, "utf-8"), ...imports.map((path) => `@import "${resolve(srcRoot, path)}";`)].join("\n");
+  const sheet = await compile(entry, { base: dirname(tailwindEntry), loadStylesheet });
   return sheet.build([...candidates]);
 }
 
-/** `html` behind an inline `<style>` of the Tailwind build its classes compile to, preflight included. */
-export async function withCompiledCss(html: string): Promise<string> {
-  return `<style>${await compiledCss(renderedClasses(html))}</style>${html}`;
+/** `html` behind an inline `<style>` of the Tailwind build its classes compile to, preflight included, with each of `imports` as `compiledCss` takes them. */
+export async function withCompiledCss(html: string, imports: readonly string[] = []): Promise<string> {
+  return `<style>${await compiledCss(renderedClasses(html), imports)}</style>${html}`;
 }

@@ -1,5 +1,6 @@
 import type { SCOPE_EVENTS } from "./scope-events";
 import type { STATE_ATTRS } from "./state-attrs";
+import type { THEME_PREFS } from "./theme-toggle-contract";
 import type { APPEARANCES } from "./vocabulary";
 import type { PRESENTATION_ATTRS } from "./vocabulary";
 import type { TONES } from "./vocabulary";
@@ -113,6 +114,9 @@ export interface StateAttrsProps {
 
 /** The action a theme toggle names in `data-on-click`. @public */
 export type ThemeAction = "cycleTheme";
+
+/** One of {@link THEME_PREFS}. @public */
+export type ThemePref = (typeof THEME_PREFS)[number];
 
 /** Why a held submit press was dropped. @public */
 export type TurnstileAbandonReason = "timeout" | "interactive-timeout" | "error" | "unsupported" | "superseded";

@@ -60,10 +60,12 @@ import {
   createFakeAuthSiteverify,
   FAKE_TURNSTILE,
   FAKE_UNLIMITED_GROUPS,
+  recoveryCodesOf,
   restoreAuthSiteverify,
   SOLVED_TURNSTILE_FIELD,
   solvedTurnstile,
   textOf,
+  totpSecretOf,
 } from "./web.fixture";
 
 interface ResilienceEnv extends Record<string, unknown> {
@@ -555,10 +557,8 @@ function choicesOf(html: string): [string, string][] {
   ]);
 }
 
-function issuedCodesOf(html: string): string[] {
-  return textOf(html, "pre", 'data-ref="recovery-codes"')
-    .split("\n")
-    .filter((code) => code !== "");
+function savedFieldsOf(html: string): Record<string, string> {
+  return { code: attrOf(html, 'name="code"', "value"), saved: "yes" };
 }
 
 async function signIn(v: Visitor, email: string, from = "/auth/signin"): Promise<{ status: number; location: string | null }> {
@@ -584,7 +584,7 @@ async function enrolled(h: Harness, email: string, codes = true): Promise<Enroll
   const signedIn = locationOf(await v.form("/auth/verify", { code: EMAIL_CODE }));
   const page = signedIn.location === "/auth/enroll/totp" ? "/auth/enroll/totp" : "/account/totp";
   const html = await begun(v, page);
-  const secret = textOf(html, "code", 'data-ref="totp-secret"');
+  const secret = totpSecretOf(html);
   await v.submit(html, page, { code: await authenticator(h, secret) });
   const stepped = locationOf(await v.form("/auth/verify", { code: await authenticator(h, secret) }));
   expect(stepped).toEqual({ status: 303, location: "/account/recovery-codes" });
@@ -594,8 +594,9 @@ async function enrolled(h: Harness, email: string, codes = true): Promise<Enroll
   if (!codes) return { userId: id, secret, codes: [], v };
 
   const generated = await v.form("/account/recovery-codes", {});
-  const issued = issuedCodesOf(await generated.clone().text());
-  await v.submit(await generated.text(), "/account/recovery-codes/confirm", { code: issued[0] ?? "" });
+  const codesPage = await generated.text();
+  const issued = recoveryCodesOf(codesPage);
+  await v.submit(codesPage, "/account/recovery-codes/confirm", savedFieldsOf(codesPage));
   return { userId: id, secret, codes: issued, v };
 }
 
@@ -631,14 +632,14 @@ describe("the failure matrix: a lost value never locks an account out, and never
     }).toEqual({
       status: 200,
       notice:
-        "You have 9 unused codes left. If your authenticator app no longer works, replace it. If a passkey no longer works, add a new one below before you remove the old one. Then generate a new set of codes.",
+        "9 unused codes left. Replace the sign-in method you lost, or continue and do it later from your account. If it was your authenticator app, replace it.",
       replace: "/account/totp/replace",
     });
 
-    expect(locationOf(await v.remove("/account/totp", "/account/totp/remove"))).toEqual({ status: 303, location: "/account/totp" });
+    expect(locationOf(await v.remove("/account/totp", "/account/totp/remove"))).toEqual({ status: 303, location: "/account" });
     expect(locationOf(await v.get("/account/totp"))).toEqual({ status: 303, location: "/auth/enroll/totp?next=%2Faccount%2Ftotp" });
     const enrollPage = await begun(v, "/auth/enroll/totp");
-    const secret = textOf(enrollPage, "code", 'data-ref="totp-secret"');
+    const secret = totpSecretOf(enrollPage);
     const reenrolled = await v.submit(enrollPage, "/auth/enroll/totp", { code: await authenticator(h, secret) });
     expect(locationOf(reenrolled)).toEqual({ status: 303, location: "/auth/verify" });
     const verified = await v.form("/auth/verify", { code: await authenticator(h, secret) });
@@ -646,8 +647,8 @@ describe("the failure matrix: a lost value never locks an account out, and never
 
     const generated = await v.form("/account/recovery-codes", {});
     expect({ status: generated.status, cache: generated.headers.get("cache-control") }).toEqual({ status: 200, cache: "no-store" });
-    const fresh = issuedCodesOf(await generated.clone().text());
-    const confirmed = await v.submit(await generated.text(), "/account/recovery-codes/confirm", { code: fresh[3] ?? "" });
+    const page = await generated.text();
+    const confirmed = await v.submit(page, "/account/recovery-codes/confirm", savedFieldsOf(page));
     expect(locationOf(confirmed)).toEqual({ status: 303, location: "/account/factors" });
 
     expect(await h.registry().resolve(ada.userId)).toEqual(ok(stepUp(["totp-app", "recovery-code"])));
@@ -680,18 +681,15 @@ describe("the failure matrix: a lost value never locks an account out, and never
 
     const recovered = await v.form("/auth/verify?factor=recovery-code", { code: ada.codes[2] ?? "" });
     expect(locationOf(recovered)).toEqual({ status: 303, location: "/account/factors?recovered=1" });
-    expect(locationOf(await v.remove("/account/totp", "/account/totp/remove"))).toEqual({ status: 303, location: "/account/totp" });
+    expect(locationOf(await v.remove("/account/totp", "/account/totp/remove"))).toEqual({ status: 303, location: "/account" });
     const enrollPage = await begun(v, "/account/totp");
-    const secret = textOf(enrollPage, "code", 'data-ref="totp-secret"');
+    const secret = totpSecretOf(enrollPage);
     const reenrolled = await v.submit(enrollPage, "/account/totp", { code: await authenticator(h, secret) });
     expect(locationOf(reenrolled)).toEqual({ status: 303, location: "/account/recovery-codes" });
 
     const generated = await v.form("/account/recovery-codes", {});
-    const fresh = issuedCodesOf(await generated.clone().text());
-    expect(locationOf(await v.submit(await generated.text(), "/account/recovery-codes/confirm", { code: fresh[0] ?? "" }))).toEqual({
-      status: 303,
-      location: "/account/factors",
-    });
+    const page = await generated.text();
+    expect(locationOf(await v.submit(page, "/account/recovery-codes/confirm", savedFieldsOf(page)))).toEqual({ status: 303, location: "/account" });
     expect(await h.registry().resolve(ada.userId)).toEqual(ok(stepUp(["totp-app", "recovery-code"])));
     expect(h.audit.served).toBeGreaterThan(0);
   });
@@ -729,7 +727,7 @@ describe("the failure matrix: a lost value never locks an account out, and never
     expect(h.store.factor(ada.userId, "totp-app")).toBeNull();
 
     const verify = await (await v.get("/auth/verify")).text();
-    expect(textOf(verify, "div", 'data-slot="card-description"')).toBe("Enter one of your recovery codes.");
+    expect(textOf(verify, "p", 'data-slot="auth-step-description"')).toBe("Enter one of your recovery codes.");
     const recovered = await v.submit(verify, "/auth/verify", { code: ada.codes[4] ?? "" });
     expect(locationOf(recovered)).toEqual({ status: 303, location: "/account/factors?recovered=1" });
     expect(locationOf(await v.get("/account/factors?recovered=1"))).toEqual({
@@ -739,7 +737,7 @@ describe("the failure matrix: a lost value never locks an account out, and never
 
     expect((await v.get("/auth/enroll/totp")).status).toBe(200);
     const enrollHtml = await begun(v, "/auth/enroll/totp");
-    const secret = textOf(enrollHtml, "code", 'data-ref="totp-secret"');
+    const secret = totpSecretOf(enrollHtml);
     expect(locationOf(await v.submit(enrollHtml, "/auth/enroll/totp", { code: await authenticator(h, secret) }))).toEqual({
       status: 303,
       location: "/auth/verify",
@@ -775,7 +773,7 @@ describe("the failure matrix: a lost value never locks an account out, and never
     expect(locationOf(await ada.v.get("/auth/enroll/totp"))).toEqual({ status: 303, location: "/auth/verify?next=%2Fauth%2Fenroll%2Ftotp" });
     const verify = await ada.v.get("/auth/verify");
     const verifyHtml = await verify.text();
-    expect({ status: verify.status, prompt: textOf(verifyHtml, "div", 'data-slot="card-description"') }).toEqual({
+    expect({ status: verify.status, prompt: textOf(verifyHtml, "p", 'data-slot="auth-step-description"') }).toEqual({
       status: 200,
       prompt: "Enter one of your recovery codes.",
     });
@@ -856,7 +854,7 @@ describe("the failure matrix: a lost value never locks an account out, and never
     const back = visitor(h);
     expect(await signIn(back, "ada@example.com")).toEqual({ status: 303, location: "/auth/enroll/totp" });
     const enrollHtml = await begun(back, "/auth/enroll/totp");
-    const secret = textOf(enrollHtml, "code", 'data-ref="totp-secret"');
+    const secret = totpSecretOf(enrollHtml);
     expect(locationOf(await back.submit(enrollHtml, "/auth/enroll/totp", { code: await authenticator(h, secret) }))).toEqual({
       status: 303,
       location: "/auth/verify",
@@ -875,7 +873,7 @@ describe("the failure matrix: a lost value never locks an account out, and never
     const v = visitor(h);
     expect(await signIn(v, "ada@example.com")).toEqual({ status: 303, location: "/auth/verify" });
     const generate = await v.forged("/account/recovery-codes", {});
-    const confirm = await v.forged("/account/recovery-codes/confirm", { code: ada.codes[5] ?? "" });
+    const confirm = await v.forged("/account/recovery-codes/confirm", { code: ada.codes[5] ?? "", saved: "yes" });
     expect([locationOf(generate), locationOf(confirm)]).toEqual([
       { status: 303, location: "/auth/verify" },
       { status: 303, location: "/auth/verify" },
@@ -888,6 +886,25 @@ describe("the failure matrix: a lost value never locks an account out, and never
     expect(answers).toEqual(pages.map((page) => [page, { status: 303, location: `/auth/verify?next=${encodeURIComponent(page)}` }]));
   });
 
+  it("a set re-staged in another tab refuses the first tab's confirmation, so no set is confirmed unseen", async () => {
+    const h = await harness("optional");
+    const ada = await enrolled(h, "ada@example.com");
+    const live = () => h.store.codesOf(ada.userId).filter((code) => !code.staged);
+    const before = live();
+    const first = await (await ada.v.form("/account/recovery-codes", {})).text();
+    const second = await (await ada.v.form("/account/recovery-codes", {})).text();
+
+    const stale = await ada.v.submit(first, "/account/recovery-codes/confirm", savedFieldsOf(first));
+    const afterStale = live();
+    const current = await ada.v.submit(second, "/account/recovery-codes/confirm", savedFieldsOf(second));
+    expect({
+      stale: stale.status,
+      kept: afterStale,
+      current: locationOf(current).status,
+      replaced: live().length === before.length && live().every((code) => !before.some((old) => old.hash === code.hash)),
+    }).toEqual({ stale: 422, kept: before, current: 303, replaced: true });
+  });
+
   it("a session whose account holds no authenticator is refused codes outright, and nothing is staged", async () => {
     const h = await harness("optional");
     const v = visitor(h);
@@ -897,7 +914,7 @@ describe("the failure matrix: a lost value never locks an account out, and never
     const bob = found.ok && found.data !== null ? found.data.id : "";
 
     const generate = await v.forged("/account/recovery-codes", {});
-    const confirm = await v.forged("/account/recovery-codes/confirm", { code: "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA" });
+    const confirm = await v.forged("/account/recovery-codes/confirm", { code: "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA", saved: "yes" });
     const unowed = { status: 409, body: "Recovery codes are issued only to an account holding an authenticator app or a passkey." };
     expect([
       { status: generate.status, body: await generate.text() },
@@ -933,7 +950,7 @@ describe("revocation reaches the sessions the acting request cannot see", () => 
     const elsewhere = locationOf(await other.get(MEMBER_PAGE));
 
     expect({ removed, acting: [acting.status, await acting.text()], elsewhere }).toEqual({
-      removed: { status: 303, location: "/account/totp" },
+      removed: { status: 303, location: "/account" },
       acting: [200, "member data"],
       elsewhere: { status: 302, location: "/auth/signin?next=%2Fapp%2Fmember" },
     });
@@ -982,7 +999,7 @@ describe("a wrong authenticator code, over the real factor, reloads the pending 
     return ["000000", "111111", "222222", "333333"].find((candidate) => !live.includes(candidate)) ?? "";
   }
 
-  const secretOf = (html: string) => textOf(html, "code", 'data-ref="totp-secret"');
+  const secretOf = (html: string) => totpSecretOf(html);
 
   it("keeps the enrollment's secret through a refused code and a reload, and enrolls on a code from it", async () => {
     const h = await harness("mandatory");

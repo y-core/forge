@@ -12,7 +12,15 @@ import { CSRF_MAX_AGE_MS_DEFAULT } from "./config";
 import { CSRF_FIELD_DEFAULT, CSRF_HEADER_DEFAULT } from "./constants";
 import { csrfFieldCtx, csrfHeaderCtx } from "./csrf-context";
 import { isFormCapConflict, parseFormData } from "./parse-form-data";
-import type { CsrfMintStageOptions, CsrfPolicyOptions, CsrfResult, CsrfTokenOptions, CsrfVerifyOptions, ParseFormDataOptions } from "./types";
+import type {
+  CsrfMintStageOptions,
+  CsrfPolicyOptions,
+  CsrfResult,
+  CsrfTokenOptions,
+  CsrfVerifyOptions,
+  CsrfWireToken,
+  ParseFormDataOptions,
+} from "./types";
 
 const CLOCK_SKEW_MS = 30_000;
 const CSRF_PURPOSE = "csrf";
@@ -37,6 +45,29 @@ export async function createCsrfToken(ring: KeyRing, path: string, options: Csrf
   return `${payloadEncoded}.${sigEncoded}`;
 }
 
+/** A token's signed payload, its signature and the payload's fields, unverified; `null` when it is not a CSRF token's wire form. @internal */
+export function parseCsrfToken(token: string): CsrfWireToken | null {
+  const dotIdx = token.indexOf(".");
+  if (dotIdx <= 0 || dotIdx === token.length - 1) return null;
+
+  // Canonical spellings only, so one token has one wire form and a padded or `+`/`/` respelling is malformed.
+  const signature = base64urlDecodeCanonicalOrNull(token.slice(dotIdx + 1));
+  const payloadBytes = base64urlDecodeCanonicalOrNull(token.slice(0, dotIdx));
+  if (signature === null || payloadBytes === null) return null;
+
+  let payload: string;
+  try {
+    payload = utf8Decode(payloadBytes);
+  } catch {
+    return null;
+  }
+
+  const parts = payload.split("|");
+  if (parts.length !== 5) return null;
+  const [kid, path, subject, timestamp] = parts as [string, string, string, string, string];
+  return { payload, signature, kid, path, subject, timestamp };
+}
+
 /** Verifies a CSRF token. @public */
 export async function verifyCsrfToken(ring: KeyRing, token: string, path: string, options: CsrfVerifyOptions = {}): Promise<CsrfResult> {
   const maxAgeMs = options.maxAgeMs ?? CSRF_MAX_AGE_MS_DEFAULT;
@@ -44,25 +75,9 @@ export async function verifyCsrfToken(ring: KeyRing, token: string, path: string
 
   if (!token) return err("missing-token");
 
-  const dotIdx = token.indexOf(".");
-  if (dotIdx <= 0 || dotIdx === token.length - 1) return err("invalid-format");
-
-  // Canonical spellings only, so one token has one wire form and a padded or `+`/`/` respelling is malformed.
-  const sigBytes = base64urlDecodeCanonicalOrNull(token.slice(dotIdx + 1));
-  const payloadBytes = base64urlDecodeCanonicalOrNull(token.slice(0, dotIdx));
-  if (sigBytes === null || payloadBytes === null) return err("invalid-format");
-
-  let payloadStr: string;
-  try {
-    payloadStr = utf8Decode(payloadBytes);
-  } catch {
-    return err("invalid-format");
-  }
-
-  const parts = payloadStr.split("|");
-  if (parts.length !== 5) return err("invalid-format");
-
-  const [kid, tokenPath, tokenSubject, timestampStr] = parts as [string, string, string, string, string];
+  const parsed = parseCsrfToken(token);
+  if (parsed === null) return err("invalid-format");
+  const { payload: payloadStr, signature: sigBytes, kid, path: tokenPath, subject: tokenSubject, timestamp: timestampStr } = parsed;
   // The signature before the claims: a forged token is reported as forged, never as an expired or misrouted one.
   const verdict = await verifyWithKeyRing("verifyCsrfToken", ring, CSRF_PURPOSE, kid, payloadStr, sigBytes);
   if (verdict === "no-key") return err("unknown-key");

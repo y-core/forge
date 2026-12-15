@@ -3,12 +3,11 @@
 import type { FC } from "../../render/jsx/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
 import { createScopeAttrs } from "../contracts/scope-attrs";
-import { THEME_SCOPE } from "../contracts/theme-toggle-contract";
+import { DEFAULT_THEME_PREF, THEME_SCOPE } from "../contracts/theme-toggle-contract";
 import type { ThemeAction } from "../contracts/types";
 import type { Size } from "../contracts/types";
 import { cn } from "../core/utils/cn";
 import { Resumable } from "../server/resumable";
-import { DEFAULT_THEME_PREF } from "./theme";
 import type { ThemeToggleProps } from "./types";
 
 const ICON_PX: Record<Size, number> = { sm: 16, md: 20, lg: 24 };

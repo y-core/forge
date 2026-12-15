@@ -22,19 +22,14 @@ import {
   registerAccount,
   registerAdmin,
   registerAuth,
-  requireAuth,
   resolveAuth,
-  resolveAuthReturn,
-  AuthReturnToApp,
+  resolveThemeHint,
 } from "@y-core/forge/auth/web";
 import type { AuthWebOptions } from "@y-core/forge/auth/web";
 import { createConfig } from "@y-core/forge/config";
-import { getAppContext } from "@y-core/forge/context";
 import { importKeyRing } from "@y-core/forge/crypto/keyring";
 import type { KeyRingResolver } from "@y-core/forge/crypto/keyring";
-import { renderToString } from "@y-core/forge/render/jsx";
 import { ok } from "@y-core/forge/result";
-import { get } from "@y-core/forge/router";
 import type { RateLimit } from "@y-core/forge/security";
 import { createAnonymousSession } from "@y-core/forge/session";
 import { createD1Client } from "@y-core/forge/storage/db";
@@ -75,7 +70,6 @@ const authMap = defineAuthRoutes("/auth");
 const accountMap = defineAccountRoutes("/account");
 const adminMap = defineAdminRoutes("/admin");
 const issuerMap = defineAuthIssuerRoutes("/");
-const accountPage = get("/account");
 const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 
 const resolveServices = createAuthRequestServices<IssuerEnv>({
@@ -108,15 +102,10 @@ const enrollment = {
   settledPath: paths.account.passkeys(),
 };
 
-async function accountMarkup(c: Parameters<typeof resolveServices>[0]): Promise<string> {
-  const returnTo = await renderToString(AuthReturnToApp({ returnTo: await resolveAuthReturn(c, options) }));
-  return `<!DOCTYPE html><html lang="en"><head><title>Account</title></head><body><h1>Account</h1>${returnTo}</body></html>`;
-}
-
 /** The auth host's public Worker: its own auth pages, `/account`, `/authorize` and the global `/signout`, through one chain. */
 export function createIssuerApp(): Forge<IssuerEnv> {
   const app = new Forge<IssuerEnv>();
-  app.setShell(createPageShell({ stylesheet: "/assets/app.css" }));
+  app.setShell(createPageShell<IssuerEnv>({ stylesheet: "/assets/app.css", theme: resolveThemeHint }));
   const auth = { services: resolveServices, signinPath: paths.auth.signin() };
   const origin = { allowedOrigins: (c: { url: URL }) => [c.url.origin] };
   const limit = { binding: "LIMITER" };
@@ -144,11 +133,6 @@ export function createIssuerApp(): Forge<IssuerEnv> {
   registerAccount(app, accountMap, options);
   registerAdmin(app, adminMap, options);
   registerAuthIssuer(app, issuerMap, { auth: options, stores: issuerStores, publicOrigin: (c) => c.env.AUTH_PUBLIC_ORIGIN });
-  app.map(accountPage, {
-    middleware: [requireAuth<IssuerEnv>({ ...auth, factors: enrollment.factors, stepUpPath: enrollment.stepUpPath })],
-    handler: async (context) =>
-      new Response(await accountMarkup(getAppContext<IssuerEnv>(context)), { headers: { "content-type": "text/html; charset=utf-8" } }),
-  });
   return app;
 }
 

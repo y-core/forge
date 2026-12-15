@@ -18,6 +18,12 @@ export const ANNOUNCE_LINGER_MS = 7000;
 /** The channel a busy indicator's label is announced on, and canceled on when the wait ends. @public */
 export const ANNOUNCE_BUSY_CHANNEL = "busy";
 
+/** The channel a `CopyButton` speaks its outcome on. @public */
+export const ANNOUNCE_COPY_CHANNEL = "copy";
+
+/** The channel a `DownloadButton` speaks its outcome on. @public */
+export const ANNOUNCE_DOWNLOAD_CHANNEL = "download";
+
 /** The channel the first field error of a failed submission is announced on. @public */
 export const ANNOUNCE_FORM_ERROR_CHANNEL = "form-error";
 

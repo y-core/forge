@@ -33,12 +33,37 @@ function base64urlDecodeCanonicalOrNull(str) {
   return base64urlEncode(bytes) === str ? bytes : null;
 }
 
+// src/crypto/primitives/bytes.ts
+var textEncoder = new TextEncoder();
+var textDecoder = new TextDecoder();
+function utf8Encode(s) {
+  return textEncoder.encode(s);
+}
+function randomBytes(n) {
+  return crypto.getRandomValues(new Uint8Array(n));
+}
+
+// src/crypto/primitives/digest.ts
+async function sha256(data) {
+  const bytes = typeof data === "string" ? utf8Encode(data) : data;
+  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+}
+
 // src/result/result.ts
 function ok(data) {
   return { ok: true, data };
 }
 function err(error) {
   return { ok: false, error };
+}
+
+// src/auth/clients/pkce.ts
+var PKCE_VERIFIER_BYTES = 32;
+function generatePkceVerifier() {
+  return base64urlEncode(randomBytes(PKCE_VERIFIER_BYTES));
+}
+async function derivePkceChallenge(verifier) {
+  return base64urlEncode(await sha256(verifier));
 }
 
 // src/auth/config.ts
@@ -56,22 +81,6 @@ function checkClientRedirectUri(uri) {
   const url = parseRedirectUri(uri);
   if (url === null || url.hash !== "" || uri.includes("#") || url.username !== "" || url.password !== "") return err("malformed");
   return url.protocol === "https:" ? ok() : err("not-https");
-}
-
-// src/crypto/primitives/bytes.ts
-var textEncoder = new TextEncoder();
-var textDecoder = new TextDecoder();
-function utf8Encode(s) {
-  return textEncoder.encode(s);
-}
-function randomBytes(n) {
-  return crypto.getRandomValues(new Uint8Array(n));
-}
-
-// src/crypto/primitives/digest.ts
-async function sha256(data) {
-  const bytes = typeof data === "string" ? utf8Encode(data) : data;
-  return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
 }
 
 // src/auth/clients/secret.ts
@@ -1090,6 +1099,11 @@ async function registerTestAuthClient(db, input) {
   if (!created.ok) throw created.error;
   return { id: created.data.id, secret };
 }
+async function createPkcePair() {
+  const verifier = generatePkceVerifier();
+  return { verifier, challenge: await derivePkceChallenge(verifier) };
+}
 export {
+  createPkcePair,
   registerTestAuthClient
 };

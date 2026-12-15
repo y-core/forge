@@ -11,8 +11,8 @@ declare global {
   }
 }
 
-async function mountCode(page: Page, value = ""): Promise<void> {
-  const html = await render(OtpInput({ field: { name: "code" } }));
+async function mountCode(page: Page, value = "", constraints: { maxlength?: number; pattern?: string; readonly?: boolean } = {}): Promise<void> {
+  const html = await render(OtpInput({ field: { name: "code" }, ...constraints }));
   await mount(page, `<form>${html}</form>`, { expose: { forgeOtpInput: "./ui/client/otp-input" }, origin: SECURE_ORIGIN });
   await page.evaluate((initial) => {
     const frame = document.querySelector<HTMLElement>("[data-slot~='otp-input-wrapper']");
@@ -44,6 +44,24 @@ test.describe("mountOtpInput", () => {
       expect(await field(page)).toEqual({ value: "123456", caret: 6, valid: true });
     });
   }
+
+  for (const pasted of ["123 456", "123-456"]) {
+    test(`a pasted ${JSON.stringify(pasted)} still lands whole under a native maxlength and pattern counting the six digits`, async ({ page }) => {
+      await mountCode(page, "", { maxlength: 6, pattern: "[0-9]{6}" });
+
+      await pasteText(page, pasted);
+
+      expect(await field(page)).toEqual({ value: "123456", caret: 6, valid: true });
+    });
+  }
+
+  test("a paste into a read-only field leaves it empty", async ({ page }) => {
+    await mountCode(page, "", { readonly: true });
+
+    await pasteText(page, "123456");
+
+    expect((await field(page)).value).toBe("");
+  });
 
   test("a digit typed past the length is dropped", async ({ page }) => {
     await mountCode(page);

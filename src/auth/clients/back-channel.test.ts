@@ -6,6 +6,7 @@ import {
   createDeletionsInputSchema,
   createResultSchema,
   createRevokedAnswerSchema,
+  createRevokeInputSchema,
   createSessionInputSchema,
   createTokenInputSchema,
   createUserExistsInputSchema,
@@ -43,6 +44,24 @@ describe("createTokenInputSchema", () => {
 describe("createSessionInputSchema", () => {
   it("reads the hash as its bytes", () => {
     expect(v.parse(createSessionInputSchema(), { tokenHash: fixedHash })).toEqual({ tokenHash: fixedHash });
+  });
+});
+
+describe("createRevokeInputSchema", () => {
+  it.each([
+    ["no scope as the child", {}, "child"],
+    ["the child scope", { scope: "child" }, "child"],
+    ["the parent scope", { scope: "parent" }, "parent"],
+  ])("reads %s", (_label, scope, expected) => {
+    expect(v.parse(createRevokeInputSchema(), { tokenHash: fixedHash, ...scope })).toEqual({ tokenHash: fixedHash, scope: expected });
+  });
+
+  it.each([
+    ["another scope", { scope: "user" }],
+    ["a scope that is no string", { scope: 1 }],
+    ["no hash", { tokenHash: undefined, scope: "parent" }],
+  ])("refuses %s", (_label, change) => {
+    expect(v.safeParse(createRevokeInputSchema(), { tokenHash: fixedHash, ...change }).success).toBe(false);
   });
 });
 

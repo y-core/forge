@@ -31,6 +31,11 @@ var TURNSTILE_TEST_KEYS = Object.freeze({
 });
 
 // src/crypto/primitives/base64.ts
+function bytesFromBinary(binary) {
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
 function base64Encode(data) {
   const bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : data;
   let binary = "";
@@ -40,12 +45,32 @@ function base64Encode(data) {
 function base64urlEncode(data) {
   return base64Encode(data).replace(/\+/g, "-").replace(/\//g, "_").replace(/=/g, "");
 }
+function base64urlDecode(str) {
+  const padded = str.replace(/-/g, "+").replace(/_/g, "/");
+  const remainder = padded.length % 4;
+  return bytesFromBinary(atob(remainder ? padded + "=".repeat(4 - remainder) : padded));
+}
+function base64urlDecodeOrNull(str) {
+  try {
+    return base64urlDecode(str);
+  } catch {
+    return null;
+  }
+}
+function base64urlDecodeCanonicalOrNull(str) {
+  const bytes = base64urlDecodeOrNull(str);
+  if (bytes === null) return null;
+  return base64urlEncode(bytes) === str ? bytes : null;
+}
 
 // src/crypto/primitives/bytes.ts
 var textEncoder = new TextEncoder();
 var textDecoder = new TextDecoder();
 function utf8Encode(s) {
   return textEncoder.encode(s);
+}
+function utf8Decode(bytes) {
+  return textDecoder.decode(bytes);
 }
 function bytesToHex(bytes) {
   let hex = "";
@@ -302,6 +327,23 @@ async function createCsrfToken(ring, path, options = {}) {
   const sigEncoded = base64urlEncode(mac);
   return `${payloadEncoded}.${sigEncoded}`;
 }
+function parseCsrfToken(token) {
+  const dotIdx = token.indexOf(".");
+  if (dotIdx <= 0 || dotIdx === token.length - 1) return null;
+  const signature = base64urlDecodeCanonicalOrNull(token.slice(dotIdx + 1));
+  const payloadBytes = base64urlDecodeCanonicalOrNull(token.slice(0, dotIdx));
+  if (signature === null || payloadBytes === null) return null;
+  let payload;
+  try {
+    payload = utf8Decode(payloadBytes);
+  } catch {
+    return null;
+  }
+  const parts = payload.split("|");
+  if (parts.length !== 5) return null;
+  const [kid, path, subject, timestamp] = parts;
+  return { payload, signature, kid, path, subject, timestamp };
+}
 var csrfArmedCtx = createContextVar("csrfArmed");
 var csrfVerifyAheadCtx = createContextVar("csrfVerifyAhead");
 var csrfPolicyRequiredCtx = createContextVar("csrfPolicyRequired");
@@ -310,10 +352,16 @@ var csrfPolicyRequiredCtx = createContextVar("csrfPolicyRequired");
 async function issueTestCsrfToken(hexSecret, path, options) {
   return createCsrfToken(await importKeyRing([hexSecret]), path, options ?? {});
 }
+function readCsrfSubject(token) {
+  const parsed = parseCsrfToken(token);
+  if (parsed === null) throw new Error("readCsrfSubject: not a CSRF token");
+  return parsed.subject;
+}
 export {
   CSRF_FIELD_DEFAULT,
   CSRF_HEADER_DEFAULT,
   FORM_MAX_BYTES_DEFAULT,
   TURNSTILE_TEST_KEYS,
-  issueTestCsrfToken
+  issueTestCsrfToken,
+  readCsrfSubject
 };

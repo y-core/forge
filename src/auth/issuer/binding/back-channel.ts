@@ -4,6 +4,7 @@ import { v } from "../../../validation/validation";
 import {
   createCredentialsSchema,
   createDeletionsInputSchema,
+  createRevokeInputSchema,
   createSessionInputSchema,
   createTokenInputSchema,
   createUserExistsInputSchema,
@@ -16,7 +17,7 @@ import { createAuthClientSessionStore } from "../stores/client-sessions";
 import { createAuthClientStore } from "../stores/clients";
 import { createAuthCodeStore } from "../stores/codes";
 import { createAuthUserTombstoneStore } from "../stores/tombstones";
-import { findUserExists, listDeletions, redeemAuthCode, resolveChildSession, revokeChildSession } from "./endpoints";
+import { findUserExists, listDeletions, redeemAuthCode, resolveChildSession, revokeSession } from "./endpoints";
 import type {
   AuthBackChannelAssembly,
   AuthBackChannelCall,
@@ -88,7 +89,7 @@ export function assembleAuthBackChannelService<Bindings>(assembly: AuthBackChann
   return {
     token: serve(assembly, "token", createTokenInputSchema(), redeemAuthCode),
     resolve: serve(assembly, "resolve", createSessionInputSchema(), resolveChildSession),
-    revoke: serve(assembly, "revoke", createSessionInputSchema(), revokeChildSession),
+    revoke: serve(assembly, "revoke", createRevokeInputSchema(), revokeSession),
     deletions: serve(assembly, "deletions", createDeletionsInputSchema(), listDeletions),
     userExists: serve(assembly, "userExists", createUserExistsInputSchema(), findUserExists),
   };

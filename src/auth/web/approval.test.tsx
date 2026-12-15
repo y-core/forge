@@ -34,6 +34,7 @@ import { AUTH_APPROVAL_ID } from "./views/approval";
 import {
   attrOf,
   elementOf,
+  elementsOf,
   FAKE_APPROVAL_CODE,
   FAKE_RATE_LIMITS,
   FAKE_TURNSTILE,
@@ -374,6 +375,31 @@ describe("registerApproval — the prompt page", () => {
     }).toEqual({ action: "/approve?next=%2Fadmin%2Fusers", token: "csrf-for:/approve", code: "code" });
   });
 
+  it("titles the page with the prompt's heading", async () => {
+    const html = await (await approvalApp().request("/approve")).text();
+    expect([/<title>(.*?)<\/title>/.exec(html)?.[1], /<h1[^>]*>(.*?)<\/h1>/.exec(html)?.[1]]).toEqual([
+      "Administrator approval",
+      "Administrator approval",
+    ]);
+  });
+
+  it("draws the brand the definition is given in the prompt's top bar, and none without one", async () => {
+    const brandOf = async (approval?: Approval) =>
+      elementsOf(await (await approvalApp(approval).request("/approve")).text(), "span", 'data-ref="auth-brand"');
+    expect({ branded: await brandOf(postingApproval({ brand: { name: "Acme ID" } })), bare: await brandOf() }).toEqual({
+      branded: [
+        '<span data-ref="auth-brand" class="flex items-center gap-2"><span class="text-sm font-semibold text-foreground">Acme ID</span></span>',
+      ],
+      bare: [],
+    });
+  });
+
+  it("hands the definition's view the brand as its top bar", async () => {
+    const approval = postingApproval({ brand: { name: "Acme ID" }, view: ({ topBar }) => <p data-ref='custom'>{topBar?.brand?.name}</p> });
+    const html = await (await approvalApp(approval).request("/approve")).text();
+    expect(elementOf(html, "p", 'data-ref="custom"')).toBe('<p data-ref="custom">Acme ID</p>');
+  });
+
   it("drops a return-to that leaves the site from the form it renders", async () => {
     const html = await (await approvalApp().request("/approve?next=https%3A%2F%2Fevil.example")).text();
     expect(attrOf(html, 'data-slot="form"', "action")).toBe("/approve");
@@ -615,7 +641,7 @@ describe("registerApproval — presenting the code", () => {
     expect(elementOf(await refused.text(), "p", 'id="field-code-error"')).toBe(
       '<p data-slot="field-error" class="text-sm font-normal text-destructive-text" id="field-code-error">' +
         '<svg data-slot="icon" class="me-2 inline-block size-4" aria-hidden="true"><use href="/assets/icons.svg#icon-alert"></use></svg>' +
-        "Approval failed. Please try again.</p>",
+        "That approval did not go through. Try again.</p>",
     );
   });
 
@@ -634,7 +660,7 @@ describe("registerApproval — presenting the code", () => {
 
     expect({ ...(await refusal(refused)), after: after.status, warnings }).toEqual({
       status: 422,
-      error: "Approval failed. Please try again.",
+      error: "That approval did not go through. Try again.",
       after: 302,
       warnings: [["auth.approval.refused", { refusal: "mismatch" }]],
     });
@@ -665,7 +691,7 @@ describe("registerApproval — presenting the code", () => {
 
     expect({ ...(await refusal(refused)), after: after.status }).toEqual({
       status: 413,
-      error: "That form was too large to read. Please try again.",
+      error: "That form was too large to read. Try again.",
       after: 302,
     });
   });
@@ -682,10 +708,10 @@ describe("registerApproval — presenting the code over htmx", () => {
     const html = await res.text();
     expect({
       status: res.status,
-      root: elementOf(html, "div", 'data-slot="card"'),
-      id: attrOf(html, 'data-slot="card"', "id"),
+      root: elementOf(html, "main", 'data-slot="auth-layout"'),
+      id: attrOf(html, 'data-slot="auth-layout"', "id"),
       error: textOf(html, "p", 'id="field-code-error"'),
-    }).toEqual({ status: 422, root: html, id: AUTH_APPROVAL_ID, error: "Approval failed. Please try again." });
+    }).toEqual({ status: 422, root: html, id: AUTH_APPROVAL_ID, error: "That approval did not go through. Try again." });
   });
 
   it("answers an admitted code with a 204 carrying HX-Redirect to the return-to, which then admits it", async () => {
@@ -740,7 +766,7 @@ describe("registerApproval — behind a Turnstile challenge", () => {
     const wrong = await approvalApp().request("/approve", solvedPresented({ code: "wrong" }));
     const answer = await refusal(failed);
     expect({ answer, wrong: await refusal(wrong) }).toEqual({
-      answer: { status: 422, error: "Approval failed. Please try again." },
+      answer: { status: 422, error: "That approval did not go through. Try again." },
       wrong: answer,
     });
   });
@@ -758,7 +784,7 @@ describe("registerApproval — behind a Turnstile challenge", () => {
       {
         outcome: "refuses a challenge solved for another hostname",
         hostname: "elsewhere.example",
-        answer: { status: 422, error: "Approval failed. Please try again." },
+        answer: { status: 422, error: "That approval did not go through. Try again." },
       },
     ]) {
       it(outcome, async () => {
@@ -783,7 +809,7 @@ describe("registerApproval — behind a Turnstile challenge", () => {
       const answered = await app.request("/approve", presented({ code: FAKE_APPROVAL_CODE, ...fields }));
       const after = await app.request("/admin/users", { headers: { cookie: sessionCookie(answered) } });
       expect({ answer: await refusal(answered), after: after.status, sent }).toEqual({
-        answer: { status: 422, error: "Approval failed. Please try again." },
+        answer: { status: 422, error: "That approval did not go through. Try again." },
         after: 302,
         sent: verified,
       });

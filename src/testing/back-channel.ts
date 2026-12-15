@@ -1,6 +1,7 @@
 import {
   createCredentialsSchema,
   createDeletionsInputSchema,
+  createRevokeInputSchema,
   createSessionInputSchema,
   createTokenInputSchema,
   createUserExistsInputSchema,
@@ -116,7 +117,12 @@ export function createFakeAuthBackChannel(options: FakeAuthBackChannelOptions): 
     },
     revoke(input) {
       calls.push({ method: "revoke", tokenHash: encodeTokenHash(input), input });
-      return serve("revoke", input, createSessionInputSchema(), (parsed) => ok({ revoked: sessions.delete(base64urlEncode(parsed.tokenHash)) }));
+      return serve("revoke", input, createRevokeInputSchema(), (parsed) => {
+        const revoked = sessions.delete(base64urlEncode(parsed.tokenHash));
+        // Every child here shares the one parent, so ending it ends them all.
+        if (revoked && parsed.scope === "parent") sessions.clear();
+        return ok({ revoked });
+      });
     },
     deletions(input) {
       calls.push({ method: "deletions", tokenHash: encodeTokenHash(input), input });

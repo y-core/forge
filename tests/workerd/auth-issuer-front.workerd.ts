@@ -163,7 +163,7 @@ test.describe("a client's access policy, on real D1", () => {
     expect([
       codeTarget(admitted),
       switched,
-      [res.status, res.headers.get("location"), /data-ref="(issuer-[a-z-]+)"/.exec(html)?.[1]],
+      [res.status, res.headers.get("location"), /<main id="(issuer-[a-z-]+)"/.exec(html)?.[1]],
       await grantRows().then((rows) => rows.length),
       (await grantAutos()).map((row) => row.user),
     ]).toEqual([[302, CALLBACK, true], { ok: true, data: true }, [403, null, "issuer-denied"], 1, [first.replaceAll("-", "")]]);
@@ -186,7 +186,7 @@ test.describe("a client's access policy, on real D1", () => {
     const browser = await signedInTo(userId);
     const res = await browser.get(authorizeUrl({ client_id: clientId }));
     const html = await res.text();
-    expect([res.status, res.headers.get("location"), /data-ref="(issuer-[a-z-]+)"/.exec(html)?.[1], await grantRows()]).toEqual([
+    expect([res.status, res.headers.get("location"), /<main id="(issuer-[a-z-]+)"/.exec(html)?.[1], await grantRows()]).toEqual([
       403,
       null,
       "issuer-denied",

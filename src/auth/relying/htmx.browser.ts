@@ -2,18 +2,15 @@ import { expect } from "@playwright/test";
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { HTMX_TARGET_ID, HTMX_TARGET_MARKUP } from "../../../tests/fixtures/auth-central/app/app";
-import { fixtures } from "../../../tests/fixtures/auth-central/issuer/secrets.fixtures";
 import {
-  AUTH_CENTRAL_WORKER,
   authCentralTest,
   reloadAt,
   signedInAtIssuer,
+  signedInWithKnownTotp,
   standInTurnstile,
   startsWith,
 } from "../../../tests/workerd/auth-central-browser.fixture";
 import type { AuthCentralFleet } from "../../../tests/workerd/auth-central-browser.fixture";
-import { issuerSessionCookie } from "../../../tests/workerd/auth-central.fixture";
-import { base32Decode } from "../../crypto/primitives/base32";
 import { createD1Client } from "../../storage/db/client";
 import { sql } from "../../storage/db/sql";
 import type { D1Database } from "../../storage/db/types";
@@ -21,12 +18,8 @@ import { convertUuidToBytes } from "../../storage/db/uuid";
 import { deriveTotpCodes } from "../../testing/totp";
 import { bundleModules } from "../../ui/client/browser.fixture";
 import { AUTH_FRESH_STEP_UP_MS } from "../config";
-import { sealTotpSecret } from "../factors/totp-secret";
-import { importAuthKeyRing } from "../keys/ring";
-import { createFactorStore } from "../stores/factors";
 
 const TARGET = `#${HTMX_TARGET_ID}`;
-const TOTP_BASE32 = "JBSWY3DPEHPK3PXP";
 // The auth-host pages the step-up passes a form through; each answers its GET with the page itself.
 const ISSUER_FORM_PAGES: ReadonlySet<string> = new Set(["/auth/verify", "/account/recovery-codes"]);
 
@@ -59,21 +52,6 @@ function collectCspRefusals(context: BrowserContext): string[] {
     if (/content security policy|trusted type/i.test(message.text())) messages.push(message.text());
   });
   return messages;
-}
-
-async function signedInWithKnownTotp(context: BrowserContext, fleet: AuthCentralFleet, stepUpAt: number): Promise<string> {
-  const userId = await fleet.account({ [AUTH_CENTRAL_WORKER.notes]: "member" }, { enrolled: false });
-  const ring = await importAuthKeyRing([fixtures.AUTH_KEY_A, fixtures.AUTH_KEY_B]);
-  const secret = await sealTotpSecret(ring, userId, base32Decode(TOTP_BASE32));
-  const enrolled = await createFactorStore(createD1Client(fleet.issuerEnv.DB as D1Database)).enroll(
-    { userId, kind: "totp-app", secret, confirmedAt: Date.now() },
-    Date.now(),
-  );
-  if (!enrolled.ok) throw enrolled.error;
-  const pair = await issuerSessionCookie(fleet.issuerEnv, fleet.issuer, userId, stepUpAt);
-  const at = pair.indexOf("=");
-  await context.addCookies([{ name: pair.slice(0, at), value: pair.slice(at + 1), url: fleet.issuer }]);
-  return `otpauth://totp/forge:${userId}?secret=${TOTP_BASE32}`;
 }
 
 async function signInThroughNotes(page: Page, fleet: AuthCentralFleet): Promise<void> {
@@ -145,20 +123,41 @@ test(
     expect([answer.status(), answer.headers()["hx-redirect"]]).toEqual([204, "/auth/step-up?next=%2Fhtmx"]);
 
     await reloadAt(page, `${fleet.issuer}/auth/verify`);
-    await page.getByLabel("Verification code").fill((await deriveTotpCodes(totpUri, Date.now())).current);
-    await page.getByRole("button", { name: "Confirm" }).click();
+    await page.getByLabel("Authenticator app code").fill((await deriveTotpCodes(totpUri, Date.now())).current);
+    await page.getByRole("button", { name: "Verify code" }).click();
     // An account holding an authenticator app and no recovery codes owes a set once its step-up holds.
     await reloadAt(page, `${fleet.issuer}/account/recovery-codes`);
     await page.getByRole("button", { name: "Generate recovery codes" }).click();
-    const recoveryCodes = ((await page.locator("[data-ref='recovery-codes']").textContent()) ?? "")
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line !== "");
-    await page.getByLabel("Recovery code").fill(recoveryCodes[0] ?? "");
-    await page.getByRole("button", { name: "Confirm the new codes" }).click();
+    await page.getByLabel("I have saved my recovery codes").check();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
 
     await expect(page).toHaveURL(`${fleet.notes}/htmx`);
     expect(await page.locator(TARGET).innerHTML()).toBe(HTMX_TARGET_MARKUP);
+    expect([swaps, csp]).toEqual([[], []]);
+  },
+);
+
+test(
+  "reloads the page in place through HX-Refresh once the back-channel sign-out has ended every app's session",
+  { tag: "@cross-engine" },
+  async ({ context, fleet, swaps }) => {
+    const userId = await signedInAtIssuer(context, fleet);
+    const page = await context.newPage();
+    await signInThroughNotes(page, fleet);
+    const csp = collectCspRefusals(context);
+    await page.goto(`${fleet.notes}/here/htmx`);
+    await page.waitForFunction(() => "htmx" in ((window as unknown as { forgeHtmx?: object }).forgeHtmx ?? {}));
+    await expect(page.locator("#who")).toHaveText(userId);
+
+    const reloaded = page.waitForEvent("load");
+    const [answer] = await Promise.all([
+      page.waitForResponse((res) => res.url() === `${fleet.notes}/here/signout`),
+      page.getByRole("button", { name: "Sign out over htmx" }).click(),
+    ]);
+    await reloaded;
+
+    expect([answer.status(), answer.headers()["hx-refresh"], page.url()]).toEqual([204, "true", `${fleet.notes}/here/htmx`]);
+    await expect(page.locator("#who")).toHaveText("Nobody signed in.");
     expect([swaps, csp]).toEqual([[], []]);
   },
 );

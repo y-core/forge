@@ -16,9 +16,10 @@ import { sessionCtx } from "../../session/session";
 import { APPROVAL_TTL_MS } from "../config";
 import { resolveAuthLimit } from "../limits";
 import { readAuthSubmission } from "./actions";
+import { AUTH_COPY } from "./content";
 import { approvalCode, createAuthFormShape, signApprovalCode } from "./guards";
 import { markApproval, NO_SESSION } from "./identity";
-import { authCsrfHeader, notFound, turnstileCheckFor, turnstileWidgetFor } from "./options";
+import { authBrandTopBar, authCsrfHeader, notFound, turnstileCheckFor, turnstileWidgetFor } from "./options";
 import { APPROVAL_RETURN_PARAM, authWithQuery } from "./paths";
 import { createAuthRedirect } from "./redirect";
 import { renderAuthDocument } from "./render";
@@ -41,7 +42,7 @@ const markGuarded: Middleware = (context, next) => {
 /** The Turnstile action the prompt's challenge is bound to. @internal */
 export const APPROVAL_TURNSTILE_ACTION = "approval";
 
-const APPROVAL_REFUSED = "Approval failed. Please try again.";
+const APPROVAL_REFUSED = "That approval did not go through. Try again.";
 
 /** Builds the one administrator approval a deployment's guarded routes and its prompt page share, refusing a window too short to hold. @public */
 export function defineApproval<Bindings = Record<string, unknown>>(options: ApprovalOptions<Bindings>): Approval<Bindings> {
@@ -107,8 +108,9 @@ async function renderPrompt<Bindings>(
     fieldError,
     turnstile: await turnstileWidgetFor(c, approval.turnstile, APPROVAL_TURNSTILE_ACTION),
     icon: approval.icon,
+    ...authBrandTopBar(approval.brand),
   };
-  return renderAuthDocument(c, <View {...props} />, { page: "approval", title: "Administrator approval", status });
+  return renderAuthDocument(c, <View {...props} />, { page: "approval", title: AUTH_COPY.approval.heading, status });
 }
 
 async function submitPrompt<Bindings>(c: AppContext<Bindings>, approval: Approval<Bindings>): Promise<Response> {

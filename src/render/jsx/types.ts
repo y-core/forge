@@ -1,4 +1,5 @@
 import type { SafeHtml } from "../../html/html";
+import type { OtpauthTotpUri } from "../../html/otpauth";
 
 /** A node in the forge SSR JSX tree. @public */
 export type JSXNode = JSXElement | SafeHtml | string | number | boolean | null | undefined | JSXNode[];
@@ -141,7 +142,7 @@ export interface HTMLAttributes extends AriaAttributes, HtmxAttributes {
 }
 
 interface AnchorAttributes extends HTMLAttributes {
-  href?: string | undefined;
+  href?: string | OtpauthTotpUri | undefined;
   target?: "_blank" | "_self" | "_parent" | "_top" | (string & {}) | undefined;
   rel?: string | undefined;
   download?: string | boolean | undefined;

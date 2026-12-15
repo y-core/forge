@@ -1,6 +1,7 @@
 import { escapeHtml, sanitizeUrl } from "../../html/escape";
 import type { SafeHtml } from "../../html/html";
 import { isSafeHtml, markSafeHtml } from "../../html/html";
+import { isOtpauthTotpUri } from "../../html/otpauth";
 import { createHtmlResponse } from "../../http/response";
 import { isBoundScriptUrl, isHandlerAttr, isScriptConfirm, parseHxBase } from "../../ui/contracts/bind-contract";
 import { Fragment, isValidElement } from "./element";
@@ -157,6 +158,12 @@ function renderAttributes(props: Record<string, unknown>, lowerTag: string): str
     if (isBoundScriptUrl(attrName, raw)) continue;
     if (hxBase === "hx-confirm" && isScriptConfirm(raw)) continue;
     if (HX_CONFIG_ATTRS.has(hxBase) && isScriptBoost(raw)) continue;
+
+    // SECURITY_HARDENING.md §2d: the one scheme past `sanitizeUrl`, and only as a link's destination.
+    if (lowerTag === "a" && lowerName === "href" && isOtpauthTotpUri(value)) {
+      attrs += ` ${attrName}="${escapeHtml(raw)}"`;
+      continue;
+    }
 
     let out = raw;
     if (URL_ATTRS.has(lowerName)) out = sanitizeUrl(raw);

@@ -46,6 +46,8 @@ import type {
 } from "../factors/types";
 import { createSigninFlow } from "../flows/signin";
 import { createSignupFlow } from "../flows/signup";
+import { createFakeIssuerStores, issuerRoutes, NOTES } from "../issuer/front/front.fixture";
+import { createAuthIssuerJourney } from "../issuer/front/journey";
 import { importAuthKeyRing, resolveAuthServices } from "../keys/ring";
 import { decodeAuthToken, encodeAuthToken } from "../keys/token";
 import type { AuthOptions } from "../keys/types";
@@ -86,8 +88,9 @@ import { listAuthEnrollmentPaths, createAuthPaths } from "./paths";
 import { registerAccount, registerAdmin, registerAuth } from "./register";
 import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
 import { createAuthRequestServices } from "./services";
-import type { AuthGuardChainOptions, AuthRequestServices, AuthRequestServicesResolver, AuthWebOptions } from "./types";
+import type { AuthGuardChainOptions, AuthJourneyOptions, AuthRequestServices, AuthRequestServicesResolver, AuthWebOptions } from "./types";
 import {
+  AUTH_STEP_HEADING_CLASS,
   attrOf,
   attrsOf,
   elementOf,
@@ -112,6 +115,8 @@ import {
   solvedTurnstile,
   tagOf,
   textOf,
+  totpSecretOf,
+  totpUriOf,
 } from "./web.fixture";
 
 interface MountEnv extends Record<string, unknown> {
@@ -365,7 +370,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
       pastPolicyCap: await signinOf(1024 * 1024 + 1),
     }).toEqual({
       atFormCap: { status: 303, location: "/auth/verify", error: "", body: "", requested: ["ada@example.com"] },
-      pastFormCap: { status: 413, location: null, error: "That form was too large to read. Please try again.", body: "html", requested: [] },
+      pastFormCap: { status: 413, location: null, error: "That form was too large to read. Try again.", body: "html", requested: [] },
       pastPolicyCap: { status: 413, location: null, error: "", body: "Payload Too Large", requested: [] },
     });
   });
@@ -801,6 +806,7 @@ function flowMount(
     signoutClearsSiteData,
     returnParam,
     csrfNow,
+    journey,
   }: {
     readonly passkey?: boolean;
     readonly optionalApp?: boolean;
@@ -808,6 +814,7 @@ function flowMount(
     readonly signoutClearsSiteData?: boolean | undefined;
     readonly returnParam?: string | undefined;
     readonly csrfNow?: () => number;
+    readonly journey?: AuthWebOptions["journey"];
   } = {},
 ): { readonly app: Forge<MountEnv>; readonly settle: () => Promise<void>; readonly advance: (ms: number) => void } {
   const users = memoryUsers();
@@ -852,7 +859,15 @@ function flowMount(
       signup: createSignupFlow({ users, factors, defer }),
     });
   });
-  const flowOptions: AuthWebOptions<MountEnv> = { ...options, now, resolveServices: flowServices, signOut, signoutClearsSiteData, returnParam };
+  const flowOptions: AuthWebOptions<MountEnv> = {
+    ...options,
+    now,
+    resolveServices: flowServices,
+    signOut,
+    signoutClearsSiteData,
+    returnParam,
+    ...(journey === undefined ? {} : { journey }),
+  };
 
   const app = new Forge<MountEnv>(nullLogger);
   applyMiddlewareChain<MountEnv>(app, {
@@ -1324,7 +1339,7 @@ describe("a second factor, driven through the mount", () => {
 
       const settled = await ada.get("/account/factors");
       expect(settled.status).toBe(200);
-      expect(/<title>([^<]*)<\/title>/.exec(await settled.text())?.[1]).toBe("Factors");
+      expect(/<title>([^<]*)<\/title>/.exec(await settled.text())?.[1]).toBe("Sign-in methods");
     });
   }
 
@@ -1532,7 +1547,9 @@ describe("a second factor, driven through the mount", () => {
     await enrollApp(ada);
 
     const page = await (await ada.get("/auth/verify")).text();
-    expect(textOf(page, "div", 'data-slot="card-description"')).toBe("Enter the current code from your authenticator app.");
+    expect(textOf(page, "p", 'data-slot="auth-step-description"')).toBe(
+      "Open your authenticator app and enter the code it shows — nothing is sent by email.",
+    );
   });
 });
 
@@ -1874,7 +1891,7 @@ describe("beginning an authenticator-app setup, driven through the mount", () =>
       const res = await ada.post(begin, {});
       refusals.push({ status: res.status, body: await res.text() });
       const html = await (await ada.get(page)).text();
-      pages.push({ begins: attrOf(html, 'method="post"', "action"), secret: textOf(html, "code", 'data-ref="totp-secret"') });
+      pages.push({ begins: attrOf(html, 'method="post"', "action"), secret: totpSecretOf(html) });
     }
     expect({ refusals, pages }).toEqual({
       refusals: [
@@ -1909,9 +1926,9 @@ describe("beginning an authenticator-app setup, driven through the mount", () =>
       const shown = await (await ada.get(page)).text();
       answers.push({
         stale: answerOf(stale),
-        unstarted: { begins: attrOf(unstarted, 'method="post"', "action"), secret: textOf(unstarted, "code", 'data-ref="totp-secret"') },
+        unstarted: { begins: attrOf(unstarted, 'method="post"', "action"), secret: totpSecretOf(unstarted) },
         reproved,
-        secret: textOf(shown, "code", 'data-ref="totp-secret"'),
+        secret: totpSecretOf(shown),
       });
     }
     expect(answers).toEqual([
@@ -1943,10 +1960,7 @@ describe("beginning an authenticator-app setup, driven through the mount", () =>
     const replace = answerOf(await settled.form("/account/totp/replace", {}, "/account/totp/replace/begin"));
     const replacePage = await (await settled.get("/account/totp/replace")).text();
 
-    expect({
-      answers: [enroll, account, replace],
-      secrets: [enrollPage, accountPage, replacePage].map((html) => textOf(html, "code", 'data-ref="totp-secret"')),
-    }).toEqual({
+    expect({ answers: [enroll, account, replace], secrets: [enrollPage, accountPage, replacePage].map((html) => totpSecretOf(html)) }).toEqual({
       answers: [
         { status: 303, location: "/auth/enroll/totp" },
         { status: 303, location: "/account/totp" },
@@ -1995,7 +2009,7 @@ describe("adding a passkey from the account pages, driven through the mount", ()
 
   const labelsOn = async (ada: ReturnType<typeof visitor>) => {
     const html = await (await ada.get("/account/passkeys")).text();
-    return elementsOf(html, "span", 'data-ref="credential-label"').map((span) => textOf(span, "span", 'data-ref="credential-label"'));
+    return elementsOf(html, "h3", 'data-ref="credential-label"').map((label) => textOf(label, "h3", 'data-ref="credential-label"'));
   };
 
   it("lets a settled visitor with a fresh step-up follow the list's enroll link, finish the ceremony, and see the passkey listed", async () => {
@@ -2055,6 +2069,135 @@ describe("adding a passkey from the account pages, driven through the mount", ()
   });
 });
 
+describe("the account home, driven through the mount", () => {
+  const BOOKS = { ...NOTES, id: "01920000-0000-7000-8000-000000000002", slug: "books", name: "Books", disabledAt: 5 };
+  const UNKNOWN_ID = "01920000-0000-7000-8000-0000000000ff";
+  const journey = createAuthIssuerJourney({ routes: issuerRoutes, stores: () => createFakeIssuerStores([NOTES, BOOKS]) });
+
+  async function settledAda(through: AuthJourneyOptions = journey) {
+    const ada = visitor(flowMount("totp-app", { journey: through }), env());
+    await ada.form("/auth/signup", { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    await enrollApp(ada);
+    await ada.form("/auth/verify", { code: CODE });
+    return ada;
+  }
+
+  const returnLinkOf = (html: string) =>
+    elementsOf(html, "a", 'data-kind="app"').map((link) => ({
+      href: attrOf(link, 'data-ref="auth-top-link"', "href"),
+      text: textOf(link, "a", 'data-ref="auth-top-link"').replace(/<[^>]*>/g, ""),
+    }));
+
+  it("answers a signed-in visitor 200 with the way back to the enabled app its client names", async () => {
+    const res = await (await settledAda()).get(`/account?client=${NOTES.id}`);
+    const html = await res.text();
+    expect({ status: res.status, title: /<title>([^<]*)<\/title>/.exec(html)?.[1], links: returnLinkOf(html) }).toEqual({
+      status: 200,
+      title: "Your account",
+      links: [{ href: "https://notes.example.test", text: "‹ Back to Notes" }],
+    });
+  });
+
+  it.each([
+    { label: "no client", query: "" },
+    { label: "an unknown client", query: `?client=${UNKNOWN_ID}` },
+    { label: "a disabled client", query: `?client=${BOOKS.id}` },
+    { label: "a malformed client", query: "?client=notes" },
+    { label: "a repeated client", query: `?client=${NOTES.id}&client=${NOTES.id}` },
+  ])("answers a signed-in visitor 200 with no way back for $label", async ({ query }) => {
+    const res = await (await settledAda()).get(`/account${query}`);
+    expect({ status: res.status, links: returnLinkOf(await res.text()) }).toEqual({ status: 200, links: [] });
+  });
+
+  it("sends an anonymous visitor to sign-in, carrying the client it asked with as the return-to", async () => {
+    const res = await visitor(flowMount("totp-app", { journey }), env()).get(`/account?client=${NOTES.id}`);
+    expect({ status: res.status, location: res.headers.get("location") }).toEqual({
+      status: 302,
+      location: `/auth/signin?next=${encodeURIComponent(`/account?client=${NOTES.id}`)}`,
+    });
+  });
+  it("remembers the enabled app a client names, so a later visit to the account home with no client still links back to it", async () => {
+    const ada = await settledAda();
+    await ada.get(`/account?client=${NOTES.id}`);
+    const later = await ada.get("/account");
+    expect({ held: ada.holds().includes("__Host-auth-return"), links: returnLinkOf(await later.text()) }).toEqual({
+      held: true,
+      links: [{ href: "https://notes.example.test", text: "‹ Back to Notes" }],
+    });
+  });
+
+  it("draws the way back only on the account home: a subpage's top bar goes up to the account", async () => {
+    const ada = await settledAda();
+    await ada.get(`/account?client=${NOTES.id}`);
+    const html = await (await ada.get("/account/sessions")).text();
+    expect({ app: returnLinkOf(html), up: attrsOf(html, 'data-ref="auth-top-link"') }).toEqual({
+      app: [],
+      up: expect.objectContaining({ href: "/account", "data-kind": "up" }),
+    });
+  });
+
+  it("remembers the enabled app a client names on an account subpage, so the account home links back to it", async () => {
+    const ada = await settledAda();
+    await ada.get(`/account/sessions?client=${NOTES.id}`);
+    const later = await ada.get("/account");
+    expect({ held: ada.holds().includes("__Host-auth-return"), links: returnLinkOf(await later.text()) }).toEqual({
+      held: true,
+      links: [{ href: "https://notes.example.test", text: "‹ Back to Notes" }],
+    });
+  });
+
+  it("looks up the remembered app on the account home alone, never on a subpage visited with no client", async () => {
+    const asked: string[] = [];
+    const ada = await settledAda({ ...journey, resolveReturn: async (c, clientId) => (asked.push(clientId), journey.resolveReturn(c, clientId)) });
+    await ada.get(`/account?client=${NOTES.id}`);
+    await ada.get("/account/sessions");
+    await ada.get("/account");
+    expect(asked).toEqual([NOTES.id, NOTES.id]);
+  });
+
+  it("remembers no disabled app, and links back to none", async () => {
+    const ada = await settledAda();
+    await ada.get(`/account?client=${BOOKS.id}`);
+    const later = await ada.get("/account");
+    expect({ held: ada.holds().includes("__Host-auth-return"), links: returnLinkOf(await later.text()) }).toEqual({ held: false, links: [] });
+  });
+
+  it("forgets the remembered app on sign-out", async () => {
+    const ada = await settledAda();
+    await ada.get(`/account?client=${NOTES.id}`);
+    await ada.form("/auth/signout", {});
+    expect(ada.holds().includes("__Host-auth-return")).toBe(false);
+  });
+});
+
+describe("the recent activity page, driven through the mount", () => {
+  it("answers a settled visitor 200 with the page, the top bar going up to the account", async () => {
+    const ada = visitor(flowMount("totp-app"), env());
+    await ada.form("/auth/signup", { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    await enrollApp(ada);
+    await ada.form("/auth/verify", { code: CODE });
+
+    const res = await ada.get("/account/activity");
+    const html = await res.text();
+    expect({
+      status: res.status,
+      title: /<title>([^<]*)<\/title>/.exec(html)?.[1],
+      empty: elementsOf(html, "div", 'data-slot="empty-state"').length,
+      up: attrOf(html, 'data-ref="auth-top-link"', "href"),
+    }).toEqual({ status: 200, title: "Recent activity", empty: 1, up: "/account" });
+  });
+
+  it("sends an anonymous visitor to sign-in, returning to the page", async () => {
+    const res = await visitor(flowMount("totp-app"), env()).get("/account/activity");
+    expect({ status: res.status, location: res.headers.get("location") }).toEqual({
+      status: 302,
+      location: `/auth/signin?next=${encodeURIComponent("/account/activity")}`,
+    });
+  });
+});
+
 describe("managing several passkeys from the account list, driven through the mount", () => {
   async function holding(labels: readonly string[]) {
     const ada = visitor(flowMount("totp-app", { passkey: true }), env());
@@ -2069,7 +2212,7 @@ describe("managing several passkeys from the account list, driven through the mo
   const listOf = async (ada: ReturnType<typeof visitor>) => (await ada.get("/account/passkeys")).text();
 
   const labelsIn = (html: string) =>
-    elementsOf(html, "span", 'data-ref="credential-label"').map((span) => textOf(span, "span", 'data-ref="credential-label"'));
+    elementsOf(html, "h3", 'data-ref="credential-label"').map((label) => textOf(label, "h3", 'data-ref="credential-label"'));
 
   it("removes the second row with that row's own token and leaves the first", async () => {
     const ada = await holding(["Work laptop", "Phone"]);
@@ -2077,7 +2220,11 @@ describe("managing several passkeys from the account list, driven through the mo
 
     const res = await ada.hx(second ?? "", "POST");
 
-    expect({ status: res.status, left: labelsIn(await listOf(ada)) }).toEqual({ status: 200, left: ["Work laptop"] });
+    expect({ status: res.status, to: res.headers.get("hx-redirect"), left: labelsIn(await listOf(ada)) }).toEqual({
+      status: 204,
+      to: "/account/passkeys",
+      left: ["Work laptop"],
+    });
   });
 
   it("refuses a row's remove at 415 when its body is JSON, text or untyped, and keeps both", async () => {
@@ -2108,11 +2255,12 @@ describe("managing several passkeys from the account list, driven through the mo
     }).toEqual({ borrowed: { status: 403, body: "Forbidden" }, tokenless: { status: 403, body: "Forbidden" }, left: ["Work laptop", "Phone"] });
   });
 
-  it("answers each remove with the list as it now stands, prompting once one passkey is left and not once none is", async () => {
+  it("sends each remove back to the list as it now stands, prompting once one passkey is left and not once none is", async () => {
     const ada = await holding(["Work laptop", "Phone"]);
     const removeLast = async () => {
       const rows = elementsOf(await listOf(ada), "li", 'data-ref="credential"');
-      const html = await (await ada.hx(rows.at(-1) ?? "", "POST")).text();
+      await ada.hx(rows.at(-1) ?? "", "POST");
+      const html = await listOf(ada);
       return { labels: labelsIn(html), prompt: attrOf(html, 'data-ref="passkey-backup-enroll"', "href") };
     };
 
@@ -2128,7 +2276,11 @@ describe("managing several passkeys from the account list, driven through the mo
 
     const res = await ada.hx(await (await ada.get(editAt)).text(), "PATCH", { label: "Home desktop" });
 
-    expect({ status: res.status, labels: labelsIn(await listOf(ada)) }).toEqual({ status: 200, labels: ["Home desktop", "Phone"] });
+    expect({ status: res.status, to: res.headers.get("hx-redirect"), labels: labelsIn(await listOf(ada)) }).toEqual({
+      status: 204,
+      to: "/account/passkeys",
+      labels: ["Home desktop", "Phone"],
+    });
   });
 
   it("prompts for a backup passkey, linking to enrollment, only while the visitor holds exactly one", async () => {
@@ -2147,7 +2299,7 @@ describe("removing the last passkey, driven through the mount", () => {
     expect((await ada.ceremony(enrollAt, "Work laptop")).status).toBe(200);
     if (enrollAt === "/auth/enroll/passkey") expect((await ada.ceremony("/auth/verify")).status).toBe(200);
     const [row = ""] = elementsOf(await (await ada.get("/account/passkeys")).text(), "li", 'data-ref="credential"');
-    expect((await ada.hx(row, "POST")).status).toBe(200);
+    expect((await ada.hx(row, "POST")).status).toBe(204);
 
     const returning = visitor(mounted, bindings);
     await returning.form("/auth/signin", { email: "ada@example.com" });
@@ -2181,7 +2333,7 @@ describe("the session list, driven through the mount", () => {
 
   const rowsOn = async (who: ReturnType<typeof visitor>) => {
     const html = await (await who.get("/account/sessions")).text();
-    return elementsOf(html, "li", 'data-ref="session"').map((row) => textOf(row, "span", 'data-ref="session-current"').trim());
+    return elementsOf(html, "tr", 'data-ref="session"').map((row) => textOf(row, "span", 'data-ref="session-current"').trim());
   };
 
   it("lists both browsers with only the reading one marked, and signs out everywhere else, leaving only the current session", async () => {
@@ -2206,7 +2358,7 @@ describe("the session list, driven through the mount", () => {
   it("signs out the one other browser a row's form names, with the token the page minted once for every row", async () => {
     const { ada, other } = await twoBrowsers();
     const html = await (await ada.get("/account/sessions")).text();
-    const row = elementsOf(html, "li", 'data-ref="session"').find((held) => elementOf(held, "span", 'data-ref="session-current"') === "") ?? "";
+    const row = elementsOf(html, "tr", 'data-ref="session"').find((held) => elementOf(held, "span", 'data-ref="session-current"') === "") ?? "";
     const session = attrOf(row, 'name="session"', "value");
 
     const res = await ada.form("/account/sessions", { session }, "/account/sessions/revoke");
@@ -2231,7 +2383,7 @@ describe("the mount with Turnstile on the email-change form", () => {
       return {
         status: res.status,
         field: textOf(html, "p", 'id="field-email-error"'),
-        notice: textOf(html, "div", 'data-slot="alert-description"'),
+        notice: textOf(html.replace(elementOf(html, "div", 'data-ref="auth-error-summary"'), ""), "div", 'data-slot="alert-description"'),
       };
     };
 
@@ -2240,7 +2392,7 @@ describe("the mount with Turnstile on the email-change form", () => {
 
     expect({ challenge, refused, reached }).toEqual({
       challenge: "auth-email-change",
-      refused: { status: 422, field: "Verification failed. Please try again.", notice: "" },
+      refused: { status: 422, field: "The security check did not pass. Try again.", notice: "" },
       reached: { status: 422, field: "", notice: "We could not start that change. Check the address and try again." },
     });
   });
@@ -2287,7 +2439,7 @@ describe("the mount with Turnstile on the sign-in form", () => {
       sent,
     }).toEqual({
       widget: { sitekey: "site-key-public", action: "auth-signin" },
-      refused: { status: 422, fieldError: "Verification failed. Please try again." },
+      refused: { status: 422, fieldError: "The security check did not pass. Try again." },
       admitted: { status: 303, location: "/auth/verify" },
       sent: [{ secret: "secret-key-private", response: "solved" }],
     });
@@ -2877,7 +3029,7 @@ describe("an address change and its confirmation links, driven through the mount
     const html = await res.text();
     return {
       status: res.status,
-      heading: textOf(html, "h1", 'class="text-xl"'),
+      heading: textOf(html, "h1", `class="${AUTH_STEP_HEADING_CLASS}"`),
       token: attrOf(html, 'name="token"', "value"),
       csrf: attrOf(html, 'name="_csrf"', "value"),
       refused: textOf(html, "div", 'data-slot="alert-title"'),
@@ -3528,10 +3680,7 @@ describe("a pending authenticator-app setup, driven through the mount over SQLit
     return { signedIn, at: () => clock, advance: (ms: number) => void (clock += ms) };
   }
 
-  const setupOf = (html: string) => ({
-    secret: textOf(html, "code", 'data-ref="totp-secret"'),
-    uri: textOf(html, "code", 'data-ref="totp-uri"').replaceAll("&amp;", "&"),
-  });
+  const setupOf = (html: string) => ({ secret: totpSecretOf(html), uri: totpUriOf(html) });
 
   const appRows = async () => {
     const listed = await sqlite.d1.binding

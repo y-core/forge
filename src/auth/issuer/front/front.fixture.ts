@@ -153,7 +153,7 @@ export interface IssuerMountOptions<Sessions extends AuthSessionStore> {
   readonly stepUpAt?: number;
   readonly factors?: AuthFactorRegistry;
   readonly returnParam?: string;
-  readonly web?: Pick<AuthWebOptions<IssuerEnv>, "signOut" | "signoutClearsSiteData">;
+  readonly web?: Pick<AuthWebOptions<IssuerEnv>, "signOut" | "signoutClearsSiteData" | "brand">;
   readonly views?: AuthIssuerViews;
   readonly publicOrigin?: AuthPerRequest<IssuerEnv, string>;
   readonly onRefuse?: RefuseHook<IssuerEnv>;
@@ -179,7 +179,7 @@ export function mountIssuer<Sessions extends AuthSessionStore = ReturnType<typeo
       createAuthIssuerGuards<IssuerEnv>({
         routes: issuerRoutes,
         auth: { services, signinPath: web.paths.auth.signin() },
-        web: options.returnParam === undefined ? {} : { returnParam: options.returnParam },
+        web: { paths: web.paths, ...(options.returnParam === undefined ? {} : { returnParam: options.returnParam }) },
         enrollment: {
           factors: () => options.factors ?? createFakeFactorRegistry([]),
           enrollmentPaths: listAuthEnrollmentPaths(web.paths.auth),

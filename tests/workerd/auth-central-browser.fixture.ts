@@ -1,19 +1,30 @@
 import { expect } from "@playwright/test";
 import type { BrowserContext, Page, Route } from "@playwright/test";
 
+import { sealTotpSecret } from "../../src/auth/factors/totp-secret";
+import { importAuthKeyRing } from "../../src/auth/keys/ring";
+import { openAuthToken } from "../../src/auth/keys/token";
+import { createFactorStore } from "../../src/auth/stores/factors";
+import { base32Decode } from "../../src/crypto/primitives/base32";
 import { TURNSTILE_FIELD_DEFAULT } from "../../src/form/constants";
+import { createD1Client } from "../../src/storage/db/client";
+import type { D1Database } from "../../src/storage/db/types";
 import { fixtures } from "../fixtures/auth-central/app/secrets.fixtures";
+import { fixtures as issuerFixtures } from "../fixtures/auth-central/issuer/secrets.fixtures";
 import { TURNSTILE_STAND_IN_PREFIX } from "../fixtures/turnstile-stand-in";
 import { issuerSessionCookie, seedAuthCentralFleet } from "./auth-central.fixture";
 import { harnessTest } from "./harness.fixture";
 
 const fixture = new URL("../fixtures/auth-central/", import.meta.url);
 
+// The authenticator-app secret `signedInWithKnownTotp` enrolls, as base32.
+const TOTP_BASE32 = "JBSWY3DPEHPK3PXP";
+
 /** The Worker names the auth-central fleet serves under. */
 export const AUTH_CENTRAL_WORKER = { issuer: "auth-central-issuer", notes: "auth-central-notes" } as const;
 
 // One harness port serves both: the auth host on `localhost`, and the app on `127.0.0.1`, which `notes/wrangler.jsonc` routes to it.
-// Two hosts are two sites, so each keeps its own `__Host-` cookies and the auth host's COOP really splits a popup from its opener.
+// Two hosts are two sites, so each keeps its own `__Host-` cookies and a sign-in really crosses from one site to the other.
 /** The seeded fleet, with the auth host's and the notes app's origins. */
 export type AuthCentralFleet = Awaited<ReturnType<typeof seedAuthCentralFleet>> & { readonly issuer: string; readonly notes: string };
 
@@ -43,6 +54,39 @@ export async function signedInAtIssuer(context: BrowserContext, fleet: AuthCentr
   const at = pair.indexOf("=");
   await context.addCookies([{ name: pair.slice(0, at), value: pair.slice(at + 1), url: fleet.issuer }]);
   return userId;
+}
+
+/** Seeds a notes member holding an authenticator app on a known secret, signs them in at the auth host stepped up at `stepUpAt`, and answers the app's `otpauth://` URI. */
+export async function signedInWithKnownTotp(context: BrowserContext, fleet: AuthCentralFleet, stepUpAt: number): Promise<string> {
+  const userId = await fleet.account({ [AUTH_CENTRAL_WORKER.notes]: "member" }, { enrolled: false });
+  const ring = await importAuthKeyRing([issuerFixtures.AUTH_KEY_A, issuerFixtures.AUTH_KEY_B]);
+  const secret = await sealTotpSecret(ring, userId, base32Decode(TOTP_BASE32));
+  const enrolled = await createFactorStore(createD1Client(fleet.issuerEnv.DB as D1Database)).enroll(
+    { userId, kind: "totp-app", secret, confirmedAt: Date.now() },
+    Date.now(),
+  );
+  if (!enrolled.ok) throw enrolled.error;
+  const pair = await issuerSessionCookie(fleet.issuerEnv, fleet.issuer, userId, stepUpAt);
+  const at = pair.indexOf("=");
+  await context.addCookies([{ name: pair.slice(0, at), value: pair.slice(at + 1), url: fleet.issuer }]);
+  return `otpauth://totp/forge:${userId}?secret=${TOTP_BASE32}`;
+}
+
+/** The sign-in code the auth host last mailed `userId`, read off its sealed row, waiting out the `waitUntil` that writes it. */
+export async function emailedCode(fleet: AuthCentralFleet, userId: string): Promise<string> {
+  const ring = await importAuthKeyRing([issuerFixtures.AUTH_KEY_A, issuerFixtures.AUTH_KEY_B]);
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const { results } = await (fleet.issuerEnv.DB as D1Database)
+      .prepare("SELECT token FROM auth_otp_state ORDER BY issued_at DESC")
+      .all<{ token: string }>();
+    for (const { token } of results) {
+      const opened = await openAuthToken(ring, "verify", token);
+      const [subject, code] = opened.ok ? opened.data.payload.split("\0") : [];
+      if (subject === userId && code !== undefined) return code;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`emailedCode: no live code for ${userId}`);
 }
 
 const TURNSTILE_WIDGET = /<div\b[^>]*\bdata-ref="turnstile"[^>]*>/g;

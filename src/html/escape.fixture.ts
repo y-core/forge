@@ -16,6 +16,8 @@ export const URL_SCHEME_CASES: ReadonlyArray<{ input: string; expected: string }
   { input: "\njavascript:alert(1)", expected: "#" },
   { input: "data:text/html,<script>alert(1)</script>", expected: "#" },
   { input: "vbscript:msgbox(1)", expected: "#" },
+  { input: "otpauth://totp/Forge:ada%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Forge&algorithm=SHA1&digits=6&period=30", expected: "#" },
+  { input: "OTPAUTH://totp/Forge:ada?secret=JBSWY3DPEHPK3PXP", expected: "#" },
   { input: "//evil.com", expected: "#" },
   { input: "\\\\evil.com", expected: "#" },
   { input: "/\\evil.com", expected: "#" },

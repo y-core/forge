@@ -651,8 +651,50 @@ const schema = v.object({ code: v.pipe(createFormDigits(), v.length(6)) });
 ```
 
 With `@y-core/forge/ui/core/client` imported, a typed or pasted code is reduced to its first six digits as it arrives, so `123 456` and `123-456`
-both read `123456`. Without it the code posts as typed and the schema reduces it, so the server gets the same value either way. `OtpInput` does
-not accept `pattern` or `maxlength`: either one blocks a code pasted as `123 456`.
+both read `123456`. Without it the code posts as typed and the schema reduces it, so the server gets the same value either way. `OtpInput`
+forwards `maxlength` and `pattern` to its native input; with the client loaded, a paste inserts only the digits. Without the script, either one
+refuses a code typed or pasted with a separator, which is why forge's own auth code fields set neither.
+
+### Show a QR code
+
+`QrCode` encodes `value` and draws it on the server as one SVG path with its quiet zone, so it needs no script and no image request. `label`
+names it for a screen reader:
+
+```tsx
+import { QrCode } from "@y-core/forge/ui/core";
+
+<QrCode value={otpauthUri} label='Authenticator setup code' />;
+```
+
+It is `size-48` until a `class` resizes it, and encodes at error correction level M unless `ecc` says otherwise. The encoder is
+[`@y-core/forge/render/qr`][qr-readme], which also returns the matrix for drawing elsewhere.
+
+### Copy, download or print a value
+
+`CopyButton` writes `value` to the clipboard, and `DownloadButton` saves `value` as a file named `filename`; each speaks its outcome through the
+page's `<Announcer />`, on a channel of its own. `PrintButton` opens the browser's print dialog. All three are neutral outline `Button`s that run
+no inline script, and all three are hidden in print:
+
+```tsx
+import { Announcer, CopyButton, DownloadButton, PrintButton } from "@y-core/forge/ui/core";
+
+<Announcer />;
+<CopyButton value={recoveryCodes.join("\n")} copiedMessage='Recovery codes copied'>
+  Copy codes
+</CopyButton>;
+<DownloadButton value={recoveryCodes.join("\n")} filename='recovery-codes.txt'>
+  Download codes
+</DownloadButton>;
+<PrintButton>Print codes</PrintButton>;
+```
+
+**All three need [`ui/core/client`](#activate-components-in-the-browser)**: without it they render and do nothing. `DownloadButton` builds
+the file in the browser as a `blob:` URL it never renders, so the page needs no CSP source for it. Its `mediaType` defaults to
+`text/plain;charset=utf-8`. A `filename` that is not one basename with an extension, or that holds a path separator, a control character or a
+character Windows reserves, throws a `RangeError` while rendering. `navigator.clipboard` exists only
+in a secure context, so on plain `http:` `CopyButton` speaks its failure. Keep the value on the page as text as well, because the failure
+message asks the reader to copy it themselves. Each message and label defaults to `LABEL_DEFAULTS`: `copyButton*`,
+`downloadButton*` and `printButton`. `CopyButton` shows no "copied" state; the announcement is its only feedback.
 
 ### Group a card or phone number
 
@@ -1589,6 +1631,7 @@ effect that read it earlier re-runs then.
 [markdown-readme]: ../render/markdown/README.md
 [n-5b]: ../../docs/NAMESPACES.md#5b-uicore--ssr-components-only
 [navigation]: ./design/reference/08-navigation.md
+[qr-readme]: ../render/qr/README.md
 [ram-3g]: ../../docs/ROUTING_AND_MIDDLEWARE.md#3g-a-slice-exports-its-contribution-as-data
 [sa-1a]: ../../docs/STATE_ATTRIBUTES.md#1a-presence-not-value
 [sh-2g]: ../../docs/SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy

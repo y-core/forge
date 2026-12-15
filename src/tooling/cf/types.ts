@@ -286,6 +286,7 @@ export interface WranglerEnvironmentConfig {
   r2_buckets?: R2BucketConfig[];
   queues?: { producers?: QueueProducerConfig[]; consumers?: QueueConsumerConfig[] };
   secrets?: { required?: string[] };
+  vars?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
@@ -294,7 +295,6 @@ export interface WranglerConfig extends WranglerEnvironmentConfig {
   name: string;
   pages_build_output_dir?: string;
   env?: Record<string, WranglerEnvironmentConfig>;
-  vars?: Record<string, unknown>;
   ratelimits?: RateLimitConfig[];
   durable_objects?: { bindings?: DurableObjectConfig[] };
   hyperdrive?: HyperdriveConfig[];

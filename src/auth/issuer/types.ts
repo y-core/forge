@@ -219,4 +219,6 @@ export interface AuthClientSessionStore {
   remove(tokenHash: Uint8Array<ArrayBuffer>, clientId: string): Promise<AuthStoreResult<boolean>>;
   /** Deletes every child the user holds for the client, and answers how many went. */
   removeForClient(member: AuthClientMember): Promise<AuthStoreResult<number>>;
+  /** Deletes the parent of the child `tokenHash` names when `clientId` holds it, and with it every child, recording `sessions-revoked` at `at`; `false` when nothing matched. */
+  removeParent(tokenHash: Uint8Array<ArrayBuffer>, clientId: string, at: number): Promise<AuthStoreResult<boolean>>;
 }

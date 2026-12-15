@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { base64urlEncode } from "../../../crypto/primitives/base64";
 import { AuthStoreError } from "../../errors";
 import {
   bindingService,
@@ -169,6 +170,44 @@ describe("resolve and revoke", () => {
       { ok: true, data: { revoked: true } },
       { ok: true, data: null },
     ]);
+  });
+
+  it("revokes the parent of the client's child under scope parent, and every child of it, at the call's instant", async () => {
+    const context = await setup();
+    const tokenHash = await signedInTo(context);
+    const sibling = freshTokenHash();
+    context.memory.children.set(base64urlEncode(sibling), { clientId: BOOKS_ID, parentId: PARENT_ID });
+    const answered = await context.service.revoke({ ...credentials(context.notes), tokenHash, scope: "parent" }, CALL);
+
+    expect([answered, context.memory.children.size, context.memory.revokedParents]).toEqual([
+      { ok: true, data: { revoked: true } },
+      0,
+      [{ parentId: PARENT_ID, at: 1_700_000_000_000 }],
+    ]);
+  });
+
+  it("ends no parent through a child another client holds", async () => {
+    const context = await setup();
+    const tokenHash = await signedInTo(context);
+    const answered = await context.service.revoke({ ...credentials(context.books), tokenHash, scope: "parent" }, CALL);
+
+    expect([answered, context.memory.children.size, context.memory.revokedParents]).toEqual([{ ok: true, data: { revoked: false } }, 1, []]);
+  });
+
+  it("revokes the child alone under scope child, leaving its parent", async () => {
+    const context = await setup();
+    const tokenHash = await signedInTo(context);
+    const answered = await context.service.revoke({ ...credentials(context.notes), tokenHash, scope: "child" }, CALL);
+
+    expect([answered, context.memory.revokedParents]).toEqual([{ ok: true, data: { revoked: true } }, []]);
+  });
+
+  it("refuses an unknown scope with invalid_request, revoking nothing", async () => {
+    const context = await setup();
+    const tokenHash = await signedInTo(context);
+    const answered = await context.service.revoke({ ...credentials(context.notes), tokenHash, scope: "user" }, CALL);
+
+    expect([answered, context.memory.children.size]).toEqual([{ ok: false, error: "invalid_request" }, 1]);
   });
 
   it("refuses a call carrying no hash with invalid_request", async () => {

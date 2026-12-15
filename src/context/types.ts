@@ -98,7 +98,9 @@ export type Refusal =
   | { readonly guard: "rate-limit"; readonly status: 429; readonly retryAfter?: number }
   | { readonly guard: "rate-limit"; readonly status: 503; readonly reason: "binding-absent" | "key-failed" | "binding-failed" }
   | { readonly guard: "admin"; readonly status: 403 }
-  | { readonly guard: "auth"; readonly status: 503; readonly reason: "unavailable" };
+  | { readonly guard: "auth"; readonly status: 503; readonly reason: "unavailable" }
+  /** A state-changing request whose step-up is outside `requireFreshStepUp`'s window; `returnTo` is the same-origin path the step-up would return to, `null` where it returns to none. */
+  | { readonly guard: "step-up"; readonly status: 403; readonly reason: "stale"; readonly returnTo: string | null };
 
 /** Answers a refused request in the medium the app chooses, or declines with `undefined` so the next hook out, else forge's default, answers. @public */
 export type RefuseHook<Bindings = Record<string, unknown>> = (

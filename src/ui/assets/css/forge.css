@@ -5,9 +5,18 @@
 @import "./theme-base.css";
 @import "./forge-ui.css";
 
-/* Class-driven to match forge's theme toggle; it takes over the app's own `dark:` too, which re-declares
-   the variant after this import to get `prefers-color-scheme` back (`UI_CLASS_COMPOSITION.md` §2d). */
-@custom-variant dark (&:where(.dark, .dark *));
+/* Follows forge's theme class, and the OS on a `system` root no script resolved; it takes over the app's own `dark:` too,
+   which re-declares the variant after this import to get plain `prefers-color-scheme` back (`UI_CLASS_COMPOSITION.md` §2d). */
+@custom-variant dark {
+  &:where(.dark, .dark *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where([data-theme-preference="system"], [data-theme-preference="system"] *) {
+      @slot;
+    }
+  }
+}
 
 /* Relative to this file, the only form that resolves wherever forge is installed — `FORGE_STRUCTURE.md` §3d. */
 @source "../../core";

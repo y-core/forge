@@ -55,9 +55,14 @@ export function createTokenInputSchema() {
   });
 }
 
-/** The `resolve` and `revoke` input: the hash of the token the app holds. @internal */
+/** The `resolve` input: the hash of the token the app holds. @internal */
 export function createSessionInputSchema() {
   return v.object({ tokenHash: tokenHashSchema() });
+}
+
+/** The `revoke` input: the hash of the token the app holds, and its scope, `child` when absent. @internal */
+export function createRevokeInputSchema() {
+  return v.object({ tokenHash: tokenHashSchema(), scope: v.optional(v.picklist(["child", "parent"] as const), "child") });
 }
 
 /** The `userExists` input: the user id the app holds. @internal */
@@ -92,7 +97,7 @@ export function createSessionAnswerSchema(): v.GenericSchema<unknown, AuthBackCh
   });
 }
 
-/** The `revoke` answer: whether a child went. @internal */
+/** The `revoke` answer: whether the child, or for `scope: "parent"` its parent, went. @internal */
 export function createRevokedAnswerSchema(): v.GenericSchema<unknown, AuthBackChannelRevoked> {
   return v.object({ revoked: v.boolean() });
 }

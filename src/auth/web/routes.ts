@@ -45,9 +45,10 @@ export function defineAuthRoutes<base extends string>(basePath: base) {
   });
 }
 
-/** Builds the self-service routes — factor management, email change and the page its mailed link opens, and the session list — under `basePath`. @public */
+/** Builds the self-service routes — the account home, factor management, email change and the page its mailed link opens, and the session list — under `basePath`. @public */
 export function defineAccountRoutes<base extends string>(basePath: base) {
   return route(basePath, {
+    home: get("/"),
     passkeys: get("/passkeys"),
     passkeyEnroll: get("/passkeys/new"),
     passkeyCeremony: { begin: post("/passkeys/register/begin"), finish: post("/passkeys/register/finish") },
@@ -72,6 +73,7 @@ export function defineAccountRoutes<base extends string>(basePath: base) {
     sessions: get("/sessions"),
     sessionRevoke: post("/sessions/revoke"),
     sessionsRevokeOthers: post("/sessions/revoke-others"),
+    activity: get("/activity"),
   });
 }
 

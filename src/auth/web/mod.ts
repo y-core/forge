@@ -24,6 +24,7 @@ export type {
   AuthAdminGuardOptions,
   AuthEnrollmentGuardOptions,
   AuthEnrollmentPaths,
+  AuthFreshStepUpOptions,
   AuthGuardChainOptions,
   AuthGuardOptions,
   AuthGuardResolver,
@@ -60,7 +61,9 @@ export {
   revokeOtherAuthSessions,
 } from "./identity";
 export {
+  loadAccountActivity,
   loadAccountFactors,
+  loadAccountHome,
   loadAccountPasskeyEnroll,
   loadAccountSessions,
   loadAdminElevate,
@@ -100,6 +103,7 @@ export type {
 export { createAuthRequestServices, listAuthSecondFactorKinds } from "./services";
 export type { AuthPageOptions, AuthViewName, AuthViewProps, AuthViews } from "./types";
 export { AUTH_VIEWS, renderAuthPage } from "./render";
+export { createThemeHintResolver, resolveThemeHint } from "./theme";
 export type { AuthViewRequest, AuthViewResolved } from "./types";
 export { AUTH_VIEW_GUARDS, resolveAuthReturn, resolveAuthView } from "./resolve";
 export type { AuthGuardName, AuthMedium, AuthRouteGroup } from "./types";
@@ -112,6 +116,7 @@ export {
   createAuthEmailChangeConfirmSchema,
   createAuthEmailChangeSchema,
   createAuthPasskeyLabelSchema,
+  createAuthRecoveryCodesConfirmSchema,
   createAuthSessionRevokeSchema,
   createAuthSigninSchema,
   createAuthSignupSchema,
@@ -119,10 +124,11 @@ export {
   createAuthUnlockSchema,
   createAuthVerifySchema,
 } from "./schemas";
-export type { AuthCsrfHeaderProps, AuthJourneyProps, AuthViewChrome } from "./views/types";
+export type { AuthBrand, AuthCsrfHeaderProps, AuthJourneyProps, AuthNotice, AuthTopBar, AuthTopBarLink, AuthViewChrome } from "./views/types";
 export type { AuthTurnstileWidget } from "./views/types";
-export type { AuthReturnLink, AuthReturnToAppProps } from "./views/types";
-export { AuthReturnToApp } from "./views/journey";
+export type { AuthAccountSectionProps, AuthLayoutProps, AuthStepIndicatorProps, AuthStepProps } from "./views/types";
+export { AuthAccountSection, AuthLayout, AuthStep, AuthStepIndicator } from "./views/layout";
+export type { AuthOnward, AuthReturnLink } from "./views/types";
 export type { EmailChangeConfirmState, EmailChangeConfirmViewProps, EmailChangeViewProps } from "./views/types";
 export { AUTH_EMAIL_CHANGE_ID, EmailChangeConfirmView, EmailChangeView } from "./views/email-change";
 export type { AuthPasskeyContract, PasskeyEnrollViewProps } from "./views/types";
@@ -143,6 +149,8 @@ export type { AuthFactorRow, AuthFactorState, AuthFactorsResetForm, AuthFactorsT
 export { AUTH_FACTORS_ID, AuthFactorsTrigger, AuthFactorsView } from "./views/factors";
 export type { ApprovalViewProps } from "./views/types";
 export { ApprovalView, AUTH_APPROVAL_ID } from "./views/approval";
+export type { AccountHomeViewProps } from "./views/types";
+export { AccountHomeView } from "./views/account-home";
 export type { AdminElevateViewProps } from "./views/types";
 export { AdminElevateView } from "./views/admin-elevate";
 export type { AdminUserEditViewProps } from "./views/types";
@@ -153,7 +161,7 @@ export type { PasskeyEditViewProps } from "./views/types";
 export { AUTH_PASSKEY_EDIT_ID, PasskeyEditView } from "./views/passkey-edit";
 export type { PasskeyListViewProps, PasskeyRow } from "./views/types";
 export { AUTH_PASSKEY_LIST_ID, PasskeyListView } from "./views/passkey-list";
-export type { RecoveryCodesViewProps } from "./views/types";
+export type { AuthOnboarding, RecoveryCodesViewProps } from "./views/types";
 export { RecoveryCodesView } from "./views/recovery-codes";
 export type { SessionListViewProps } from "./views/types";
 export { AUTH_SESSION_LIST_ID, SessionListView } from "./views/session-list";

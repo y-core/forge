@@ -4,9 +4,12 @@ import { FakeElement, FakeEvent, createFakeTree } from "../client/dom.fixture";
 import { resume, resumeScope } from "../client/resume";
 import { ALERT_SCOPE } from "../contracts/alert-contract";
 import { ANNOUNCE_FAILURE_ATTR, ANNOUNCER_REGION_SLOTS, ANNOUNCER_SCOPE } from "../contracts/announcer-contract";
+import { COPY_BUTTON_ATTRS, COPY_BUTTON_SCOPE } from "../contracts/copy-button-contract";
 import { DIALOG_OPEN_MODAL_ATTR, DIALOG_SCOPE } from "../contracts/dialog-contract";
+import { DOWNLOAD_BUTTON_ATTRS, DOWNLOAD_BUTTON_SCOPE } from "../contracts/download-button-contract";
 import { ISLAND_STATE_ATTR, islandStateKey } from "../contracts/island-contract";
 import { OTP_INPUT_SCOPE, OTP_LENGTH_ATTR } from "../contracts/otp-input-contract";
+import { PRINT_BUTTON_SCOPE } from "../contracts/print-button-contract";
 import { SLIDER_SCOPE } from "../contracts/slider-contract";
 import { TOAST_CONTAINER_SCOPE, TOAST_DURATION_KEY, TOAST_SCOPE } from "../contracts/toast-contract";
 import "./client";
@@ -281,5 +284,76 @@ describe("alert scope", () => {
     release();
 
     expect({ alert: doc.root.querySelector("#alert"), focused: doc.activeElement?.id }).toEqual({ alert: null, focused: "region" });
+  });
+});
+
+describe("copy-button scope", () => {
+  it("writes the pressed button's text to the clipboard", async () => {
+    const { doc, el } = createFakeTree();
+    const written: string[] = [];
+    Object.assign(doc.defaultView.navigator, {
+      clipboard: {
+        writeText: (text: string) => {
+          written.push(text);
+          return Promise.resolve();
+        },
+      },
+    });
+    const button = el("BUTTON", { "data-scope": COPY_BUTTON_SCOPE, "data-on-click": "copy", [COPY_BUTTON_ATTRS.value]: "JBSWY3DPEHPK3PXP" });
+    doc.root.append(button);
+
+    const release = resume(doc as never);
+    button.dispatchEvent(new FakeEvent("click"));
+    release();
+    await Promise.resolve();
+
+    expect(written).toEqual(["JBSWY3DPEHPK3PXP"]);
+  });
+});
+
+describe("download-button scope", () => {
+  it("builds the file from the pressed button's text", async () => {
+    const { doc, el } = createFakeTree();
+    const blobs: Blob[] = [];
+    const original = URL.createObjectURL;
+    URL.createObjectURL = (blob: Blob) => {
+      blobs.push(blob);
+      return "blob:https://forge.test/1";
+    };
+    const button = el("BUTTON", {
+      "data-scope": DOWNLOAD_BUTTON_SCOPE,
+      "data-on-click": "download",
+      [DOWNLOAD_BUTTON_ATTRS.value]: "AAAA-BBBB",
+      [DOWNLOAD_BUTTON_ATTRS.filename]: "codes.txt",
+    });
+    doc.root.append(button);
+    const createElement = doc.createElement.bind(doc);
+    doc.createElement = (tag: string) => Object.assign(createElement(tag), { click: () => {} });
+
+    try {
+      const release = resume(doc as never);
+      button.dispatchEvent(new FakeEvent("click"));
+      release();
+    } finally {
+      URL.createObjectURL = original;
+    }
+
+    expect(await Promise.all(blobs.map((blob) => blob.text()))).toEqual(["AAAA-BBBB"]);
+  });
+});
+
+describe("print-button scope", () => {
+  it("opens the print dialog of the window the pressed button is in", () => {
+    const { doc, el } = createFakeTree();
+    let prints = 0;
+    Object.assign(doc.defaultView, { print: () => (prints += 1) });
+    const button = el("BUTTON", { "data-scope": PRINT_BUTTON_SCOPE, "data-on-click": "print" });
+    doc.root.append(button);
+
+    const release = resume(doc as never);
+    button.dispatchEvent(new FakeEvent("click"));
+    release();
+
+    expect(prints).toBe(1);
   });
 });

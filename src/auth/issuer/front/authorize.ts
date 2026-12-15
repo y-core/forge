@@ -87,12 +87,12 @@ export function createAuthorizeAction<Bindings>(options: AuthIssuerOptions<Bindi
   return async (context) => {
     const c = getAppContext<Bindings>(context);
     const request = readAuthorizeQuery(c.url.searchParams);
-    if (request === null) return renderAuthIssuerRefused(c, "malformed", options.views);
+    if (request === null) return renderAuthIssuerRefused(c, "malformed", options.views, options.auth.brand);
 
     const stores = await options.stores(c);
     const client = await trustedClient(stores, request);
     if (client === "unavailable") return unavailable();
-    if (typeof client === "string") return renderAuthIssuerRefused(c, client, options.views);
+    if (typeof client === "string") return renderAuthIssuerRefused(c, client, options.views, options.auth.brand);
 
     const identity = admittedIdentity(c);
     const grant = await findOrOpenGrant(stores, client, identity.userId, authNow(options.auth));
@@ -102,6 +102,7 @@ export function createAuthorizeAction<Bindings>(options: AuthIssuerOptions<Bindi
         c,
         { clientName: client.name, email: identity.email, signoutPath, returnTo: deriveAuthClientReturn(client) },
         options.views,
+        options.auth.brand,
       );
 
     if (request.maxAge !== undefined && !stepUpHolds(identity.stepUpAt, request.maxAge * 1000, authNow(options.auth))) {

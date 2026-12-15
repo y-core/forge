@@ -54,6 +54,7 @@ export function createFakeBindingStores(clients: readonly AuthClient[]) {
   const children = new Map<string, Child>();
   const tombstones: AuthUserTombstone[] = [];
   const users = new Set<string>([USER_ID]);
+  const revokedParents: { readonly parentId: string; readonly at: number }[] = [];
   const state = { parentLive: true, failClients: false, createFailure: null as AuthStoreError | null };
   const key = (hash: Uint8Array) => base64urlEncode(hash);
 
@@ -101,6 +102,13 @@ export function createFakeBindingStores(clients: readonly AuthClient[]) {
       async removeForClient() {
         return ok(0);
       },
+      async removeParent(tokenHash, clientId, at) {
+        const child = children.get(key(tokenHash));
+        if (!child || child.clientId !== clientId) return ok(false);
+        for (const [hash, held] of children) if (held.parentId === child.parentId) children.delete(hash);
+        revokedParents.push({ parentId: child.parentId, at });
+        return ok(true);
+      },
     },
     tombstones: {
       async listAfter(after, limit = 50) {
@@ -116,7 +124,7 @@ export function createFakeBindingStores(clients: readonly AuthClient[]) {
       },
     },
   };
-  return { stores, state, codes, children, tombstones };
+  return { stores, state, codes, children, tombstones, revokedParents };
 }
 
 /** The back channel over `stores`, answering at `AT` and logging to `logger`. */

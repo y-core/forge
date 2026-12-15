@@ -22,7 +22,9 @@ import { Button } from "./core/button";
 import { Carousel } from "./core/carousel";
 import { CheckboxGroup } from "./core/checkbox-group";
 import { Collapsible } from "./core/collapsible";
+import { CopyButton } from "./core/copy-button";
 import { Dialog } from "./core/dialog";
+import { DownloadButton } from "./core/download-button";
 import { Drawer } from "./core/drawer";
 import { FileInput } from "./core/file-input";
 import { Filter } from "./core/filter";
@@ -35,6 +37,7 @@ import { NumberField } from "./core/number-field";
 import { OtpInput } from "./core/otp-input";
 import { Pagination } from "./core/pagination";
 import { Popover } from "./core/popover";
+import { PrintButton } from "./core/print-button";
 import { RadioGroup } from "./core/radio-group";
 import { Select } from "./core/select";
 import { Slider } from "./core/slider";
@@ -233,6 +236,7 @@ const HIT_TARGET_PARTICIPANTS: Record<string, HitTargetEntry> = {
   "core/Collapsible": {
     markup: () => Collapsible({ children: [Collapsible.Trigger({ icon, children: "More" }), Collapsible.Content({ children: "Details." })] }),
   },
+  "core/CopyButton": { markup: () => CopyButton({ value: "JBSWY3DPEHPK3PXP" }) },
   "core/Dialog": {
     markup: () => [
       Dialog.Trigger({ for: "d", children: "Open" }),
@@ -248,6 +252,7 @@ const HIT_TARGET_PARTICIPANTS: Record<string, HitTargetEntry> = {
       }),
     ],
   },
+  "core/DownloadButton": { markup: () => DownloadButton({ value: "AAAA-BBBB", filename: "codes.txt" }) },
   "core/Drawer": {
     markup: () => [
       Drawer.Trigger({ for: "dr", children: "Open" }),
@@ -343,7 +348,9 @@ const HIT_TARGET_PARTICIPANTS: Record<string, HitTargetEntry> = {
         ],
       }),
   },
+  "core/PrintButton": { markup: () => PrintButton({}) },
   "core/Progress": { noTarget: "it reports a value and takes no input" },
+  "core/QrCode": { noTarget: "it is an image a camera reads, not a control" },
   "core/RadioGroup": {
     markup: () =>
       RadioGroup({

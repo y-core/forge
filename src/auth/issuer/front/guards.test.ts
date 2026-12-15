@@ -5,7 +5,13 @@ import { err } from "../../../result/result";
 import { AUTH_SESSION_MAX_MS } from "../../config";
 import { AuthStoreError } from "../../errors";
 import type { AuthSessionStore } from "../../types";
-import { createFakeAuthServicesResolver, createFakeAuthSessionStore, createFakeFactorRegistry, createFakeFactorStore } from "../../web/web.fixture";
+import {
+  createFakeAuthServicesResolver,
+  createFakeAuthSessionStore,
+  createFakeAuthWebPaths,
+  createFakeFactorRegistry,
+  createFakeFactorStore,
+} from "../../web/web.fixture";
 import { authorizeUrl, createFakeIssuerStores, issuerBrowser, issuerRoutes, mountIssuer, NOTES } from "./front.fixture";
 import type { IssuerMountOptions } from "./front.fixture";
 import { createAuthIssuerGuards } from "./guards";
@@ -23,7 +29,7 @@ function contributionOptions(): AuthIssuerGuardOptions {
       stepUpPath: "/auth/verify",
       settledPath: "/",
     },
-    web: {},
+    web: { paths: createFakeAuthWebPaths() },
     origin: { allowedOrigins: ["https://auth.example.test"] },
     rateLimit: { binding: "LIMITER" },
   };
@@ -113,7 +119,7 @@ describe("createAuthIssuerGuards — construction", () => {
         routes: issuerRoutes,
         auth: { services: createFakeAuthServicesResolver(), signinPath: "/auth/signin" },
         enrollment: { factors: () => createFakeFactorRegistry([]), enrollmentPaths: { kinds: {} }, stepUpPath: "/auth/verify", settledPath: "/" },
-        web: {},
+        web: { paths: createFakeAuthWebPaths() },
         origin: { allowedOrigins: ["https://auth.example.test"] },
         rateLimit: { binding: "LIMITER" },
       }),
@@ -216,15 +222,57 @@ describe("createAuthIssuerGuards — one return parameter", () => {
   });
 
   it("refuses a return parameter on `auth` or `enrollment`, and options without `web`, at bun check", () => {
-    const { auth, enrollment, web: _web, ...rest } = contributionOptions();
+    const { auth, enrollment, web, ...rest } = contributionOptions();
     // @ts-expect-error — the return parameter is the web options' alone
-    const onAuth = (): AuthIssuerGuardOptions => ({ ...rest, web: {}, enrollment, auth: { ...auth, returnParam: "back" } });
+    const onAuth = (): AuthIssuerGuardOptions => ({ ...rest, web, enrollment, auth: { ...auth, returnParam: "back" } });
     // @ts-expect-error — the return parameter is the web options' alone
-    const onEnrollment = (): AuthIssuerGuardOptions => ({ ...rest, web: {}, auth, enrollment: { ...enrollment, returnParam: "back" } });
+    const onEnrollment = (): AuthIssuerGuardOptions => ({ ...rest, web, auth, enrollment: { ...enrollment, returnParam: "back" } });
     // @ts-expect-error — `web` is required, so the guards cannot fall back to `next` apart from the pages
     const missing = (): AuthIssuerGuardOptions => ({ ...rest, auth, enrollment });
-    const declared = (): AuthIssuerGuardOptions => ({ ...rest, auth, enrollment, web: { returnParam: "back" } });
+    const declared = (): AuthIssuerGuardOptions => ({ ...rest, auth, enrollment, web: { ...web, returnParam: "back" } });
     void [onAuth, onEnrollment, missing, declared];
+  });
+});
+
+describe("/authorize — prompt=create", () => {
+  it.each([
+    ["create", authorizeUrl({ prompt: "create" })],
+    ["create among other prompts", authorizeUrl({ prompt: "consent create" })],
+  ])("sends an anonymous visitor asking %s to sign-up, carrying the whole /authorize request back", async (_name, url) => {
+    const res = await issuerBrowser(mountIssuer().app).get(url);
+    expect(redirectOf(res)).toEqual([302, "/auth/signup", { next: url }]);
+  });
+
+  it.each([
+    ["no prompt", authorizeUrl()],
+    ["another prompt", authorizeUrl({ prompt: "login" })],
+    ["a value only containing create", authorizeUrl({ prompt: "created" })],
+  ])("sends an anonymous visitor with %s to sign-in", async (_name, url) => {
+    const res = await issuerBrowser(mountIssuer().app).get(url);
+    expect(redirectOf(res)).toEqual([302, "/auth/signin", { next: url }]);
+  });
+
+  it("writes the sign-up return-to under the web options' return parameter", async () => {
+    const url = authorizeUrl({ prompt: "create" });
+    expect(redirectOf(await issuerBrowser(mountIssuer({ returnParam: "back" }).app).get(url))).toEqual([302, "/auth/signup", { back: url }]);
+  });
+
+  it("issues a signed-in visitor a code as without the prompt, sending nobody to sign-up", async () => {
+    const { browser, stores } = await signedInWith({ stepUpAt: Date.now() });
+    const res = await browser.get(authorizeUrl({ prompt: "create" }));
+    const location = new URL(res.headers.get("location") ?? "");
+    expect([res.status, `${location.origin}${location.pathname}`, location.searchParams.get("state"), stores.codes.issued.size]).toEqual([
+      302,
+      "https://notes.example.test/auth/callback",
+      "s-123",
+      1,
+    ]);
+  });
+
+  it("holds a signed-in visitor who owes an enrollment to it, returning to the prompt=create request", async () => {
+    const url = authorizeUrl({ prompt: "create" });
+    const { browser, stores } = await signedInWith({ factors: createFakeFactorRegistry(["totp-app"], ["totp-app"]) });
+    expect([redirectOf(await browser.get(url)), stores.codes.issued.size]).toEqual([[303, "/auth/enroll/totp", { next: url }], 0]);
   });
 });
 

@@ -3,7 +3,7 @@ import process from "node:process";
 
 import { devices } from "@playwright/test";
 
-import { buildDevProfile, describeDevSettingsProblem, readDevSettings } from "../cf/dev/settings";
+import { composeDevProfile, describeDevSettingsProblem, readDevSettings } from "../cf/dev/settings";
 import { shellQuote } from "../cli/proc";
 import type { BrowserProject, CompatConnect, ProjectFields, ProjectUse, TestServer } from "./types";
 
@@ -77,7 +77,7 @@ const TEST_SERVER_ARGS = "cf dev --tests";
 export function readTestServer(root: string = process.cwd()): TestServer {
   const settings = readDevSettings(root);
   if (!settings.ok) throw new Error(describeDevSettingsProblem(settings.error));
-  const profile = buildDevProfile("tests", settings.data);
+  const profile = composeDevProfile("tests", settings.data);
   return {
     command: `${shellQuote(join(resolve(root), "node_modules", ".bin", "forge"))} ${TEST_SERVER_ARGS}`,
     port: profile.port,

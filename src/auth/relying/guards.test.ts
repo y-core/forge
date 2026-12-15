@@ -24,7 +24,7 @@ describe("createAuthRelyingGuards", () => {
       [navigations?.paths, navigations?.origin, navigations?.rateLimit, navigations?.csrfCovers],
       [signout?.paths, signout?.origin, signout?.rateLimit, signout?.csrfCovers],
     ]).toEqual([
-      [["/auth/signin", "/auth/signin/popup", "/auth/callback", "/auth/step-up"], undefined, { binding: "LIMITER" }, undefined],
+      [["/auth/signin", "/auth/signup", "/auth/callback", "/auth/step-up"], undefined, { binding: "LIMITER" }, undefined],
       [["/auth/signout"], { allowedOrigins: ["https://notes.example.test"] }, { binding: "LIMITER" }, ["/auth/signout"]],
     ]);
   });
@@ -46,7 +46,7 @@ describe("createAuthRelyingGuards", () => {
 });
 
 describe("the per-IP limit, mounted", () => {
-  it.each(["/auth/signin", "/auth/signin/popup", "/auth/step-up", "/auth/callback?code=a&state=b&iss=c"])(
+  it.each(["/auth/signin", "/auth/signup", "/auth/step-up", "/auth/callback?code=a&state=b&iss=c"])(
     "refuses %s with 429 once the limit is spent",
     async (path) => {
       const browser = relyingBrowser(mountRelying().app, { limiter: { limit: async () => ({ success: false }) } });

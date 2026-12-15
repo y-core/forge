@@ -2,7 +2,7 @@ import { applyMiddlewareChain, Forge } from "@y-core/forge/app";
 import type { MiddlewareContribution } from "@y-core/forge/app";
 import { AUTH_FRESH_STEP_UP_MS } from "@y-core/forge/auth";
 import { authGrantCtx, createAuthRelying, defineAuthRelyingRoutes } from "@y-core/forge/auth/relying";
-import type { AuthBackChannelBinding, AuthRelyingFailure, AuthRelyingKit, AuthRelyingSigninPopupMarkup } from "@y-core/forge/auth/relying";
+import type { AuthBackChannelBinding, AuthRelyingFailure, AuthRelyingKit, AuthRelyingKitOptions } from "@y-core/forge/auth/relying";
 import { authCtx, requireFreshStepUp } from "@y-core/forge/auth/web";
 import type { AuthNavContext } from "@y-core/forge/auth/web";
 import { createConfig } from "@y-core/forge/config";
@@ -45,19 +45,23 @@ const config = createConfig({ appKey, clientSecret }, v.object({ appKey: appKey.
 const appRing: KeyRingResolver<AppEnv> = (env) => importKeyRing(config.get(env).appKey);
 
 const authRoutes = defineAuthRelyingRoutes("/auth");
+// A second mount over the same client, whose sign-out ends every app's session over the back channel and answers in place.
+const hereRoutes = defineAuthRelyingRoutes("/here");
 const pages = route("/", {
   home: get("/"),
   notes: get("/notes"),
   admin: get("/admin"),
   account: get("/account"),
-  popup: get("/popup"),
   compose: get("/compose"),
   composeSubmit: post("/compose"),
   htmx: get("/htmx"),
   htmxNotes: get("/htmx/notes"),
+  stepUpOffer: get("/step-up-offer"),
+  stepUpOfferSubmit: post("/step-up-offer"),
+  here: get("/here/page"),
+  hereHtmx: get("/here/htmx"),
 });
 
-const POPUP_CLIENT_SCRIPT = "/popup-client.js";
 const HTMX_CLIENT_SCRIPT = "/htmx-client.js";
 
 /** The id of the element `/htmx`'s requests swap into. */
@@ -66,23 +70,9 @@ export const HTMX_TARGET_ID = "notes-target";
 /** The markup `/htmx`'s swap target holds as served. */
 export const HTMX_TARGET_MARKUP = "<p>Nothing loaded yet.</p>";
 
-function attributes(record: Readonly<Record<string, string>>): string {
-  return Object.entries(record)
-    .map(([name, value]) => `${name}="${escapeHtml(value)}"`)
-    .join(" ");
-}
-
-function popupPage(markup: AuthRelyingSigninPopupMarkup, nonce: string): string {
+function stepUpOfferPage(href: string): string {
   return `<!DOCTYPE html><html lang="en"><head><title>Notes</title></head><body>
-<div ${attributes(markup.root)}>
-  <a ${attributes(markup.trigger)}>Sign in</a>
-  <dialog ${attributes(markup.dialog)} aria-labelledby="signin-popup-title">
-    <h2 id="signin-popup-title">Finish signing in</h2>
-    <button type="button" ${attributes(markup.retry)}>Open the sign-in window again</button>
-    <form method="dialog"><button>Cancel</button></form>
-  </dialog>
-</div>
-<script type="module" src="${POPUP_CLIENT_SCRIPT}" nonce="${nonce}"></script>
+<p><a href="${escapeHtml(href)}">Verify again</a></p>
 </body></html>`;
 }
 
@@ -98,6 +88,21 @@ function htmxPage(csrfToken: string, nonce: string): string {
 </body></html>`;
 }
 
+function htmxSignoutPage(who: string, csrfToken: string, nonce: string): string {
+  return `<!DOCTYPE html><html lang="en"><head><title>Notes</title></head><body>
+<p id="who">${escapeHtml(who)}</p>
+<form hx-post="${hereRoutes.signout.href()}">
+  <input type="hidden" name="${CSRF_FIELD_DEFAULT}" value="${escapeHtml(csrfToken)}">
+  <button>Sign out over htmx</button>
+</form>
+<script type="module" src="${HTMX_CLIENT_SCRIPT}" nonce="${nonce}"></script>
+</body></html>`;
+}
+
+function authWithReturn(path: string, next: string): string {
+  return `${path}?${new URLSearchParams({ next }).toString()}`;
+}
+
 async function navMarkup(nav: AuthRelyingKit<AppEnv>["nav"], context: AuthNavContext): Promise<string> {
   const { slots } = await nav(context);
   const rendered = await Promise.all(
@@ -106,7 +111,9 @@ async function navMarkup(nav: AuthRelyingKit<AppEnv>["nav"], context: AuthNavCon
   return rendered.join("");
 }
 
-function signinFailed(failure: AuthRelyingFailure): Response {
+function signinFailed(failure: AuthRelyingFailure): Response | undefined {
+  // An expired sign-in is left to forge's own failure page.
+  if (failure.reason === "unknown-state") return undefined;
   // The page names no reason: that is for the app's logs, never for the visitor.
   const page = `<!DOCTYPE html><html lang="en"><head><title>Notes</title></head><body>
 <h1>Sign-in did not finish</h1>
@@ -115,19 +122,24 @@ function signinFailed(failure: AuthRelyingFailure): Response {
   return new Response(page, { status: failure.status, headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
-/** The notes app's central mode, mounted through `createAuthRelying`: its routes, guards, nav and deletion cron. */
-export function createNotesRelying(env: AppEnv): AuthRelyingKit<AppEnv> {
+/** The notes app's central mode, mounted through `createAuthRelying`: its routes, guards, nav and deletion cron, under `routes` and `signOut`, `/auth` and the front-channel global sign-out by default. */
+export function createNotesRelying(
+  env: AppEnv,
+  mount: Pick<AuthRelyingKitOptions<AppEnv>, "routes" | "signOut" | "nav"> = {
+    routes: authRoutes,
+    nav: { signout: { label: "Sign out everywhere" } },
+  },
+): AuthRelyingKit<AppEnv> {
   return createAuthRelying<AppEnv>({
     issuer: env.AUTH_ISSUER,
     clientId: env.AUTH_CLIENT_ID,
     binding: (bindings) => bindings.AUTH,
     clientSecret: (bindings) => config.get(bindings).clientSecret,
     cacheMs: 0,
-    routes: authRoutes,
+    ...mount,
     origin: { allowedOrigins: (c) => [c.url.origin] },
     rateLimit: { binding: "LIMITER" },
     onFailure: (_c, failure) => signinFailed(failure),
-    nav: { signout: { label: "Sign out everywhere" } },
     deletions: {
       db: (bindings) => createD1Client(bindings.DB),
       onDeletions: async (deletions, bindings) => {
@@ -140,9 +152,10 @@ export function createNotesRelying(env: AppEnv): AuthRelyingKit<AppEnv> {
   });
 }
 
-/** A central-mode app: the sign-in routes under `/auth`, `/notes` and `/account` for any granted user, `/admin` for the `admin` role, `/popup` signing in through a popup, `/compose` posting to a route that owes sign-in and a fresh step-up, and `/htmx` sending both requests over htmx. */
+/** A central-mode app: the sign-in routes under `/auth`, `/notes` and `/account` for any granted user, `/admin` for the `admin` role, `/compose` posting to a route that owes sign-in and a fresh step-up, `/step-up-offer` answering that step-up with a page of its own linking the step-up route, `/htmx` sending both requests over htmx, and `/here/page` and `/here/htmx` signing out over the back channel. */
 export function createRelyingApp(env: AppEnv): Forge<AppEnv> {
   const relying = createNotesRelying(env);
+  const here = createNotesRelying(env, { routes: hereRoutes, signOut: { global: "back-channel" } });
   const app = new Forge<AppEnv>();
   applyMiddlewareChain<AppEnv>(app, {
     securityHeaders: {},
@@ -157,18 +170,19 @@ export function createRelyingApp(env: AppEnv): Forge<AppEnv> {
         origin: { allowedOrigins: (c) => [c.url.origin] },
         csrfCovers: [pages.compose.href(), pages.htmx.href()],
       },
+      {
+        paths: [pages.stepUpOfferSubmit.pattern.source],
+        origin: { allowedOrigins: (c) => [c.url.origin] },
+        csrfCovers: [pages.stepUpOffer.href()],
+      },
     ],
-    contributions: [limiterContribution, relying.contribution],
+    contributions: [limiterContribution, relying.contribution, here.contribution],
   });
-  const { signinPopup } = relying.register(app);
+  relying.register(app);
+  here.register(app);
 
   const signedIn = relying.requireSignedIn();
   app.map(pages.home, () => new Response("Signed out."));
-  app.map(
-    pages.popup,
-    (context) =>
-      new Response(popupPage(signinPopup(pages.popup.href()), getNonce(context)), { headers: { "content-type": "text/html; charset=utf-8" } }),
-  );
   app.map(pages.notes, {
     middleware: [signedIn],
     handler: (context) => Response.json({ userId: authCtx.get(context).userId, role: authGrantCtx.get(context).role }),
@@ -190,6 +204,45 @@ export function createRelyingApp(env: AppEnv): Forge<AppEnv> {
   app.map(pages.htmxNotes, {
     middleware: [signedIn],
     handler: () => new Response("<p>Your notes.</p>", { headers: { "content-type": "text/html; charset=utf-8" } }),
+  });
+  app.map(pages.stepUpOffer, async (context) => {
+    const token = await issueCsrfToken(context, pages.stepUpOfferSubmit.href());
+    const form = `<form method="post" action="${pages.stepUpOfferSubmit.href()}"><input type="hidden" name="${CSRF_FIELD_DEFAULT}" value="${token}"><button>Save</button></form>`;
+    return new Response(form, { headers: { "content-type": "text/html; charset=utf-8" } });
+  });
+  app.map(pages.stepUpOfferSubmit, {
+    middleware: [
+      signedIn,
+      requireFreshStepUp<AppEnv>({
+        stepUpPath: authRoutes.stepUp.href(),
+        freshStepUpMaxAgeMs: AUTH_FRESH_STEP_UP_MS,
+        // A plain form's post returns to no page of its own, so the page that offers the form is the step-up's `next`.
+        onRefuse: (_c, refusal) =>
+          refusal.guard === "step-up"
+            ? new Response(stepUpOfferPage(authWithReturn(authRoutes.stepUp.href(), refusal.returnTo ?? pages.stepUpOffer.href())), {
+                status: refusal.status,
+                headers: { "content-type": "text/html; charset=utf-8" },
+              })
+            : undefined,
+      }),
+    ],
+    handler: () => new Response("Saved."),
+  });
+  app.map(pages.here, {
+    middleware: [here.resolveSignedIn()],
+    handler: async (context) => {
+      const who = authCtx.getOptional(context)?.userId ?? "Nobody signed in.";
+      const page = `<!DOCTYPE html><html lang="en"><head><title>Notes</title></head><body><p id="who">${escapeHtml(who)}</p>${await navMarkup(here.nav, context)}</body></html>`;
+      return new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } });
+    },
+  });
+  app.map(pages.hereHtmx, {
+    middleware: [here.resolveSignedIn()],
+    handler: async (context) => {
+      const who = authCtx.getOptional(context)?.userId ?? "Nobody signed in.";
+      const token = await issueCsrfToken(context, hereRoutes.signout.href());
+      return new Response(htmxSignoutPage(who, token, getNonce(context)), { headers: { "content-type": "text/html; charset=utf-8" } });
+    },
   });
   app.map(pages.composeSubmit, {
     middleware: [signedIn, requireFreshStepUp({ stepUpPath: authRoutes.stepUp.href(), freshStepUpMaxAgeMs: AUTH_FRESH_STEP_UP_MS })],

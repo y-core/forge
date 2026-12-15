@@ -1,3 +1,4 @@
+import type { JSXNode } from "../../../render/jsx/types";
 import type { ButtonProps } from "../../../ui/core/types";
 import type { ForgeIcon } from "../../../ui/core/types";
 import type { OtpLength } from "../../../ui/core/types";
@@ -18,18 +19,119 @@ export type AuthCsrfHeaderProps = {
   readonly csrfHeader?: string | undefined;
 };
 
+/** The auth host's name and optional logo, drawn at the left of the top bar of every page `AuthLayout` frames. @public */
+export interface AuthBrand {
+  readonly name: string;
+  /** An image URL drawn beside the name, which already names the host, so the image is decorative. */
+  readonly logo?: string | undefined;
+}
+
+/** The one ghost link at the right of the top bar: `up` to a parent page, or `app` back to the registered app. @public */
+export interface AuthTopBarLink {
+  readonly href: string;
+  readonly label: string;
+  readonly kind: "up" | "app";
+}
+
+/** A completed account change the next page confirms in a toast, carried across the redirect in the session's flash. @public */
+export type AuthNotice =
+  | "passkey-added"
+  | "passkey-renamed"
+  | "passkey-removed"
+  | "totp-added"
+  | "totp-replaced"
+  | "totp-removed"
+  | "recovery-codes-saved"
+  | "session-revoked"
+  | "sessions-revoked";
+
+/** What a full auth page draws around its step: the top bar's brand and link, and the notice under it; `resolveAuthView` fills it. @public */
+export interface AuthTopBar {
+  readonly brand?: AuthBrand | undefined;
+  readonly link?: AuthTopBarLink | undefined;
+  /** The change the POST before this page made, confirmed above the column. */
+  readonly notice?: AuthNotice | undefined;
+}
+
 /** What every auth view accepts so a host page can place it. @public */
 export interface AuthViewChrome {
   /** Composed onto the root after the view's own classes, so the caller's width or margin wins. */
   readonly class?: string | undefined;
   /** Heading level, from the view's place in the host document. Never from its size. Defaults to `1`. */
   readonly level?: 1 | 2 | 3 | 4 | 5 | 6 | undefined;
+  /** The top bar's brand, link and notice, drawn only at `level` 1, where the view is the whole page. */
+  readonly topBar?: AuthTopBar | undefined;
 }
 
-/** The registered app a sign-in journey continues to, which the journey pages name in their header. @public */
+/** The new-account setup a page is a step of: the factors it enrolls in order, the primary first and the recovery codes last. @public */
+export type AuthOnboarding = { readonly steps: readonly AuthFactorKind[] };
+
+/** The registered app a sign-in journey continues to, which the journey and recovery pages name in their header. @public */
 export type AuthJourneyProps = {
   /** The client's registered name, present only when the return-to resolved to a registered app. */
   readonly appName?: string | undefined;
+};
+
+/** What the auth page layout renders: the top bar, then one column of steps. @public */
+export type AuthLayoutProps = {
+  /** Put on the `<main>`, which a view that swaps itself in place targets. */
+  readonly id?: string | undefined;
+  /** The top bar's brand and link, and the notice under it; the bar keeps its place without either. */
+  readonly topBar?: AuthTopBar | undefined;
+  /** Composed onto the `<main>` after the layout's own classes. */
+  readonly class?: string | undefined;
+  readonly children?: JSXNode | undefined;
+};
+
+/** What one auth step renders: the task's heading, then its body, its primary action and its secondary links. @public */
+export type AuthStepProps = Omit<AuthViewChrome, "topBar"> & {
+  readonly id?: string | undefined;
+  /** Names the task, in the words the page title repeats. */
+  readonly heading: JSXNode;
+  readonly description?: JSXNode | undefined;
+  /** Above the heading, usually an `AuthStepIndicator`. */
+  readonly progress?: JSXNode | undefined;
+  /** The primary action, stretched to the column's width. A submit outside its form names it with `form`. */
+  readonly action?: JSXNode | undefined;
+  /** The secondary links, in one row under the action. */
+  readonly links?: JSXNode | undefined;
+  readonly children?: JSXNode | undefined;
+};
+
+/** What one section of an account page renders: its heading, one level below the page's, and its body. @public */
+export type AuthAccountSectionProps = {
+  /** Put on the `<section>`; its heading takes `{id}-heading`, which labels the section. */
+  readonly id: string;
+  readonly heading: JSXNode;
+  /** The heading's level, one below the page's own — `nestedHeadingLevel` of the view's `level`. */
+  readonly level: NonNullable<AuthViewChrome["level"]>;
+  readonly description?: JSXNode | undefined;
+  /** Beside the heading: one control acting on the whole section. */
+  readonly action?: JSXNode | undefined;
+  readonly class?: string | undefined;
+  readonly children?: JSXNode | undefined;
+};
+
+/** One field's refusal, which the form's error summary links to by the field's name. @internal */
+export type AuthFieldRefusal = { readonly name: string; readonly message: string | undefined };
+
+/** What a journey form's errors render: the attempt's refusal, then the summary of its refused fields. @internal */
+export type AuthFormErrorsProps = {
+  /** Names the attempt's refusal, which `error` explains. */
+  readonly title: string;
+  readonly error: string | undefined;
+  readonly fields: readonly AuthFieldRefusal[];
+  readonly icon: ForgeIcon<"alert">;
+};
+
+/** What the step indicator renders: every step's name, and which one the visitor is on. @public */
+export type AuthStepIndicatorProps = {
+  readonly steps: readonly string[];
+  /** The zero-based index of the visitor's step; those before it read as complete. */
+  readonly current: number;
+  /** Names the trail, which no list takes from its contents. */
+  readonly label: string;
+  readonly class?: string | undefined;
 };
 
 /** A link back to a registered app: its name and the origin the link leads to. @public */
@@ -40,9 +142,18 @@ export interface AuthReturnLink {
   readonly href: string;
 }
 
-/** What the return-to-app link renders. @public */
-export interface AuthReturnToAppProps {
-  readonly returnTo: AuthReturnLink | null;
+/** Where a page sends the visitor on once they are done there, and the registered app it leads back to. @public */
+export interface AuthOnward {
+  /** A same-origin path, already cleaned of anything that would leave the auth host. */
+  readonly href: string;
+  /** The registered app the path continues to, or `null` when it names none. */
+  readonly appName: string | null;
+}
+
+/** What the continue button renders. @internal */
+export interface AuthContinueProps {
+  readonly onward: AuthOnward;
+  readonly class?: string | undefined;
 }
 
 /** What the first-admin elevation page renders. @public */
@@ -105,6 +216,8 @@ export interface AuthFactorRow {
   readonly state: AuthFactorState;
   /** When the enrollment was confirmed, or started for a `pending` one; `null` where there is no enrollment row. */
   readonly at: number | null;
+  /** When the factor last signed this account in: a passkey row's newest credential use, `null` for every other kind and for one never used. */
+  readonly lastUsedAt: number | null;
 }
 
 /** What the button that fetches the factors panel needs. @public */
@@ -122,11 +235,12 @@ export type AuthFactorsResetForm = AuthCsrfHeaderProps & { readonly path: string
 /** What the factors panel renders — the same shape for the account holder and for an administrator. @public */
 export type AuthFactorsViewProps = AuthViewChrome & {
   readonly factors: readonly AuthFactorRow[];
-  readonly passkeys: readonly AuthCredential[];
   /** The holder's own management pages, absent when an administrator is reading someone else's account. */
   readonly manage?: AuthAccountPaths | undefined;
   /** Unused recovery codes left after a step-up by one, which is what makes the panel explain the repair. */
   readonly recovered?: number | undefined;
+  /** Where the visitor goes on to when the repair can wait, carried from the step-up the recovery code finished. */
+  readonly onward?: AuthOnward | undefined;
   /** Where the repair replaces the holder's authenticator app in place, set beside `recovered` when they hold one the factor can replace. */
   readonly replaceAppPath?: string | undefined;
   /** Offered to an administrator reading someone else's account, never to the account holder. */
@@ -188,6 +302,8 @@ export type EmailChangeConfirmViewProps = AuthViewChrome &
     readonly submitPath: string;
     /** Where a moved account and a link that cannot be used send the visitor. */
     readonly signinPath: string;
+    /** The way off a link still being answered, or one forwarded to the new inbox: the account home. */
+    readonly accountPath: string;
     readonly csrfToken: string;
     readonly icon: ForgeIcon<"alert" | "mail">;
   };
@@ -263,26 +379,49 @@ export type SessionListViewProps = AuthViewChrome &
     readonly revokeOthersToken: string;
   };
 
-/** What the security event list renders: an account's events, in the order given. @public */
+/** What the account home renders: who is signed in, and a row per account page; the way back to the app is `topBar.link`. @public */
+export type AccountHomeViewProps = AuthViewChrome & {
+  readonly email: string;
+  readonly paths: AuthAccountPaths;
+  /** The factors the deployment offers, which decide whether the passkey, authenticator-app and recovery-code rows show. */
+  readonly offered: readonly AuthFactorKind[];
+  readonly icon: ForgeIcon<"chevron-right">;
+};
+
+/** What the security event list renders: one page of an account's events, in the order given, and the links to the pages beside it. @public */
 export type SecurityEventListViewProps = AuthViewChrome & {
   /** As `AuthSecurityEventStore.listByUser` answers them, newest first. */
   readonly rows: readonly AuthSecurityEvent[];
+  /** The page of events older than the last row, or `null` when this page is the oldest. */
+  readonly olderPath: string | null;
+  /** The first page, or `null` when this page is the first. */
+  readonly newestPath: string | null;
+  readonly icon: ForgeIcon<"chevron-right">;
 };
 
-/** What the recovery-code page renders: the codes left, and a new set shown once until one of it is typed back. @public */
+/** What the recovery-code page renders: the codes left, and a new set shown once until the user confirms they saved it. @public */
 export type RecoveryCodesViewProps = AuthViewChrome &
-  AuthCsrfHeaderProps & {
+  AuthCsrfHeaderProps &
+  AuthJourneyProps & {
     /** Unused codes of the confirmed set, or `null` where no set has been confirmed yet. */
     readonly remaining: number | null;
+    /** The setup this page ends, drawn as a step trail; absent outside an owed onboarding. */
+    readonly onboarding?: AuthOnboarding | undefined;
     readonly generatePath: string;
     readonly generateToken: string;
     /** The staged set, present only on the render that issued it. */
     readonly issued?: readonly string[] | undefined;
+    /** A code of the staged set, which the confirmation posts back to name it; the confirmation renders only where this is set. */
+    readonly stagedCode?: string | undefined;
     readonly confirmPath: string;
     readonly confirmToken: string;
-    /** A refused confirmation, in the web layer's words. */
+    /** A confirmation refused for its box left cleared, in the web layer's words. */
     readonly fieldError?: string | undefined;
-    readonly icon: ForgeIcon<"alert" | "key">;
+    /** A confirmation refused because the staged set is gone, in the web layer's words. */
+    readonly error?: string | undefined;
+    /** The auth host's name, which the saved file is named after. */
+    readonly host?: string | undefined;
+    readonly icon: ForgeIcon<"alert">;
   };
 
 /** One factor a visitor may pick, and the page that asks for it or enrolls it. @public */
@@ -387,6 +526,8 @@ export type TotpEnrollViewProps = AuthViewChrome &
   AuthCsrfHeaderProps &
   AuthJourneyProps & {
     readonly state: TotpEnrollState;
+    /** The setup this page is a step of, drawn as a step trail; absent outside an owed onboarding. */
+    readonly onboarding?: AuthOnboarding | undefined;
     /** Where the confirmation code is posted — the replacement's own confirmation while `replacing`. */
     readonly enrollPath: string;
     /** Where the settled enrollment is deleted, absent where removal is not offered. */
@@ -423,6 +564,8 @@ export type VerifyViewProps = AuthViewChrome &
     /** Where a new code is asked for, given only for an emailed code. */
     readonly resendPath?: string | undefined;
     readonly signinPath: string;
+    /** The sign-out confirm page, given only on a step-up: it replaces the link back to `signinPath`, as a signed-in visitor has no email to change. */
+    readonly signoutPath?: string | undefined;
     readonly csrfToken: string;
     /** The token for `resendPath`, required whenever that path is given. */
     readonly resendToken?: string | undefined;

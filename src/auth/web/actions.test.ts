@@ -95,7 +95,7 @@ import {
 } from "./identity";
 import { loadAdminUserEdit } from "./loaders";
 import { AUTH_TURNSTILE_ACTIONS } from "./options";
-import { listAuthEnrollmentPaths, createAuthPaths } from "./paths";
+import { AUTH_NOTICE_SESSION_KEY, listAuthEnrollmentPaths, createAuthPaths } from "./paths";
 import { AUTH_TOTP_SETUP_RESTARTED } from "./resolve";
 import { defineAuthRoutes } from "./routes";
 import type { AuthAdminGuardOptions, AuthIdentity, AuthRequestServices, AuthTurnstileOptions, AuthWebOptions } from "./types";
@@ -140,8 +140,10 @@ import {
   signedInSession,
   SOLVED_TURNSTILE_FIELD,
   solvedTurnstile,
+  recoveryCodesOf,
   tagOf,
   textOf,
+  totpSecretOf,
 } from "./web.fixture";
 
 afterEach(restoreAuthSiteverify);
@@ -156,6 +158,7 @@ interface Seed {
   readonly stepUpAfter?: unknown[];
   readonly signedInAt?: number;
   readonly fresh?: boolean;
+  readonly flashed?: unknown[];
 }
 
 const SEEDED_SESSION_ID = "0190f3a0-0000-7000-8000-000000000001";
@@ -222,6 +225,7 @@ function actionApp(seed: Seed = {}): Forge {
     const response = await (identity === undefined ? next() : admitAuthIdentity(context, identity, admitted));
     seed.stepUpWrites?.push(...actionStepUpLog.slice(seeded));
     seed.stepUpAfter?.push(await actionRowStepUp(session.get(AUTH_SESSION_TOKEN_KEY)));
+    seed.flashed?.push(session.destroyed ? undefined : (session.data[1] as Record<string, unknown>)[AUTH_NOTICE_SESSION_KEY]);
     return response;
   });
   return app;
@@ -263,7 +267,8 @@ const HX_REQUEST = { "HX-Request": "true" };
 
 function refusalIn(body: string): string {
   if (body.startsWith("{")) return (JSON.parse(body) as { error?: string }).error ?? "";
-  return textOf(body, "div", 'data-slot="alert-description"') || textOf(body, "p", 'data-slot="field-error"') || body;
+  const unsummarized = body.replace(elementOf(body, "div", 'data-ref="auth-error-summary"'), "");
+  return textOf(unsummarized, "div", 'data-slot="alert-description"') || textOf(unsummarized, "p", 'data-slot="field-error"') || body;
 }
 
 async function adminRefusalOf(res: Response): Promise<{ status: number; reason: string }> {
@@ -396,12 +401,12 @@ describe("createEmailChangeConfirmActions", () => {
       title: textOf(html, "div", 'data-slot="alert-title"'),
       description: textOf(html, "div", 'data-slot="alert-description"'),
       forms: elementsOf(html, "form", 'data-slot="form"').length,
-      signin: attrOf(html, 'data-slot="link"', "href"),
+      wayOff: attrOf(html, 'data-slot="link"', "href"),
       confirmed,
     };
   }
 
-  it("answers an approve link with the second link's address, spending the posted token now", async () => {
+  it("answers an approve link with the second link's address, spending the posted token now, with the account as the way off", async () => {
     const answer = await confirmWith(async () => ok({ status: "forwarded", sentTo: "new@example.com", expiresAt: NOW + 3_600_000 }));
     expect(answer).toEqual({
       status: 200,
@@ -409,7 +414,7 @@ describe("createEmailChangeConfirmActions", () => {
       title: "One step left",
       description: "We sent a link to new@example.com. Your address changes only once you open it there.",
       forms: 0,
-      signin: "",
+      wayOff: "/account",
       confirmed: [[TOKEN, NOW]],
     });
   });
@@ -422,7 +427,7 @@ describe("createEmailChangeConfirmActions", () => {
       title: "Address changed",
       description: "You now sign in with new@example.com. Every session was signed out, so sign in again.",
       forms: 0,
-      signin: "/auth/signin",
+      wayOff: "/auth/signin",
       confirmed: [[TOKEN, NOW]],
     });
   });
@@ -435,7 +440,7 @@ describe("createEmailChangeConfirmActions", () => {
         title: "This link can&#39;t be used",
         description: "It has expired or was already used. Ask for the change again from your account.",
         forms: 0,
-        signin: "/auth/signin",
+        wayOff: "/auth/signin",
         confirmed: [[TOKEN, NOW]],
       });
     });
@@ -448,7 +453,7 @@ describe("createEmailChangeConfirmActions", () => {
       title: "This link was replaced",
       description: "A newer request replaced it. Use the link in the latest email we sent.",
       forms: 0,
-      signin: "/auth/signin",
+      wayOff: "/auth/signin",
       confirmed: [[TOKEN, NOW]],
     });
   });
@@ -515,7 +520,7 @@ describe("createSigninActions", () => {
       expect(res.status).toBe(422);
       const html = await res.text();
       expect(elementsOf(html, "p", 'data-slot="field-error"')).toEqual([
-        '<p data-slot="field-error" class="text-sm font-normal text-destructive-text" id="field-email-error">We could not read that. Please check the form and try again.</p>',
+        '<p data-slot="field-error" class="text-sm font-normal text-destructive-text" id="field-email-error">We could not read that. Check the form and try again.</p>',
       ]);
     });
   }
@@ -549,7 +554,7 @@ describe("createSigninActions", () => {
     const res = await app.request("/auth/signin", solvedBody("auth-signin", { email: `${"x".repeat(AUTH_FORM_MAX_BYTES)}@example.com` }));
     expect({ status: res.status, error: textOf(await res.text(), "p", 'id="field-email-error"') }).toEqual({
       status: 413,
-      error: "That form was too large to read. Please try again.",
+      error: "That form was too large to read. Try again.",
     });
   });
 
@@ -1176,7 +1181,7 @@ describe("createVerifyActions on a step-up", () => {
     expect(presented).toEqual(["recovery-code:abcd-efgh"]);
   });
 
-  it("lands a step-up by recovery code on the factors page flagged for repair, with the step-up marked", async () => {
+  it("lands a step-up by recovery code on the factors page flagged for repair, carrying its return-to, with the step-up marked", async () => {
     const stepUpWrites: number[] = [];
     const signin = createFakeAuthSigninFlow({ stepUp: async (userId, kind, _code, at) => ok({ kind, userId, verifiedAt: at }) });
     const options = optionsWith({ ...holdingBoth, signin });
@@ -1185,7 +1190,7 @@ describe("createVerifyActions on a step-up", () => {
     const res = await app.request("/auth/verify?factor=recovery-code&next=%2Fapp", solvedBody("auth-verify", { code: "ABCD-EFGH" }));
     expect({ status: res.status, location: res.headers.get("location"), stepUpWrites }).toEqual({
       status: 303,
-      location: "/account/factors?recovered=1",
+      location: "/account/factors?recovered=1&next=%2Fapp",
       stepUpWrites: [1_000],
     });
   });
@@ -1308,7 +1313,7 @@ describe("a step-up is recorded on a verified factor and on no other outcome", (
     [
       ["unrecognized", 422, TOTP_MISMATCH],
       ["too-many-attempts", 429, "Too many attempts. Wait a while, then try again."],
-      ["unavailable", 422, "We could not reach the sign-in service. Please try again in a moment."],
+      ["unavailable", 422, "We could not reach the sign-in service. Try again in a moment."],
       ["unusable", 422, "This sign-in method can&#39;t be checked right now. Choose another method below."],
       ["expired", 422, TOTP_MISMATCH],
     ] as const
@@ -2107,12 +2112,22 @@ describe("a passkey enrollment's finish", () => {
     return postingOptions({ resolveServices: () => services, settledPath: "/app/home" });
   }
 
-  for (const build of [createPasskeyEnrollActions, createPasskeyAccountEnrollActions]) {
+  for (const [build, notice] of [
+    [createPasskeyEnrollActions, undefined],
+    [createPasskeyAccountEnrollActions, "passkey-added"],
+  ] as const) {
     it(`answers ${build.name}'s finish with an empty body, naming no onward target and reading nothing to find one`, async () => {
       const reads: string[] = [];
       const app = mounted(withFreshWindow(actionApp({ userId: "u9", stepUpAt: Date.now() })), "POST", FINISH, build(standing(reads)).finish);
       const res = await app.request(FINISH, jsonBody({ credential: { id: "cred-1" }, nickname: "Laptop" }));
       expect({ status: res.status, body: await res.json(), reads }).toEqual({ status: 200, body: {}, reads: [] });
+    });
+
+    it(`${notice === undefined ? "flashes no notice on" : `flashes ${notice} for the page the ceremony then opens, on`} ${build.name}'s finish`, async () => {
+      const flashed: unknown[] = [];
+      const app = mounted(withFreshWindow(actionApp({ userId: "u9", stepUpAt: Date.now(), flashed })), "POST", FINISH, build(standing([])).finish);
+      await app.request(FINISH, jsonBody({ credential: { id: "cred-1" }, nickname: "Laptop" }));
+      expect(flashed).toEqual([notice]);
     });
   }
 });
@@ -2423,25 +2438,28 @@ describe("createPasskeyManageActions", () => {
     };
   }
 
-  it("renames a credential and re-renders the page the visitor is on", async () => {
+  it("renames a credential and sends the visitor up to the passkey list, which confirms the rename", async () => {
     const rows = [createFakeAuthCredential({ id: "c1", userId: "u9", label: "Laptop" })];
     const renameOptions = optionsWith({
       users: createFakeAuthUserStore([signedIn]),
       credentials: renaming(rows),
       factors: createFakeFactorRegistry(["passkey"]),
     });
+    const flashed: unknown[] = [];
     const app = mounted(
-      actionApp({ fresh: true, userId: "u9" }),
+      actionApp({ fresh: true, userId: "u9", flashed }),
       "PATCH",
       "/account/passkeys/:id",
       createPasskeyManageActions(renameOptions).passkeyRename,
     );
 
     const res = await app.request("/account/passkeys/c1", formBody({ label: "Phone" }, "PATCH"));
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
-    expect(rows.map((row) => row.label)).toEqual(["Phone"]);
-    expect(attrOf(await res.text(), 'name="label"', "value")).toBe("Phone");
+    expect({ status: res.status, location: res.headers.get("location"), labels: rows.map((row) => row.label), flashed }).toEqual({
+      status: 303,
+      location: "/account/passkeys",
+      labels: ["Phone"],
+      flashed: ["passkey-renamed"],
+    });
   });
 
   it("clears a name back to nothing rather than writing an empty one", async () => {
@@ -2721,12 +2739,12 @@ describe("createTotpEnrollActions", () => {
     const { calls, app } = enrollMount({ secret: "JBSWY3DP", uri: "otpauth://totp/x" });
     const res = await app({ userId: "u9" }).request("/auth/enroll/totp", formBody({ code: "123456" }));
     const html = await res.text();
-    expect({
-      status: res.status,
-      secret: textOf(html, "code", 'data-ref="totp-secret"'),
-      error: textOf(html, "p", 'data-slot="field-error"'),
-      calls,
-    }).toEqual({ status: 422, secret: "JBSWY3DP", error: "That code did not match. Enter the code your app shows now.", calls: [] });
+    expect({ status: res.status, secret: totpSecretOf(html), error: textOf(html, "p", 'data-slot="field-error"'), calls }).toEqual({
+      status: 422,
+      secret: "JBSWY3DP",
+      error: "That code did not match. Enter the code your app shows now.",
+      calls: [],
+    });
   });
 
   it("tells a refused code that finds nothing pending the setup expired and to remove the app's entry, never to enter a code", async () => {
@@ -2820,7 +2838,7 @@ describe("createTotpManageActions", () => {
     const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
 
     const html = await (await app.request("/account/totp", formBody({ code: "123456" }))).text();
-    expect(textOf(html, "code", 'data-ref="totp-secret"')).toBe("JBSWY3DP");
+    expect(totpSecretOf(html)).toBe("JBSWY3DP");
   });
 
   it("offers to start the setup again, saying it expired and to remove the app's entry, when a refused code finds nothing pending", async () => {
@@ -2850,13 +2868,13 @@ describe("createTotpManageActions", () => {
     });
   });
 
-  it("returns to the authenticator page once every enrollment row is gone", async () => {
+  it("returns to the account home once every enrollment row is gone", async () => {
     const options = optionsWith(totpServices);
     const app = mounted(actionApp({ fresh: true, userId: "u9" }), "DELETE", "/account/totp", createTotpManageActions(options).totpRemove);
 
     const res = await app.request("/account/totp", { method: "DELETE" });
     expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("/account/totp");
+    expect(res.headers.get("location")).toBe("/account");
   });
 });
 
@@ -2927,24 +2945,32 @@ describe("createTotpManageActions — replacing the authenticator app", () => {
   const fresh: Seed = { userId: "u9", stepUpAt: NOW - 1 };
   const answerOf = (res: Response) => ({ status: res.status, location: res.headers.get("location") });
 
-  it("returns to the authenticator page on a correct code, telling the holder once", async () => {
+  it("returns to the authenticator page on a correct code, telling the holder once and confirming the replacement there", async () => {
     const { notices, request } = replacePost(ok(REPLACED));
-    expect({ answer: answerOf(await request(fresh)), sent: notices.sent }).toEqual({
+    const flashed: unknown[] = [];
+    expect({ answer: answerOf(await request({ ...fresh, flashed })), sent: notices.sent, flashed }).toEqual({
       answer: { status: 303, location: "/account/totp" },
       sent: [{ to: "grace@example.com", notice: { type: "factor-replaced", factorKind: "totp-app", at: NOW } }],
+      flashed: ["totp-replaced"],
     });
+  });
+
+  it("flashes nothing on a refused code, which re-renders the page", async () => {
+    const flashed: unknown[] = [];
+    await replacePost(err("unrecognized")).request({ ...fresh, flashed });
+    expect(flashed).toEqual([undefined]);
   });
 
   it("re-renders at 422 on a wrong code, with the same pending secret still shown and nothing sent", async () => {
     const { notices, request } = replacePost(err("unrecognized"));
     const res = await request(fresh);
     const html = await res.text();
-    expect({
-      status: res.status,
-      secret: textOf(html, "code", 'data-ref="totp-secret"'),
-      error: textOf(html, "p", 'data-slot="field-error"'),
-      sent: notices.sent,
-    }).toEqual({ status: 422, secret: PENDING.secret, error: "That code did not match. Enter the code your app shows now.", sent: [] });
+    expect({ status: res.status, secret: totpSecretOf(html), error: textOf(html, "p", 'data-slot="field-error"'), sent: notices.sent }).toEqual({
+      status: 422,
+      secret: PENDING.secret,
+      error: "That code did not match. Enter the code your app shows now.",
+      sent: [],
+    });
   });
 
   it("offers to start again, telling the user to drop the added entry, once the pending secret was spent or lapsed", async () => {
@@ -3275,11 +3301,11 @@ describe("removing a mandatory second factor", () => {
   });
 
   it("removes the last passkey where only the authenticator app is mandatory, passing the store that floor", async () => {
-    expect(await removeOnlyPasskey(["totp-app"])).toEqual({ status: 200, held: [], floors: [["totp-app"]], notices: 1, error: "" });
+    expect(await removeOnlyPasskey(["totp-app"])).toEqual({ status: 303, held: [], floors: [["totp-app"]], notices: 1, error: "" });
   });
 
   it("removes the last passkey where nothing is mandatory, passing the store an empty floor", async () => {
-    expect(await removeOnlyPasskey([])).toEqual({ status: 200, held: [], floors: [[]], notices: 1, error: "" });
+    expect(await removeOnlyPasskey([])).toEqual({ status: 303, held: [], floors: [[]], notices: 1, error: "" });
   });
 
   it("refuses a mandatory authenticator app with a 409 re-render naming why, keeping the row and sending no notice", async () => {
@@ -3295,8 +3321,8 @@ describe("removing a mandatory second factor", () => {
 
   it("removes an optional authenticator app, whether or not a passkey is mandatory beside it", async () => {
     expect([await removeOnlyApp([]), await removeOnlyApp(["passkey"])]).toEqual([
-      { status: 303, location: "/account/totp", kept: false, floors: [[]], notices: 1, error: "" },
-      { status: 303, location: "/account/totp", kept: false, floors: [["passkey"]], notices: 1, error: "" },
+      { status: 303, location: "/account", kept: false, floors: [[]], notices: 1, error: "" },
+      { status: 303, location: "/account", kept: false, floors: [["passkey"]], notices: 1, error: "" },
     ]);
   });
 });
@@ -3325,6 +3351,8 @@ describe("createRecoveryCodeActions", () => {
     holds: readonly AuthFactorKind[],
     guard: { readonly freshStepUpMaxAgeMs?: number | null; readonly mounted?: boolean } = {},
     returnParam?: string,
+    refusal: AuthFactorReason = "unrecognized",
+    mandatory: readonly AuthSecondFactorKind[] = [],
   ) {
     const calls: string[] = [];
     const store = createFakeFactorStore(holds);
@@ -3336,7 +3364,7 @@ describe("createRecoveryCodeActions", () => {
       },
       completeEnrollment: async (userId: string, presented: string) => {
         calls.push(`complete:${userId}:${presented}`);
-        return presented === ISSUED[1] ? ok(confirmedRow("recovery-code")) : err("unrecognized" as const);
+        return presented === ISSUED[1] ? ok(confirmedRow("recovery-code")) : err(refusal);
       },
     };
     const notices = createFakeSecurityNotices();
@@ -3345,7 +3373,7 @@ describe("createRecoveryCodeActions", () => {
       users: createFakeAuthUserStore([signedIn]),
       factors: createFactorRegistry(store, {
         primary: createFakeFactorService("email-otp"),
-        second: createFakeSecondFactorOffering([createFakeFactorService("totp-app"), createFakeFactorService("passkey")], [], recovery),
+        second: createFakeSecondFactorOffering([createFakeFactorService("totp-app"), createFakeFactorService("passkey")], mandatory, recovery),
       }),
       enrollments: store,
     });
@@ -3374,9 +3402,41 @@ describe("createRecoveryCodeActions", () => {
     const { calls, app } = codePages(["totp-app"]);
     const res = await app({ userId: "u9", stepUpAt: NOW - 1 }).request("/account/recovery-codes", formBody({}));
     const html = await res.text();
-    expect({ status: res.status, cache: res.headers.get("cache-control"), codes: textOf(html, "pre", 'data-ref="recovery-codes"'), calls }).toEqual(
-      { status: 200, cache: "no-store", codes: "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF\nGGGG-HHHH-IIII-JJJJ-KKKK-LLLL", calls: ["begin:u9"] },
+    expect({ status: res.status, cache: res.headers.get("cache-control"), codes: recoveryCodesOf(html), calls }).toEqual({
+      status: 200,
+      cache: "no-store",
+      codes: ISSUED,
+      calls: ["begin:u9"],
+    });
+  });
+
+  it.each([
+    {
+      label: "from the account pages lands on the account home, which confirms the saved codes",
+      query: "",
+      mandatory: [],
+      expected: { status: 303, location: "/account", flashed: ["recovery-codes-saved"] },
+    },
+    {
+      label: "with a `next` keeps its journey's target, flashing nothing",
+      query: "?next=%2Fapp",
+      mandatory: [],
+      expected: { status: 303, location: "/app", flashed: [undefined] },
+    },
+    {
+      label: "ending an onboarding keeps the settled path a sign-in lands on, flashing nothing",
+      query: "",
+      mandatory: ["totp-app"],
+      expected: { status: 303, location: "/account/passkeys", flashed: [undefined] },
+    },
+  ] as const)("a confirmation $label", async ({ query, mandatory, expected }) => {
+    const { app } = codePages(["totp-app"], {}, undefined, "unrecognized", mandatory);
+    const flashed: unknown[] = [];
+    const res = await app({ userId: "u9", stepUpAt: NOW - 1, flashed }).request(
+      `/account/recovery-codes/confirm${query}`,
+      formBody({ code: ISSUED[1] ?? "", saved: "yes" }),
     );
+    expect({ status: res.status, location: res.headers.get("location"), flashed }).toEqual(expected);
   });
 
   it("issues codes to a passkey holder too, since a lost passkey needs recovering as much as a lost app", async () => {
@@ -3429,7 +3489,7 @@ describe("createRecoveryCodeActions", () => {
       const answers = [];
       for (const [path, fields] of [
         ["/account/recovery-codes", {}],
-        ["/account/recovery-codes/confirm", { code: ISSUED[1] ?? "" }],
+        ["/account/recovery-codes/confirm", { code: ISSUED[1] ?? "", saved: "yes" }],
       ] as const) {
         const res = await mountedApp.request(path, formBody(fields));
         answers.push({ status: res.status, location: res.headers.get("location") });
@@ -3508,7 +3568,7 @@ describe("createRecoveryCodeActions", () => {
       const answers = [];
       for (const [path, fields] of [
         ["/account/recovery-codes", {}],
-        ["/account/recovery-codes/confirm?next=%2Fapp", { code: ISSUED[1] ?? "" }],
+        ["/account/recovery-codes/confirm?next=%2Fapp", { code: ISSUED[1] ?? "", saved: "yes" }],
       ] as const) {
         const res = await mountedApp.request(path, formBody(fields));
         answers.push({ status: res.status, location: res.headers.get("location") });
@@ -3523,7 +3583,7 @@ describe("createRecoveryCodeActions", () => {
     const answers = [];
     for (const [path, fields] of [
       ["/account/recovery-codes", {}],
-      ["/account/recovery-codes/confirm", { code: ISSUED[1] ?? "" }],
+      ["/account/recovery-codes/confirm", { code: ISSUED[1] ?? "", saved: "yes" }],
     ] as const) {
       const res = await mountedApp.request(path, formBody(fields));
       answers.push({ status: res.status, location: res.headers.get("location") });
@@ -3552,11 +3612,11 @@ describe("createRecoveryCodeActions", () => {
     expect(await res.text()).toBe("Recovery codes are issued only to an account holding an authenticator app or a passkey.");
   });
 
-  it("confirms the staged set by one of its codes and follows the return-to", async () => {
+  it("confirms the staged set once the box is selected, by the code the page posted back, and follows the return-to", async () => {
     const { calls, app } = codePages(["totp-app"]);
     const res = await app({ userId: "u9", stepUpAt: NOW - 1 }).request(
       "/account/recovery-codes/confirm?next=%2Fapp",
-      formBody({ code: ISSUED[1] ?? "" }),
+      formBody({ code: ISSUED[1] ?? "", saved: "yes" }),
     );
     expect({ status: res.status, location: res.headers.get("location"), calls }).toEqual({
       status: 303,
@@ -3565,36 +3625,105 @@ describe("createRecoveryCodeActions", () => {
     });
   });
 
-  it("tells the account holder a new set was issued once it is confirmed, and nothing when the code is refused", async () => {
+  it("tells the account holder a new set was issued once it is confirmed, and nothing when the confirmation is refused", async () => {
     const accepted = codePages(["totp-app"]);
-    await accepted.app({ userId: "u9", stepUpAt: NOW - 1 }).request("/account/recovery-codes/confirm", formBody({ code: ISSUED[1] ?? "" }));
+    await accepted
+      .app({ userId: "u9", stepUpAt: NOW - 1 })
+      .request("/account/recovery-codes/confirm", formBody({ code: ISSUED[1] ?? "", saved: "yes" }));
     const refused = codePages(["totp-app"]);
-    await refused.app({ userId: "u9", stepUpAt: NOW - 1 }).request("/account/recovery-codes/confirm", formBody({ code: ISSUED[0] ?? "" }));
-    expect({ accepted: accepted.notices.sent, refused: refused.notices.sent }).toEqual({
+    await refused
+      .app({ userId: "u9", stepUpAt: NOW - 1 })
+      .request("/account/recovery-codes/confirm", formBody({ code: ISSUED[0] ?? "", saved: "yes" }));
+    const cleared = codePages(["totp-app"]);
+    await cleared.app({ userId: "u9", stepUpAt: NOW - 1 }).request("/account/recovery-codes/confirm", formBody({ code: ISSUED[1] ?? "" }));
+    expect({ accepted: accepted.notices.sent, refused: refused.notices.sent, cleared: cleared.notices.sent }).toEqual({
       accepted: [{ to: signedIn.email, notice: { type: "recovery-codes-issued", factorKind: "recovery-code", at: NOW } }],
       refused: [],
+      cleared: [],
     });
   });
 
-  it("re-renders the confirmation at 422 for a code outside the staged set, showing no code again", async () => {
-    const { app } = codePages(["totp-app"]);
-    const res = await app({ userId: "u9", stepUpAt: NOW - 1 }).request("/account/recovery-codes/confirm", formBody({ code: "ZZZZ-ZZZZ" }));
+  it("refuses Continue at 422 without the box selected, confirming nothing and showing no code again, and keeps the set named", async () => {
+    const { calls, app } = codePages(["totp-app"]);
+    const res = await app({ userId: "u9", stepUpAt: NOW - 1 }).request(
+      "/account/recovery-codes/confirm?next=%2Fapp",
+      formBody({ code: ` ${ISSUED[1]} ` }),
+    );
+    const html = await res.text();
+    const form = elementOf(html, "form", 'action="/account/recovery-codes/confirm?next=%2Fapp"');
+    expect({
+      status: res.status,
+      error: textOf(html, "p", 'id="field-saved-error"').replace(/<[^>]*>/g, ""),
+      named: attrOf(form, 'name="code"', "value"),
+      codes: recoveryCodesOf(html),
+      calls,
+    }).toEqual({ status: 422, error: "Select the box once you have saved your recovery codes.", named: ISSUED[1], codes: [], calls: [] });
+  });
+
+  it("confirms the re-posted set once the box is selected after a refusal", async () => {
+    const { calls, app } = codePages(["totp-app"]);
+    const mountedApp = app({ userId: "u9", stepUpAt: NOW - 1 });
+    const refused = await (await mountedApp.request("/account/recovery-codes/confirm", formBody({ code: ISSUED[1] ?? "" }))).text();
+    const named = attrOf(elementOf(refused, "form", 'action="/account/recovery-codes/confirm"'), 'name="code"', "value");
+    const res = await mountedApp.request("/account/recovery-codes/confirm", formBody({ code: named, saved: "yes" }));
+    expect({ status: res.status, calls }).toEqual({ status: 303, calls: [`complete:u9:${ISSUED[1]}`] });
+  });
+
+  const LAPSED = "These codes are no longer waiting to be saved. Generate a new set.";
+
+  it.each([
+    ["a box carrying any value but yes", { code: ISSUED[1] ?? "", saved: "on" }],
+    ["a confirmation naming no set", { saved: "yes" }],
+    ["an over-long code, before the factor spends an attempt on it", { code: "A".repeat(65), saved: "yes" }],
+  ])("refuses %s as unreadable at 422, confirming nothing and offering a new set", async (_label, fields) => {
+    const { calls, app } = codePages(["totp-app"]);
+    const res = await app({ userId: "u9", stepUpAt: NOW - 1 }).request("/account/recovery-codes/confirm", formBody(fields));
     const html = await res.text();
     expect({
       status: res.status,
-      error: textOf(html, "p", 'id="field-code-error"'),
-      codes: textOf(html, "pre", 'data-ref="recovery-codes"'),
-    }).toEqual({ status: 422, error: "That is not one of the new codes. Enter one exactly as it is shown.", codes: "" });
+      error: textOf(html, "div", 'data-slot="alert-description"'),
+      confirm: elementsOf(html, "form", 'action="/account/recovery-codes/confirm"'),
+      generate: elementsOf(html, "form", 'action="/account/recovery-codes"').length,
+      calls,
+    }).toEqual({ status: 422, error: LAPSED, confirm: [], generate: 1, calls: [] });
   });
 
-  it("refuses an over-long confirmation at the schema, before the factor spends an attempt on it", async () => {
-    const { calls, app } = codePages(["totp-app"]);
-    const res = await app({ userId: "u9", stepUpAt: NOW - 1 }).request("/account/recovery-codes/confirm", formBody({ code: "A".repeat(65) }));
-    expect({ status: res.status, error: textOf(await res.text(), "p", 'id="field-code-error"'), calls }).toEqual({
-      status: 422,
-      error: "That is not one of the new codes. Enter one exactly as it is shown.",
-      calls: [],
-    });
+  it.each(["unrecognized", "expired", "too-many-attempts", "not-enrolled"] as const)(
+    "says the new codes were not saved, at 422 with no code and a new set offered, when the factor answers %s",
+    async (reason) => {
+      const { calls, app } = codePages(["totp-app"], {}, undefined, reason);
+      const res = await app({ userId: "u9", stepUpAt: NOW - 1 }).request(
+        "/account/recovery-codes/confirm",
+        formBody({ code: ISSUED[0] ?? "", saved: "yes" }),
+      );
+      const html = await res.text();
+      expect({
+        status: res.status,
+        title: textOf(html, "div", 'data-slot="alert-title"'),
+        error: textOf(html, "div", 'data-slot="alert-description"'),
+        codes: recoveryCodesOf(html),
+        confirm: elementsOf(html, "form", 'action="/account/recovery-codes/confirm"'),
+        generate: elementsOf(html, "form", 'action="/account/recovery-codes"').length,
+        calls,
+      }).toEqual({
+        status: 422,
+        title: "Your new codes were not saved",
+        error: LAPSED,
+        codes: [],
+        confirm: [],
+        generate: 1,
+        calls: [`complete:u9:${ISSUED[0]}`],
+      });
+    },
+  );
+
+  it("answers 503 when the factor cannot be read, rather than tell the user a set they saved has lapsed", async () => {
+    const { app } = codePages(["totp-app"], {}, undefined, "unavailable");
+    const res = await app({ userId: "u9", stepUpAt: NOW - 1 }).request(
+      "/account/recovery-codes/confirm",
+      formBody({ code: ISSUED[0] ?? "", saved: "yes" }),
+    );
+    expect(res.status).toBe(503);
   });
 });
 
@@ -3678,12 +3807,10 @@ describe("createAdminUserActions — resetFactors", () => {
     const bodies = await Promise.all(
       ["/admin/users/u404/factors/reset", "/admin/users/u9/factors/reset"].map(async (path) => (await app.request(path, formBody({}))).text()),
     );
-    expect(bodies.map((html) => [elementsOf(html, "section", 'id="auth-factors"').length, tagOf(html, `id="${AUTH_ADMIN_USER_EDIT_ID}"`)])).toEqual(
-      [
-        [1, ""],
-        [1, ""],
-      ],
-    );
+    expect(bodies.map((html) => [elementsOf(html, "main", 'id="auth-factors"').length, tagOf(html, `id="${AUTH_ADMIN_USER_EDIT_ID}"`)])).toEqual([
+      [1, ""],
+      [1, ""],
+    ]);
   });
 
   it("answers 404 when the account went between the read and the write", async () => {
@@ -3869,7 +3996,7 @@ describe("createEmailChangeActions", () => {
     }).toEqual({
       first: 200,
       second: 422,
-      title: "We could not use that address",
+      title: "Your address was not changed",
       notice: "A change of address was requested recently. Try again in a few minutes.",
       typed: "other@example.com",
       mailed: ["grace@example.com"],
@@ -4448,7 +4575,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
         sent,
       }).toEqual({
         status: 422,
-        error: "Verification failed. Please try again.",
+        error: "The security check did not pass. Try again.",
         kept: "ada@example.com",
         requested: [],
         pending: [null],
@@ -4499,7 +4626,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
         const res = await app.request("/auth/signin", formBody({ email: "ada@example.com", "cf-turnstile-response": "solved" }));
         expect({ status: res.status, refusal: refusalIn(await res.text()), requested }).toEqual({
           status: 422,
-          refusal: "Verification failed. Please try again.",
+          refusal: "The security check did not pass. Try again.",
           requested: [],
         });
       });
@@ -4641,7 +4768,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
         invalid: { status: invalid.status, error: textOf(invalid.html, "p", 'id="field-email-error"') },
         requested,
       }).toEqual({
-        refused: { status: 422, error: "Verification failed. Please try again." },
+        refused: { status: 422, error: "The security check did not pass. Try again." },
         invalid: { status: 422, error: "Enter an email address in the form name@example.com." },
         requested: [],
       });
@@ -4720,7 +4847,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
         malformed: { status: malformed.status, error: textOf(malformed.html, "p", 'id="field-code-error"') },
         calls,
       }).toEqual({
-        refused: { status: 422, error: "Verification failed. Please try again." },
+        refused: { status: 422, error: "The security check did not pass. Try again." },
         malformed: { status: 422, error: "That code is not the shape we sent. Enter the digits exactly as they appear." },
         calls: [],
       });
@@ -4739,7 +4866,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
       const res = await app.request("/auth/verify?factor=recovery-code", formBody({ code: "ABCD-EFGH" }));
       expect({ status: res.status, error: textOf(await res.text(), "p", 'id="field-code-error"'), calls }).toEqual({
         status: 422,
-        error: "Verification failed. Please try again.",
+        error: "The security check did not pass. Try again.",
         calls: [],
       });
     });
@@ -4822,7 +4949,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
 
       expect({ admitted, refused }).toEqual({
         admitted: { status: 303, location: "/auth/verify?resent=1000", calls: ["request:grace@example.com"], refusal: "", resentNotice: "" },
-        refused: { status: 422, location: null, calls: [], refusal: "Verification failed. Please try again.", resentNotice: "" },
+        refused: { status: 422, location: null, calls: [], refusal: "The security check did not pass. Try again.", resentNotice: "" },
       });
     });
 
@@ -4848,7 +4975,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
       expect({ status: res.status, location: res.headers.get("location"), refusal, warnings, calls, sent }).toEqual({
         status: 422,
         location: null,
-        refusal: "We could not read that. Please check the form and try again.",
+        refusal: "We could not read that. Check the form and try again.",
         warnings: [["auth.resend.unreadable", undefined]],
         calls: [],
         sent: [],
@@ -4869,7 +4996,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
       expect({ status: res.status, location: res.headers.get("location"), refusal, calls, sent }).toEqual({
         status: 413,
         location: null,
-        refusal: "That form was too large to read. Please try again.",
+        refusal: "That form was too large to read. Try again.",
         calls: [],
         sent: [],
       });
@@ -4927,7 +5054,7 @@ describe("the Turnstile guard on the anonymous forms", () => {
       const admittedRes = await app.request("/auth/verify/resend", formBody({ "cf-turnstile-response": "solved" }));
 
       expect({ refused, admitted: { status: admittedRes.status, location: admittedRes.headers.get("location"), calls } }).toEqual({
-        refused: { status: 422, location: null, calls: [], refusal: "Verification failed. Please try again.", resentNotice: "" },
+        refused: { status: 422, location: null, calls: [], refusal: "The security check did not pass. Try again.", resentNotice: "" },
         admitted: { status: 303, location: "/auth/verify?resent=1000", calls: ["requestStepUp"] },
       });
     });
@@ -5087,7 +5214,7 @@ describe("every auth form that mails or checks a code costs a challenge solved f
   ];
 
   const VERIFIED = { secret: FAKE_TURNSTILE_KEYS.secretKey, response: SOLVED_TURNSTILE_FIELD["cf-turnstile-response"] };
-  const REFUSED = "Verification failed. Please try again.";
+  const REFUSED = "The security check did not pass. Try again.";
 
   async function posted(row: GuardedForm, solvedFor: string | null, token: boolean) {
     const sent = createFakeAuthSiteverify(solvedTurnstile(solvedFor ?? row.action));
@@ -5132,7 +5259,7 @@ describe("every auth form that mails or checks a code costs a challenge solved f
       error: textOf(html, "p", 'id="field-email-error"'),
       typed: attrOf(html, 'id="field-email"', "value"),
       calls,
-    }).toEqual({ status: 422, error: "Verification failed. Please try again.", typed: "new@example.com", calls: [] });
+    }).toEqual({ status: 422, error: "The security check did not pass. Try again.", typed: "new@example.com", calls: [] });
   });
 
   for (const { factory, build } of [
@@ -5221,6 +5348,11 @@ describe("the auth-session row each action acts on", () => {
   async function stored(pair: string | null): Promise<{ id: string; data: Record<string, unknown> }> {
     const decoded = JSON.parse((await fakeSessionCookie.parse(pair ?? "")) ?? "null") as { i: string; d: [Record<string, unknown>] } | null;
     return { id: decoded?.i ?? "", data: decoded?.d[0] ?? {} };
+  }
+
+  async function flashedIn(pair: string | null): Promise<unknown> {
+    const decoded = JSON.parse((await fakeSessionCookie.parse(pair ?? "")) ?? "null") as { d: [unknown, Record<string, unknown>?] } | null;
+    return decoded?.d[1]?.[AUTH_NOTICE_SESSION_KEY];
   }
 
   const keyOf = async (token: unknown) => bytesToHex(await sha256(String(token)));
@@ -5451,7 +5583,7 @@ describe("the auth-session row each action acts on", () => {
       const res = await app.request("/account/passkeys/c1", { method: "DELETE", headers: { cookie: cookie ?? "" } });
 
       expect({ status: res.status, held: [...held], rows: [...rows.keys()].sort(), still: await whoami(app, cookie) }).toEqual({
-        status: 200,
+        status: 303,
         held: [],
         rows: [await keyOf((await stored(cookie)).data[AUTH_SESSION_TOKEN_KEY]), others].sort(),
         still: "u9",
@@ -5501,7 +5633,7 @@ describe("the auth-session row each action acts on", () => {
 
       expect({ afterRefusal, retried: { status: retried.status, held: [...held], rows: [...rows.keys()] } }).toEqual({
         afterRefusal: { answer: { status: 503, body: "Service Unavailable" }, held: ["c1"], rows: [acting, other].sort() },
-        retried: { status: 200, held: [], rows: [acting] },
+        retried: { status: 303, held: [], rows: [acting] },
       });
     });
 
@@ -5520,7 +5652,7 @@ describe("the auth-session row each action acts on", () => {
         rows: [...rows.keys()].sort(),
         still: await whoami(app, held),
       }).toEqual({
-        answer: { status: 303, location: "/account/totp" },
+        answer: { status: 303, location: "/account" },
         rows: [await keyOf((await stored(held)).data[AUTH_SESSION_TOKEN_KEY]), others].sort(),
         still: "u9",
       });
@@ -5558,11 +5690,11 @@ describe("the auth-session row each action acts on", () => {
       const res = await app.request("/account/sessions/revoke-others", posted({}, cookie));
 
       expect({
-        answer: { status: res.status, location: res.headers.get("location") },
+        answer: { status: res.status, location: res.headers.get("location"), notice: await flashedIn(pairOf(res)) },
         rows: [...rows.keys()].sort(),
         still: await whoami(app, cookie),
       }).toEqual({
-        answer: { status: 303, location: "/account/sessions" },
+        answer: { status: 303, location: "/account/sessions", notice: "sessions-revoked" },
         rows: [await keyOf((await stored(cookie)).data[AUTH_SESSION_TOKEN_KEY]), others].sort(),
         still: "u9",
       });
@@ -5602,8 +5734,15 @@ describe("the auth-session row each action acts on", () => {
 
       const res = await app.request("/account/sessions/revoke", posted({ session: rows.get(doomed)?.id ?? "" }, cookie));
 
-      expect({ status: res.status, rows: [...rows.keys()].sort() }).toEqual({
+      expect({
+        status: res.status,
+        location: res.headers.get("location"),
+        notice: await flashedIn(pairOf(res)),
+        rows: [...rows.keys()].sort(),
+      }).toEqual({
         status: 303,
+        location: "/account/sessions",
+        notice: "session-revoked",
         rows: [await keyOf((await stored(cookie)).data[AUTH_SESSION_TOKEN_KEY]), spared].sort(),
       });
     });
@@ -6174,7 +6313,7 @@ describe("the security notice each account-changing action sends", () => {
       (await app.request("/account/passkeys/c9", { method: "DELETE" })).status,
     ];
     expect({ statuses, sent: notices.sent }).toEqual({
-      statuses: [200, 404],
+      statuses: [303, 404],
       sent: [{ to: "grace@example.com", notice: { type: "factor-removed", factorKind: "passkey", at: 1_000 } }],
     });
   });
@@ -6492,7 +6631,7 @@ describe("the verify POST's onward redirect after a step-up by code", () => {
 
 const AUTH_FORM_CAP = 100 * 1024;
 const RAISED_POLICY_CAP = 1024 * 1024;
-const TOO_LARGE_COPY = "That form was too large to read. Please try again.";
+const TOO_LARGE_COPY = "That form was too large to read. Try again.";
 const URLENCODED = { "content-type": "application/x-www-form-urlencoded" };
 
 function formOfBytes(fields: Record<string, string>, bytes: number): string {
@@ -6710,10 +6849,10 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
       action: "a recovery-code confirmation",
       method: "POST",
       path: "/account/recovery-codes/confirm",
-      fields: { code: "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF" },
+      fields: { code: "AAAA-BBBB-CCCC-DDDD-EEEE-FFFF", saved: "yes" },
       acted: ["complete:u9:AAAA-BBBB-CCCC-DDDD-EEEE-FFFF"],
       refusal: TOO_LARGE_COPY,
-      read: fieldError,
+      read: (html) => textOf(html, "div", 'data-slot="alert-description"'),
       build: (calls, ahead) => {
         const recovery = {
           ...createFakeRecoveryCodeService(),
@@ -6921,7 +7060,7 @@ describe("the auth form cap on sign-in, by transport", () => {
     });
     expect({ status: res.status, error: textOf(await res.text(), "p", 'data-slot="field-error"'), requested }).toEqual({
       status: 422,
-      error: "We could not read that. Please check the form and try again.",
+      error: "We could not read that. Check the form and try again.",
       requested: [],
     });
   });
@@ -7653,5 +7792,118 @@ describe("a sign-in journey's refused submission declares its client in form-act
       answer: { status: 303, location: AUTHORIZE_NEXT, formAction: "form-action 'self'", appName: "" },
       asked: [],
     });
+  });
+});
+
+describe("the parent each settled account write lands on, and the notice it flashes there", () => {
+  const HX = { "HX-Request": "true" };
+  const confirmedRow = (kind: AuthFactorKind): AuthFactor => ({
+    id: `f-${kind}`,
+    userId: "u9",
+    kind,
+    secret: null,
+    lastCounter: null,
+    failedAttempts: 0,
+    failedTotal: 0,
+    lockedAt: null,
+    lastVerifiedAt: null,
+    confirmedAt: 1,
+    createdAt: 1,
+    updatedAt: 1,
+  });
+  const landing = async (res: Response, flashed: unknown[]) => ({
+    status: res.status,
+    location: res.headers.get("location"),
+    hx: res.headers.get("hx-redirect"),
+    flashed: flashed.at(-1),
+  });
+
+  function passkeyApp(flashed: unknown[], method: "DELETE" | "PATCH"): Forge {
+    const options = optionsWith({
+      users: createFakeAuthUserStore([signedIn]),
+      factors: createFakeFactorRegistry(["passkey"]),
+      credentials: createFakeAuthCredentialStore([createFakeAuthCredential({ id: "c1", userId: "u9" })]),
+    });
+    const actions = createPasskeyManageActions(options);
+    return mounted(
+      actionApp({ fresh: true, userId: "u9", flashed }),
+      method,
+      "/account/passkeys/:id",
+      method === "DELETE" ? actions.passkeyRemove : actions.passkeyRename,
+    );
+  }
+
+  it.each([
+    { label: "a plain request", headers: {}, expected: { status: 303, location: "/account/passkeys", hx: null } },
+    { label: "an htmx request", headers: HX, expected: { status: 204, location: null, hx: "/account/passkeys" } },
+  ])("sends a passkey removal from $label up to the passkey list, confirming the removal", async ({ headers, expected }) => {
+    const flashed: unknown[] = [];
+    const res = await passkeyApp(flashed, "DELETE").request("/account/passkeys/c1", { method: "DELETE", headers });
+    expect(await landing(res, flashed)).toEqual({ ...expected, flashed: "passkey-removed" });
+  });
+
+  it("sends an htmx rename up to the passkey list by HX-Redirect, confirming the rename", async () => {
+    const flashed: unknown[] = [];
+    const body = formBody({ label: "Phone" }, "PATCH");
+    const res = await passkeyApp(flashed, "PATCH").request("/account/passkeys/c1", { ...body, headers: { ...body.headers, ...HX } });
+    expect(await landing(res, flashed)).toEqual({ status: 204, location: null, hx: "/account/passkeys", flashed: "passkey-renamed" });
+  });
+
+  it("flashes nothing on a refused removal, which answers where it stands", async () => {
+    const flashed: unknown[] = [];
+    const res = await passkeyApp(flashed, "DELETE").request("/account/passkeys/c9", { method: "DELETE" });
+    expect(await landing(res, flashed)).toEqual({ status: 404, location: null, hx: null, flashed: undefined });
+  });
+
+  function totpEnrollApp(flashed: unknown[], held: readonly AuthFactorKind[]): Forge {
+    const totp = {
+      ...createFakeFactorService("totp-app"),
+      completeEnrollment: async () => ok(confirmedRow("totp-app")),
+    } as AuthSecondFactorService;
+    const store = createFakeFactorStore(held);
+    const options = optionsWith({
+      users: createFakeAuthUserStore([signedIn]),
+      enrollments: store,
+      factors: createFactorRegistry(store, { primary: createFakeFactorService("email-otp"), second: createFakeSecondFactorOffering([totp]) }),
+    });
+    return mounted(actionApp({ userId: "u9", flashed }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
+  }
+
+  it("lands an authenticator app added from the account pages on the account home, confirming it there", async () => {
+    const flashed: unknown[] = [];
+    const res = await totpEnrollApp(flashed, ["totp-app", "recovery-code"]).request("/account/totp", formBody({ code: "123456" }));
+    expect(await landing(res, flashed)).toEqual({ status: 303, location: "/account", hx: null, flashed: "totp-added" });
+  });
+
+  it("sends an authenticator app added with no recovery codes held on to the codes it now owes, flashing nothing", async () => {
+    const flashed: unknown[] = [];
+    const res = await totpEnrollApp(flashed, ["totp-app"]).request("/account/totp", formBody({ code: "123456" }));
+    expect(await landing(res, flashed)).toEqual({ status: 303, location: "/account/recovery-codes", hx: null, flashed: undefined });
+  });
+
+  it.each([
+    { label: "a confirmed authenticator app", held: [confirmedRow("totp-app")], notice: "totp-removed" },
+    { label: "only an unfinished setup", held: [{ ...confirmedRow("totp-app"), confirmedAt: null }], notice: undefined },
+  ])("lands the removal of $label on the account home, confirming only a removal that took an app away", async ({ held, notice }) => {
+    const flashed: unknown[] = [];
+    const totp = { ...createFakeFactorService("totp-app"), listEnrollments: async () => ok(held) } as AuthSecondFactorService;
+    const options = optionsWith({
+      users: createFakeAuthUserStore([signedIn]),
+      factors: createFactorRegistry(createFakeFactorStore(["totp-app"]), {
+        primary: createFakeFactorService("email-otp"),
+        second: createFakeSecondFactorOffering([totp]),
+      }),
+    });
+    const app = mounted(actionApp({ fresh: true, userId: "u9", flashed }), "DELETE", "/account/totp", createTotpManageActions(options).totpRemove);
+    const res = await app.request("/account/totp", { method: "DELETE" });
+    expect(await landing(res, flashed)).toEqual({ status: 303, location: "/account", hx: null, flashed: notice });
+  });
+
+  it("clears __Host-auth-return on sign-out, so the next visitor's account pages link back to no app", async () => {
+    const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/signout", createSignoutActions(postingOptions()).signout);
+    const res = await app.request("/auth/signout", formBody({}));
+    expect(res.headers.getSetCookie().filter((header) => header.startsWith("__Host-auth-return="))).toEqual([
+      "__Host-auth-return=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax; Secure",
+    ]);
   });
 });

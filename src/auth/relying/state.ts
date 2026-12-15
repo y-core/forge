@@ -8,15 +8,18 @@ import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { v } from "../../validation/validation";
 import { derivePkceChallenge, generatePkceVerifier } from "../clients/pkce";
-import type { AuthPendingSignin, AuthSigninMode } from "./types";
+import type { AuthPendingSignin, AuthPendingSignins } from "./types";
 
-const SIGNIN_COOKIE_MAX_AGE_SECONDS = 900;
+const SIGNIN_COOKIE_MAX_AGE_SECONDS = 3600;
 
 // 256 bits, the floor `SECURITY_HARDENING.md` §8 sets for a value an attacker must not guess.
 const STATE_BYTES = 32;
 
 // The length most browsers keep in a URL.
 const NEXT_MAX = 2048;
+
+// Enough for the tabs one visitor plausibly starts a sign-in in at once (`AUTH_CENTRAL.md` §2a).
+const PENDING_MAX_ENTRIES = 3;
 
 // Base64 grows the JSON by a third, so at this many bytes the Set-Cookie, name and attributes included, stays under the 4096 a browser keeps.
 const PENDING_MAX_BYTES = 2880;
@@ -29,46 +32,58 @@ const pendingSigninSchema: v.GenericSchema<unknown, AuthPendingSignin> = v.objec
   state: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
   verifier: v.pipe(v.string(), v.minLength(43), v.maxLength(128)),
   next: v.pipe(v.string(), v.startsWith("/"), v.maxLength(NEXT_MAX)),
-  mode: v.picklist(["page", "popup"]),
 });
 
-/** The `state` and `S256` challenge a fresh sign-in sends to `/authorize`, its verifier, `mode` and `next` queued in the sign-in cookie, or `settledPath` in place of a `next` the cookie cannot hold. @internal */
-export async function startAuthSignin<Bindings>(
-  c: AppContext<Bindings>,
-  next: string,
-  settledPath: string,
-  mode: AuthSigninMode,
-): Promise<{ readonly state: string; readonly challenge: string }> {
-  const state = base64urlEncode(randomBytes(STATE_BYTES));
-  const verifier = generatePkceVerifier();
-  const wanted = JSON.stringify({ state, verifier, next: next.slice(0, NEXT_MAX), mode } satisfies AuthPendingSignin);
-  const pending =
-    utf8Encode(wanted).length <= PENDING_MAX_BYTES
-      ? wanted
-      : JSON.stringify({ state, verifier, next: settledPath, mode } satisfies AuthPendingSignin);
-  setPendingHeader(c, "set-cookie", await signinCookie.serialize(pending), { append: true });
-  return { state, challenge: await derivePkceChallenge(verifier) };
-}
+const pendingSigninsSchema = v.pipe(v.array(pendingSigninSchema), v.minLength(1), v.maxLength(PENDING_MAX_ENTRIES));
 
-/** The sign-in this browser started, when its `state` equals `state`; `unknown-state` for no sign-in or a malformed one, `state-mismatch` for another state. @internal */
-export async function readAuthSignin<Bindings>(
-  c: AppContext<Bindings>,
-  state: string,
-): Promise<Result<AuthPendingSignin, "unknown-state" | "state-mismatch">> {
+const fits = (pending: readonly AuthPendingSignin[]): boolean => utf8Encode(JSON.stringify(pending)).length <= PENDING_MAX_BYTES;
+
+async function readPendingSignins<Bindings>(c: AppContext<Bindings>): Promise<readonly AuthPendingSignin[]> {
   const held = await signinCookie.parse(c.request.headers.get("cookie"));
-  if (held === null || held === "") return err("unknown-state");
+  if (held === null || held === "") return [];
   let body: unknown;
   try {
     body = JSON.parse(held);
   } catch {
-    return err("unknown-state");
+    return [];
   }
-  const parsed = v.safeParse(pendingSigninSchema, body);
-  if (!parsed.success) return err("unknown-state");
-  return timingSafeEqual(parsed.output.state, state) ? ok(parsed.output) : err("state-mismatch");
+  const parsed = v.safeParse(pendingSigninsSchema, body);
+  return parsed.success ? parsed.output : [];
 }
 
-/** Queues removal of the sign-in cookie, once a callback has matched it. @internal */
-export async function clearAuthSignin<Bindings>(c: AppContext<Bindings>): Promise<void> {
-  setPendingHeader(c, "set-cookie", await signinCookie.serialize("", { maxAge: 0 }), { append: true });
+/** The `state` and `S256` challenge a fresh sign-in sends to `/authorize`, its verifier and `next` queued newest first in the sign-in cookie beside at most two sign-ins already pending there, or `settledPath` in place of a `next` the cookie cannot hold; the oldest go first when the cookie would outgrow either bound. @internal */
+export async function startAuthSignin<Bindings>(
+  c: AppContext<Bindings>,
+  next: string,
+  settledPath: string,
+): Promise<{ readonly state: string; readonly challenge: string }> {
+  const state = base64urlEncode(randomBytes(STATE_BYTES));
+  const verifier = generatePkceVerifier();
+  const wanted: AuthPendingSignin = { state, verifier, next: next.slice(0, NEXT_MAX) };
+  const fresh = fits([wanted]) ? wanted : { state, verifier, next: settledPath };
+  const pending = [fresh, ...(await readPendingSignins(c))].slice(0, PENDING_MAX_ENTRIES);
+  while (!fits(pending)) pending.pop();
+  await writeAuthSignins(c, pending);
+  return { state, challenge: await derivePkceChallenge(verifier) };
+}
+
+/** The pending sign-in whose `state` equals `state`, and the others the cookie holds beside it; `unknown-state` for no sign-in or a malformed cookie, `state-mismatch` when none of them matches. @internal */
+export async function readAuthSignin<Bindings>(
+  c: AppContext<Bindings>,
+  state: string,
+): Promise<Result<AuthPendingSignins, "unknown-state" | "state-mismatch">> {
+  const held = await readPendingSignins(c);
+  if (held.length === 0) return err("unknown-state");
+  // Every entry is compared, so the time taken says nothing about which one matched.
+  const matches = held.map((pending) => timingSafeEqual(pending.state, state));
+  const at = matches.indexOf(true);
+  const pending = held[at];
+  if (pending === undefined) return err("state-mismatch");
+  return ok({ pending, rest: held.filter((_, index) => index !== at) });
+}
+
+/** Queues the sign-in cookie holding `pending`, newest first, or its removal when `pending` is empty. @internal */
+export async function writeAuthSignins<Bindings>(c: AppContext<Bindings>, pending: readonly AuthPendingSignin[]): Promise<void> {
+  const cookie = pending.length === 0 ? await signinCookie.serialize("", { maxAge: 0 }) : await signinCookie.serialize(JSON.stringify(pending));
+  setPendingHeader(c, "set-cookie", cookie, { append: true });
 }

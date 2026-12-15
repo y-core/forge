@@ -73,6 +73,68 @@ describe("createPageShell", () => {
   });
 });
 
+describe("createPageShell colorScheme", () => {
+  it("stamps the system theme preference on <html> and declares both schemes in <head> for `system`", async () => {
+    const body = await (await renderShell(context(createPageShell({ colorScheme: "system", stylesheet: "/app.css" })), <p>hi</p>, SLOT)).text();
+    expect(body).toBe(
+      `<!DOCTYPE html><html lang="en" data-theme-preference="system"><head>${HEAD}<meta name="color-scheme" content="light dark">` +
+        '<title>Sign in</title><link rel="stylesheet" href="/app.css"></head><body><p>hi</p></body></html>',
+    );
+  });
+
+  const LIGHT = `<!DOCTYPE html><html lang="en"><head>${HEAD}<title>Sign in</title></head><body><p>hi</p></body></html>`;
+
+  for (const [name, document] of [
+    ["`light`", { colorScheme: "light" }],
+    ["no colorScheme", {}],
+  ] as const) {
+    it(`renders ${name} with no theme preference and no color-scheme meta, so the page paints light`, async () => {
+      expect(await (await renderShell(context(createPageShell(document)), <p>hi</p>, SLOT)).text()).toBe(LIGHT);
+    });
+  }
+});
+
+describe("createPageShell theme", () => {
+  for (const { theme, root, scheme } of [
+    { theme: "light", root: 'data-theme-preference="light"', scheme: "light" },
+    { theme: "dark", root: 'data-theme-preference="dark" class="dark"', scheme: "dark" },
+    { theme: "system", root: 'data-theme-preference="system"', scheme: "light dark" },
+  ] as const) {
+    it(`renders \`${theme}\` on <html> and declares color-scheme ${scheme} in <head>, with no script`, async () => {
+      const body = await (await renderShell(context(createPageShell({ theme: () => theme })), <p>hi</p>, SLOT)).text();
+      expect(body).toBe(
+        `<!DOCTYPE html><html lang="en" ${root}><head>${HEAD}<meta name="color-scheme" content="${scheme}">` +
+          "<title>Sign in</title></head><body><p>hi</p></body></html>",
+      );
+    });
+  }
+
+  it("asks the theme of each request it renders", async () => {
+    const shell = createPageShell({ theme: (c) => (c.url.searchParams.get("t") === "dark" ? "dark" : "light") });
+    const page = async (url: string) => {
+      const c = new RequestContext(new Request(url));
+      shellCtx.set(c, shell);
+      return (await renderShell(c, <p>hi</p>, SLOT)).text();
+    };
+    const [dark, light] = [await page("http://localhost/?t=dark"), await page("http://localhost/")];
+    const document = (root: string, scheme: string) =>
+      `<!DOCTYPE html><html lang="en" ${root}><head>${HEAD}<meta name="color-scheme" content="${scheme}">` +
+      "<title>Sign in</title></head><body><p>hi</p></body></html>";
+    expect([dark, light]).toEqual([
+      document('data-theme-preference="dark" class="dark"', "dark"),
+      document('data-theme-preference="light"', "light"),
+    ]);
+  });
+
+  it("takes the theme over colorScheme when both are given", async () => {
+    const body = await (await renderShell(context(createPageShell({ colorScheme: "system", theme: () => "dark" })), <p>hi</p>, SLOT)).text();
+    expect(body).toBe(
+      `<!DOCTYPE html><html lang="en" data-theme-preference="dark" class="dark"><head>${HEAD}<meta name="color-scheme" content="dark">` +
+        "<title>Sign in</title></head><body><p>hi</p></body></html>",
+    );
+  });
+});
+
 describe("createPageShell and a page's structured data", () => {
   const LD_SLOT = { ...SLOT, meta: { title: "Sign in", jsonLd: { "@type": "WebPage" } } };
 

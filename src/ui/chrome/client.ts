@@ -7,15 +7,21 @@ import type { ReadonlySignal, Signal } from "../client/types";
 import { mountViewportCollapse } from "../client/viewport-collapse";
 import { MD_DOWN_QUERY } from "../client/viewport-disclosure";
 import { NAVBAR_DRAWER_ATTR, NAVBAR_FILTERS_EVENT, NAVBAR_SCOPE } from "../contracts/navbar-contract";
-import { THEME_SCOPE } from "../contracts/theme-toggle-contract";
+import {
+  DARK_CLASS,
+  DARK_THEME_PREF,
+  DEFAULT_THEME_PREF,
+  isThemePref,
+  THEME_ATTR,
+  THEME_PREFS,
+  THEME_SCOPE,
+} from "../contracts/theme-toggle-contract";
 import type { NavbarAction, ThemeAction } from "../contracts/types";
-import { DARK_CLASS, DARK_THEME_PREF, DEFAULT_THEME_PREF, THEME_ATTR, THEME_PREFS, THEME_STORAGE_KEY } from "./theme";
+import { THEME_STORAGE_KEY } from "./theme";
 
 const THEME_CYCLE: ReadonlyMap<string, string | undefined> = new Map(
   THEME_PREFS.map((pref, index) => [pref, THEME_PREFS[(index + 1) % THEME_PREFS.length]]),
 );
-
-const isThemePref = (value: string): boolean => (THEME_PREFS as readonly string[]).includes(value);
 
 interface ThemeDocument {
   pref: Signal<string>;

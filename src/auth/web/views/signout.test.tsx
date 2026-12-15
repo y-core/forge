@@ -7,7 +7,7 @@ import { render } from "../../../testing/render";
 import { Button } from "../../../ui/core/button";
 import { createAuthPaths } from "../paths";
 import { defineAuthRoutes } from "../routes";
-import { attrOf, attrsOf, elementOf, elementsOf, tagOf, textOf } from "../web.fixture";
+import { attrOf, attrsOf, AUTH_STEP_HEADING_CLASS, elementOf, elementsOf, tagOf, textOf } from "../web.fixture";
 import { AuthSignout, SignoutConfirmView } from "./signout";
 
 const fixedAuth = createAuthPaths(defineAuthRoutes("/auth"));
@@ -83,19 +83,29 @@ describe("SignoutConfirmView", () => {
     });
   });
 
-  it("titles the page Sign out and says what the button does", async () => {
+  it("is one step in the page's <main>, headed Sign out, saying what the button does", async () => {
     const html = await render(<SignoutConfirmView submitPath={fixedAuth.signout()} csrfToken='tok' />);
 
-    expect({ heading: elementOf(html, "h1", 'class="text-xl"'), description: textOf(html, "div", 'data-slot="card-description"') }).toEqual({
-      heading: '<h1 class="text-xl">Sign out</h1>',
-      description: "End your session on this device.",
-    });
+    expect({
+      mains: html.match(/<main[\s>]/g)?.length,
+      heading: elementOf(html, "h1", `class="${AUTH_STEP_HEADING_CLASS}"`),
+      description: textOf(html, "p", 'data-slot="auth-step-description"'),
+    }).toEqual({ mains: 1, heading: `<h1 class="${AUTH_STEP_HEADING_CLASS}">Sign out</h1>`, description: "End your session on this device." });
   });
 
-  it("makes the sign-out the page's primary solid control", async () => {
+  it("heads the page at the level the host places it, with no <main> below level 1", async () => {
+    const html = await render(<SignoutConfirmView submitPath={fixedAuth.signout()} csrfToken='tok' level={2} />);
+
+    expect([
+      elementsOf(html, "h2", `class="${AUTH_STEP_HEADING_CLASS}"`).length,
+      elementsOf(html, "main", 'data-slot="auth-layout"').length,
+    ]).toEqual([1, 0]);
+  });
+
+  it("makes the sign-out the page's primary solid control, at the column's width", async () => {
     const html = await render(<SignoutConfirmView submitPath={fixedAuth.signout()} csrfToken='tok' />);
     const primary = await render(
-      <Button tone='primary' appearance='solid'>
+      <Button tone='primary' appearance='solid' class='w-full'>
         x
       </Button>,
     );
@@ -109,11 +119,11 @@ describe("SignoutConfirmView", () => {
     expect(attrOf(html, 'data-slot="form"', "hx-headers")).toBe("{&quot;X-App-Token&quot;:&quot;tok&quot;}");
   });
 
-  it("lands the host's class after its own on the card", async () => {
+  it("lands the host's class after its own on the page root", async () => {
     const plain = await render(<SignoutConfirmView submitPath={fixedAuth.signout()} csrfToken='tok' />);
     const placed = await render(<SignoutConfirmView submitPath={fixedAuth.signout()} csrfToken='tok' class='mt-8' />);
 
-    expect(attrOf(placed, 'data-slot="card"', "class")).toBe(`${attrOf(plain, 'data-slot="card"', "class")} mt-8`);
+    expect(attrOf(placed, 'data-slot="auth-layout"', "class")).toBe(`${attrOf(plain, 'data-slot="auth-layout"', "class")} mt-8`);
     expect(tagOf(placed, 'data-slot="form"')).toBe(tagOf(plain, 'data-slot="form"'));
   });
 });

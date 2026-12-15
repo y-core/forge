@@ -34,6 +34,7 @@ import type {
   AuthAdminGuardOptions,
   AuthEnrollmentGuardOptions,
   AuthEnrollmentPaths,
+  AuthFreshStepUpOptions,
   AuthGuardChainOptions,
   AuthGuardOptions,
   AuthRouteMaps,
@@ -500,14 +501,13 @@ function freshStepUpMaxAge(operation: string, options: Pick<AuthEnrollmentGuardO
 
 // Only a state-changing request is held to it: reading the page that offers the action is not the
 // action, and gating the `GET` would leave a visitor unable to reach the form that clears the demand.
-/** Demands a step-up inside the window on every state-changing request. @public */
-export function requireFreshStepUp(
-  options: Pick<AuthEnrollmentGuardOptions, "stepUpPath" | "freshStepUpMaxAgeMs" | "medium" | "now" | "returnParam">,
-): Middleware {
+/** Demands a step-up inside the window on every state-changing request, redirecting to `stepUpPath` unless `onRefuse` answers the `step-up` refusal in place. @public */
+export function requireFreshStepUp<Bindings = Record<string, unknown>>(options: AuthFreshStepUpOptions<Bindings>): Middleware {
   const maxAgeMs = freshStepUpMaxAge("requireFreshStepUp", options);
   const returnParam = options.returnParam ?? "next";
+  const { onRefuse } = options;
 
-  return (context, next) => {
+  return async (context, next) => {
     const fresh: AuthStepUpWindow = { maxAgeMs: maxAgeMs ?? undefined, now: guardNow(options) };
     freshStepUpWindowCtx.set(context, fresh);
     if (maxAgeMs === null) return next();
@@ -518,8 +518,13 @@ export function requireFreshStepUp(
     // it, a session cookie alone could move the address or enroll a factor.
     if (stepUpHolds(identity.stepUpAt, fresh.maxAgeMs, fresh.now)) return next();
 
+    if (options.medium === "json") return createJsonResponse({ error: AUTH_STEP_UP_STALE }, 403);
+    const returnTo = returnToPath(context);
+    // Only the guard's own hook is asked: a chain hook answering every refusal, as `refuseAsFragment` does, would replace the redirect.
+    const answered = await onRefuse?.(getAppContext<Bindings>(context), { guard: "step-up", status: 403, reason: "stale", returnTo });
+    if (answered !== undefined) return answered;
     // 303 always: this is a mutation, and a 302 would have the browser replay it at the step-up page.
-    return refuse(options.medium, AUTH_STEP_UP_STALE, 403, () => createAuthRedirect(context, withReturn(context, options.stepUpPath, returnParam)));
+    return createAuthRedirect(context, withReturn(context, options.stepUpPath, returnParam, returnTo));
   };
 }
 

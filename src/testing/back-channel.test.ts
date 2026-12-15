@@ -204,6 +204,23 @@ describe("createFakeAuthBackChannel — sessions", () => {
     });
   });
 
+  it("revokes every child it holds under scope parent, as they share its one parent", async () => {
+    const fake = createFakeChannel();
+    await fake.binding.token(tokenInput("c0de", 7));
+    await fake.binding.token(tokenInput("c0d3", 8));
+    const revoked = await fake.binding.revoke({ ...CREDENTIALS, tokenHash: hashOf(7), scope: "parent" });
+
+    expect([revoked, fake.sessions.size]).toEqual([{ ok: true, data: { revoked: true } }, 0]);
+  });
+
+  it("keeps its children when scope parent names a hash it does not hold", async () => {
+    const fake = createFakeChannel();
+    await fake.binding.token(tokenInput("c0de", 7));
+    const revoked = await fake.binding.revoke({ ...CREDENTIALS, tokenHash: hashOf(9), scope: "parent" });
+
+    expect([revoked, fake.sessions.size]).toEqual([{ ok: true, data: { revoked: false } }, 1]);
+  });
+
   it("resolves a hash added to sessions directly", async () => {
     const fake = createFakeChannel();
     fake.sessions.add("BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc");

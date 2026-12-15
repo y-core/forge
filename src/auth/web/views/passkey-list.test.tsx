@@ -62,19 +62,19 @@ function passkeys(props: Partial<PasskeyListViewProps> = {}) {
 describe("PasskeyListView", () => {
   it("names each credential, escaping whatever the visitor called it", async () => {
     const html = await passkeys({ rows: [row(credential({ label: HOSTILE_TEXT }))] });
-    expect(elementOf(html, "span", 'data-ref="credential-label"')).toBe(
-      `<span data-ref="credential-label" class="text-sm font-medium text-foreground">${HOSTILE_TEXT_ESCAPED}</span>`,
+    expect(elementOf(html, "h3", 'data-ref="credential-label"')).toBe(
+      `<h3 data-ref="credential-label" class="text-sm font-semibold text-foreground">${HOSTILE_TEXT_ESCAPED}</h3>`,
     );
   });
 
   it("renders the name enrollment stored, rather than the placeholder meant for a credential with none", async () => {
     const html = await passkeys({ rows: [row(credential({ label: "Work laptop" }))] });
-    expect(textOf(html, "span", 'data-ref="credential-label"')).toBe("Work laptop");
+    expect(textOf(html, "h3", 'data-ref="credential-label"')).toBe("Work laptop");
   });
 
   it("falls back to a placeholder name for a credential the visitor never labeled", async () => {
     const html = await passkeys({ rows: [row(credential({ label: null }))] });
-    expect(textOf(html, "span", 'data-ref="credential-label"')).toBe("Unnamed passkey");
+    expect(textOf(html, "h3", 'data-ref="credential-label"')).toBe("Unnamed passkey");
   });
 
   it("dates the credential from its stored millisecond, machine-readable beside the text", async () => {
@@ -95,29 +95,52 @@ describe("PasskeyListView", () => {
     );
   });
 
-  it("renders one list item per credential", async () => {
+  it("renders one card per passkey, each named by its own heading one level below the section's", async () => {
     const html = await passkeys({ rows: [row(credential()), row(credential({ id: "c2", label: "Phone" }), "csrf-2")] });
-    expect(elementsOf(html, "li", 'data-ref="credential"').length).toBe(2);
+    expect(
+      elementsOf(html, "li", 'data-ref="credential"').map((item) => [
+        elementsOf(item, "div", 'data-slot="card"').length,
+        textOf(item, "h3", 'data-ref="credential-label"'),
+      ]),
+    ).toEqual([
+      [1, "Work laptop"],
+      [1, "Phone"],
+    ]);
   });
 
-  it("designs the empty state rather than rendering an empty list", async () => {
+  it("is one page: a <main> holding one h1, the registered passkeys an h2 section labeled by its heading", async () => {
+    const html = await passkeys();
+    expect({
+      h1: [...html.matchAll(/<h1[^>]*>(.*?)<\/h1>/g)].map((match) => match[1]),
+      mains: html.match(/<main[\s>]/g)?.length,
+      section: attrOf(html, 'data-slot="auth-account-section"', "aria-labelledby"),
+      h2: textOf(html, "h2", 'id="auth-passkeys-registered-heading"'),
+    }).toEqual({ h1: ["Your passkeys"], mains: 1, section: "auth-passkeys-registered-heading", h2: "Registered passkeys" });
+  });
+
+  it("designs the empty state rather than rendering an empty list, keeping the page's one action", async () => {
     const html = await passkeys({ rows: [] });
-    expect(tagOf(html, 'data-ref="credential-list"')).toBe("");
-    expect(textOf(html, "h2", 'data-slot="empty-state-title"')).toBe("No passkeys yet");
-    expect(attrOf(html, 'data-ref="passkey-enroll-empty"', "href")).toBe("/account/passkeys/new");
+    expect({
+      list: tagOf(html, 'data-ref="credential-list"'),
+      title: textOf(html, "h3", 'data-slot="empty-state-title"'),
+      enroll: elementsOf(html, "a", 'data-ref="passkey-enroll"').length,
+    }).toEqual({ list: "", title: "No passkeys yet", enroll: 1 });
   });
 
-  it("puts the empty state's title one level below the view's heading", async () => {
+  it("nests the section and the empty state's title under the view's heading at the level asked", async () => {
     const html = await passkeys({ rows: [], level: 3 });
-    expect(textOf(html, "h3", 'class="text-xl"')).toBe("Your passkeys");
-    expect(textOf(html, "h4", 'data-slot="empty-state-title"')).toBe("No passkeys yet");
+    expect([...html.matchAll(/<(h[1-6])[^>]*>(.*?)<\/\1>/g)].map((match) => [match[1], match[2]])).toEqual([
+      ["h3", "Your passkeys"],
+      ["h4", "Registered passkeys"],
+      ["h5", "No passkeys yet"],
+    ]);
   });
 
-  it("points the header action and the empty state's action at the one enrollment path it was handed", async () => {
+  it("points the page's action at the enrollment path it was handed", async () => {
     const html = await passkeys({ rows: [], enrollPath: "/settings/keys/add" });
-    expect([attrOf(html, 'data-ref="passkey-enroll"', "href"), attrOf(html, 'data-ref="passkey-enroll-empty"', "href")]).toEqual([
+    expect([attrOf(html, 'data-ref="passkey-enroll"', "href"), textOf(html, "a", 'data-ref="passkey-enroll"')]).toEqual([
       "/settings/keys/add",
-      "/settings/keys/add",
+      "Add a passkey",
     ]);
   });
 });
@@ -129,7 +152,7 @@ describe("PasskeyListView and a mandatory passkey", () => {
       disabled: attrsOf(html, 'data-ref="credential-remove"')["disabled"],
       describedBy: attrOf(html, 'data-ref="credential-remove"', "aria-describedby"),
       id: attrOf(html, 'data-ref="credential-mandatory"', "id"),
-      reason: textOf(html, "span", 'data-ref="credential-mandatory"'),
+      reason: textOf(html, "p", 'data-ref="credential-mandatory"'),
     }).toEqual({ disabled: "", describedBy: "passkey-mandatory-c1", id: "passkey-mandatory-c1", reason: MANDATORY_REASON });
   });
 
@@ -160,16 +183,13 @@ describe("PasskeyListView and a mandatory passkey", () => {
     }).toEqual({ tone: "destructive", title: "We could not remove that passkey", description: "Add another first." });
   });
 
-  it("calls a passkey a second factor, never a way to sign in", async () => {
-    const listed = await passkeys();
-    const empty = await passkeys({ rows: [] });
-    expect({
-      listed: textOf(listed, "div", 'data-slot="card-description"'),
-      empty: textOf(empty, "p", 'data-slot="empty-state-description"'),
-    }).toEqual({
-      listed: "Each passkey is a second factor that works on the device it was created on.",
-      empty: "A passkey is a second factor that checks it&#39;s you with this device&#39;s screen lock.",
-    });
+  it("keeps its one-sentence description in view whether or not a passkey is registered, calling a passkey a second factor", async () => {
+    const explained = [];
+    for (const rows of [[row(credential())], [], [row(credential()), row(credential({ id: "c2" }), "csrf-2")]]) {
+      explained.push(textOf(await passkeys({ rows }), "span", 'data-ref="passkey-explanation"'));
+    }
+    const explanation = "A passkey confirms it&#39;s you with a device&#39;s screen lock or a security key, as a second factor.";
+    expect(explained).toEqual([explanation, explanation, explanation]);
   });
 });
 
@@ -217,7 +237,7 @@ describe("PasskeyListView paths", () => {
 
   it("marks its root with the id every row's remove form swaps the re-rendered list over", async () => {
     const html = await passkeys({ rows: [row(credential()), row(credential({ id: "c2" }), "csrf-2")] });
-    expect(attrOf(html, 'data-slot="card"', "id")).toBe(AUTH_PASSKEY_LIST_ID);
+    expect(attrOf(html, 'data-slot="auth-layout"', "id")).toBe(AUTH_PASSKEY_LIST_ID);
     expect(valuesOf(html, "hx-target")).toEqual([`#${AUTH_PASSKEY_LIST_ID}`, `#${AUTH_PASSKEY_LIST_ID}`]);
     expect(valuesOf(html, "hx-swap")).toEqual(["outerHTML", "outerHTML"]);
   });

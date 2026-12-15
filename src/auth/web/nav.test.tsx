@@ -20,7 +20,9 @@ import { Navbar } from "../../ui/chrome/navbar";
 import { createPrimaryNav, resolveNavState } from "../../ui/chrome/primary-nav";
 import type { NavContribution, NavDefinition, NavGlyph, NavState } from "../../ui/chrome/types";
 import { createIcon } from "../../ui/core/icon";
+import { Menu } from "../../ui/core/menu";
 import type { ForgeIcon } from "../../ui/core/types";
+import { AUTH_THEME_LINK_SCOPE } from "../theme-link-contract";
 import { authCtx } from "./identity";
 import { AUTH_NAV_FILTERS, AUTH_NAV_SIGNOUT_SLOT, renderAuthNav } from "./nav";
 import type { AuthIdentity, AuthNavContext, AuthNavOptions } from "./types";
@@ -458,7 +460,7 @@ describe("renderAuthNav accountHref", () => {
       text: textOf(html, "a", 'data-ref="account"'),
     }).toEqual({
       keys: ["account", AUTH_NAV_SIGNOUT_SLOT],
-      attributes: { href: ACCOUNT_HREF, "data-ref": "account", "data-slot": "button" },
+      attributes: { href: ACCOUNT_HREF, "data-ref": "account", "data-scope": AUTH_THEME_LINK_SCOPE, "data-slot": "button" },
       text: "Account",
     });
   });
@@ -474,6 +476,47 @@ describe("renderAuthNav accountHref", () => {
       menu: rolesIn(elementOf(html, "div", 'role="menu"')),
       disclosure: rolesIn(elementOf(html, "details", 'data-slot="navbar-disclosure"')),
     }).toEqual({ everywhere: [undefined, "menuitem", undefined], menu: ["menuitem"], disclosure: [undefined] });
+  });
+
+  it.each([
+    ["in place by default", undefined, {}],
+    ["in a new tab, without an opener, given account.newTab", { newTab: true }, { target: "_blank", rel: "noopener" }],
+  ] as const)("renders the account link inside a menu as a menu-link-item row, opening %s", async (_label, account, expected) => {
+    const options = account === undefined ? { accountHref: ACCOUNT_HREF } : { accountHref: ACCOUNT_HREF, account };
+    const html = await render(accountControl(await signoutNav(options)(await navContext({ identity: createFakeIdentity() })), true));
+    const row = await render(<Menu.LinkItem href={ACCOUNT_HREF}>Account</Menu.LinkItem>);
+
+    expect({
+      attributes: readAttributes(html, 'data-ref="account"'),
+      classes: readClasses(html, 'data-ref="account"'),
+      text: textOf(html, "a", 'data-ref="account"'),
+    }).toEqual({
+      attributes: {
+        role: "menuitem",
+        "data-slot": "menu-link-item",
+        href: ACCOUNT_HREF,
+        ...expected,
+        "data-ref": "account",
+        "data-scope": AUTH_THEME_LINK_SCOPE,
+      },
+      classes: readClasses(row, 'data-slot="menu-link-item"'),
+      text: "Account",
+    });
+  });
+
+  it.each([
+    ["opens the account page in a new tab, without an opener, given account.newTab", { newTab: true }, { target: "_blank", rel: "noopener" }],
+    ["opens the account page in place given account.newTab false", { newTab: false }, {}],
+  ] as const)("%s", async (_label, account, expected) => {
+    const state = await signoutNav({ accountHref: ACCOUNT_HREF, account })(await navContext({ identity: createFakeIdentity() }));
+
+    expect(readAttributes(await render(accountControl(state, false)), 'data-ref="account"')).toEqual({
+      href: ACCOUNT_HREF,
+      ...expected,
+      "data-ref": "account",
+      "data-scope": AUTH_THEME_LINK_SCOPE,
+      "data-slot": "button",
+    });
   });
 
   it("adds no account slot without accountHref", async () => {

@@ -57,8 +57,29 @@ describe("PasskeyEditView", () => {
     );
   });
 
-  it("marks its root with the id its rename form targets", async () => {
-    expect(attrOf(await edit(), 'data-slot="card"', "id")).toBe(AUTH_PASSKEY_EDIT_ID);
+  it("marks its page's <main> with the id its rename form targets, holding one h1 naming the passkey", async () => {
+    const html = await edit();
+    expect({
+      main: attrOf(html, 'data-slot="auth-layout"', "id"),
+      h1: [...html.matchAll(/<h1[^>]*>(.*?)<\/h1>/g)].map((match) => match[1]?.replace(/<[^>]+>/g, "")),
+    }).toEqual({ main: AUTH_PASSKEY_EDIT_ID, h1: ["Work laptop"] });
+  });
+
+  it("renders the bare step with the id below level 1, for a host page holding its own <main>", async () => {
+    const html = await edit({ level: 2 });
+    expect({
+      step: attrOf(html, 'data-slot="auth-step"', "id"),
+      mains: html.match(/<main[\s>]/g),
+      heading: textOf(html, "span", 'data-ref="credential-label"'),
+    }).toEqual({ step: AUTH_PASSKEY_EDIT_ID, mains: null, heading: "Work laptop" });
+  });
+
+  it("sums up a refused name in the error summary, linking to the field", async () => {
+    const html = await edit({ fieldError: FIELD_REFUSAL });
+    expect([
+      textOf(html, "div", 'data-slot="alert-title"'),
+      attrOf(elementOf(html, "div", 'data-ref="auth-error-summary"'), 'data-slot="link"', "href"),
+    ]).toEqual(["1 problem to fix", "#field-label"]);
   });
 
   it("renders exactly one submitted field beyond the CSRF input", async () => {
@@ -72,7 +93,7 @@ describe("PasskeyEditView", () => {
 
   it("names an unlabeled credential in the heading and leaves the field empty", async () => {
     const html = await edit({ credential: credential({ label: null }) });
-    expect(textOf(html, "h1", 'data-ref="credential-label"')).toBe("Unnamed passkey");
+    expect(textOf(html, "span", 'data-ref="credential-label"')).toBe("Unnamed passkey");
     expect(attrOf(html, 'id="field-label"', "value")).toBe("");
   });
 
@@ -102,6 +123,9 @@ describe("PasskeyEditView", () => {
   it("leaves the list reachable without a write, and submits from the one primary control", async () => {
     const html = await edit();
     expect(attrOf(html, 'data-ref="credential-rename-cancel"', "href")).toBe("/account/passkeys");
-    expect(attrOf(html, 'data-ref="credential-rename-submit"', "type")).toBe("submit");
+    expect([attrOf(html, 'data-ref="credential-rename-submit"', "type"), textOf(html, "button", 'data-ref="credential-rename-submit"')]).toEqual([
+      "submit",
+      "Save name",
+    ]);
   });
 });

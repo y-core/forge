@@ -23,6 +23,8 @@ const PRIMARY_CLASS =
   "[--tone-soft-border:var(--color-primary-soft-border)] border-transparent bg-(--tone) text-(--tone-fg) [--focus-ring:var(--tone-fg)] " +
   "hover:bg-[color-mix(in_oklab,var(--tone),var(--color-background)_12%)]";
 
+const headingOf = (html: string) => /<h1[^>]*>(.*?)<\/h1>/s.exec(html)?.[1]?.replace(/<[^>]*>/g, "");
+
 function signin(props: Partial<SigninViewProps> = {}) {
   return render(<SigninView submitPath='/auth/signin' signupPath='/auth/signup' csrfToken='csrf-1' icon={AppIcon} {...props} />);
 }
@@ -31,7 +33,7 @@ describe("SigninView", () => {
   it("renders the address field as the primary affordance when email-OTP is primary", async () => {
     expect(tagOf(await signin(), 'id="field-email"')).toBe(
       '<input data-slot="input" data-size="md" class="state-busy state-disabled state-invalid field-chrome focus-ring h-control-md text-sm" ' +
-        'type="email" autocomplete="email" autofocus required id="field-email" name="email" aria-describedby="field-email-description">',
+        'type="email" autocomplete="username" autofocus required id="field-email" name="email">',
     );
   });
 
@@ -101,7 +103,7 @@ describe("SigninView, whose props carry no factor configuration", () => {
       passkeyScope: tagOf(html, `data-scope="${PASSKEY_SCOPE}"`),
       passkeyTrigger: tagOf(html, `data-ref="${PASSKEY.trigger}"`),
       authenticatorNamed: /authenticator/.test(html),
-      heading: textOf(html, "h1", 'class="text-xl"'),
+      heading: headingOf(html),
     }).toEqual({ emailField: true, primaries: 1, passkeyScope: "", passkeyTrigger: "", authenticatorNamed: false, heading: "Sign in" });
   });
 });
@@ -135,7 +137,7 @@ describe("SigninView and its Turnstile challenge", () => {
     const submit = elementOf(form, "button", 'type="submit"');
     expect({ follows: form.indexOf(widget) + widget.length === form.indexOf(submit), label: textOf(submit, "button", 'type="submit"') }).toEqual({
       follows: true,
-      label: "Sign in",
+      label: "Send a code",
     });
   });
 
@@ -147,7 +149,7 @@ describe("SigninView and its Turnstile challenge", () => {
     ["with a widget", { turnstile: WIDGET }],
     ["without one", {}],
   ] as const) {
-    it(`submits over htmx into its own card, keeping the native action, ${label}`, async () => {
+    it(`submits over htmx into its own page root, keeping the native action, ${label}`, async () => {
       const html = await signin(props);
       const form = attrsOf(html, 'data-slot="form"');
       expect({
@@ -155,18 +157,70 @@ describe("SigninView and its Turnstile challenge", () => {
         post: form["hx-post"],
         target: form["hx-target"],
         swap: form["hx-swap"],
-        card: attrsOf(html, 'data-slot="card"').id,
-      }).toEqual({ action: "/auth/signin", post: "/auth/signin", target: "#auth-signin", swap: "outerHTML", card: "auth-signin" });
+        root: attrsOf(html, 'data-slot="auth-layout"').id,
+      }).toEqual({ action: "/auth/signin", post: "/auth/signin", target: "#auth-signin", swap: "outerHTML", root: "auth-signin" });
     });
   }
 });
 
 describe("SigninView and the app the sign-in continues to", () => {
-  it("names the registered app in the header when given one, and renders no journey line otherwise", async () => {
-    const named = elementOf(await signin({ appName: "Notes" }), "div", 'data-slot="card-header"');
+  it("names the registered app in its heading when given one, escaped, and signs in to nothing named otherwise", async () => {
+    const named = await signin({ appName: HOSTILE_TEXT });
+    expect({ named: headingOf(named), unnamed: headingOf(await signin()), line: elementsOf(named, "div", 'data-ref="journey-app"') }).toEqual({
+      named: `Sign in to ${HOSTILE_TEXT_ESCAPED}`,
+      unnamed: "Sign in",
+      line: [],
+    });
+  });
+});
+
+describe("SigninView on the auth layout", () => {
+  it("is one step in the page's <main>: the heading, what happens next, the address field, the action and the way to sign up", async () => {
+    const html = await signin({ appName: "Notes" });
     expect({
-      named: textOf(named, "span", 'data-ref="journey-app-name"'),
-      unnamed: elementsOf(await signin(), "div", 'data-ref="journey-app"'),
-    }).toEqual({ named: "Notes", unnamed: [] });
+      mains: html.match(/<main[\s>]/g)?.length,
+      heading: headingOf(html),
+      description: textOf(html, "p", 'data-slot="auth-step-description"'),
+      label: textOf(html, "label", 'for="field-email"'),
+      action: textOf(html, "button", 'type="submit"'),
+      links: textOf(html, "a", 'data-slot="link"'),
+      signup: attrOf(elementOf(html, "div", 'data-slot="auth-step-links"'), 'data-slot="link"', "href"),
+    }).toEqual({
+      mains: 1,
+      heading: "Sign in to Notes",
+      description: "We email you a single-use code — there is no password.",
+      label: "Email address",
+      action: "Send a code",
+      links: "Create an account",
+      signup: "/auth/signup",
+    });
+  });
+
+  it("offers the address field to the password manager as the account's username", async () => {
+    expect(attrOf(await signin(), 'id="field-email"', "autocomplete")).toBe("username");
+  });
+
+  it("marks a refused address inline and sums it up in an alert above the form that links to the field", async () => {
+    const html = await signin({ fieldError: "Enter an email address." });
+    const summary = elementOf(html, "div", 'data-ref="auth-error-summary"');
+    expect({
+      inline: textOf(html, "p", 'id="field-email-error"').replace(/<svg.*<\/svg>/, ""),
+      title: textOf(summary, "div", 'data-slot="alert-title"'),
+      link: attrOf(summary, 'data-slot="link"', "href"),
+      above: html.indexOf('data-ref="auth-error-summary"') < html.indexOf('data-slot="form"'),
+    }).toEqual({ inline: "Enter an email address.", title: "1 problem to fix", link: "#field-email", above: true });
+  });
+
+  it("renders no summary when the address was not refused", async () => {
+    expect(elementsOf(await signin({ error: "Too many attempts." }), "div", 'data-ref="auth-error-summary"')).toEqual([]);
+  });
+
+  it("drops the page's <main> below level 1, where a host page holds the landmark and the step carries the swap target", async () => {
+    const html = await signin({ level: 2, class: "mt-8" });
+    expect({
+      mains: html.match(/<main[\s>]/g),
+      root: tagOf(html, 'data-slot="auth-step"'),
+      heading: /<h2[^>]*>([^<]*)<\/h2>/.exec(html)?.[1],
+    }).toEqual({ mains: null, root: '<section id="auth-signin" data-slot="auth-step" class="flex flex-col gap-6 mt-8">', heading: "Sign in" });
   });
 });

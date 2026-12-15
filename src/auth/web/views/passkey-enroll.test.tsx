@@ -4,6 +4,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { render } from "../../../testing/render";
+import { resolveButtonClasses } from "../../../ui/core/button";
 import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
 import {
@@ -18,9 +19,11 @@ import {
   PASSKEY_VERIFY_TOKEN_ATTR,
 } from "../../passkey-contract";
 import {
+  AUTH_STEP_HEADING_CLASS,
   attrOf,
   attrsOf,
   authFactorGrid,
+  documentOrderOf,
   elementOf,
   elementsOf,
   factorDemand,
@@ -95,8 +98,8 @@ describe("PasskeyEnrollView markup", () => {
   });
 
   it("names the account the enrollment is for, escaped", async () => {
-    expect(textOf(await enroll({ email: HOSTILE_TEXT }), "div", 'data-slot="card-description"')).toBe(
-      `Your account needs a second factor before you can continue. Signed in as ${HOSTILE_TEXT_ESCAPED}.`,
+    expect(textOf(await enroll({ email: HOSTILE_TEXT }), "p", 'data-slot="auth-step-description"')).toBe(
+      `The account ${HOSTILE_TEXT_ESCAPED} needs a second factor before you can continue.`,
     );
   });
 
@@ -128,7 +131,7 @@ describe("PasskeyEnrollView and the step-up/enrollment distinction", () => {
     expect(await factorDemand(cell as never)).toEqual({ status: "enrollment-required", kinds: ["passkey"], stepUpKinds: [] });
 
     const html = await enroll();
-    expect(textOf(html, "h1", 'class="text-xl"')).toBe("Add a passkey");
+    expect(textOf(html, "h1", `class="${AUTH_STEP_HEADING_CLASS}"`)).toBe("Add a passkey");
     expect(attrsOf(html, `data-scope="${PASSKEY_SCOPE}"`)[PASSKEY_MODE_ATTR]).toBe("registration");
     expect(tagOf(html, 'id="field-code"')).toBe("");
   });
@@ -154,16 +157,16 @@ describe("PasskeyEnrollView exit", () => {
 
   it("tells a visitor owing the factor that the account needs it, and offers a sign-out form as the way off the page", async () => {
     const html = await enroll();
-    expect(textOf(html, "div", 'data-slot="card-description"')).toBe(
-      "Your account needs a second factor before you can continue. Signed in as ada@example.com.",
+    expect(textOf(html, "p", 'data-slot="auth-step-description"')).toBe(
+      "The account ada@example.com needs a second factor before you can continue.",
     );
     expect(attrOf(html, 'data-slot="form"', "action")).toBe("/auth/signout");
     expect(tagOf(html, 'data-slot="link"')).toBe("");
   });
 
   it("tells a visitor adding another passkey what one is, with no claim that anything is owed", async () => {
-    expect(textOf(await enroll({ exit: back }), "div", 'data-slot="card-description"')).toBe(
-      "Use this device&#39;s screen lock or a security key as a second factor. Signed in as ada@example.com.",
+    expect(textOf(await enroll({ exit: back }), "p", 'data-slot="auth-step-description"')).toBe(
+      "Use this device&#39;s screen lock or a security key as a second factor.",
     );
   });
 
@@ -178,20 +181,57 @@ describe("PasskeyEnrollView exit", () => {
   it("keeps the heading and the registration ceremony whichever way off the page it offers", async () => {
     for (const exit of [undefined, back]) {
       const html = await enroll(exit === undefined ? {} : { exit });
-      expect([textOf(html, "h1", 'class="text-xl"'), attrsOf(html, `data-scope="${PASSKEY_SCOPE}"`)[PASSKEY_MODE_ATTR]]).toEqual([
-        "Add a passkey",
-        "registration",
-      ]);
+      expect([textOf(html, "h1", `class="${AUTH_STEP_HEADING_CLASS}"`), attrsOf(html, `data-scope="${PASSKEY_SCOPE}"`)[PASSKEY_MODE_ATTR]]).toEqual(
+        ["Add a passkey", "registration"],
+      );
     }
   });
 });
 
 describe("PasskeyEnrollView and the app the sign-in continues to", () => {
-  it("names the registered app in the header when given one, and renders no journey line otherwise", async () => {
-    const named = elementOf(await enroll({ appName: "Notes" }), "div", 'data-slot="card-header"');
+  it("names the registered app in a line above the heading when given one, and renders no journey line otherwise", async () => {
+    const named = await enroll({ appName: "Notes" });
     expect({
       named: textOf(named, "span", 'data-ref="journey-app-name"'),
-      unnamed: elementsOf(await enroll(), "div", 'data-ref="journey-app"'),
-    }).toEqual({ named: "Notes", unnamed: [] });
+      order: documentOrderOf(named, `class="${AUTH_STEP_HEADING_CLASS}"`, 'data-ref="journey-app"'),
+      unnamed: elementsOf(await enroll(), "p", 'data-ref="journey-app"'),
+    }).toEqual({ named: "Notes", order: ['data-ref="journey-app"', `class="${AUTH_STEP_HEADING_CLASS}"`], unnamed: [] });
+  });
+});
+
+describe("PasskeyEnrollView on the auth page frame", () => {
+  it("renders one auth step in the page layout, on no card", async () => {
+    const html = await enroll();
+    expect({
+      layout: elementsOf(html, "main", 'data-slot="auth-layout"').length,
+      steps: elementsOf(html, "section", 'data-slot="auth-step"').length,
+      cards: elementsOf(html, "div", 'data-slot="card"').length,
+    }).toEqual({ layout: 1, steps: 1, cards: 0 });
+  });
+
+  it("draws the top bar's up link it is handed, and no Continue", async () => {
+    const html = await enroll({
+      exit: { kind: "back", path: "/account/passkeys" },
+      topBar: { link: { href: "/account/passkeys", label: "Passkeys", kind: "up" } },
+    });
+    expect({ up: attrOf(html, 'data-ref="auth-top-link"', "href"), continues: elementsOf(html, "a", 'data-ref="auth-continue"') }).toEqual({
+      up: "/account/passkeys",
+      continues: [],
+    });
+  });
+
+  it("keeps one primary: the ceremony's trigger, with the sign-out a ghost button beside the links", async () => {
+    const html = await enroll();
+    expect({
+      trigger: attrOf(html, `data-ref="${PASSKEY.trigger}"`, "class"),
+      signout: attrOf(elementOf(html, "div", 'data-slot="auth-step-links"'), 'data-ref="signout"', "class"),
+    }).toEqual({
+      trigger: resolveButtonClasses({ class: "w-full" }),
+      signout: resolveButtonClasses({ tone: "neutral", appearance: "ghost", size: "sm" }),
+    });
+  });
+
+  it("opens the step on the h1 and nests nothing beneath it at a skipped level", async () => {
+    expect([...(await enroll({ error: "x" })).matchAll(/<(h[1-6])(?=[\s>])/g)].map((match) => match[1])).toEqual(["h1"]);
   });
 });

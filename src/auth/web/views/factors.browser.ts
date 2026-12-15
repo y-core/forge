@@ -56,6 +56,7 @@ function adminConsole(users: ReturnType<typeof createFakeAuthUser>[]): Forge {
   mapHandler(app, "GET", "/admin/users/:id/edit", (context) => loadAdminUserEdit(getAppContext(context), options));
   mapHandler(app, "GET", "/admin/users/:id/factors", (context) => loadAdminUserFactors(getAppContext(context), options));
   mapHandler(app, "POST", "/admin/users/:id/factors/reset", createAdminUserActions(options).resetFactors);
+  mapHandler(app, "POST", "/admin/users/:id/factors/unlock", createAdminUserActions(options).clearLocks);
   return app;
 }
 
@@ -123,4 +124,30 @@ test.describe("the admin factors panel — a reset after the account was deleted
     await expect(page.locator(`#${AUTH_FACTORS_ID} [data-ref='factors-refusal']`)).toContainText(GONE);
     expect(await duplicateIds(page)).toEqual([]);
   });
+});
+
+test.describe("the admin factors page served whole — an htmx form after the account was deleted", () => {
+  for (const { form, press } of [
+    { form: "Reset", press: "[data-ref='factors-reset']" },
+    { form: "Clear locks", press: "[data-ref='factors-clear-locks']" },
+  ]) {
+    test(`${form} keeps the page's <main> and puts the refusal in it`, async ({ page }) => {
+      const users = [fixedAdmin, target];
+      const app = adminConsole(users);
+      await mount(page, await (await app.request(`${ORIGIN}/admin/users/u2/factors`)).text(), EXPOSE);
+      await page.evaluate(() => window.forgeHtmx.htmx.process(document.body));
+      await serve(page, app);
+      users.splice(users.indexOf(target), 1);
+      page.once("dialog", (dialog) => void dialog.accept());
+
+      await settled(page, () => page.click(press));
+
+      expect({
+        root: await page.locator(`#${AUTH_FACTORS_ID}`).evaluateAll((roots) => roots.map((root) => root.tagName)),
+        mains: await page.locator("main").count(),
+        duplicates: await duplicateIds(page),
+      }).toEqual({ root: ["MAIN"], mains: 1, duplicates: [] });
+      await expect(page.locator(`main#${AUTH_FACTORS_ID} [data-ref='factors-refusal']`)).toContainText(GONE);
+    });
+  }
 });

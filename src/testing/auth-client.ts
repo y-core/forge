@@ -1,3 +1,4 @@
+import { derivePkceChallenge, generatePkceVerifier } from "../auth/clients/pkce";
 import {
   CLIENT_NAME_MAX,
   CLIENT_ROLE_MAX,
@@ -11,7 +12,7 @@ import type { ClientAccessInput, ClientAccessReason, ClientRegistrationRefusal, 
 import { createAuthClientStore } from "../auth/issuer/stores/clients";
 import { createD1Client } from "../storage/db/client";
 import type { D1Database } from "../storage/db/types";
-import type { TestAuthClient, TestAuthClientInput } from "./types";
+import type { TestAuthClient, TestAuthClientInput, TestPkcePair } from "./types";
 
 function describeUrisRefusal(field: string, uris: readonly string[], refusal: ClientUrisRefusal): string {
   const { uri } = refusal;
@@ -71,4 +72,10 @@ export async function registerTestAuthClient(db: D1Database, input: TestAuthClie
   );
   if (!created.ok) throw created.error;
   return { id: created.data.id, secret };
+}
+
+/** A fresh RFC 7636 verifier and its `S256` challenge, as the relying kit sends them to `/authorize` and the token endpoint. @public */
+export async function createPkcePair(): Promise<TestPkcePair> {
+  const verifier = generatePkceVerifier();
+  return { verifier, challenge: await derivePkceChallenge(verifier) };
 }

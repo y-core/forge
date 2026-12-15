@@ -1415,7 +1415,7 @@ describe("requireFreshStepUp", () => {
   const HOUR = 3_600_000;
   const owing: AuthFactorResolution = { status: "step-up-required", kinds: ["totp-app"] };
 
-  it("takes only the window, clock, medium, step-up path and return parameter at bun check, so no caller wires a registry it never asks", () => {
+  it("takes only the window, clock, medium, step-up path, return parameter and refusal hook at bun check, so no caller wires a registry it never asks", () => {
     // @ts-expect-error — `factors` is not an option of this guard
     const withRegistry = () => requireFreshStepUp({ factors: satisfied, stepUpPath: enrollment.stepUpPath });
     // @ts-expect-error — `settledPath` is not an option of this guard
@@ -1558,6 +1558,84 @@ describe("requireFreshStepUp", () => {
     const res = await app.request("/account/passkeys", { method: "POST" });
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: "This change needs a fresh verification." });
+  });
+
+  function hookedApp(onRefuse: RefuseHook | undefined, extra: readonly Parameters<Forge["use"]>[1][] = [], medium?: "json") {
+    const factors = perRequest(createFakeFactors(owing));
+    return guardedApp(
+      [
+        ...extra,
+        requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser()]), factors), clearsStepUp: true }),
+        requireFreshStepUp({
+          ...enrollment,
+          freshStepUpMaxAgeMs: HOUR,
+          ...(onRefuse === undefined ? {} : { onRefuse }),
+          ...(medium === undefined ? {} : { medium }),
+        }),
+      ],
+      { userId: "u1", stepUpAt: Date.now() - 2 * HOUR },
+    );
+  }
+
+  function recordingHook(answer: (c: { url: URL }) => Response | undefined): { readonly hook: RefuseHook; readonly seen: Refusal[] } {
+    const seen: Refusal[] = [];
+    return { seen, hook: (c, refusal) => (seen.push(refusal), answer(c)) };
+  }
+
+  it("hands its own onRefuse the step-up refusal, and answers with the page it renders in place of the redirect", async () => {
+    const { hook, seen } = recordingHook((c) => new Response(`verify again from ${c.url.pathname}`, { status: 403 }));
+    const res = await hookedApp(hook).request("/account/passkeys", { method: "POST" });
+    expect([res.status, res.headers.get("location"), await res.text(), seen]).toEqual([
+      403,
+      null,
+      "verify again from /account/passkeys",
+      [{ guard: "step-up", status: 403, reason: "stale", returnTo: null }],
+    ]);
+  });
+
+  it("hands an htmx request's page as returnTo, the path the redirect would return to", async () => {
+    const { hook, seen } = recordingHook(() => undefined);
+    const res = await hookedApp(hook).request("/account/passkeys", {
+      method: "POST",
+      headers: { "hx-request": "true", "hx-current-url": "http://localhost/account/passkeys?tab=keys" },
+    });
+    expect([hxAnswerOf(res), seen]).toEqual([
+      { status: 204, location: null, redirect: "/auth/verify?next=%2Faccount%2Fpasskeys%3Ftab%3Dkeys" },
+      [{ guard: "step-up", status: 403, reason: "stale", returnTo: "/account/passkeys?tab=keys" }],
+    ]);
+  });
+
+  it("redirects to the step-up path as before when its onRefuse declines", async () => {
+    const { hook, seen } = recordingHook(() => undefined);
+    const res = await hookedApp(hook).request("/account/passkeys", { method: "POST" });
+    expect([locationOf(res), seen.length]).toEqual([{ status: 303, location: "/auth/verify" }, 1]);
+  });
+
+  it("asks no chain hook, so one answering every refusal leaves the redirect alone", async () => {
+    const { hook, seen } = recordingHook(() => new Response("generic refusal", { status: 403 }));
+    const res = await hookedApp(undefined, [publishRefuseHook(hook)]).request("/account/passkeys", { method: "POST" });
+    expect([locationOf(res), seen]).toEqual([{ status: 303, location: "/auth/verify" }, []]);
+  });
+
+  it("answers a json group's body without asking its onRefuse", async () => {
+    const { hook, seen } = recordingHook(() => new Response("page", { status: 403 }));
+    const res = await hookedApp(hook, [], "json").request("/account/passkeys", { method: "POST" });
+    expect([res.status, await res.json(), seen]).toEqual([403, { error: "This change needs a fresh verification." }, []]);
+  });
+
+  it("asks its onRefuse nothing for a fresh mark or a safe method", async () => {
+    const { hook, seen } = recordingHook(() => new Response("page", { status: 403 }));
+    const factors = perRequest(createFakeFactors(owing));
+    const app = guardedApp(
+      [
+        requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser()]), factors), clearsStepUp: true }),
+        requireFreshStepUp({ ...enrollment, freshStepUpMaxAgeMs: HOUR, onRefuse: hook }),
+      ],
+      { userId: "u1", stepUpAt: Date.now() - 1_000 },
+    );
+    const fresh = await app.request("/account/passkeys", { method: "POST" });
+    const read = await hookedApp(hook).request("/account/passkeys");
+    expect([await fresh.text(), await read.text(), seen]).toEqual(["enrolled", "passkeys", []]);
   });
 
   it("refuses a window no mark could be inside, at construction", () => {
@@ -2823,6 +2901,7 @@ describe("createAuthGuards", () => {
     ];
     const enroll = ["/enroll/passkey", "/enroll/totp", "/enroll/totp/begin", "/enroll/passkey/register/begin", "/enroll/passkey/register/finish"];
     const account = [
+      "",
       "/passkeys",
       "/passkeys/new",
       "/passkeys/register/begin",
@@ -2843,7 +2922,7 @@ describe("createAuthGuards", () => {
       "/email-change",
       "/email-change/confirm",
     ];
-    const sessions = ["/sessions", "/sessions/revoke", "/sessions/revoke-others"];
+    const sessions = ["/sessions", "/sessions/revoke", "/sessions/revoke-others", "/activity"];
     const admin = [
       "/users",
       "/users/id",

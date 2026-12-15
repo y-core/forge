@@ -4,7 +4,7 @@ import { importKeyRing } from "../crypto/keyring/ring";
 import { base64urlDecode } from "../crypto/primitives/base64";
 import { utf8Decode } from "../crypto/primitives/bytes";
 import { verifyCsrfToken } from "../form/csrf";
-import { issueTestCsrfToken } from "./csrf";
+import { issueTestCsrfToken, readCsrfSubject } from "./csrf";
 
 const SECRET = "9c55dd3f0812c671dc6d905ab7941deebb36feefbbfe4ba28bd37ae08287a9cf";
 
@@ -38,5 +38,19 @@ describe("issueTestCsrfToken", () => {
 
   it("rejects an invalid hex secret", async () => {
     await expect(issueTestCsrfToken("not-hex", "/p")).rejects.toThrow();
+  });
+});
+
+describe("readCsrfSubject", () => {
+  it("reads back the subject issueTestCsrfToken minted the token for", async () => {
+    expect(readCsrfSubject(await issueTestCsrfToken(SECRET, "/api/save", { subject: "session-a" }))).toBe("session-a");
+  });
+
+  it("reads an empty subject from a path-only token", async () => {
+    expect(readCsrfSubject(await issueTestCsrfToken(SECRET, "/api/contact"))).toBe("");
+  });
+
+  it.each(["", "no-dot", "a.", ".b", "bm90LWEtdG9rZW4.c2ln"])("throws on %p, which is no CSRF token", (token) => {
+    expect(() => readCsrfSubject(token)).toThrow("readCsrfSubject: not a CSRF token");
   });
 });

@@ -1,6 +1,6 @@
 ---
 title: Central auth app
-description: "An app's half of central mode: the sign-in, callback, step-up and sign-out routes, the services that resolve its sessions over the `AUTH` binding, role guards and the deletion pull."
+description: "An app's half of central mode: the sign-in, sign-up, callback, step-up and sign-out routes, the services that resolve its sessions over the `AUTH` binding, role guards and the deletion pull."
 audience: consumer
 ---
 
@@ -58,7 +58,7 @@ applyMiddlewareChain<Env>(app, {
   contributions: [relying.contribution],
 });
 app.use("*", relying.resolveSignedIn());
-const { signinPopup } = relying.register(app);
+relying.register(app);
 app.use("/notes/*", relying.requireSignedIn());
 app.use("/billing/*", relying.requireSignedIn(), relying.requireRole(["admin", "billing"]));
 
@@ -73,9 +73,8 @@ export default {
 
 - **`contribution`** is `createAuthRelyingGuards`' contribution: pass it in `contributions`. It guards the sign-in routes and adds `issuer` to
   every page's `form-action`.
-- **`register(app)`** mounts the routes [Mounting the parts by hand](#mounting-the-parts-by-hand) lists, and answers `{ signinPopup }`.
-  `signinPopup(next)` answers the attributes of the popup sign-in's `root`, `trigger`, `dialog` and `retry`, each returning to `next`, which
-  [Signing in in a popup](#signing-in-in-a-popup) places.
+- **`register(app)`** mounts the routes [Mounting the parts by hand](#mounting-the-parts-by-hand) lists. Your pages link to them
+  ([Linking to the sign-in](#linking-to-the-sign-in)).
 - **`resolveSignedIn()`** is `resolveAuth` over the kit's services, so a public page shows a signed-in viewer. An anonymous visitor costs no call to
   the auth host, and a signed-in one a resolve per request, or none within `cacheMs`; `requireSignedIn()` behind it reuses that identity, with no
   second read. It admits no one, so `requireRole` still needs `requireSignedIn()`. When the auth host cannot answer for a signed-in visitor, it
@@ -95,8 +94,9 @@ export default {
 
 **The kit signs out globally by default.** Its sign-out sends the browser on to the auth host's `/signout`, which ends the parent session and
 every app's child with it, because an app-only sign-out is undone by the next sign-in silently reusing the parent session
-([`AUTH_CENTRAL.md`][ac-5] §5). Register `publicOrigin` plus `signedOutPath` as the client's post-logout URI. Pass `signOut: { global: false }`
-to sign out of this app alone.
+([`AUTH_CENTRAL.md`][ac-5] §5). Register `publicOrigin` plus `signedOutPath` as the client's post-logout URI. Pass
+`signOut: { global: "back-channel" }` to end every app's session over the binding instead, leaving the visitor on your page, or
+`signOut: { global: false }` to sign out of this app alone.
 
 Every other option is [`AuthRelyingKitOptions`](./types.ts)'s TSDoc, each the same as on the part it is handed to. Anything the kit cannot
 express stays reachable through the parts, which remain exported.
@@ -135,13 +135,15 @@ registerAuthRelying(app, authRoutes, { services });
 
 - **`GET /auth/signin`** starts a sign-in: it sends the browser to `issuer` + `/authorize` with your `client_id`, the callback as `redirect_uri`
   and a PKCE challenge ([`AUTH_CENTRAL.md`][ac-2] §2).
-- **`GET /auth/signin/popup`** starts the same sign-in for a popup, which [Signing in in a popup](#signing-in-in-a-popup) opens. Its
-  callback answers a page that signals your opener rather than redirecting ([`AUTH_CENTRAL.md`][ac-2a] §2a).
+- **`GET /auth/signup`** starts the same sign-in with `prompt=create`, so the auth host shows a visitor who is
+  not signed in there its sign-up page rather than its sign-in page, and the new account lands back on the callback
+  ([`AUTH_CENTRAL.md`][ac-2] §2). A visitor already signed in at the auth host is signed in to the app as by `/auth/signin`.
 - **`GET /auth/callback`** is where the auth host returns. A `state` or `iss` that does not match is refused with 400 before the code is spent
   ([`AUTH_CENTRAL.md`][ac-2] §2). On success your session holds the app's own token, which never leaves the app ([`AUTH_CENTRAL.md`][ac-4] §4),
   and the visitor lands on the `next` the sign-in started with. A code the auth host refuses answers 400, and an auth host that is down, hangs or
-  refuses your client secret answers 503, each through `onFailure` when you pass one ([`AUTH_CENTRAL.md`][ac-2d] §2d). A browser holds one
-  sign-in in progress, so one started in a second tab replaces the first, whose callback is then refused with 400.
+  refuses your client secret answers 503, each through `onFailure` when you pass one ([`AUTH_CENTRAL.md`][ac-2d] §2d). A browser holds a
+  bounded list of sign-ins in progress, so sign-ins started in several tabs each finish; one started past the bound drops the oldest, whose
+  callback is then refused with 400 ([`AUTH_CENTRAL.md`][ac-2a] §2a).
 - **`GET /auth/step-up`** sends the browser to `/authorize` with `stepUpMaxAgeMs` as `max_age`, so the auth host demands a step-up on the parent
   session unless one already falls inside that window ([`AUTH_CENTRAL.md`][ac-5] §5). Keep it within the window of the guard that sends visitors
   there, or a step-up the guard calls stale comes straight back.
@@ -149,20 +151,24 @@ registerAuthRelying(app, authRoutes, { services });
   other app, and the auth host, stays signed in. With `signOut: { global: true }` it sends the browser on to the auth host's `/signout` with
   `client_id` and `post_logout_redirect_uri` set to `publicOrigin` plus `signedOutPath`, which must be registered exactly. That sign-out ends the
   parent session and every app's child with it. Each of your pages lists the auth host in its `form-action`, so the form reaches the auth
-  host in every engine ([`AUTH_CENTRAL.md`][ac-10] §10). It answers 503 and keeps the session when the auth host cannot revoke the child.
+  host in every engine ([`AUTH_CENTRAL.md`][ac-10] §10). With `signOut: { global: "back-channel" }` it revokes the parent session over the
+  binding instead, every app's child with it, and answers in place: a 204 with `HX-Refresh: true` to an htmx request, and otherwise a 303 to the
+  page the form was on, read off a same-origin `Referer`, else to `signedOutPath`. It answers 503 and keeps the session when the auth host
+  cannot revoke.
   Render the sign-out as a form posting a CSRF token minted for its path; the group refuses one without it, or from another origin, with 403.
 
 **Register the routes with the `services` instance your guards read**, so a sign-out evicts the session from the cache the guards resolve
 through. Every other option is [`AuthRelyingRouteOptions`](./types.ts)'s TSDoc; a value no request could be served with throws at registration.
 
 **Pass `publicOrigin` when the Worker can see another origin than your visitors use**, behind a proxy or a custom route. Every redirect URI the
-routes send the auth host is built on it: the callback for a sign-in, a popup sign-in, a step-up and the code's redemption, and a global
+routes send the auth host is built on it: the callback for a sign-in, a sign-up, a step-up and the code's redemption, and a global
 sign-out's post-logout URI ([`AUTH_CENTRAL.md`][ac-2] §2). It is a string or `(c) => string`, and must be an https origin with no path; without
 it the request's own origin is used.
 
 **Pass `onFailure` to render a failed callback in your own page.** It receives an `AuthRelyingFailure`, whose `reason` is an
-`AuthRelyingFailureReason` and whose `status` is `400` or `503`; return `undefined` to keep forge's plain text. forge keeps your body and
-headers, replaces the status with its own and sets `cache-control: no-store`. Log or branch on the reason, but never show it to the visitor
+`AuthRelyingFailureReason` and whose `status` is `400` or `503`; return `undefined` to keep forge's own failure page, which links to the
+sign-in route, carrying the failed sign-in's `next` once the callback matched it. forge keeps your body and headers, replaces the status with
+its own and sets `cache-control: no-store`. Log or branch on the reason, but never show it to the visitor
 ([`AUTH_CENTRAL.md`][ac-2d] §2d):
 
 ```ts nocheck
@@ -173,23 +179,19 @@ registerAuthRelying(app, authRoutes, {
 });
 ```
 
-## Signing in in a popup
+## Linking to the sign-in
 
-Your page can stay in view, dimmed, while the visitor signs in on the auth host in a popup ([`AUTH_CENTRAL.md`][ac-2a] §2a). Hand-render the
-scope root with the names `@y-core/forge/auth` exports, put a `<dialog>` in it (forge's `Dialog` works), and load the controller:
+Every sign-in, sign-up and step-up is a full-page redirect to the auth host and back ([`AUTH_CENTRAL.md`][ac-2a] §2a). Start one with a plain
+link to the route, carrying the page to return to under `returnParam` (`next` by default). Put the `auth-theme-link` scope on the link, and
+load `@y-core/forge/auth/client`, to take the page's theme along ([`AUTH_CENTRAL.md`][ac-2f] §2f):
 
 ```ts nocheck
-import { SIGNIN_POPUP, SIGNIN_POPUP_PATH_ATTR, SIGNIN_POPUP_SCOPE } from "@y-core/forge/auth";
+import { AUTH_THEME_LINK_SCOPE } from "@y-core/forge/auth";
 
+const back = encodeURIComponent("/dash");
 const markup = `
-<div data-scope="${SIGNIN_POPUP_SCOPE}" ${SIGNIN_POPUP_PATH_ATTR}="/auth/signin/popup?next=%2Fdash">
-  <a data-ref="${SIGNIN_POPUP.trigger}" href="/auth/signin?next=%2Fdash">Sign in</a>
-  <dialog data-ref="${SIGNIN_POPUP.dialog}" aria-labelledby="signin-title">
-    <h2 id="signin-title">Finish signing in in the other window</h2>
-    <button type="button" data-ref="${SIGNIN_POPUP.retry}">Open the sign-in window again</button>
-    <form method="dialog"><button>Cancel</button></form>
-  </dialog>
-</div>`;
+<a href="${authRoutes.signin.href()}?next=${back}" data-scope="${AUTH_THEME_LINK_SCOPE}">Sign in</a>
+<a href="${authRoutes.signup.href()}?next=${back}" data-scope="${AUTH_THEME_LINK_SCOPE}">Create an account</a>`;
 ```
 
 ```ts nocheck
@@ -197,19 +199,25 @@ const markup = `
 import "@y-core/forge/auth/client";
 ```
 
-- **The trigger is a plain link to the full-page sign-in.** Without script, on a modified or middle click, and when the browser blocks the popup,
-  it is followed as written. The path attribute names the popup route on your own origin; a value that is not a same-origin path mounts nothing.
-- **The dialog dims the page and makes it inert while the popup runs.** Closing it in any way, by Cancel, Escape or a backdrop click, cancels:
-  focus returns to the trigger. The optional retry button opens a fresh popup, which starts a new sign-in.
-- **The scope root dispatches `SIGNIN_POPUP_OUTCOME_EVENT`**, `auth-signin-popup:outcome`, with `detail.outcome` set to `signed-in`,
-  `canceled` or `blocked`. A `signed-in` event reloads the page unless you call `preventDefault()` on it, so an app that updates itself in place
-  opts out with one line. A `blocked` event is followed by the full-page sign-in. A refused or failed sign-in sends no event: the popup shows the
-  refusal, rendered by `onFailure` as a full-page callback's is, and the visitor cancels the dialog.
-- **The popup's page needs your CSP nonce.** Its script carries the request's `getNonce` nonce. If your `script-src` drops the nonce, the script
-  is blocked: the popup shows "You're signed in" with a link back, and the opener stays dimmed until the visitor cancels.
-- **Where the browser refuses to close the popup**, it stays on that page, telling the visitor they may close it, with a link to `next`. The
-  opener has already been signaled.
-- **The popup's text is fixed English**, as the routes' other answers are.
+- **The pages render in your app's shell.** forge's failure page renders in the shell `createApp({ shell })` registers, as the slot
+  `{ mount: "auth", page: "signinFailure" }`, so your stylesheet and theme paint it. The page is an `AuthLayout`, which brings its own
+  `<main>`: a shell that wraps content in a `<main>` of its own leaves it out for the `auth` mount. Its text is fixed English, as the routes'
+  other answers are.
+- **A step-up may start from a page you render for the refusal.** `requireFreshStepUp` redirects a stale mutation to `/auth/step-up`; pass it
+  `onRefuse` and it hands that hook the refusal `{ guard: "step-up", status: 403, reason: "stale", returnTo }` first, `returnTo` being the
+  same-origin path the step-up would return to, or `null` for a plain form's post. Answer a page linking the step-up route with
+  `returnTo ?? "/"` as its return-to, or `undefined` to redirect. Only the guard's own hook is asked, so a chain hook that answers every
+  refusal never replaces the redirect:
+
+```ts nocheck
+requireFreshStepUp<Env>({
+  stepUpPath: authRoutes.stepUp.href(),
+  onRefuse: (c, refusal) =>
+    refusal.guard === "step-up"
+      ? renderStepUpPage(c, `${authRoutes.stepUp.href()}?next=${encodeURIComponent(refusal.returnTo ?? "/")}`)
+      : undefined,
+});
+```
 
 ## Guarding routes with the auth host's sessions
 
@@ -338,9 +346,10 @@ export default {
 [ac-1]: ../../../docs/AUTH_CENTRAL.md#1-central-mode-authenticates-every-app-from-one-worker
 [ac-10]: ../../../docs/AUTH_CENTRAL.md#10-every-page-declares-its-form-destinations
 [ac-2]: ../../../docs/AUTH_CENTRAL.md#2-the-front-channel-is-a-code-with-pkce
-[ac-2a]: ../../../docs/AUTH_CENTRAL.md#2a-a-sign-in-may-run-in-a-popup
+[ac-2a]: ../../../docs/AUTH_CENTRAL.md#2a-a-sign-in-is-a-full-page-redirect
 [ac-2d]: ../../../docs/AUTH_CENTRAL.md#2d-a-failed-callback-answers-through-the-apps-renderer
 [ac-2e]: ../../../docs/AUTH_CENTRAL.md#2e-account-and-denied-pages-link-to-the-app
+[ac-2f]: ../../../docs/AUTH_CENTRAL.md#2f-the-auth-host-paints-in-the-apps-theme
 [ac-4]: ../../../docs/AUTH_CENTRAL.md#4-each-app-holds-a-child-session
 [ac-5]: ../../../docs/AUTH_CENTRAL.md#5-step-up-and-sign-out-act-on-the-parent
 [ac-6]: ../../../docs/AUTH_CENTRAL.md#6-an-app-resolves-live-and-fails-closed

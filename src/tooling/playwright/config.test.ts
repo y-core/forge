@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import process from "node:process";
 
-import { buildDevProfile, readDevSettings } from "../cf/dev/settings";
+import { composeDevProfile, readDevSettings } from "../cf/dev/settings";
 import { createBrowserStep, createCrossEngineStep, createWorkerdStep } from "../gate/builders";
 import {
   createChromiumProject,
@@ -190,7 +190,7 @@ describe("readTestServer", () => {
   it("reports the origin `forge cf dev --tests` passes as SITE_ORIGIN from the same file", () => {
     const dir = appRoot({ tests: { port: 9200, ip: "10.1.2.3" } });
     const settings = readDevSettings(dir);
-    expect([readTestServer(dir).baseURL, settings.ok && buildDevProfile("tests", settings.data).origin]).toEqual([
+    expect([readTestServer(dir).baseURL, settings.ok && composeDevProfile("tests", settings.data).origin]).toEqual([
       "https://10.1.2.3:9200",
       "https://10.1.2.3:9200",
     ]);

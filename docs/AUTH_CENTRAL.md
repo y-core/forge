@@ -7,11 +7,11 @@ audience: consumer
 # Auth central mode
 
 > Owns what central mode does once mounted: how one Worker, the auth host, signs every app in, the code-with-PKCE front channel and the public
-> origin its URIs are built on (§2), its popup sign-in (§2a), who may sign in to each app (§2b), which app the sign-in pages name (§2c), how a
-> failed callback answers (§2d), which app the account and denied pages link back to (§2e), the service-binding back channel (§3), the child
-> session each app holds (§4), step-up and sign-out (§5), how an app fails closed (§6), the deletion feed (§7), why no token is signed (§8), the
-> passkey RP ID (§9), how each page declares its form destinations in `form-action` (§10), and the client events every client and grant write
-> records (§11).
+> origin its URIs are built on (§2), the full-page sign-in and the sign-ins a browser holds pending (§2a), who may sign in to each app (§2b), which
+> app the sign-in pages name (§2c), how a failed callback answers (§2d), which app the account and denied pages link back to (§2e), how the auth
+> host takes the app's theme (§2f), the service-binding back channel (§3), the child session each app holds (§4), step-up and sign-out (§5), how an
+> app fails closed (§6), the deletion feed (§7), why no token is signed (§8), the passkey RP ID (§9), how each page declares its form destinations
+> in `form-action` (§10), and the client events every client and grant write records (§11).
 >
 > Reader: a developer who runs an auth host or an app in central mode and needs to know what each flow does across the two, or who reviews a
 > change to one.
@@ -25,22 +25,26 @@ audience: consumer
 
 - §1 Central mode authenticates every app from one Worker: opt-in, the terms, the two subpaths, `createAuthRelying` as an app's default mount,
   and each mode's schema
-- §2 The front channel is a code with PKCE: `S256` only, an exact `redirect_uri` built on the app's `publicOrigin`, `state` and `iss`
-  checked, `iss` from the auth host's `publicOrigin`, a 60-second code
-- §2a A sign-in may run in a popup: why not a frame, the mode bound to `state` in the app's cookie, the payload-free `BroadcastChannel` signal,
-  the full-page fallback, and the ratified fail-open of a forged signal
+- §2 The front channel is a code with PKCE: `S256` only, `prompt=create` for sign-up, an exact `redirect_uri` built on the app's
+  `publicOrigin`, `state` and `iss` checked, `iss` from the auth host's `publicOrigin`, a 60-second code
+- §2a A sign-in is a full-page redirect: why not a frame or a popup, linking the kit's routes with a return-to, the one-hour pending sign-in,
+  up to three held side by side, and the races they decide
 - §2b A client admits invitees or anyone signed in: `invite` by default, an `open` client's default role, the auto-grant on a miss that
   re-reads the policy at write time, and why removing a grant on an open client does not keep the account out
 - §2c The sign-in pages name a registered app only: `createAuthIssuerJourney`, an exact `redirect_uri` on the auth host's own `/authorize`,
-  nothing echoed otherwise, one read per rendered page, the origin it adds to `form-action`, and the popup
-- §2d A failed callback answers through the app's renderer: `onFailure`, each reason and its status, forge's status and `no-store`, and the
-  reason kept out of the response
+  nothing echoed otherwise, one read per rendered page, and the origin it adds to `form-action`
+- §2d A failed callback answers through the app's renderer: `onFailure`, each reason and its status, forge's status and `no-store`, the
+  reason kept out of the response, and the "Sign in again" link's return-to
 - §2e Account and denied pages link to the app: `?client=`, the first registered redirect URI's origin, enabled clients only, nothing
   echoed, the https and scheme checks, one read on a `GET` with one well-formed `client`, and the kit's `accountUrl`
-- §3 The back channel runs over a service binding: Workers RPC to an entrypoint with no `fetch`, a two-slot client secret, results not throws
+- §2f The auth host paints in the app's theme: `theme=` read at the click, forwarded onto `/authorize` and out of the state cookie, the
+  hint's precedence, `__Host-theme`, and the shell's server-rendered `theme`
+- §2g A recovery code still reaches the app: the repair page carrying the return-to, and its "Continue to {name}" button
+- §3 The back channel runs over a service binding: Workers RPC to an entrypoint with no `fetch`, a two-slot client secret, results not throws,
+  and the revoke's two scopes
 - §4 Each app holds a child session: the app's own token, client-scoped resolve, every lifetime on the parent, no client on security events
-- §5 Step-up and sign-out act on the parent: the app's `max_age` window, an app's sign-out, the global sign-out as the kit's default, and grant
-  revocation
+- §5 Step-up and sign-out act on the parent: the app's `max_age` window, the step-up refusal an app answers in place, an app's sign-out, the
+  global sign-out as the kit's default, the back-channel sign-out that answers in place, and grant revocation
 - §6 An app resolves live and fails closed: the `cacheMs` bound, the 503, and a public page showing who is signed in
 - §7 Deletions are pulled from a tombstone feed: the soft `user_id`, the trigger, the app's cursor, the 90-day window and its gap,
   `markAuthDeletionGapReconciled`, the kit's `reconcileGap` and when it marks a gap, and a deleted account's cached session
@@ -86,13 +90,19 @@ of `auth_sessions`, and the account-deletion log of §7 lives beside `auth_users
 step-up clears it through [`AUTH_FLOWS.md`][af-2c] §2c first. Either way the visitor returns to the same `/authorize` request, query included,
 before any code is issued.
 
+**An app asks for the sign-up page with `prompt=create`, OpenID Connect's "Initiating User Registration".** A visitor who is not signed in at
+the auth host and whose `prompt` lists `create` is sent to the auth host's sign-up page instead of its sign-in page, with the same return-to.
+The sign-up's verify, any enrollment it owes and the recovery codes return to that `/authorize` request, which issues the code. A visitor
+already signed in there is issued a code as without the prompt, and no other `prompt` value changes anything. The relying kit's `/signup` sends
+it.
+
 **The auth host shall accept only the `S256` challenge method.** `plain` sends the verifier itself through the browser, which is the value PKCE
 exists to keep out of it.
 
 **The `redirect_uri` shall equal one the client registered, character for character.** A prefix or a pattern match lets an attacker pick a URL
 under the registered one that leaks the code to them.
 
-**An app builds every URI it sends the auth host on its public origin.** The sign-in, popup and step-up routes send their callback as
+**An app builds every URI it sends the auth host on its public origin.** The sign-in, sign-up and step-up routes send their callback as
 `redirect_uri`, the callback sends the same one when it redeems the code, and a global sign-out sends `post_logout_redirect_uri`. Behind a proxy
 or a custom route the Worker can see an origin the visitor never used, which no client registered, so the auth host would refuse it. An app sets
 `publicOrigin` on `registerAuthRelying`, a string or `(c) => string`, to the https origin it registered. A string is checked once at registration
@@ -111,41 +121,45 @@ that origin is one no app states, so every callback is refused as `issuer-mismat
 **A code is single-use and lives `AUTH_CODE_TTL_SECONDS` (60 seconds), in `auth_challenges`.** A second redemption of the same code fails, and
 so does one after that lifetime.
 
-### 2a. A sign-in may run in a popup
+### 2a. A sign-in is a full-page redirect
 
-**An app may run the same front channel in a popup, so its page stays in view, dimmed, while the visitor signs in on the auth host.** The app
-mounts `GET /signin/popup` beside `GET /signin` and hand-renders the `auth-signin-popup` scope that `@y-core/forge/auth/client` drives. The
-full-page sign-in stays the default, and it is also the fallback when the browser blocks the popup.
+**A sign-in, a sign-up and a step-up each leave the app's page for the auth host and come back to it.** The kit's `GET /signin`, `GET /signup`
+and `GET /step-up` send the browser to `/authorize` (§2, §5), and the callback lands on the `next` the route was given. A page starts one with a
+plain link to the route carrying its return-to, `/auth/signin?next=%2Fnotes` under the default `returnParam`; `requireAuth` and
+`requireFreshStepUp` build the same link when they redirect. A link that also carries the `auth-theme-link` scope takes the page's theme along
+(§2f).
 
 **A sign-in shall never run in a frame.** The auth host answers every page with `frame-ancestors 'none'` and `X-Frame-Options: DENY` against
 clickjacking. A framed auth host's `__Host-session` would be a third-party cookie, which browsers block or partition. A passkey ceremony in a
 cross-origin frame needs a permissions-policy grant from the app, and browser support for one is uneven. A frame also hides the address bar
-from the person signing in, which RFC 8252 advises against. A popup keeps the auth host's own origin, and with it the passkey RP ID (§9).
+from the person signing in, which RFC 8252 advises against. A full page keeps the auth host's own origin in view, and with it the passkey RP ID
+(§9).
 
-**The auth host keeps its COOP `same-origin`, and changes nothing for a popup.** `/authorize` takes no `display` or `prompt` parameter, and the
-`redirect_uri` shall still match the registration exactly (§2). So the mode is not sent to the auth host at all. The app keeps it in its own
-pending sign-in cookie, in the same value as the `state` its callback must match. A callback therefore runs in the mode its own start chose,
-and no request can choose another.
+**Forge runs no sign-in in a popup.** The auth host's COOP `same-origin` severs an opener's handle on the popup, so a popup's outcome can reach
+the app's page only over a channel any script on the origin may post to. A browser that blocks the popup still needs the full-page route. One
+path the app already has is the smaller surface, and it leaves the auth host unchanged.
 
-**The callback signals the opener over a same-origin `BroadcastChannel`, with no payload.** COOP cuts the opener's handle on the popup once the
-popup reaches the auth host, so `window.opener` and `postMessage` are gone. A popup-mode callback that succeeds answers a page whose
-nonce-carrying script posts `{ kind: "signed-in" }` on `forge:auth-signin-popup` and closes the window. Where the browser refuses to close it, the
-page tells the visitor they may close it and links to `next`. Every refusal answers as a full-page callback's does (§2d), and nothing is posted
-for one. The opener's controller closes its dialog and dispatches `auth-signin-popup:outcome`, whose default for `signed-in` reloads the page.
+**The pending sign-in lasts one hour.** The `__Host-auth-signin` cookie that holds it has a `Max-Age` of 3600 seconds, long enough for a visitor
+who pauses on the auth host's sign-in page; a callback after it expired is refused as `unknown-state` (§2d), and "Sign in again" starts afresh
+from a live auth host session.
 
-**One pending sign-in per browser decides every race, and none fails open:**
+**A browser holds up to three pending sign-ins, newest first, so sign-ins started in several tabs each finish.** Each start adds its `state`,
+PKCE verifier and `next` to the front of the list in `__Host-auth-signin`. The callback matches its `state` against every entry, consumes that
+entry alone and rewrites the cookie with the rest, or clears it when none is left. A fourth start drops the oldest, and so does a start whose
+list would outgrow the bytes a browser keeps for the cookie, which stays under 4 KB. A `next` too long to fit even alone is replaced by
+`settledPath`. A cookie that does not parse as that list is treated as missing. Each write renews the cookie's hour, so an entry may outlive its
+own hour while newer sign-ins keep starting, until newer ones push it out; its `state` is no credential without the code the auth host issues,
+which lives 60 seconds (§2).
+
+**The pending sign-ins decide every race, and none fails open:**
 
 | Sequence | Result |
 | --- | --- |
-| A popup sign-in starts, then a full-page one in another tab | The popup's callback is refused with 400 and posts nothing; the full-page sign-in lands |
-| A full-page sign-in starts, then a popup one | The full-page callback is refused with 400; the popup's lands and signals every opener on the origin |
-| Several openers each start a popup | The latest start wins. Its signal reaches every opener, which is correct: the browser is signed in |
-| A forged or replayed callback | Refused on its `state` before the code is spent (§2); the mode comes only from the app's own cookie |
-
-**A forged signal is a ratified fail-open.** Any script on the app's origin can post `{ kind: "signed-in" }` and make a pending opener reload or
-dispatch its outcome. That degrades presentation only: the session is set by the callback alone, every route still decides access through its
-guards, and script on the app's origin already owns the session. The surface is outside the security boundary, as
-[`BOUNDARIES.md`][b-5c] §5c requires.
+| Several tabs each start a sign-in, and their callbacks arrive in any order | Each matches its own entry and lands on its own `next` |
+| A fourth sign-in starts while three are pending | The oldest is dropped, and its callback is refused as `state-mismatch` before the code is spent |
+| A callback is replayed after it landed | Its entry was consumed, so it is refused as `state-mismatch`, or `unknown-state` once none is left, before the code is spent |
+| A forged callback names a `state` no entry holds | Refused before the code is spent (§2), and every pending sign-in stays in place |
+| A sign-in outlives the one-hour cookie | Its callback is refused as `unknown-state`; "Sign in again" starts afresh |
 
 ### 2b. A client admits invitees or anyone signed in
 
@@ -188,24 +202,33 @@ name, which only an administrator sets, and it is escaped as text.
 
 **The client is read once per rendered page that carries a return-to, with at most one primary-key read.** A `POST` that re-renders a page, such
 as a wrong code, reads it again, so the name stays on the page; a submission answered with a redirect reads nothing. The same read gives the
-client's origin, which the page adds to its `form-action` (§10), so every auth page rendered with a return-to reads it and only the journey pages
-show the name. A `next` that is not `/authorize` is refused before the stores are built, so it makes no read at all, and an auth host without
-`journey` makes none on any page. A store failure shows no name and adds no origin rather than failing the page, so the chain its form starts then
-stops closed at the hop to the app.
-
-**A popup sign-in shows the name too.** The popup of §2a renders the same pages on the auth host, so it carries the same line.
+client's origin, which the page adds to its `form-action` (§10), so every auth page rendered with a return-to reads it, and only the journey
+pages and the factors page's Continue button (§2g) show the name. A `next` that is not `/authorize` is refused before the stores are built, so it
+makes no read at all, and an auth host without `journey` makes none on any page. A store failure shows no name and adds no origin rather than
+failing the page, so the chain its form starts then stops closed at the hop to the app.
 
 ### 2d. A failed callback answers through the app's renderer
 
-**A callback that cannot finish its sign-in answers through the app's `onFailure`, or in plain text without one.** `registerAuthRelying` takes
-`onFailure(c, failure)`, where `failure` is an `AuthRelyingFailure`. The callback is a handler, not a guard, so it may answer in the app's own
-page. A hook that returns `undefined` declines, and forge answers `Bad Request` or `Service Unavailable`.
+**A callback that cannot finish its sign-in answers through the app's `onFailure`, or with forge's recovery page without one.**
+`registerAuthRelying` takes `onFailure(c, failure)`, where `failure` is an `AuthRelyingFailure`. The callback is a handler, not a guard, so it
+may answer in the app's own page. A hook that returns `undefined` declines, and forge answers its own page: a heading, "Sign-in didn't finish"
+for a `400` or "Sign-in is unavailable" for a `503`, and a "Sign in again" button to the app's sign-in route. The page runs no script.
+
+**"Sign in again" returns to where the failed sign-in started, once the callback matched it.** After an `issuer-mismatch`, an `invalid-grant` or
+an `unavailable`, the callback holds the pending sign-in its `state` matched, so the button links the sign-in route with that sign-in's `next`
+under `returnParam`, sanitized again as a same-origin path, or `settledPath` in its place. A `missing-params`, `unknown-state` or
+`state-mismatch` failure matched no pending sign-in, and a `next` read from any other entry would be one this callback never carried, so the
+button links the bare sign-in route, which lands on `settledPath`.
+
+**forge's failure page renders through the app's own document shell**, the one `createApp({ shell })` registers, so the app's stylesheet and
+theme paint it. It is one `AuthLayout` step, its title repeating its heading, in the slot `{ mount: "auth", page: "signinFailure" }`
+([`ROUTING_AND_MIDDLEWARE.md`][ram-6a] §6a). An app that registers no shell gets forge's bare document.
 
 | `reason` | `status` | When |
 | --- | --- | --- |
 | `missing-params` | `400` | `code`, `state` or `iss` is absent, empty or repeated |
 | `unknown-state` | `400` | This browser holds no pending sign-in, or one that does not parse |
-| `state-mismatch` | `400` | The pending sign-in was started under another `state` |
+| `state-mismatch` | `400` | No pending sign-in was started under this `state` |
 | `issuer-mismatch` | `400` | `iss` is not the auth host's origin |
 | `invalid-grant` | `400` | The auth host refused the code as spent, expired or mismatched |
 | `unavailable` | `503` | The auth host could not redeem the code: an outage, a timeout, an unreadable answer or any other refusal |
@@ -216,26 +239,82 @@ and sets `cache-control: no-store`. A failed sign-in answered with a `200` would
 **The reason is for the app's logs and branching, never for the visitor.** It names the check that failed, so the rule of
 [`FORGE_ERRORS.md`][fe-3e] §3e holds here too: no default writes it into a body or a header, and a hook shall not either.
 
-**The pending sign-in is cleared before the hook runs, once its `state` matched.** A `missing-params`, `unknown-state` or `state-mismatch`
-failure leaves it alone, so a forged callback cannot cancel the sign-in this browser really started. A popup-mode callback fails through the same
-hook, and its page posts nothing (§2a). The failure is logged as it was without the hook.
+**The matched pending sign-in is consumed before the hook runs.** The others stay pending (§2a). A `missing-params`, `unknown-state` or
+`state-mismatch` failure leaves every one alone, so a forged callback cannot cancel a sign-in this browser really started.
+
+**Every refusal is logged, with or without the hook.** `issuer-mismatch` is logged as a warning, since it means a misconfigured `issuer` or a
+forged callback. `missing-params`, `unknown-state`, `state-mismatch` and `invalid-grant` are logged at info, as `auth relying callback refused`
+with `{ operation: "callback", reason }`, because an expired or replaced sign-in is ordinary. `unavailable` logs the back-channel failure that
+caused it.
 
 ### 2e. Account and denied pages link to the app
 
 **The auth host's account page and its access-denied page link back to a registered app.** A request whose `client` query names an enabled
-client renders "Return to {name}", the client's registered name, linking to that client's origin. The auth host sets `resolveReturn` on its
-`journey`, which `createAuthIssuerJourney` does over the same stores as §2c, and a host `/account` page renders
-`AuthReturnToApp({ returnTo: await resolveAuthReturn(c, options) })`. The kit's `accountUrl` carries `?client=` with the app's own `client_id`
-(§1), so the nav's account link brings the visitor back to it.
+client draws a ghost "‹ Back to {name}" in the page's top bar, the client's registered name, linking to that client's origin. The auth host sets
+`resolveReturn` on its `journey`, which `createAuthIssuerJourney` does over the same stores as §2c. `registerAccount` serves the account page
+itself, as the `home` route of `defineAccountRoutes` and the `accountHome` view, behind the account section's guards, the fresh step-up among
+them. A host page elsewhere hands `AuthLayout` the link `resolveAuthReturn(c, options)` answers ([`src/auth/README.md`][auth-readme]). The kit's
+`accountUrl` carries `?client=` with the app's own `client_id` (§1), so the nav's account link brings the visitor back to it.
+
+**The account pages remember the client in `__Host-auth-return` until sign-out.** A visitor who moves from the account home to a subpage and back
+keeps the way out without the app's link in every URL. The cookie holds only the client id, never a URL; it is unsigned, since a forged id can
+only name another registered client, which `resolveReturn` vets on every read as it vets the query. Only the account home draws the link; every
+subpage's top bar goes up a level instead.
 
 **The link goes to the origin of the client's first registered redirect URI, and only an administrator sets it.** A client with several origins
 links to the first, whatever the request asked for, and the access-denied page does the same regardless of the request's `redirect_uri`. A
 disabled, unknown or malformed `client` renders no link, and the page never echoes the value it was given. The origin shall be a serialized
-https origin: the resolver answers no link otherwise, and `AuthReturnToApp` renders nothing for any other `href` a resolver hands it.
+https origin: the resolver answers no link otherwise, and `AuthLayout` draws no `app` link for any other `href` a resolver hands it.
 
-**The client is read once, by primary key, only on a `GET` that carries exactly one well-formed `client`.** A repeated, empty or non-UUID value,
-another method or an auth host without `journey` reads nothing. A store failure is logged and renders no link rather than failing the page. The
-access-denied page reads nothing more: `/authorize` already holds the client.
+**The client is read once, by primary key, from a `GET` that carries exactly one well-formed `client`, or else from the cookie.** A repeated,
+empty or non-UUID value with no cookie behind it, or an auth host without `journey`, reads nothing. A store failure is logged and renders no link
+rather than failing the page. The access-denied page reads nothing more: `/authorize` already holds the client.
+
+### 2f. The auth host paints in the app's theme
+
+**A visitor who chose dark on the app sees the auth host dark from its first paint, with no script.** The app's page names its preference on
+`<html data-theme-preference>`, and the auth host renders that preference on the server, so a sign-in started from a dark app never flashes
+light.
+
+**The theme travels as a `theme` query parameter (`AUTH_THEME_PARAM`), read when the visitor follows the link, not when the page rendered.**
+A link carrying the `auth-theme-link` scope (`AUTH_THEME_LINK_SCOPE`) adds it on a click or a middle click: the kit's account link carries it,
+and an app puts it on its own links to the sign-in, sign-up and step-up routes. A value that is not `light`, `dark` or `system`
+(`THEME_PREFS`, `isThemePref` in `@y-core/forge/ui/contracts`) is dropped, so the page carries no theme rather than a wrong one.
+
+**The app forwards it onto `/authorize` and keeps it out of its pending sign-in.** `/signin`, `/signup` and `/step-up` copy a valid `theme` onto
+the `/authorize` URL. Each entry of the `__Host-auth-signin` cookie holds `state`, the verifier and `next` only: the callback has no use for the
+theme. `/authorize` ignores a parameter it does not name (§2), so an auth host that does not read it is unaffected.
+
+**The auth host resolves the theme in one order, and remembers a hint.** `resolveThemeHint(c)` in `@y-core/forge/auth/web` answers:
+
+1. the request's own `theme` parameter;
+2. the `theme` inside the same-origin URL its `next` returns to, which is the `/authorize` request a sign-in journey carries;
+3. the `__Host-theme` cookie;
+4. `system`.
+
+An invalid value at any step falls to the next. Every page `auth/web` renders, the issuer's front-channel and admin pages included, sets
+`__Host-theme` from a valid hint (steps 1 and 2): `Secure`, `HttpOnly`, `Path=/`, `SameSite=Lax`, for a year. So the theme holds on every later
+auth-host page, an account page opened directly among them. The cookie is unsigned: a planted value repaints a page and does nothing else, and
+`__Host-` keeps a subdomain from planting one. Step 2 reads `next`; a host whose `AuthWebOptions` name another `returnParam` passes
+`createThemeHintResolver(webOptions)` instead, which reads the return-to under that name. The pages the loaders render remember the hint under
+the same `returnParam`; a page rendered without the web options, such as the issuer's admin pages, carries no return-to and reads `next`.
+
+**The auth host hands the resolver to its shell, which renders the theme with no script.** `createPageShell({ theme: resolveThemeHint })`
+renders `<html data-theme-preference="…">`, with `class="dark"` for `dark`, and `<meta name="color-scheme">` of `light`, `dark` or
+`light dark`. `theme` overrides `colorScheme` ([`ROUTING_AND_MIDDLEWARE.md`][ram-6a] §6a). The shell option is the only wiring: the cookie is set
+where `auth/web` renders.
+
+### 2g. A recovery code still reaches the app
+
+**A sign-in finished with a recovery code shows the repair page first, then continues to the app.** The step-up lands on the account's factors
+page with `?recovered=1` ([`AUTH_FLOWS.md`][af-9d] §9d) and carries the return-to it began with as `next`, so the `/authorize` request the app's
+redirect started is not lost. `next` is the same-origin path the step-up would have returned to, and it is left off when that path is the factors
+page itself.
+
+**The repair page offers the way on as a primary button.** It reads "Continue to {name}" when `next` resolves to a registered app through
+`journey.resolveClient` (§2c), from the page's one client read, and "Continue" otherwise; following it reaches `/authorize`, which issues the
+code to the client's `redirect_uri`. The notice above it reads "You signed in with a recovery code" and counts the unused codes left, so the
+visitor may repair now or continue and do it later from their account. The access-denied and account pages' link (§2e) uses the same wording.
 
 ## 3. The back channel runs over a service binding
 
@@ -268,6 +347,11 @@ counts as the auth host being down (§6).
 
 **The back channel answers exactly these calls:** `token` redeems a code, `resolve` and `revoke` act on a session, `deletions` reads the deletion
 feed (§7), and `userExists` asks whether a user exists.
+
+**`revoke` ends the app's child, or with `scope: "parent"` the parent it belongs to.** The default scope, `child`, deletes the child alone. The
+parent scope deletes the parent session and with it every app's child, in one store batch that records `sessions-revoked` on the account,
+naming that parent, only where a parent went ([`AUTH_MOUNTING.md`][am-3a] §3a). It acts only through a child the calling client holds, so no
+app can end a parent it holds no child of. A parent already gone answers `revoked: false`.
 
 ## 4. Each app holds a child session
 
@@ -306,11 +390,24 @@ so does the grant an open client writes at `/authorize` (§2b), with no administ
 demands a step-up on the parent unless the parent's last one falls inside that window, then returns a new code. `max_age=0` demands a fresh
 ceremony every time. The step-up lands on the parent, so every app sees it (§4).
 
+**An app may answer a step-up refusal on its own page, so the visitor chooses when to step up.** `requireFreshStepUp` redirects a state-changing
+request outside its window to the step-up route. Given `onRefuse`, it first hands that hook
+`{ guard: "step-up", status: 403, reason: "stale", returnTo }`, where `returnTo` is the same-origin path the step-up would return to, or `null`
+where it returns to none, as for a plain form's post. A page the hook answers replaces the redirect, and can link the step-up route with
+`returnTo` as its return-to (§2a); `undefined` keeps the redirect. Only the guard's own hook is asked, so a chain hook that answers every
+refusal never turns a step-up into an error page, and a `json` medium answers JSON as before.
+
 **Signing out of an app deletes that app's child only.** The visitor stays signed in to the auth host and to every other app.
 
 **An app mounted with `createAuthRelying` signs out globally by default.** Its sign-out deletes the child, then sends the browser on to the auth
 host's `/signout`, because an app-only sign-out is undone by the next `/authorize`, which reuses the parent session silently. An app passes
 `signOut: { global: false }` to keep the app-only sign-out; one that mounts `registerAuthRelying` by hand opts in with `signOut: { global: true }`.
+
+**`signOut: { global: "back-channel" }` ends every app's session with no navigation to the auth host.** The sign-out revokes the parent over the
+binding (§3) and clears the app's session. It answers an htmx request with a 204 carrying `HX-Refresh: true`, and a plain form with a 303 to the
+page it was on: the `Referer`'s path on the app's public origin, else `signedOutPath`. A revoke that fails answers 503 and keeps the cookie, as
+every sign-out does. It needs no post-logout URI, and its form leaves no origin (§10). The auth host's `/signout` confirm page stays for an app
+that signs out on the front channel.
 
 **Signing out at the auth host's `/signout` deletes the parent, and every child goes with it.** This is the one way to sign a browser out of every
 app at once. Both this sign-out and an app's `signOut.global` leave their origin by a redirect after a form, which each page's `form-action`
@@ -405,16 +502,18 @@ on the page its form is on, from configuration forge has already validated:
 
 | Chain | Submitting page | Declared by |
 | --- | --- | --- |
-| 1. An app's global sign-out: its POST answers 303 to the auth host's `/signout` | Any app page with the sign-out form | `createAuthRelyingGuards` (the kit's `contribution`) |
+| 1. An app's front-channel global sign-out: its POST answers 303 to the auth host's `/signout`; a back-channel one stays on the app | Any app page with the sign-out form | `createAuthRelyingGuards` (the kit's `contribution`) |
 | 2. The auth host's sign-out: its POST answers 303 to the client's registered post-logout URI | The auth host's sign-out confirm page | The confirm page, which adds the post-logout URI's origin once it matched the client's registration |
-| 3. A sign-in: a POST to `/auth/verify` or the recovery-code confirm answers 303 to `/authorize`, which answers 302 to the client's `redirect_uri` | An auth host page carrying the return-to, a refused re-render included | `auth/web`, which adds the journey client's origin whenever the return-to resolves to a client (§2c) |
+| 3. A sign-in or a sign-up: a POST to `/auth/verify` or the recovery-code confirm answers 303 to `/authorize`, which answers 302 to the client's `redirect_uri` | An auth host page carrying the return-to, a refused re-render included | `auth/web`, which adds the journey client's origin whenever the return-to resolves to a client (§2c) |
 | 4. An app's form to a `requireAuth` route with no session: 303 to the app's `/auth/signin`, which answers 302 to the auth host | Any app page with a form | `createAuthRelyingGuards` (the kit's `contribution`) |
 | 5. The same form with a step-up owed: 303 to the app's `/auth/step-up`, which answers 302 to the auth host | Any app page with a form | `createAuthRelyingGuards` (the kit's `contribution`) |
 
-Chain 3 runs inside the sign-in popup (§2a) too, on the same pages, so the popup is covered the same way. Every 302 and 303 is the one forge
-answered before; only the submitting page's header changed. `src/auth/relying/form-action.browser.ts` pins the chains with script disabled,
-over `tests/fixtures/auth-central`: chains 3 to 5 in Chromium, Firefox and WebKit, and chains 1 and 2 in Chromium and Firefox only. WebKit's run
-of chains 1 and 2 is not pinned: Playwright's WebKit closes the context on the confirm page's cross-origin 303.
+A sign-up's form
+posts to `/auth/signup`, which answers 303 on the auth host's own origin, so it adds no chain. Every 302 and 303 is the one forge answered before;
+only the submitting page's header changed. `src/auth/relying/form-action.browser.ts` pins the chains with script disabled, over
+`tests/fixtures/auth-central`: chains 3 to 5 in Chromium, Firefox and WebKit, and chains 1 and 2 in Chromium and Firefox only. WebKit's run of
+chains 1 and 2 is not pinned: Playwright's WebKit closes the context on the confirm page's cross-origin 303. The same spec pins a back-channel
+sign-out's return to its own page, in all three engines.
 
 **Widening only the route that answers the redirect fixes nothing.** The browser checks the submitting page's policy, not the policy on the 303,
 so a `form-action` added to `/auth/signout`'s own response never reaches the check. A handoff page answered in place of each redirect would
@@ -463,13 +562,16 @@ in the tombstone feed (§7). The account's earlier grant events stay, and render
 [af-2]: ./AUTH_FLOWS.md#2-sign-in-is-a-request-then-a-verification
 [af-2c]: ./AUTH_FLOWS.md#2c-where-a-resolution-sends-the-visitor
 [af-7]: ./AUTH_FLOWS.md#7-sessions-and-security-events
+[af-9d]: ./AUTH_FLOWS.md#9d-a-code-lands-on-the-repair-page
 [am-2]: ./AUTH_MOUNTING.md#2-the-route-groups-and-their-guards
+[am-3a]: ./AUTH_MOUNTING.md#3a-what-a-store-of-your-own-shall-do
 [am-5]: ./AUTH_MOUNTING.md#5-what-mounting-costs-you
 [am-9]: ./AUTH_MOUNTING.md#9-central-mode-one-auth-host-for-every-app
-[b-5c]: ../warden/canon/libs/BOUNDARIES.md#5c-recording-a-fail-open-exception
+[auth-readme]: ../src/auth/README.md#linking-back-to-the-app
 [c-4]: ./CRYPTOGRAPHY.md#4-rules-for-a-new-primitive
 [fe-3e]: ./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard
 [la-1d]: ../warden/canon/libs/LIBRARY_ARCHITECTURE.md#1d-web-apis-only-in-runtime-code
 [n-5h]: ./NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it
+[ram-6a]: ./ROUTING_AND_MIDDLEWARE.md#6a-registering-a-shell
 [sh-2h]: ./SECURITY_HARDENING.md#2h-form-action-lists-every-form-destination
 [sh-8]: ./SECURITY_HARDENING.md#8-secret-strength--one-rule-for-every-secret

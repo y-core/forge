@@ -158,6 +158,14 @@ describe("validateWranglerConfig()", () => {
     expect(refusal({ name: "w", assets: [] })).toBe(`${PREFIX}assets: must be a table`);
   });
 
+  it("refuses an environment's vars that is not a table with the message the top-level vars gets", () => {
+    const issue = 'Invalid type: Expected Object but received "A=1"';
+    expect([refusal({ name: "w", vars: "A=1" }), refusal({ name: "w", env: { dev: { vars: "A=1" } } })]).toEqual([
+      `${PREFIX}vars: ${issue}`,
+      `${PREFIX}env.dev.vars: ${issue}`,
+    ]);
+  });
+
   it("refuses an env that holds an own `__proto__`", () => {
     // JSON.parse makes `__proto__` an own key, where an object literal would set the prototype.
     const env = JSON.parse(`{ "__proto__": { "workers_dev": true } }`) as unknown;

@@ -75,6 +75,21 @@ export function createAuthClientSessionStore(db: D1Client, options: Required<Aut
       return outcome.ok ? ok(outcome.data.rowsWritten > 0) : err(storeError("clientSessions.remove", outcome.error));
     },
 
+    async removeParent(tokenHash, clientId, at) {
+      const clientKey = uuidKey(clientId);
+      if (!clientKey) return ok(false);
+      const held = sql`auth_client_sessions.token_hash = ${tokenHash} AND auth_client_sessions.client_id = ${clientKey}`;
+      // The event reads the parent through the child before the delete takes both, so it names the session and lands only where one goes.
+      const outcome = await db.batch([
+        sql`INSERT INTO auth_security_events (id, user_id, type, factor_kind, session_id, admin_id, at)
+            SELECT ${generateUuidv7Bytes()}, auth_sessions.user_id, ${"sessions-revoked"}, NULL, auth_sessions.id, NULL, ${at}
+            FROM auth_client_sessions JOIN auth_sessions ON auth_sessions.id = auth_client_sessions.parent_id
+            WHERE ${held}`,
+        sql`DELETE FROM auth_sessions WHERE id = (SELECT parent_id FROM auth_client_sessions WHERE ${held})`,
+      ]);
+      return outcome.ok ? ok((outcome.data[1]?.rowsWritten ?? 0) > 0) : err(storeError("clientSessions.removeParent", outcome.error));
+    },
+
     async removeForClient(member) {
       const userKey = uuidKey(member.userId);
       const clientKey = uuidKey(member.clientId);

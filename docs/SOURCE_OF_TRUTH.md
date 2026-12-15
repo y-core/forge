@@ -150,7 +150,7 @@ restates a naming rule or a handler's plan.
 | What `forge cf secret status` reports for each declared secret and file, and the next step it names | `assessLocalSecrets` in `src/tooling/cf/secrets/status.ts` |
 | What `forge cf dev` refuses before wrangler starts, the arguments it builds from its profile, and how it passes secret values and local vars to wrangler | `createDevCommand` in `src/tooling/cf/dev/command.ts` |
 | The flags `forge cf deploy`, `upload` and `preview` take, and the wrangler arguments each builds from them | `DEPLOY_VERB_FLAGS` and the builders in `src/tooling/cf/dev/deploy.ts` |
-| `forge cf dev`'s two profiles, and what `.forge/settings.json` may override | `buildDevProfile` and `readDevSettings` in `src/tooling/cf/dev/settings.ts` |
+| `forge cf dev`'s two profiles, and what `.forge/settings.json` may override | `composeDevProfile` and `readDevSettings` in `src/tooling/cf/dev/settings.ts`; the served vars, ip and origin a launcher reads, `buildDevProfile` in `src/tooling/cf/dev/command.ts` |
 | The test server a Playwright config starts, and the root's own `node_modules/.bin/forge` it runs | `readTestServer` in `src/tooling/playwright/config.ts` |
 | Where a multi-Worker run's dev registry lives, how its processes share it, and who removes it | `claimRunRegistry` and `makeRegistryDir` in `src/tooling/playwright/registry.ts` |
 | What each deployment's `secrets.required` and root selectors shall hold, and what `--commit` writes | `assessSecretsConfig` and `repairSecretsConfig` in `src/tooling/cf/secrets/config.ts` |

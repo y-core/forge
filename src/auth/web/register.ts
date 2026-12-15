@@ -23,6 +23,8 @@ import {
 import { authGuardedCtx } from "./guards";
 import {
   loadAccountFactors,
+  loadAccountHome,
+  loadAccountActivity,
   loadAccountSessions,
   loadAccountPasskeyEnroll,
   loadAdminElevate,
@@ -107,7 +109,7 @@ export function registerAuth<Bindings extends object>(
   app.map(routes.enroll.ceremony, { actions: { ...createPasskeyEnrollActions(options) } });
 }
 
-/** Mounts the self-service routes — passkeys, authenticator app, recovery codes, email change with the page its mailed link opens, and the session list — on `app`. @public */
+/** Mounts the self-service routes — the account home, passkeys, authenticator app, recovery codes, email change with the page its mailed link opens, the session list and recent activity — on `app`. @public */
 export function registerAccount<Bindings extends object>(
   app: Forge<Bindings>,
   routes: ReturnType<typeof defineAccountRoutes<string>>,
@@ -115,6 +117,7 @@ export function registerAccount<Bindings extends object>(
 ): void {
   app.map(routes, {
     actions: {
+      home: authPage(loadAccountHome, options),
       passkeys: authPage(loadPasskeyList, options),
       passkeyEnroll: authPage(loadAccountPasskeyEnroll, options),
       passkey: authPage(loadPasskey, options),
@@ -125,6 +128,7 @@ export function registerAccount<Bindings extends object>(
       factors: authPage(loadAccountFactors, options),
       recoveryCodes: authPage(loadRecoveryCodes, options),
       sessions: authPage(loadAccountSessions, options),
+      activity: authPage(loadAccountActivity, options),
       ...createPasskeyManageActions(options),
       ...createRecoveryCodeActions(options),
       ...createTotpManageActions(options),

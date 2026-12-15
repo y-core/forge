@@ -394,6 +394,16 @@ malformed, an `access` policy and default role that do not pair, an `id` that is
 base64url. Each throws an `Error` whose message names the field and the reason. If the store refuses the client, for example because its `slug` is
 taken, it throws the store's `AuthStoreError`.
 
+**`createPkcePair` answers a fresh RFC 7636 `verifier` and its `S256` `challenge`**, as the relying kit sends them, for a spec that drives
+`/authorize` and the token endpoint itself. It resolves to a promise, since the challenge is a WebCrypto digest, and the same node subpath carries
+it:
+
+```ts
+import { createPkcePair } from "@y-core/forge/testing/auth-client";
+
+const { verifier, challenge } = await createPkcePair();
+```
+
 ---
 
 ## Standing in for the auth host's back channel
@@ -446,19 +456,32 @@ const res = await app.request(
 A token is bound to the path it was minted for, so mint it for the path you post to. If the app's CSRF policy has a subject resolver, pass the same
 subject — usually the session id — as `{ subject }`. Otherwise verification answers `subject-mismatch`.
 
+**`readCsrfSubject` reads that subject back out of a token the app rendered**, `""` for a path-only one, without verifying it, so a spec can
+mint a token for another path under the same session without reading the token's layout. It throws on a string that is not a CSRF token, and
+`@y-core/forge/testing/form` carries it for a spec running under node:
+
+```ts
+import { issueTestCsrfToken, readCsrfSubject } from "@y-core/forge/testing/form";
+
+const token = await issueTestCsrfToken(fixtures.APP_KEY_A, "/account/delete", { subject: readCsrfSubject(renderedToken) });
+```
+
 ---
 
 ## Answering an authenticator-app prompt
 
-`deriveTotpCodes` reads the `otpauth://` URI that the enrollment page shows. It returns the code an authenticator app would display, by the URI's
-own algorithm, digits and period. It also returns the code for the step before, and both come from one clock reading. A Playwright spec runs under
-node, which strips no types under `node_modules`, so it imports the prebuilt `@y-core/forge/testing/totp` rather than this barrel.
+`deriveTotpCodes` reads an `otpauth://` URI. It returns the code an authenticator app would display, by the URI's own algorithm, digits and
+period. It also returns the code for the step before, and both come from one clock reading. A spec reads the enrollment page's URI off the
+`href` of its "Open in authenticator app" link, or builds it from the key the page's "Copy key" button carries, as below, adding `algorithm`,
+`digits` or `period` where the factor departs from SHA-1, six digits and thirty seconds. A Playwright spec runs under node, which strips no
+types under `node_modules`, so it imports the prebuilt `@y-core/forge/testing/totp` rather than this barrel.
 
 ```ts
 import { deriveTotpCodes } from "@y-core/forge/testing/totp";
 
-const totp = await deriveTotpCodes(uri, Date.now());
-await page.getByLabel("Code from your app").fill(totp.previous);
+const secret = await page.getByRole("button", { name: "Copy key" }).getAttribute("data-copy-value");
+const totp = await deriveTotpCodes(`otpauth://totp/app?secret=${secret}`, Date.now());
+await page.getByLabel("Enter the 6-digit code from the app").fill(totp.previous);
 // … and at the step-up that follows:
 await page.getByLabel("Verification code").fill(totp.current);
 ```

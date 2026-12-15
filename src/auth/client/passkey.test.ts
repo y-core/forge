@@ -564,9 +564,7 @@ describe("mountPasskey — the outcome is spoken through the page's announcer", 
     const dispose = mountPasskey(root as unknown as HTMLElement);
     win.flush();
 
-    expect(spoken(assertive)).toEqual([
-      "This browser cannot use passkeys. Please try again in a current version of Chrome, Edge, Firefox or Safari.",
-    ]);
+    expect(spoken(assertive)).toEqual(["This browser cannot use passkeys. Use a current version of Chrome, Edge, Firefox or Safari."]);
     expect(spoken(polite)).toEqual([]);
     dispose();
   });
@@ -609,7 +607,7 @@ describe("mountPasskey — the outcome is spoken through the page's announcer", 
     await press();
     await press();
 
-    const refused = "That passkey wasn't accepted. Please try again.";
+    const refused = "That passkey wasn't accepted. Try again.";
     expect(appended).toEqual([refused, refused]);
     expect(spoken(polite)).toEqual([]);
     expect(root.querySelector(`[data-ref='${PASSKEY.status}']`)?.textContent).toBe(refused);

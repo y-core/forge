@@ -4,24 +4,30 @@ import { readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
 
+import { AUTH_FRESH_STEP_UP_MS, AUTH_STEP_UP_MAX_MS } from "../../src/auth/config";
 import { createAuthClientStore } from "../../src/auth/issuer/stores/clients";
 import { createAuthClientGrantStore } from "../../src/auth/issuer/stores/grants";
 import { createAuthUserTombstoneStore } from "../../src/auth/issuer/stores/tombstones";
+import { importAuthKeyRing } from "../../src/auth/keys/ring";
+import { openAuthToken } from "../../src/auth/keys/token";
 import { markAuthDeletionGapReconciled } from "../../src/auth/relying/deletions";
 import { createAdminUserStore } from "../../src/auth/stores/admin-users";
 import { createFactorStore } from "../../src/auth/stores/factors";
 import { createUserStore } from "../../src/auth/stores/users";
+import { attrsOf, elementsOf, textOf } from "../../src/auth/web/web.fixture";
 import { CSRF_FIELD_DEFAULT, TURNSTILE_FIELD_DEFAULT } from "../../src/form/constants";
 import { createD1Client } from "../../src/storage/db/client";
 import type { D1Database } from "../../src/storage/db/types";
-import { generateUuidv7 } from "../../src/storage/db/uuid";
+import { convertUuidToBytes, generateUuidv7 } from "../../src/storage/db/uuid";
 import { registerTestAuthClient } from "../../src/testing/auth-client";
 import { applyTestMigrations } from "../../src/testing/d1/migrations";
 import { serveWorker } from "../../src/testing/harness";
 import type { ServedWorker } from "../../src/testing/harness";
 import { deriveTotpCodes } from "../../src/testing/totp";
+import { readQrCode } from "../../src/ui/core/qr-code.fixture";
 import { fixtures } from "../fixtures/auth-central/app/secrets.fixtures";
 import type { IssuerEnv } from "../fixtures/auth-central/issuer/app";
+import { fixtures as issuerFixtures } from "../fixtures/auth-central/issuer/secrets.fixtures";
 import { TURNSTILE_STAND_IN_PREFIX } from "../fixtures/turnstile-stand-in";
 import { fleetBrowser, issuerSessionCookie } from "./auth-central.fixture";
 
@@ -160,15 +166,139 @@ function textAt(html: string, ref: string): string {
   return (new RegExp(`data-ref="${ref}"[^>]*>([^<]*)<`).exec(html)?.[1] ?? "").replaceAll("&amp;", "&").trim();
 }
 
+function recoveryCodesAt(html: string): string[] {
+  const grid = /<ul\b[^>]*\bdata-ref="recovery-codes"[^>]*>([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? "";
+  return [...grid.matchAll(/<li>([^<]*)<\/li>/g)].map((item) => item[1] ?? "");
+}
+
+function savedFieldsAt(html: string): { code: string; saved: string } {
+  return { code: /<input type="hidden" name="code" value="([^"]*)"/.exec(html)?.[1] ?? "", saved: "yes" };
+}
+
 function hrefAt(html: string, ref: string): string | undefined {
   const tag = new RegExp(`<a\\b[^>]*\\bdata-ref="${ref}"[^>]*>`).exec(html)?.[0] ?? "";
   return /\bhref="([^"]*)"/.exec(tag)?.[1];
+}
+
+function topLinksAt(html: string): { href: string | undefined; kind: string | undefined; text: string }[] {
+  return elementsOf(html, "a", 'data-ref="auth-top-link"').map((link) => {
+    const attrs = attrsOf(link, 'data-ref="auth-top-link"');
+    return { href: attrs.href, kind: attrs["data-kind"], text: textOf(link, "a", 'data-ref="auth-top-link"').replace(/<[^>]*>/g, "") };
+  });
 }
 
 async function refusal(res: Response): Promise<{ status: number; location: string | null }> {
   await res.body?.cancel();
   return { status: res.status, location: res.headers.get("location") };
 }
+
+async function enrollTotpBackTo(browser: ReturnType<typeof fleetBrowser>, enrollStart: string, authorizePath: string): Promise<void> {
+  const begin = formAt(enrollStart, "/auth/enroll/totp/begin");
+  const begun = await browser.post(new URL(begin.action, ISSUER).href, { [CSRF_FIELD_DEFAULT]: begin.csrf });
+  expect(begun.status).toBe(303);
+  const enrollPage = await (await browser.follow(new URL(begun.headers.get("location") ?? "", ISSUER).href)).res.text();
+  const uri = readQrCode(enrollPage);
+  const enroll = formAt(enrollPage, "/auth/enroll/totp");
+  const t0 = Date.now();
+  const enrolled = await browser.post(new URL(enroll.action, ISSUER).href, {
+    code: (await deriveTotpCodes(uri, t0)).current,
+    [CSRF_FIELD_DEFAULT]: enroll.csrf,
+  });
+  const toVerify = new URL(enrolled.headers.get("location") ?? "", ISSUER);
+  expect([enrolled.status, toVerify.pathname, toVerify.searchParams.get("next")]).toEqual([303, "/auth/verify", authorizePath]);
+
+  const verify = formAt(await (await browser.send(toVerify.href)).text(), "/auth/verify");
+  const verified = await browser.post(new URL(verify.action, ISSUER).href, {
+    code: (await deriveTotpCodes(uri, t0 + 30_000)).current,
+    [TURNSTILE_FIELD_DEFAULT]: `${TURNSTILE_STAND_IN_PREFIX}auth-verify@auth.devbox.test`,
+    [CSRF_FIELD_DEFAULT]: verify.csrf,
+  });
+  const toCodes = new URL(verified.headers.get("location") ?? "", ISSUER);
+  expect([verified.status, toCodes.pathname, toCodes.searchParams.get("next")]).toEqual([303, "/account/recovery-codes", authorizePath]);
+
+  const generate = formAt(await (await browser.send(toCodes.href)).text(), "/account/recovery-codes");
+  const generated = await browser.post(new URL(generate.action, ISSUER).href, { [CSRF_FIELD_DEFAULT]: generate.csrf });
+  const codesPage = await generated.text();
+  const confirm = formAt(codesPage, "/account/recovery-codes/confirm");
+  const confirmed = await browser.post(new URL(confirm.action, ISSUER).href, { ...savedFieldsAt(codesPage), [CSRF_FIELD_DEFAULT]: confirm.csrf });
+  expect([generated.status, recoveryCodesAt(codesPage).length, await refusal(confirmed)]).toEqual([
+    200,
+    10,
+    { status: 303, location: authorizePath },
+  ]);
+}
+
+async function emailedCode(userId: string): Promise<string> {
+  const ring = await importAuthKeyRing([issuerFixtures.AUTH_KEY_A, issuerFixtures.AUTH_KEY_B]);
+  // The sign-up mails its code from `waitUntil`, so the row may land just after the answer.
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const { results } = await issuerDb.prepare("SELECT token FROM auth_otp_state ORDER BY issued_at DESC").all<{ token: string }>();
+    for (const { token } of results) {
+      const opened = await openAuthToken(ring, "verify", token);
+      const [subject, code] = opened.ok ? opened.data.payload.split("\0") : [];
+      if (subject === userId && code !== undefined) return code;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`emailedCode: no live code for ${userId}`);
+}
+
+test("signs a new visitor up from the app's /auth/signup through prompt=create, back through /authorize to the app once enrolled", async () => {
+  const clientStore = createAuthClientStore(createD1Client(issuerDb));
+  const opened = await clientStore.setAccess(clients.notes, { policy: "open", defaultRole: "member" }, { at: Date.now(), adminId: null });
+  if (!opened.ok || !opened.data) throw new Error("the notes client was not opened");
+  try {
+    const browser = fleetBrowser(fleet, HOSTS);
+    const { res, visited } = await browser.follow(`${NOTES}/auth/signup?next=%2Fnotes`);
+    const authorize = new URL(visited[1] ?? "");
+    const authorizePath = `${authorize.pathname}${authorize.search}`;
+    expect([visited.map(at), authorize.searchParams.get("prompt"), new URL(visited[2] ?? "").searchParams.get("next"), res.status]).toEqual([
+      [`${NOTES}/auth/signup`, `${ISSUER}/authorize`, `${ISSUER}/auth/signup`],
+      "create",
+      authorizePath,
+      200,
+    ]);
+
+    const email = `${generateUuidv7()}@example.com`;
+    const signup = formAt(await res.text(), "/auth/signup");
+    const submitted = await browser.post(new URL(signup.action, ISSUER).href, {
+      email,
+      [TURNSTILE_FIELD_DEFAULT]: `${TURNSTILE_STAND_IN_PREFIX}auth-signup@auth.devbox.test`,
+      [CSRF_FIELD_DEFAULT]: signup.csrf,
+    });
+    const toVerify = new URL(submitted.headers.get("location") ?? "", ISSUER);
+    expect([submitted.status, toVerify.pathname, toVerify.searchParams.get("next")]).toEqual([303, "/auth/verify", authorizePath]);
+
+    const user = await createUserStore(createD1Client(issuerDb)).findByEmailKey(email);
+    if (!user.ok || user.data === null) throw new Error("the sign-up wrote no account");
+    const verify = formAt(await (await browser.send(toVerify.href)).text(), "/auth/verify");
+    const verified = await browser.post(new URL(verify.action, ISSUER).href, {
+      code: await emailedCode(user.data.id),
+      [TURNSTILE_FIELD_DEFAULT]: `${TURNSTILE_STAND_IN_PREFIX}auth-verify@auth.devbox.test`,
+      [CSRF_FIELD_DEFAULT]: verify.csrf,
+    });
+    const toEnroll = await browser.follow(new URL(verified.headers.get("location") ?? "", ISSUER).href);
+    expect([verified.status, toEnroll.visited.map(at).at(-1)]).toEqual([303, `${ISSUER}/auth/enroll/totp`]);
+    await enrollTotpBackTo(browser, await toEnroll.res.text(), authorizePath);
+
+    const back = await browser.follow(new URL(authorizePath, ISSUER).href);
+    expect(back.visited.map(at)).toEqual([`${ISSUER}/authorize`, `${NOTES}/auth/callback`, `${NOTES}/notes`]);
+    expect([back.res.status, await back.res.json()]).toEqual([200, { userId: user.data.id, role: "member" }]);
+  } finally {
+    await clientStore.setAccess(clients.notes, { policy: "invite" }, { at: Date.now(), adminId: null });
+  }
+});
+
+test("signs a visitor already signed in at the auth host in from /auth/signup with no sign-up page", async () => {
+  const userId = await account({ notes: "member" });
+  const browser = await atIssuer(userId);
+  const { res, visited } = await browser.follow(`${NOTES}/auth/signup?next=%2Fnotes`);
+  expect([visited.map(at), res.status, await res.json()]).toEqual([
+    [`${NOTES}/auth/signup`, `${ISSUER}/authorize`, `${NOTES}/auth/callback`, `${NOTES}/notes`],
+    200,
+    { userId, role: "member" },
+  ]);
+});
 
 test("signs in through /authorize and the callback with a code and PKCE, landing on the guarded route it started from", async () => {
   const userId = await account({ notes: "member" });
@@ -218,10 +348,9 @@ test("answers a callback whose code the auth host cannot redeem with the app's o
   expect(body.includes("unavailable")).toBe(false);
 });
 
-test("names the registered app on the issuer's sign-in page, in the popup too, and no app for a client paired with another's callback", async () => {
+test("names the registered app on the issuer's sign-in page, and no app for a client paired with another's callback", async () => {
   const browser = fleetBrowser(fleet, HOSTS);
   const page = await browser.follow(`${NOTES}/notes`);
-  const popup = await browser.follow(`${NOTES}/auth/signin/popup`);
   const signinFor = (clientId: string) => {
     const authorize = new URLSearchParams({
       client_id: clientId,
@@ -235,25 +364,20 @@ test("names the registered app on the issuer's sign-in page, in the popup too, a
   const paired = await browser.send(signinFor(clients.notes));
   const mismatched = await browser.send(signinFor(clients.books));
   const mismatchedHtml = await mismatched.text();
-  const header = /data-slot="card-header"[\s\S]*?data-slot="card-content"/.exec(mismatchedHtml)?.[0] ?? "";
+  const heading = (/<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(mismatchedHtml)?.[1] ?? "").replace(/<[^>]*>/g, "").trim();
 
   expect([page.visited.map(at), page.res.status, textAt(await page.res.text(), "journey-app-name")]).toEqual([
     [`${NOTES}/notes`, `${NOTES}/auth/signin`, `${ISSUER}/authorize`, `${ISSUER}/auth/signin`],
     200,
     "notes",
   ]);
-  expect([popup.visited.map(at).at(-1), popup.res.status, textAt(await popup.res.text(), "journey-app-name")]).toEqual([
-    `${ISSUER}/auth/signin`,
-    200,
-    "notes",
-  ]);
   expect([paired.status, textAt(await paired.text(), "journey-app-name")]).toEqual([200, "notes"]);
-  expect([mismatched.status, mismatchedHtml.includes('data-ref="journey-app"'), header === "", /notes|books|Continue to/i.test(header)]).toEqual([
-    200,
-    false,
-    false,
-    false,
-  ]);
+  expect([
+    mismatched.status,
+    mismatchedHtml.includes('data-ref="journey-app"'),
+    mismatchedHtml.includes('data-ref="journey-app-name"'),
+    heading,
+  ]).toEqual([200, false, false, "Sign in"]);
 });
 
 test("sends a user owing an enrollment from /authorize to enroll, and returns them to /authorize once enrolled", async () => {
@@ -266,39 +390,7 @@ test("sends a user owing an enrollment from /authorize to enroll, and returns th
   expect(new URL(visited[3] ?? "").searchParams.get("next")).toBe(authorizePath);
   expect(res.status).toBe(200);
 
-  const begin = formAt(await res.text(), "/auth/enroll/totp/begin");
-  const begun = await browser.post(new URL(begin.action, ISSUER).href, { [CSRF_FIELD_DEFAULT]: begin.csrf });
-  expect(begun.status).toBe(303);
-  const enrollPage = await (await browser.follow(new URL(begun.headers.get("location") ?? "", ISSUER).href)).res.text();
-  const uri = textAt(enrollPage, "totp-uri");
-  const enroll = formAt(enrollPage, "/auth/enroll/totp");
-  const t0 = Date.now();
-  const enrolled = await browser.post(new URL(enroll.action, ISSUER).href, {
-    code: (await deriveTotpCodes(uri, t0)).current,
-    [CSRF_FIELD_DEFAULT]: enroll.csrf,
-  });
-  const toVerify = new URL(enrolled.headers.get("location") ?? "", ISSUER);
-  expect([enrolled.status, toVerify.pathname, toVerify.searchParams.get("next")]).toEqual([303, "/auth/verify", authorizePath]);
-
-  const verify = formAt(await (await browser.send(toVerify.href)).text(), "/auth/verify");
-  const verified = await browser.post(new URL(verify.action, ISSUER).href, {
-    code: (await deriveTotpCodes(uri, t0 + 30_000)).current,
-    [TURNSTILE_FIELD_DEFAULT]: `${TURNSTILE_STAND_IN_PREFIX}auth-verify@auth.devbox.test`,
-    [CSRF_FIELD_DEFAULT]: verify.csrf,
-  });
-  const toCodes = new URL(verified.headers.get("location") ?? "", ISSUER);
-  expect([verified.status, toCodes.pathname, toCodes.searchParams.get("next")]).toEqual([303, "/account/recovery-codes", authorizePath]);
-
-  const generate = formAt(await (await browser.send(toCodes.href)).text(), "/account/recovery-codes");
-  const generated = await browser.post(new URL(generate.action, ISSUER).href, { [CSRF_FIELD_DEFAULT]: generate.csrf });
-  const codesPage = await generated.text();
-  const codes = textAt(codesPage, "recovery-codes")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const confirm = formAt(codesPage, "/account/recovery-codes/confirm");
-  const confirmed = await browser.post(new URL(confirm.action, ISSUER).href, { code: codes[0] ?? "", [CSRF_FIELD_DEFAULT]: confirm.csrf });
-  expect([generated.status, await refusal(confirmed)]).toEqual([200, { status: 303, location: authorizePath }]);
+  await enrollTotpBackTo(browser, await res.text(), authorizePath);
 
   const back = await browser.follow(new URL(authorizePath, ISSUER).href);
   expect(back.visited.map(at)).toEqual([`${ISSUER}/authorize`, `${NOTES}/auth/callback`, `${NOTES}/notes`]);
@@ -343,10 +435,64 @@ test("links the auth host's /account back to the app its ?client= names, at the 
   const browser = await atIssuer(await account({ notes: "member" }));
   const res = await browser.send(`${ISSUER}/account?client=${clients.notes}`);
   const html = await res.text();
-  expect([res.status, hrefAt(html, "auth-return-to-app"), textAt(html, "auth-return-to-app")]).toEqual([200, NOTES, "Return to notes"]);
+  expect([res.status, topLinksAt(html), elementsOf(html, "a", 'data-ref="auth-continue"')]).toEqual([
+    200,
+    [{ href: NOTES, kind: "app", text: "‹ Back to notes" }],
+    [],
+  ]);
 });
 
-const ACCOUNT_WITHOUT_LINK = '<!DOCTYPE html><html lang="en"><head><title>Account</title></head><body><h1>Account</h1></body></html>';
+test("remembers the app its ?client= names across the auth host's account pages, drawing it on the account home alone", async () => {
+  const browser = await atIssuer(await account({ notes: "member" }));
+  await (await browser.send(`${ISSUER}/account?client=${clients.notes}`)).body?.cancel();
+  const subpage = await (await browser.send(`${ISSUER}/account/sessions`)).text();
+  const home = await (await browser.send(`${ISSUER}/account`)).text();
+  expect({ subpage: topLinksAt(subpage), home: topLinksAt(home) }).toEqual({
+    subpage: [{ href: "/account", kind: "up", text: "‹ Account" }],
+    home: [{ href: NOTES, kind: "app", text: "‹ Back to notes" }],
+  });
+});
+
+test("pages the auth host's /account/activity 25 events at a time, Older reaching the rest and Newest returning", async () => {
+  const userId = await account({ notes: "member" });
+  const seeded = Array.from({ length: 30 }, () => generateUuidv7()).toSorted();
+  await issuerDb.batch(
+    seeded.map((id, index) =>
+      issuerDb
+        .prepare(
+          "INSERT INTO auth_security_events (id, user_id, type, factor_kind, session_id, admin_id, at) VALUES (?, ?, 'signed-in', 'email-otp', NULL, NULL, ?)",
+        )
+        .bind(convertUuidToBytes(id), convertUuidToBytes(userId), Date.now() - (seeded.length - index) * 60_000),
+    ),
+  );
+  const browser = await atIssuer(userId);
+  const total = await issuerDb
+    .prepare("SELECT COUNT(*) AS n FROM auth_security_events WHERE user_id = ?")
+    .bind(convertUuidToBytes(userId))
+    .first<{ n: number }>();
+  const read = async (path: string) => {
+    const html = await (await browser.send(`${ISSUER}${path}`)).text();
+    const link = (ref: string) => attrsOf(html, `data-ref="${ref}"`).href?.replaceAll("&amp;", "&") ?? null;
+    return {
+      rows: elementsOf(html, "tr", 'data-ref="security-event"').map((row) => attrsOf(row, 'data-ref="security-event-at"').datetime),
+      older: link("security-event-older"),
+      newest: link("security-event-newest"),
+    };
+  };
+
+  const first = await read("/account/activity");
+  const second = await read(first.older ?? "");
+  const back = await read(second.newest ?? "");
+  const refused = await browser.send(`${ISSUER}/account/activity?after=not-an-event`);
+
+  expect({
+    first: [first.rows.length, first.older?.startsWith("/account/activity?after="), first.newest],
+    second: [second.rows.length, second.older, second.newest],
+    overlap: second.rows.filter((when) => first.rows.includes(when)),
+    back: back.rows,
+  }).toEqual({ first: [25, true, null], second: [(total?.n ?? 0) - 25, null, "/account/activity"], overlap: [], back: first.rows });
+  expect(await refusal(refused)).toEqual({ status: 302, location: "/account/activity" });
+});
 
 for (const { label, client } of [
   { label: "an unregistered client", client: () => generateUuidv7() },
@@ -354,8 +500,10 @@ for (const { label, client } of [
 ]) {
   test(`renders the auth host's /account with no link back, and no echo, for ${label}`, async () => {
     const browser = await atIssuer(await account({ notes: "member" }));
-    const res = await browser.send(`${ISSUER}/account?client=${encodeURIComponent(client())}`);
-    expect([res.status, await res.text()]).toEqual([200, ACCOUNT_WITHOUT_LINK]);
+    const asked = client();
+    const res = await browser.send(`${ISSUER}/account?client=${encodeURIComponent(asked)}`);
+    const html = await res.text();
+    expect([res.status, topLinksAt(html), html.includes(asked)]).toEqual([200, [], false]);
   });
 }
 
@@ -372,7 +520,8 @@ test("renders the auth host's /account with no link back, and no echo, for a dis
   } finally {
     await clientStore.setDisabled(clients.books, false, { at: Date.now(), adminId: null });
   }
-  expect([res.status, body]).toEqual([200, ACCOUNT_WITHOUT_LINK]);
+  // The disabled client's id is the value a leak would echo; the page has no other source for it.
+  expect([res.status, topLinksAt(body), body.includes(clients.books)]).toEqual([200, [], false]);
 });
 
 test("points the app's nav account link at the auth host's /account naming the app's client", async () => {
@@ -443,6 +592,149 @@ test("the global sign-out ends the parent session, and with it the session every
     { status: 302, location: "/auth/signin?next=%2Fnotes" },
     { status: 302, location: "/auth/signin?next=%2Fnotes" },
   ]);
+});
+
+test("the back-channel sign-out ends the parent and every app's session over the binding, and returns the form to its page", async () => {
+  const userId = await account({ notes: "member", books: "member" });
+  const browser = await signedIn(userId, [NOTES, BOOKS]);
+  const page = await (await browser.send(`${NOTES}/here/page`)).text();
+  const token = new RegExp(`name="${CSRF_FIELD_DEFAULT}" value="([^"]+)"`).exec(page)?.[1] ?? "";
+  const signedOut = await browser.send(`${NOTES}/here/signout`, {
+    method: "POST",
+    headers: { origin: NOTES, referer: `${NOTES}/here/page`, "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ [CSRF_FIELD_DEFAULT]: token }).toString(),
+  });
+  const parents = await issuerDb
+    .prepare("SELECT COUNT(*) AS n FROM auth_sessions WHERE user_id = ?")
+    .bind(convertUuidToBytes(userId))
+    .first<{ n: number }>();
+  const events = await issuerDb
+    .prepare("SELECT COUNT(*) AS n FROM auth_security_events WHERE user_id = ? AND type = 'sessions-revoked'")
+    .bind(convertUuidToBytes(userId))
+    .first<{ n: number }>();
+
+  expect([await refusal(signedOut), parents?.n, events?.n]).toEqual([{ status: 303, location: "/here/page" }, 0, 1]);
+  expect([await refusal(await browser.send(`${BOOKS}/notes`)), await refusal(await browser.send(`${NOTES}/notes`))]).toEqual([
+    { status: 302, location: "/auth/signin?next=%2Fnotes" },
+    { status: 302, location: "/auth/signin?next=%2Fnotes" },
+  ]);
+  expect(/<p id="who">([^<]*)<\/p>/.exec(await (await browser.send(`${NOTES}/here/page`)).text())?.[1]).toBe("Nobody signed in.");
+});
+
+test("the back-channel sign-out answers htmx with HX-Refresh and no navigation", async () => {
+  const userId = await account({ notes: "member" });
+  const browser = await signedIn(userId);
+  const page = await (await browser.send(`${NOTES}/here/htmx`)).text();
+  const token = new RegExp(`name="${CSRF_FIELD_DEFAULT}" value="([^"]+)"`).exec(page)?.[1] ?? "";
+  const signedOut = await browser.send(`${NOTES}/here/signout`, {
+    method: "POST",
+    headers: { origin: NOTES, "hx-request": "true", "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ [CSRF_FIELD_DEFAULT]: token }).toString(),
+  });
+
+  expect([signedOut.status, signedOut.headers.get("hx-refresh"), signedOut.headers.get("location")]).toEqual([204, "true", null]);
+  expect(await refusal(await browser.send(`${NOTES}/notes`))).toEqual({ status: 302, location: "/auth/signin?next=%2Fnotes" });
+});
+
+test("answers a stale step-up with the app's own page linking the step-up route, which asks /authorize for max_age", async () => {
+  const userId = await account({ notes: "member" });
+  const browser = fleetBrowser(fleet, HOSTS);
+  const [name, value] = (await issuerSessionCookie(issuerEnv, ISSUER, userId, Date.now() - AUTH_FRESH_STEP_UP_MS - 60_000)).split("=") as [
+    string,
+    string,
+  ];
+  browser.jar(new URL(ISSUER).host).set(name, value);
+  expect((await browser.follow(`${NOTES}/notes`)).res.status).toBe(200);
+  const form = await (await browser.send(`${NOTES}/step-up-offer`)).text();
+  const token = new RegExp(`name="${CSRF_FIELD_DEFAULT}" value="([^"]+)"`).exec(form)?.[1] ?? "";
+  const refused = await browser.post(`${NOTES}/step-up-offer`, { [CSRF_FIELD_DEFAULT]: token });
+  const refusedPage = await refused.text();
+  const stepUpHref = (/<a href="([^"]*)">Verify again<\/a>/.exec(refusedPage)?.[1] ?? "").replaceAll("&amp;", "&");
+  expect([refused.status, stepUpHref]).toEqual([403, "/auth/step-up?next=%2Fstep-up-offer"]);
+
+  const { visited } = await browser.follow(`${NOTES}${stepUpHref}`);
+  const authorize = new URL(visited[1] ?? "");
+  const verifyNext = new URL(visited[2] ?? "").searchParams.get("next") ?? "";
+  expect([visited.map(at), authorize.searchParams.get("max_age"), new URL(verifyNext, ISSUER).searchParams.has("max_age")]).toEqual([
+    [`${NOTES}/auth/step-up`, `${ISSUER}/authorize`, `${ISSUER}/auth/verify`],
+    "900",
+    false,
+  ]);
+});
+
+test("a step-up finished with a recovery code shows the repair page, whose Continue button reaches the app's redirect_uri", async () => {
+  const userId = await account({ notes: "member" });
+  const holder = await atIssuer(userId);
+  const toCodes = `${ISSUER}/account/recovery-codes`;
+  const generate = formAt(await (await holder.send(toCodes)).text(), "/account/recovery-codes");
+  const codesPage = await (await holder.post(new URL(generate.action, ISSUER).href, { [CSRF_FIELD_DEFAULT]: generate.csrf })).text();
+  const codes = recoveryCodesAt(codesPage);
+  const confirm = formAt(codesPage, "/account/recovery-codes/confirm");
+  expect(
+    await refusal(await holder.post(new URL(confirm.action, ISSUER).href, { ...savedFieldsAt(codesPage), [CSRF_FIELD_DEFAULT]: confirm.csrf })),
+  ).toMatchObject({ status: 303 });
+
+  const browser = fleetBrowser(fleet, HOSTS);
+  const [name, value] = (await issuerSessionCookie(issuerEnv, ISSUER, userId, Date.now() - AUTH_FRESH_STEP_UP_MS - 60_000)).split("=") as [
+    string,
+    string,
+  ];
+  browser.jar(new URL(ISSUER).host).set(name, value);
+  const { visited } = await browser.follow(`${NOTES}/auth/step-up?next=%2Fnotes`);
+  const toVerify = new URL(visited[2] ?? "");
+  const authorizePath = toVerify.searchParams.get("next") ?? "";
+  expect([visited.map(at), new URL(authorizePath, ISSUER).pathname]).toEqual([
+    [`${NOTES}/auth/step-up`, `${ISSUER}/authorize`, `${ISSUER}/auth/verify`],
+    "/authorize",
+  ]);
+  toVerify.searchParams.set("factor", "recovery-code");
+  const verify = formAt(await (await browser.send(toVerify.href)).text(), "/auth/verify");
+  const verified = await browser.post(new URL(verify.action, ISSUER).href, {
+    code: codes[1] ?? "",
+    [TURNSTILE_FIELD_DEFAULT]: `${TURNSTILE_STAND_IN_PREFIX}auth-verify@auth.devbox.test`,
+    [CSRF_FIELD_DEFAULT]: verify.csrf,
+  });
+  const repair = new URL(verified.headers.get("location") ?? "", ISSUER);
+  expect([verified.status, repair.pathname, repair.searchParams.get("recovered"), repair.searchParams.get("next")]).toEqual([
+    303,
+    "/account/factors",
+    "1",
+    authorizePath,
+  ]);
+
+  const repairPage = await (await browser.send(repair.href)).text();
+  const onward = (hrefAt(repairPage, "auth-continue") ?? "").replaceAll("&amp;", "&");
+  expect([onward, textAt(repairPage, "auth-continue")]).toEqual([authorizePath, "Continue to notes"]);
+  const back = await browser.follow(new URL(onward, ISSUER).href);
+  expect(back.visited.map(at)).toEqual([`${ISSUER}/authorize`, `${NOTES}/auth/callback`, `${NOTES}/notes`]);
+  expect([back.res.status, await back.res.json()]).toEqual([200, { userId, role: "member" }]);
+});
+
+test("a session whose step-up outlived the window opens /account on the authenticator-app step-up, which says nothing is mailed and offers a sign-out", async () => {
+  const userId = await account({ notes: "member" });
+  const browser = fleetBrowser(fleet, HOSTS);
+  const [name, value] = (await issuerSessionCookie(issuerEnv, ISSUER, userId, Date.now() - AUTH_STEP_UP_MAX_MS - 60_000)).split("=") as [
+    string,
+    string,
+  ];
+  browser.jar(new URL(ISSUER).host).set(name, value);
+  const { visited, res } = await browser.follow(`${ISSUER}/account`);
+  const page = await res.text();
+  expect({
+    visited: visited.map(at),
+    prompt: page.includes("Open your authenticator app and enter the code it shows"),
+    unmailed: page.includes("nothing is sent by email"),
+    label: page.includes("Authenticator app code"),
+    signout: /<a\b(?=[^>]*\bhref="\/auth\/signout")(?=[^>]*\bdata-ref="verify-signout")[^>]*>Not you\? Sign out<\/a>/.test(page),
+    differentEmail: page.includes("Use a different email"),
+  }).toEqual({
+    visited: [`${ISSUER}/account`, `${ISSUER}/auth/verify`],
+    prompt: true,
+    unmailed: true,
+    label: true,
+    signout: true,
+    differentEmail: false,
+  });
 });
 
 test("a deleted account reaches the app through syncAuthDeletions, which removes its rows and moves the cursor past it", async () => {

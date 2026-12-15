@@ -273,6 +273,64 @@ test.describe("removal", () => {
     ]);
   });
 
+  test("removeParent deletes the parent of the client's child and every child of it, recording sessions-revoked naming that parent", async () => {
+    const [notes, books] = [await registered("notes"), await registered("books")];
+    const laptop = await signedIn();
+    const phone = { ...laptop, parentId: generateUuidv7(), parentHash: tokenHash() };
+    await insertSession(db, {
+      tokenHash: phone.parentHash,
+      userId: laptop.userId,
+      signedInAt: SIGNED_IN_AT,
+      expiresAt: EXPIRES_AT,
+      id: phone.parentId,
+    });
+    const laptopNotes = await childOf(laptop, notes);
+    const laptopBooks = await childOf(laptop, books);
+    const phoneNotes = await childOf(phone, notes);
+    const removed = await childSessions.removeParent(laptopNotes, notes, 5_000);
+    const parents = await boundRows<{ id: Uint8Array }>("SELECT id FROM auth_sessions WHERE user_id = ?", convertUuidToBytes(laptop.userId));
+    const events = await boundRows<{ type: string; session_id: Uint8Array; at: number }>(
+      "SELECT type, session_id, at FROM auth_security_events WHERE user_id = ? AND type = 'sessions-revoked'",
+      convertUuidToBytes(laptop.userId),
+    );
+    expect({
+      removed,
+      parents: parents.map((row) => [...row.id]),
+      children: [
+        await resolvedRole(laptopNotes, notes, SIGNED_IN_AT + 1),
+        await resolvedRole(laptopBooks, books, SIGNED_IN_AT + 1),
+        await resolvedRole(phoneNotes, notes, SIGNED_IN_AT + 1),
+      ],
+      childRows: [await childCount(notes), await childCount(books)],
+      events: events.map((row) => [row.type, [...row.session_id], row.at]),
+    }).toEqual({
+      removed: { ok: true, data: true },
+      parents: [[...convertUuidToBytes(phone.parentId)]],
+      children: [null, null, "member"],
+      childRows: [1, 0],
+      events: [["sessions-revoked", [...convertUuidToBytes(laptop.parentId)], 5_000]],
+    });
+  });
+
+  test("removeParent through a child another client holds, or no child, removes nothing and records nothing", async () => {
+    const [notes, books] = [await registered("notes"), await registered("books")];
+    const parent = await signedIn();
+    const hash = await childOf(parent, notes);
+    const answers = [await childSessions.removeParent(hash, books, 5_000), await childSessions.removeParent(tokenHash(), notes, 5_000)];
+    const events = await boundRows<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM auth_security_events WHERE user_id = ? AND type = 'sessions-revoked'",
+      convertUuidToBytes(parent.userId),
+    );
+    expect([answers, await resolvedRole(hash, notes, SIGNED_IN_AT + 1), events[0]?.n]).toEqual([
+      [
+        { ok: true, data: false },
+        { ok: true, data: false },
+      ],
+      "member",
+      0,
+    ]);
+  });
+
   test("create refuses a parent that does not exist as a reference failure", async () => {
     const notes = await registered("notes");
     const created = await childSessions.create({ parentId: generateUuidv7(), clientId: notes, tokenHash: tokenHash(), signedInAt: SIGNED_IN_AT });

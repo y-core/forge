@@ -130,7 +130,7 @@ const shell: PageShell<JourneyEnv> = async (c, content, slot) => (
     <body>
       <Announcer />
       <nav>{signoutControl(await nav(c))}</nav>
-      <main>{content}</main>
+      <div>{content}</div>
     </body>
   </html>
 );

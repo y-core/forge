@@ -56,7 +56,11 @@ function renderSlot(item: NavSlot, depth: number, ctx: NavRenderCtx): JSXNode {
   const fattrs = filterAttrs(item, ctx.activeFilters);
   if (!item.label && !("data-filter" in fattrs)) return node ?? null;
   return (
-    <div data-slot={slotToken("navbar-slot")} {...(depth === 0 ? {} : { role: "none" })} class='inline-flex items-center gap-2' {...fattrs}>
+    <div
+      data-slot={slotToken("navbar-slot")}
+      {...(depth === 0 ? {} : { role: "none" })}
+      class={depth === 0 ? "inline-flex items-center gap-2" : "flex flex-col"}
+      {...fattrs}>
       {item.label ? <span>{item.label}</span> : null}
       {node ?? null}
     </div>

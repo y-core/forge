@@ -104,6 +104,10 @@ scheme, so `java\tscript:` and a leading-newline variant are caught too.
 Inside JSX you do not call either one: the renderer already routes URL-bearing attributes through `sanitizeUrl` and escapes the result. The full
 account, including why no `hx-*` attribute is covered, is [`SECURITY_HARDENING.md`][sh-2d] §2d.
 
+**An `otpauth://totp/` link takes `parseOtpauthTotpUri`.** It answers an `OtpauthTotpUri` for a provisioning URI of the authenticator-app
+factor's own shape, or `null`, and the JSX renderer emits that value on an `<a href>` alone. Hand it the URI the factor built, never a request's
+value; [`SECURITY_HARDENING.md`][sh-2d] §2d records why the exception is safe.
+
 ---
 
 ## Gotchas

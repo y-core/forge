@@ -11,9 +11,13 @@ import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { FIELD_HEIGHT } from "./utils/recipes";
 
-type OtpInputProps = Omit<JSX.IntrinsicElements["input"], "size" | "type" | "maxlength" | "pattern" | "children"> & {
+type OtpInputProps = Omit<JSX.IntrinsicElements["input"], "size" | "type" | "children"> & {
   field?: FieldDescriptor | undefined;
   length?: OtpLength | undefined;
+  /** The native cap on the characters held, which the client scope keeps off a pasted code by pasting only its digits. */
+  maxlength?: number | undefined;
+  /** The native constraint the submitted value meets, checked against the digits the client scope keeps. */
+  pattern?: string | undefined;
   size?: Size | undefined;
   invalid?: boolean | undefined;
   busy?: boolean | undefined;

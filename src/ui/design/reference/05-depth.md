@@ -23,6 +23,7 @@ Forge's primitives already occupy each level of the ladder below, so the design 
 - §3a Before / after — a raised card: a `Card` at a `Dialog`'s distance, and the modal that stops feeling modal
 - §4 Nesting without a nested card: the two answers `forge-ui-no-nested-card` leaves open, and one elevation change per step
 - §5 Take radius steps by role: one `--radius` family, and the step following the elevation rather than the size
+- §5a The auth frame's phone corner: the one named exception to the box step, and the token that keeps it on the theme's radius
 
 ---
 
@@ -172,3 +173,10 @@ every component.
 
 <!-- rule:forge-ui-depth-radius-tracks-level --> Level 2 and above take the box step (`Card`, `Dialog` and `Menu.Popup` are `rounded-box`); controls
 inside them take the field step (`Button` and `Input` are `rounded-field`).
+
+### 5a. The auth frame's phone corner
+
+`AuthLayout`'s frame is a surface, and from `sm:` up it is drawn as a phone: a phone-width column whose corner is rounder than the box step. That
+corner is forge's one named exception to `forge-ui-depth-radius-role`, a ruling on the auth pages' written brief. The frame does not take a fixed
+step for it. It takes `rounded-auth-frame`, a radius token `src/auth/sources.css` registers as one and a half box steps, so a theme that sets a
+squarer or rounder `--radius` reaches the frame as it reaches every `Card`. No other surface takes the token.

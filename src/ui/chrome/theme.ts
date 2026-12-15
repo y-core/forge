@@ -1,20 +1,7 @@
+import { DARK_CLASS, DARK_THEME_PREF, DEFAULT_THEME_PREF, THEME_ATTR, THEME_PREFS } from "../contracts/theme-toggle-contract";
+
 /** localStorage key for the persisted theme preference. @public */
 export const THEME_STORAGE_KEY = "themePreference";
-
-/** `<html>` attribute that records the active preference. @public */
-export const THEME_ATTR = "data-theme-preference";
-
-/** CSS class toggled on `<html>` when dark mode is active. @public */
-export const DARK_CLASS = "dark";
-
-/** Server-default preference (resolved to the OS preference client-side). @public */
-export const DEFAULT_THEME_PREF = "system";
-
-/** The stored preference that paints dark whatever the OS prefers. @internal */
-export const DARK_THEME_PREF = "dark";
-
-/** Every theme preference, in the order the toggle cycles through them. @internal */
-export const THEME_PREFS = ["light", DARK_THEME_PREF, DEFAULT_THEME_PREF] as const;
 
 /** Inline script that sets the theme attribute and `.dark` class before first paint. @public */
 export const FOUC_SCRIPT =

@@ -48,6 +48,21 @@ export function mountOtpInput(root: HTMLElement): () => void {
     { signal },
   );
   input.addEventListener("compositionend", normalize, { signal });
+  // A `maxlength` counting digits would cut "123 456" to "123 45" before any `input` event ran, so a
+  // paste inserts the digits alone; the paste itself is never refused (WCAG 2.2 SC 3.3.8).
+  input.addEventListener(
+    "paste",
+    (event) => {
+      const pasted = event.clipboardData?.getData("text");
+      if (pasted === undefined || input.readOnly || input.disabled) return;
+      event.preventDefault();
+      const start = input.selectionStart ?? input.value.length;
+      input.setRangeText(pasted.replace(NON_DIGITS, ""), start, input.selectionEnd ?? start, "end");
+      normalize();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    },
+    { signal },
+  );
 
   const dispose = () => {
     controller.abort();

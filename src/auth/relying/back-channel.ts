@@ -123,8 +123,9 @@ export function createAuthBackChannelClient(options: AuthBackChannelClientOption
       return call(options, sessionAnswer, () => binding.token({ clientId, clientSecret, ...redemption }));
     },
 
-    async revokeSession(tokenHash) {
-      const revoked = await call(options, createRevokedAnswerSchema(), () => binding.revoke({ clientId, clientSecret, tokenHash }));
+    async revokeSession(tokenHash, scope) {
+      const input = { clientId, clientSecret, tokenHash, scope: scope ?? "child" };
+      const revoked = await call(options, createRevokedAnswerSchema(), () => binding.revoke(input));
       return revoked.ok ? ok(revoked.data.revoked) : revoked;
     },
 

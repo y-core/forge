@@ -3,7 +3,7 @@ import type { AppContext, RefuseHook } from "../../../context/types";
 import type { Logger } from "../../../logging/types";
 import type { FC } from "../../../render/jsx/types";
 import type { AuthEnrollmentGuardOptions, AuthGuardOptions, AuthPerRequest, AuthWebOptions } from "../../web/types";
-import type { AuthReturnLink } from "../../web/views/types";
+import type { AuthBrand, AuthReturnLink } from "../../web/views/types";
 import type { AuthClientGrantStore, AuthClientStore, AuthCodeStore } from "../types";
 import type { defineAuthIssuerRoutes } from "./routes";
 
@@ -45,6 +45,8 @@ export type AuthIssuerRefusal = "malformed" | "unknown-client" | "unregistered-r
 /** What the page a refused front-channel request lands on renders. @public */
 export interface AuthIssuerRefusedViewProps {
   readonly refusal: AuthIssuerRefusal;
+  /** `AuthWebOptions.brand`, which the top bar draws. */
+  readonly brand?: AuthBrand | undefined;
 }
 
 /** What the page a signed-in visitor holding no grant for the client lands on renders. @public */
@@ -55,6 +57,8 @@ export interface AuthIssuerDeniedViewProps {
   readonly signoutPath: string;
   /** The link back to the app, at the origin of its first registered redirect URI, or null when that is not an https origin. */
   readonly returnTo: AuthReturnLink | null;
+  /** `AuthWebOptions.brand`, which the top bar draws. */
+  readonly brand?: AuthBrand | undefined;
 }
 
 /** The props each front-channel page's view receives — what a `views` override is held to. @public */
@@ -76,8 +80,8 @@ export interface AuthIssuerGuardOptions<Bindings = Record<string, unknown>> {
   >;
   /** The options `createAuthGuards` takes as `enrollment`. */
   readonly enrollment: Omit<AuthEnrollmentGuardOptions<Bindings>, "returnParam" | "onRefuse">;
-  /** The `AuthWebOptions` the auth host's pages are registered with, whose `returnParam` the guards write the return-to under. */
-  readonly web: Pick<AuthWebOptions<Bindings>, "returnParam">;
+  /** The `AuthWebOptions` the auth host's pages are registered with, whose `returnParam` the guards write the return-to under and whose sign-up page a `prompt=create` sends an anonymous visitor to. */
+  readonly web: Pick<AuthWebOptions<Bindings>, "returnParam" | "paths">;
   /** Origin/Referer allowlist for the sign-out submission; forge cannot pick your origins. */
   readonly origin: NonNullable<MiddlewareGuardGroup<Bindings>["origin"]>;
   /** The limit every front-channel request spends, keyed by the client IP unless it names a `key` of its own. Forge picks no numbers. */

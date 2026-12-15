@@ -6,8 +6,10 @@ import { createEffect } from "../client/signal";
 import { ISLAND_STATE_ATTR } from "../contracts/island-contract";
 import { NAVBAR_DRAWER_ATTR, NAVBAR_FILTERS_EVENT, NAVBAR_SCOPE } from "../contracts/navbar-contract";
 import { THEME_SCOPE } from "../contracts/theme-toggle-contract";
+import { DEFAULT_THEME_PREF, THEME_ATTR, THEME_PREFS } from "../contracts/theme-toggle-contract";
+import { DARK_CLASS } from "../contracts/theme-toggle-contract";
 import { isDark } from "./client";
-import { DARK_CLASS, DEFAULT_THEME_PREF, THEME_ATTR, THEME_PREFS, THEME_STORAGE_KEY } from "./theme";
+import { THEME_STORAGE_KEY } from "./theme";
 
 class FakeClassList {
   readonly tokens = new Set<string>();

@@ -551,9 +551,3 @@ export type PasskeyFailureReason = "unsupported" | "declined" | "already-enrolle
 
 /** `detail` of `PASSKEY_OUTCOME_EVENT`; `reason` is absent exactly when the ceremony succeeded, and `status` is the status a guard refused a step with. @public */
 export type PasskeyOutcomeDetail = { mode: PasskeyMode; reason?: PasskeyFailureReason; status?: number };
-
-/** How a popup sign-in ended. @public */
-export type SigninPopupOutcome = "signed-in" | "canceled" | "blocked";
-
-/** `detail` of `SIGNIN_POPUP_OUTCOME_EVENT`. @public */
-export type SigninPopupOutcomeDetail = { readonly outcome: SigninPopupOutcome };

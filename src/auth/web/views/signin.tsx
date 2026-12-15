@@ -5,15 +5,16 @@ import { createHxAttrs } from "../../../render/htmx/htmx-attrs";
 import type { FC } from "../../../render/jsx/types";
 import { Alert } from "../../../ui/core/alert";
 import { Button } from "../../../ui/core/button";
-import { Card } from "../../../ui/core/card";
 import { FormField } from "../../../ui/core/field-layout";
 import { Form } from "../../../ui/core/form";
 import { Input } from "../../../ui/core/input";
 import { Link } from "../../../ui/core/link";
 import { Turnstile } from "../../../ui/core/turnstile";
 import type { ForgeIcon } from "../../../ui/core/types";
-import { cn } from "../../../ui/core/utils/cn";
-import { AuthJourneyApp } from "./journey";
+import { AUTH_COPY } from "../content";
+import { AuthFormErrors } from "./form-errors";
+import { AuthJourneyAppName } from "./journey";
+import { AuthViewFrame } from "./layout";
 import type { AuthTurnstileWidget, SigninViewProps } from "./types";
 
 /** The id on the sign-in view's root, which its form swaps the re-rendered view into. @public */
@@ -35,9 +36,8 @@ const SigninEmailForm: FC<{
     {...createHxAttrs({ post: submitPath, target: `#${AUTH_SIGNIN_ID}`, swap: "outerHTML" })}
     class='flex flex-col gap-6'>
     <FormField invalid={fieldError !== undefined}>
-      <FormField.Label name='email'>Email address</FormField.Label>
-      <Input type='email' value={email} autocomplete='email' autofocus required field={{ name: "email", error: fieldError, description: true }} />
-      <FormField.Description name='email'>We send a single-use code to this address.</FormField.Description>
+      <FormField.Label name='email'>{AUTH_COPY.emailLabel}</FormField.Label>
+      <Input type='email' value={email} autocomplete='username' autofocus required field={{ name: "email", error: fieldError }} />
       {fieldError === undefined ? null : (
         <FormField.Error name='email'>
           <AppIcon name='alert' class='me-2 inline-block size-4' />
@@ -48,7 +48,9 @@ const SigninEmailForm: FC<{
     {turnstile === undefined ? null : (
       <Turnstile siteKey={turnstile.siteKey} action={turnstile.action} challenge='submit' appearance='interaction-only' />
     )}
-    <Button type='submit'>Sign in</Button>
+    <Button type='submit' class='w-full'>
+      {AUTH_COPY.signin.submit}
+    </Button>
   </Form>
 );
 
@@ -67,48 +69,40 @@ export const SigninView: FC<SigninViewProps> = ({
   icon: AppIcon,
   class: cls,
   level,
-}) => {
-  const Heading = `h${level ?? 1}` as "h1";
-  return (
-    <Card id={AUTH_SIGNIN_ID} class={cn("mx-auto w-full max-w-md", cls)}>
-      <Card.Header>
-        <Card.Title>
-          <Heading class='text-xl'>Sign in</Heading>
-        </Card.Title>
-        <Card.Description>We email you a single-use code — there is no password.</Card.Description>
-        <AuthJourneyApp appName={appName} />
-      </Card.Header>
-      <Card.Content class='flex flex-col gap-6'>
-        {unlocked === true ? (
-          <Alert tone='success' data-ref='signin-unlocked'>
-            <AppIcon name='mail' class='size-4' />
-            <Alert.Title>Sign-in codes unlocked</Alert.Title>
-            <Alert.Description>Enter your email address to get a new code.</Alert.Description>
-          </Alert>
-        ) : null}
-        {error === undefined ? null : (
-          <Alert tone='destructive'>
-            <AppIcon name='alert' class='size-4' />
-            <Alert.Title>Sign-in failed</Alert.Title>
-            <Alert.Description>{error}</Alert.Description>
-          </Alert>
-        )}
-        <SigninEmailForm
-          submitPath={submitPath}
-          csrfToken={csrfToken}
-          csrfHeader={csrfHeader}
-          email={email}
-          fieldError={fieldError}
-          turnstile={turnstile}
-          icon={AppIcon}
-        />
-      </Card.Content>
-      <Card.Footer>
-        <p class='max-w-prose text-sm text-pretty text-muted-foreground'>
-          <AppIcon name='mail' class='me-2 inline-block size-4' />
-          No account yet? <Link href={signupPath}>Create one</Link>.
-        </p>
-      </Card.Footer>
-    </Card>
-  );
-};
+  topBar,
+}) => (
+  <AuthViewFrame
+    id={AUTH_SIGNIN_ID}
+    class={cls}
+    level={level}
+    topBar={topBar}
+    heading={
+      appName === undefined ? (
+        AUTH_COPY.signin.heading(undefined)
+      ) : (
+        <>
+          {AUTH_COPY.signin.headingTo} <AuthJourneyAppName appName={appName} />
+        </>
+      )
+    }
+    description={AUTH_COPY.signin.description}
+    links={<Link href={signupPath}>{AUTH_COPY.signin.signup}</Link>}>
+    {unlocked === true ? (
+      <Alert tone='success' data-ref='signin-unlocked'>
+        <AppIcon name='mail' class='size-4' />
+        <Alert.Title>{AUTH_COPY.signin.unlockedTitle}</Alert.Title>
+        <Alert.Description>{AUTH_COPY.signin.unlockedDescription}</Alert.Description>
+      </Alert>
+    ) : null}
+    <AuthFormErrors title={AUTH_COPY.signin.failed} error={error} fields={[{ name: "email", message: fieldError }]} icon={AppIcon} />
+    <SigninEmailForm
+      submitPath={submitPath}
+      csrfToken={csrfToken}
+      csrfHeader={csrfHeader}
+      email={email}
+      fieldError={fieldError}
+      turnstile={turnstile}
+      icon={AppIcon}
+    />
+  </AuthViewFrame>
+);

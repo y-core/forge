@@ -137,3 +137,83 @@ describe("the global sign-out behind a proxy", () => {
     expect([res.status, new URL(res.headers.get("location") ?? "").searchParams.get("post_logout_redirect_uri")]).toEqual([303, expected]);
   });
 });
+
+describe("the back-channel global sign-out", () => {
+  function signedInAt(issuer = createFakeIssuer(), overrides = {}) {
+    const browser = relyingBrowser(mountRelying(issuer, { signOut: { global: "back-channel" }, signedOutPath: "/bye", ...overrides }).app);
+    return { browser, issuer };
+  }
+
+  it("revokes the parent over the binding, ending every child it held, and clears the app's session", async () => {
+    const { browser, issuer } = signedInAt();
+    await browser.signIn();
+    issuer.sessions.add("another-app-child");
+    const child = issuer.calls.find((call) => call.method === "token")?.tokenHash;
+    const res = await browser.signOut(APP_ORIGIN, { referer: `${APP_ORIGIN}/notes?page=2` });
+    const revokes = issuer.calls.filter((call) => call.method === "revoke").map((call) => [call.tokenHash, call.input.scope]);
+
+    expect([res.status, revokes, issuer.sessions.size, (await browser.get("/notes")).status]).toEqual([303, [[child, "parent"]], 0, 302]);
+  });
+
+  it.each([
+    ["the page the form was on, query included", `${APP_ORIGIN}/notes?page=2`, "/notes?page=2"],
+    ["the signed-out path for a Referer on another origin", "https://evil.example.test/notes", "/bye"],
+    ["the signed-out path for a Referer that is not a URL", "not a url", "/bye"],
+    ["the signed-out path for a protocol-relative path", `${APP_ORIGIN}//evil.example.test/x`, "/bye"],
+  ])("answers a plain form with a 303 to %s, uncached", async (_label, referer, location) => {
+    const { browser } = signedInAt();
+    await browser.signIn();
+    const res = await browser.signOut(APP_ORIGIN, { referer });
+
+    expect([res.status, res.headers.get("location"), res.headers.get("cache-control")]).toEqual([303, location, "no-store"]);
+  });
+
+  it("answers a plain form carrying no Referer with a 303 to the signed-out path", async () => {
+    const { browser } = signedInAt();
+    await browser.signIn();
+    const res = await browser.signOut();
+
+    expect([res.status, res.headers.get("location")]).toEqual([303, "/bye"]);
+  });
+
+  it("reads the Referer against publicOrigin, not the request's own origin, behind a proxy", async () => {
+    const browser = relyingBrowser(mountRelying(createFakeIssuer(), { signOut: { global: "back-channel" }, publicOrigin: APP_ORIGIN }).app, {
+      origin: INTERNAL,
+    });
+    await browser.signIn();
+    const res = await browser.signOut(APP_ORIGIN, { referer: `${APP_ORIGIN}/notes` });
+
+    expect([res.status, res.headers.get("location")]).toEqual([303, "/notes"]);
+  });
+
+  it("answers an htmx request with a 204 carrying HX-Refresh, so the page reloads in place, uncached", async () => {
+    const { browser } = signedInAt();
+    await browser.signIn();
+    const res = await browser.signOut(APP_ORIGIN, { "hx-request": "true", referer: `${APP_ORIGIN}/notes` });
+
+    expect([res.status, res.headers.get("hx-refresh"), res.headers.get("location"), res.headers.get("cache-control")]).toEqual([
+      204,
+      "true",
+      null,
+      "no-store",
+    ]);
+  });
+
+  it("answers 503 and keeps the session when the auth host cannot revoke the parent", async () => {
+    const { browser, issuer } = signedInAt();
+    await browser.signIn();
+    issuer.state.faults.revoke = "unavailable";
+    const res = await browser.signOut(APP_ORIGIN, { referer: `${APP_ORIGIN}/notes` });
+
+    expect([res.status, res.headers.get("location"), (await browser.get("/notes")).status]).toEqual([503, null, 200]);
+  });
+
+  it("revokes the child alone for an app-only sign-out", async () => {
+    const { app, issuer } = mountRelying();
+    const browser = relyingBrowser(app);
+    await browser.signIn();
+    await browser.signOut();
+
+    expect(issuer.calls.filter((call) => call.method === "revoke").map((call) => call.input.scope)).toEqual(["child"]);
+  });
+});

@@ -12,6 +12,7 @@ import { err, ok } from "../../result/result";
 import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { issueTestCsrfToken } from "../../testing/csrf";
 import { mapHandler } from "../../testing/route";
+import { AuthStoreError } from "../errors";
 import { createFactorRegistry } from "../factors/registry";
 import type { AuthSecondFactorRequirement, AuthSecondFactorService } from "../factors/types";
 import type { AuthEmailChangeFlow } from "../flows/types";
@@ -19,6 +20,7 @@ import { SITE_DATA_CSRF_HEADER_ATTR, SITE_DATA_PATH_ATTR, SITE_DATA_SCOPE, SITE_
 import { approvalCtx, requireFreshStepUp } from "./guards";
 import { AUTH_SITE_DATA_OWED_SESSION_KEY } from "./identity";
 import {
+  loadAccountActivity,
   loadAccountPasskeyEnroll,
   loadAdminElevate,
   loadAdminUserEdit,
@@ -34,8 +36,10 @@ import {
   loadTotpEnroll,
   loadVerify,
 } from "./loaders";
+import { AUTH_UNLOCKED_PARAM } from "./paths";
 import type { AuthPageState, AuthRequestServices, AuthWebOptions } from "./types";
 import {
+  AUTH_STEP_HEADING_CLASS,
   admitAuthIdentity,
   admitSignedInIdentity,
   attrOf,
@@ -55,9 +59,11 @@ import {
   createFakeFactorService,
   createFakeFactorStore,
   createFakeSecondFactorOffering,
+  createFakeSecurityEventStore,
   fakeSessionCookie,
   textOf,
   valuesOf,
+  totpSecretOf,
 } from "./web.fixture";
 
 const signedIn = createFakeAuthUser({ id: "u9", email: "grace@example.com" });
@@ -235,6 +241,24 @@ describe("loadSignin", () => {
   });
 });
 
+describe("an auth page remembering the theme its return-to carries", () => {
+  const DARK = `__Host-theme=${btoa("dark")}; HttpOnly; Max-Age=31536000; Path=/; SameSite=Lax; Secure`;
+  const authorize = encodeURIComponent("/authorize?client_id=app&state=s&theme=dark");
+
+  for (const { label, returnParam, query, expected } of [
+    { label: "the configured returnParam", returnParam: "return", query: `?return=${authorize}`, expected: [DARK] },
+    { label: "next once another returnParam is configured", returnParam: "return", query: `?next=${authorize}`, expected: [] },
+    { label: "next when the options name no returnParam", returnParam: undefined, query: `?next=${authorize}`, expected: [DARK] },
+  ]) {
+    it(`sets __Host-theme from ${label} as ${expected.length === 0 ? "nothing" : "dark"}`, async () => {
+      const options = createFakeAuthWebOptions(returnParam === undefined ? {} : { returnParam });
+      const res = await loaderApp(loadSignin, options).request(`/page${query}`);
+
+      expect(res.headers.getSetCookie().filter((cookie) => cookie.startsWith("__Host-theme="))).toEqual(expected);
+    });
+  }
+});
+
 describe("loadSignup", () => {
   it("posts to the sign-up submit path and links back to sign-in", async () => {
     const options = createFakeAuthWebOptions();
@@ -250,11 +274,11 @@ describe("loadSignup", () => {
         factors: createFakeFactorRegistry(["totp-app"], requirement === "mandatory" ? ["totp-app"] : [], createFakeFactorStore([])),
       });
       const html = await page(loaderApp(loadSignup, createFakeAuthWebOptions({ resolveServices: () => services })));
-      return textOf(html, "div", 'data-slot="card-description"');
+      return textOf(html, "p", 'data-slot="auth-step-description"');
     };
 
     expect({ mandatory: await described("mandatory"), optional: await described("optional") }).toEqual({
-      mandatory: "We email you a six-digit code to confirm the address. You then add a second factor.",
+      mandatory: "We email you a six-digit code to confirm the address, then you add a second factor.",
       optional: "We email you a six-digit code to confirm the address.",
     });
   });
@@ -264,7 +288,7 @@ describe("loadSignup", () => {
     const services = createFakeAuthServices({ factors: createFactorRegistry(createFakeFactorStore([]), { primary }) });
     const html = await page(loaderApp(loadSignup, createFakeAuthWebOptions({ resolveServices: () => services })));
 
-    expect(textOf(html, "div", 'data-slot="card-description"')).toBe("We email you an eight-digit code to confirm the address.");
+    expect(textOf(html, "p", 'data-slot="auth-step-description"')).toBe("We email you an eight-digit code to confirm the address.");
   });
 });
 
@@ -418,6 +442,34 @@ describe("loadPasskey", () => {
   });
 });
 
+describe("loadAccountActivity", () => {
+  const event = (id: string, userId: string, at: number) => ({
+    id,
+    userId,
+    type: "signed-in" as const,
+    factorKind: "email-otp" as const,
+    sessionId: null,
+    adminId: null,
+    at,
+  });
+
+  it("lists the visitor's own events, and none of another account's", async () => {
+    const events = createFakeSecurityEventStore([event("e2", "u9", 2_000), event("e1", "u9", 1_000), event("e0", "u2", 3_000)]);
+    const options = optionsWith({ users: createFakeAuthUserStore([signedIn]), events });
+    const res = await loaderApp(loadAccountActivity, options, "/page", "u9").request("/page");
+
+    expect({ status: res.status, rows: elementsOf(await res.text(), "tr", 'data-ref="security-event"').length }).toEqual({ status: 200, rows: 2 });
+  });
+
+  it("answers 503 when the events cannot be read, rather than an empty page", async () => {
+    const events = { listByUser: async () => err(new AuthStoreError("unavailable", "securityEvents.listByUser")) };
+    const options = optionsWith({ users: createFakeAuthUserStore([signedIn]), events });
+    const res = await loaderApp(loadAccountActivity, options, "/page", "u9").request("/page");
+
+    expect(res.status).toBe(503);
+  });
+});
+
 describe("loadPasskeyEdit", () => {
   const options = optionsWith({
     users: createFakeAuthUserStore([signedIn]),
@@ -461,7 +513,7 @@ describe("loadTotpEnroll", () => {
     });
     const html = await page(loaderApp(loadTotpEnroll, options, "/page", "u9"));
 
-    expect(textOf(html, "code", 'data-ref="totp-secret"')).toBe("JBSWY3DP");
+    expect(totpSecretOf(html)).toBe("JBSWY3DP");
     expect(attrOf(html, 'data-slot="form"', "action")).toBe("/account/totp");
   });
 
@@ -505,7 +557,7 @@ describe("loadEmailChangeConfirm", () => {
     const html = await response.text();
     return {
       status: response.status,
-      heading: textOf(html, "h1", 'class="text-xl"'),
+      heading: textOf(html, "h1", `class="${AUTH_STEP_HEADING_CLASS}"`),
       action: attrOf(html, 'data-slot="form"', "action"),
       fields: valuesOf(elementOf(html, "form", 'data-slot="form"'), "name"),
       token: attrOf(html, 'name="token"', "value"),
@@ -646,7 +698,7 @@ describe("loadAdminElevate", () => {
 describe("the icon a page draws from", () => {
   it("draws a page's icons with a consumer-supplied sprite component, and none of forge's own", async () => {
     const options = createFakeAuthWebOptions({ icon: ({ name }) => jsx("i", { "data-ref": "consumer-icon", "data-name": name }) });
-    const html = await page(loaderApp(loadSignin, options));
+    const html = await page(loaderApp(loadSignin, options), `/page?${AUTH_UNLOCKED_PARAM}=1`);
 
     expect({
       consumer: elementsOf(html, "i", 'data-ref="consumer-icon"').map((icon) => attrOf(icon, 'data-ref="consumer-icon"', "data-name")),

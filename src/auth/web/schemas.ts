@@ -44,6 +44,11 @@ export function createAuthVerifySchema(factor: AuthFactorKind = "email-otp", dig
   return v.strictObject({ code: v.pipe(createFormDigits(), v.length(digits)) });
 }
 
+/** The recovery-code confirmation: a code of the set the page showed, naming that set, and the box the user selects once it is saved, absent when left cleared. @public */
+export function createAuthRecoveryCodesConfirmSchema() {
+  return v.strictObject({ code: v.pipe(v.string(), v.trim(), v.maxLength(RECOVERY_CODE_MAX)), saved: v.optional(v.literal("yes")) });
+}
+
 /** The email-change form: the address the change is requested to. @public */
 export function createAuthEmailChangeSchema() {
   return v.strictObject({ email: emailField() });
@@ -104,6 +109,11 @@ export function createAuthAdminSearchSchema() {
       ["after"],
     ),
   );
+}
+
+/** The recent-activity query: an optional page cursor, the id of the last event on the page before. @internal */
+export function createAuthActivityPageSchema() {
+  return v.strictObject({ after: v.optional(v.pipe(createFormText(), v.regex(AUTH_UUID_SHAPE))) });
 }
 
 /** The session sign-out form: the public id of the session to end, which travels as a field so one token serves every row. @public */

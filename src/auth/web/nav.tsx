@@ -5,6 +5,8 @@ import { csrfMinterCtx, issueCsrfToken } from "../../form/csrf";
 import type { JSXNode } from "../../render/jsx/types";
 import type { NavState } from "../../ui/chrome/types";
 import { Button } from "../../ui/core/button";
+import { Menu } from "../../ui/core/menu";
+import { AUTH_THEME_LINK_SCOPE } from "../theme-link-contract";
 import { authCtx } from "./identity";
 import type { AuthNavContext, AuthNavOptions } from "./types";
 import { AuthSignout } from "./views/signout";
@@ -39,10 +41,20 @@ function signoutLink(href: string, inMenu: boolean, props: AuthNavOptions["signo
   );
 }
 
-function accountLink(href: string, inMenu: boolean): JSXNode {
+function accountLink(href: string, inMenu: boolean, props: AuthNavOptions["account"]): JSXNode {
+  const newTab = props?.newTab === true;
+  const target = newTab ? "_blank" : undefined;
+  const rel = newTab ? "noopener" : undefined;
+  if (inMenu) {
+    return (
+      <Menu.LinkItem href={href} target={target} rel={rel} data-ref='account' data-scope={AUTH_THEME_LINK_SCOPE}>
+        Account
+      </Menu.LinkItem>
+    );
+  }
   return (
     <Button asChild tone='neutral' appearance='ghost' size='sm' class='w-full justify-start'>
-      <a href={href} role={inMenu ? "menuitem" : undefined} data-ref='account'>
+      <a href={href} target={target} rel={rel} data-ref='account' data-scope={AUTH_THEME_LINK_SCOPE}>
         Account
       </a>
     </Button>
@@ -59,7 +71,9 @@ export function renderAuthNav(options: AuthNavOptions): (context: AuthNavContext
     throw new Error("renderAuthNav: `slot` names the account slot, so the sign-out would replace the account link — name another slot.");
   }
   const account: NavState["slots"] =
-    accountHref === undefined ? {} : { [AUTH_NAV_ACCOUNT_SLOT]: ({ inMenu }: { inMenu: boolean }) => accountLink(accountHref, inMenu) };
+    accountHref === undefined
+      ? {}
+      : { [AUTH_NAV_ACCOUNT_SLOT]: ({ inMenu }: { inMenu: boolean }) => accountLink(accountHref, inMenu, options.account) };
 
   return async (context: AuthNavContext): Promise<NavState> => {
     const activeFilters = navFilters(context);

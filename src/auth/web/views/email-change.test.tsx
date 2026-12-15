@@ -6,7 +6,18 @@ import { describe, expect, it } from "bun:test";
 import { render } from "../../../testing/render";
 import { createIcon } from "../../../ui/core/icon";
 import type { ForgeIcon } from "../../../ui/core/types";
-import { attrOf, attrsOf, elementOf, elementsOf, HOSTILE_TEXT, HOSTILE_TEXT_ESCAPED, tagOf, textOf, valuesOf } from "../web.fixture";
+import {
+  AUTH_STEP_HEADING_CLASS,
+  attrOf,
+  attrsOf,
+  elementOf,
+  elementsOf,
+  HOSTILE_TEXT,
+  HOSTILE_TEXT_ESCAPED,
+  tagOf,
+  textOf,
+  valuesOf,
+} from "../web.fixture";
 import { AUTH_EMAIL_CHANGE_ID, EmailChangeConfirmView, EmailChangeView } from "./email-change";
 import type { EmailChangeConfirmState, EmailChangeConfirmViewProps, EmailChangeViewProps } from "./types";
 
@@ -27,8 +38,8 @@ function emailChange(props: Partial<EmailChangeViewProps> = {}) {
 
 describe("EmailChangeView", () => {
   it("names the address in force so the visitor can see what they are replacing, escaped", async () => {
-    expect(textOf(await emailChange({ currentEmail: HOSTILE_TEXT }), "div", 'data-slot="card-description"')).toBe(
-      `You sign in with ${HOSTILE_TEXT_ESCAPED} today. The change takes effect once you confirm the new address.`,
+    expect(textOf(await emailChange({ currentEmail: HOSTILE_TEXT }), "p", 'data-slot="auth-step-description"')).toBe(
+      `You sign in with ${HOSTILE_TEXT_ESCAPED}.`,
     );
   });
 
@@ -58,6 +69,31 @@ describe("EmailChangeView", () => {
   });
 });
 
+describe("EmailChangeView's page layout and refusals", () => {
+  it("is one page: a <main> carrying the form's swap target, holding the one h1, with the way back under it", async () => {
+    const html = await emailChange();
+    expect({
+      main: attrOf(html, 'data-slot="auth-layout"', "id"),
+      h1: [...html.matchAll(/<h1[^>]*>(.*?)<\/h1>/g)].map((match) => match[1]),
+      back: textOf(elementOf(html, "div", 'data-slot="auth-step-links"'), "a", 'data-slot="link"'),
+      submit: textOf(html, "button", 'type="submit"'),
+    }).toEqual({ main: AUTH_EMAIL_CHANGE_ID, h1: ["Change your email address"], back: "Back to your account", submit: "Send confirmation link" });
+  });
+
+  it("names the attempt's refusal in a titled alert, and sums up a refused field in the error summary linking to it", async () => {
+    const attempt = await emailChange({ error: "A change of address was requested recently." });
+    const field = await emailChange({ fieldError: "That address is already in use." });
+    expect({
+      attempt: [textOf(attempt, "div", 'data-slot="alert-title"'), elementsOf(attempt, "div", 'data-ref="auth-error-summary"').length],
+      field: [
+        textOf(field, "div", 'data-slot="alert-title"'),
+        attrOf(field, 'data-ref="auth-error-summary"', "data-tone"),
+        attrOf(field, 'data-slot="link"', "href"),
+      ],
+    }).toEqual({ attempt: ["Your address was not changed", 0], field: ["1 problem to fix", "destructive", "#field-email"] });
+  });
+});
+
 describe("EmailChangeView once the confirmation has gone out", () => {
   it("replaces the form with a titled success alert naming both addresses", async () => {
     const html = await emailChange({ sentTo: "grace@example.com" });
@@ -66,7 +102,7 @@ describe("EmailChangeView once the confirmation has gone out", () => {
         "text-sm [--tone:var(--color-success)] [--tone-fg:var(--color-success-foreground)] [--tone-text:var(--color-success-text)] " +
         "[--tone-soft:var(--color-status-success-subtle)] [--tone-soft-fg:var(--color-status-success-subtle-foreground)] " +
         "[--tone-soft-border:var(--color-status-success-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) " +
-        '[--focus-ring:var(--color-ring)]">' +
+        '[--focus-ring:var(--color-ring)]" data-ref="email-change-sent">' +
         '<svg data-slot="icon" class="size-4" aria-hidden="true"><use href="/assets/icons.svg#icon-mail"></use></svg>' +
         '<div data-slot="alert-title" class="leading-none font-medium tracking-tight">Confirmation sent</div>' +
         '<div data-slot="alert-description" class="text-sm leading-relaxed text-pretty">Open the link we sent to ' +
@@ -99,6 +135,7 @@ function confirmPage({
       state={{ status: "confirming", stage, address, token }}
       submitPath='/email/confirm'
       signinPath='/auth/signin'
+      accountPath='/account'
       csrfToken='csrf-1'
       icon={AppIcon}
       {...props}
@@ -134,7 +171,7 @@ describe("EmailChangeView and its Turnstile challenge", () => {
     }).toEqual({ bare: [], sent: { widgets: [], forms: [] } });
   });
 
-  it("submits over htmx into its own card, keeping the native action", async () => {
+  it("submits over htmx into its own <main>, keeping the native action", async () => {
     const html = await emailChange({ turnstile: WIDGET });
     const form = attrsOf(html, 'data-slot="form"');
     expect({
@@ -142,7 +179,7 @@ describe("EmailChangeView and its Turnstile challenge", () => {
       post: form["hx-post"],
       target: form["hx-target"],
       swap: form["hx-swap"],
-      card: attrsOf(html, 'data-slot="card"').id,
+      card: attrsOf(html, 'data-slot="auth-layout"').id,
     }).toEqual({
       action: "/account/email-change",
       post: "/account/email-change",
@@ -156,30 +193,28 @@ describe("EmailChangeView and its Turnstile challenge", () => {
 describe("EmailChangeConfirmView", () => {
   it("asks the account's own inbox to approve the move to the new address", async () => {
     const html = await confirmPage({ stage: "approve" });
-    expect(textOf(html, "h1", 'class="text-xl"')).toBe("Approve the new email address");
-    expect(textOf(html, "div", 'data-slot="card-description"')).toBe(
-      "Someone signed in to your account asked to move it to grace@example.com. Approve only if that was you — we then send a link to " +
-        "grace@example.com to finish.",
+    expect(textOf(html, "h1", `class="${AUTH_STEP_HEADING_CLASS}"`)).toBe("Approve the new email address");
+    expect(textOf(html, "p", 'data-slot="auth-step-description"')).toBe(
+      "Someone signed in to your account asked to move it to grace@example.com; approve only if that was you.",
     );
     expect(textOf(html, "button", 'type="submit"')).toBe("Approve the change");
   });
 
   it("asks the new inbox to confirm the move, warning that every session signs out", async () => {
     const html = await confirmPage({ stage: "move" });
-    expect(textOf(html, "h1", 'class="text-xl"')).toBe("Confirm your new email address");
-    expect(textOf(html, "div", 'data-slot="card-description"')).toBe(
-      "Confirm grace@example.com as the address you sign in with. Every session signs out once it changes.",
+    expect(textOf(html, "h1", `class="${AUTH_STEP_HEADING_CLASS}"`)).toBe("Confirm your new email address");
+    expect(textOf(html, "p", 'data-slot="auth-step-description"')).toBe(
+      "Once grace@example.com is the address you sign in with, every session signs out.",
     );
     expect(textOf(html, "button", 'type="submit"')).toBe("Confirm the new address");
   });
 
   it("escapes the address at both stages", async () => {
-    expect(textOf(await confirmPage({ stage: "approve", address: HOSTILE_TEXT }), "div", 'data-slot="card-description"')).toBe(
-      `Someone signed in to your account asked to move it to ${HOSTILE_TEXT_ESCAPED}. Approve only if that was you — we then send a link ` +
-        `to ${HOSTILE_TEXT_ESCAPED} to finish.`,
+    expect(textOf(await confirmPage({ stage: "approve", address: HOSTILE_TEXT }), "p", 'data-slot="auth-step-description"')).toBe(
+      `Someone signed in to your account asked to move it to ${HOSTILE_TEXT_ESCAPED}; approve only if that was you.`,
     );
-    expect(textOf(await confirmPage({ stage: "move", address: HOSTILE_TEXT }), "div", 'data-slot="card-description"')).toBe(
-      `Confirm ${HOSTILE_TEXT_ESCAPED} as the address you sign in with. Every session signs out once it changes.`,
+    expect(textOf(await confirmPage({ stage: "move", address: HOSTILE_TEXT }), "p", 'data-slot="auth-step-description"')).toBe(
+      `Once ${HOSTILE_TEXT_ESCAPED} is the address you sign in with, every session signs out.`,
     );
   });
 
@@ -206,23 +241,26 @@ describe("EmailChangeConfirmView", () => {
     );
   });
 
-  it("appends the caller's class to the card and renders the heading at the level asked", async () => {
+  it("appends the caller's class to its root and renders the heading at the level asked", async () => {
     const html = await confirmPage({ class: "mt-8", level: 2 });
-    expect(attrOf(html, 'data-slot="card"', "class").split(" ").slice(-1)).toEqual(["mt-8"]);
-    expect(textOf(html, "h2", 'class="text-xl"')).toBe("Approve the new email address");
-    expect(textOf(html, "h1", 'class="text-xl"')).toBe("");
+    expect(attrOf(html, 'data-slot="auth-step"', "class").split(" ").slice(-1)).toEqual(["mt-8"]);
+    expect(textOf(html, "h2", `class="${AUTH_STEP_HEADING_CLASS}"`)).toBe("Approve the new email address");
+    expect(textOf(html, "h1", `class="${AUTH_STEP_HEADING_CLASS}"`)).toBe("");
   });
 
-  it("offers no link back to an account the visitor may not be signed in to", async () => {
-    expect(valuesOf(await confirmPage(), "href")).toEqual([]);
+  it("offers the account home as the way off a link still being answered, which signs in first where the visitor is not", async () => {
+    for (const stage of ["approve", "move"] as const) {
+      const html = await confirmPage({ stage });
+      expect([valuesOf(html, "href"), textOf(html, "a", 'data-slot="link"')]).toEqual([["/account"], "Go to your account"]);
+    }
   });
 });
 
 async function answered(state: EmailChangeConfirmState) {
   const html = await confirmPage({ state });
   return {
-    heading: textOf(html, "h1", 'class="text-xl"'),
-    descriptions: elementsOf(html, "div", 'data-slot="card-description"').length,
+    heading: textOf(html, "h1", `class="${AUTH_STEP_HEADING_CLASS}"`),
+    descriptions: elementsOf(html, "p", 'data-slot="auth-step-description"').length,
     alert: attrsOf(html, 'data-slot="alert"')["data-ref"],
     tone: attrOf(html, 'data-slot="alert"', "data-tone"),
     title: textOf(html, "div", 'data-slot="alert-title"'),
@@ -238,7 +276,7 @@ async function answered(state: EmailChangeConfirmState) {
 describe("EmailChangeConfirmView once the link is answered or refused", () => {
   const CASES: readonly { name: string; state: EmailChangeConfirmState; expected: Awaited<ReturnType<typeof answered>> }[] = [
     {
-      name: "points an approved link at the second link in the new inbox, offering no way into an account it does not sign in to",
+      name: "points an approved link at the second link in the new inbox, and offers the account home as the way off",
       state: { status: "forwarded", sentTo: "grace.new@example.com" },
       expected: {
         heading: "Check your new inbox",
@@ -248,7 +286,7 @@ describe("EmailChangeConfirmView once the link is answered or refused", () => {
         title: "One step left",
         description: "We sent a link to grace.new@example.com. Your address changes only once you open it there.",
         forms: 0,
-        links: [],
+        links: [["/account", "Go to your account"]],
       },
     },
     {
@@ -300,6 +338,16 @@ describe("EmailChangeConfirmView once the link is answered or refused", () => {
       expect(await answered(state)).toEqual(expected);
     });
   }
+
+  it("leaves no state without a way off the page", async () => {
+    const states: readonly EmailChangeConfirmState[] = [
+      { status: "confirming", stage: "approve", address: "grace@example.com", token: "t" },
+      { status: "confirming", stage: "move", address: "grace@example.com", token: "t" },
+      ...CASES.map((one) => one.state),
+    ];
+    const ways = await Promise.all(states.map(async (state) => (await answered(state)).links.length));
+    expect(ways).toEqual(states.map(() => 1));
+  });
 
   it("escapes the address it forwarded to and the one it moved to", async () => {
     expect([

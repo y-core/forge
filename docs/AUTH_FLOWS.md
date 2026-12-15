@@ -43,7 +43,7 @@ audience: consumer
 - §9 Recovery never locks out or weakens an account: what the user sees, and the way back from each loss
 - §9a Choosing a factor at step-up: every confirmed second factor is offered, a locked app is passed over, and the URL names the one presented
 - §9b A held factor is passed before any enrollment: why an owed enrollment waits for a step-up, and the purge that keeps it rare
-- §9c Recovery codes sit beside second factors: who may be issued them, shown once and never downloadable, the staged set, single use
+- §9c Recovery codes sit beside second factors: who may be issued them, shown once with a download, copy and print, the staged set, single use
 - §9d A code lands on the repair page: what a step-up by recovery code shows the user
 - §9e The administrator's reset is the last resort: the clear-lock that keeps every factor, what the reset clears, and why it is the one path
   below the minimum
@@ -312,8 +312,11 @@ clears it (§3a). `defineAccountRoutes`' `totp` is the settled user's management
 (`totpReplace`, §3c), because there is nothing to remove or replace until something is enrolled.
 
 **Opening either page writes nothing.** It shows a pending secret this account already holds, and otherwise a button whose `POST`
-(`enroll.totpBegin` or `totpBegin`) creates one, so a cross-site link cannot rotate it. Either mount renders the secret twice — as base32 to type,
-and as an `otpauth://` URI to paste. **Forge renders no QR code**; the URI is the seam for one, and drawing it is yours. Submitting the code
+(`enroll.totpBegin` or `totpBegin`) creates one, so a cross-site link cannot rotate it. Either mount offers the secret three ways: a QR code of
+its `otpauth://` URI to scan (`data-ref="totp-qr"`); the base32 key to type, grouped in fours, beside a "Copy key" button that copies it
+ungrouped; and an "Open in authenticator app" link (`data-ref="totp-open-app"`) whose `href` is that `otpauth://` URI, rendered only for a URI
+of the factor's shape. A test reads the URI off that link's `href`, or the key off the button's value (`src/testing/README.md`, "Answering an
+authenticator-app prompt"). Submitting the code
 (`enroll.totpEnroll` or `totpEnroll`) confirms the enrollment, accepting one step of clock drift either way and advancing the stored counter so a
 code cannot be replayed inside its own step. A code sent after the pending secret has lapsed finds nothing to confirm, so the page offers to start
 again and tells the user to remove the entry they added, as the replacement page does (§3c).
@@ -472,10 +475,11 @@ where the route also runs `require-auth`, as `admin.elevate` does. On a route wi
 ## 7. Sessions and security events
 
 **`defineAccountRoutes`' `sessions` page lists the user's live sessions, and signs any other one out.** Each row shows the device, when it signed
-in, when it was last used and the factor it last stepped up with, and marks the session the page is read from. A row's sign-out posts the session's
-public id to `sessionRevoke` as a form field, so one CSRF token serves every row. "Sign out everywhere else" posts to `sessionsRevokeOthers`, and
-both `POST`s sit in the `account` group behind `require-fresh-step-up`. An id the user does not hold answers 404, and so does the current session's
-own id, which only sign-out ends. The factors page links the list, and adding it to your app's navbar is yours ([`AUTH_MOUNTING.md`][am-5] §5).
+in, when it was last used and the factor it last stepped up with, and marks the session the page is read from, which it lists first. A row's
+sign-out posts the session's public id to `sessionRevoke` as a form field, so one CSRF token serves every row. "Sign out other sessions" posts to
+`sessionsRevokeOthers`, and both `POST`s sit in the `account` group behind `require-fresh-step-up`. An id the user does not hold answers 404, and
+so does the current session's own id, which only sign-out ends. The factors page links the list, and adding it to your app's navbar is yours
+([`AUTH_MOUNTING.md`][am-5] §5).
 
 **The device is a coarse label, never the client's own words.** A label such as "Firefox on macOS" is read off `User-Agent` at sign-in against a
 fixed table of browser and platform names, and is absent where neither is recognized. Neither the user agent nor an IP address is stored.
@@ -484,7 +488,7 @@ fixed table of browser and platform names, and is absent where neither is recogn
 `src/auth/types.ts` is the list: a sign-in, a step-up, sessions signed out, every change to a factor, the recovery codes, the address, the
 administrator role or the account's status, a code accepted after many wrong ones (`factor-guesses`, below), and the lock on the account's
 emailed codes (`otp-locked`) and its clearing (`locks-cleared`, §8, §9e).
-`createSecurityEventStore` reads an account's rows, newest first.
+`createSecurityEventStore` reads an account's rows, newest first, and `defineAccountRoutes`' `activity` page shows them 25 to a page.
 
 **A row holds the event type, the factor kind, the acting session's public id, the acting administrator and the time.** It never holds an address,
 an IP address, a user agent, a code, a token or a token's hash.
@@ -541,7 +545,8 @@ visitor asks for another — the deliberate side to fail on, since burning after
 enrolled value on every assertion, so a changed one is refused as the misreporting it is; `backedUp` moves and is kept current. Refusing a synced
 credential outright is right for a high-assurance tenant and wrong for a consumer product. Read both off `CredentialStore` and decide.
 
-**A new set of recovery codes has no print view.** The user copies it from the codes page; that it is never a download is a ruling (§9c).
+**A new set of recovery codes is printed from the codes page itself.** It has no print view of its own, and the page's one file is the `.txt`
+its `DownloadButton` builds in the browser (§9c).
 
 **Central mode serves only apps in the auth host's Cloudflare account.** An app outside it has no service binding to call, and neither half is a
 public OIDC relying party or OAuth2 provider ([`AUTH_CENTRAL.md`][ac-8] §8).
@@ -669,16 +674,20 @@ and brought back to the codes page.
 tightens code issuance with it, and `null` still demands a step-up in this session, of any age. Where `require-fresh-step-up` did not run, no
 window exists and the handler sends the user to verify every time. The window is set at the mount ([`AUTH_MOUNTING.md`][am-2] §2).
 
-**A new set replaces the old one only when the user types one of the new codes back.** Generating a set stages it, and the old set keeps working
-until the confirmation, so a set the user never saved costs them nothing.
+**A new set replaces the old one only when the user selects "I have saved my recovery codes" and continues.** Generating a set stages it, and the
+old set keeps working until the confirmation, so a set the user never saved costs them nothing. The handler refuses a confirmation without the box
+at 422, showing no code again, and the form posts one code of the set back in a hidden field. That code names the set the page showed, so a set
+staged since, in another tab, is refused rather than confirmed unseen. The user is not asked to type a code: the box is the confirmation.
 
-**Wrong confirming codes spend the new set's own budget**, `maxAttempts`, held in the challenge store beside it, and never the live codes'. As with
-an app replacement (§3c), a run of typos cannot lock the user out of the codes they still hold. The confirmation that reaches the limit drops the
-new set, and so does the lifetime `src/auth/factors/recovery-code.ts` gives a staged set running out. The user then generates a set again.
+**A confirming code outside the staged set spends the new set's own budget**, `maxAttempts`, held in the challenge store beside it, and never the
+live codes'. A run of them cannot lock the user out of the codes they still hold. The confirmation that reaches the limit drops the new set, and so
+does the lifetime `src/auth/factors/recovery-code.ts` gives a staged set running out. The page then says the new codes were not saved, and the user
+generates a set again.
 
-<!-- rule:forge-auth-recovery-codes-no-file --> **A set is shown once, laid out for copying.** The codes page presents a new set in one block the
-user can copy whole, and tells them to keep it somewhere safe now, because it will not be shown again. Only the SHA-256 of each code is stored, and
-the page is sent `no-store`.
+<!-- rule:forge-auth-recovery-codes-no-file --> **A set is shown once, with a download, copy and print.** The codes page presents a new set in a
+grid, and tells the user to keep it somewhere safe now, because it will not be shown again. Its `DownloadButton` saves the set as a `.txt`, one
+code per line, named after the auth host; the browser builds the file from the page, so no endpoint ever serves the codes. Only the SHA-256 of
+each code is stored, and the page is sent `no-store`.
 
 **Each code works once.** Using one spends it and, in the same batch, clears the user's spent guesses and any authenticator-app lock (§4). It also
 revokes every personal access token the user holds (§10), in that batch, since a spent code is how a user takes an account back. A wrong code
@@ -706,11 +715,12 @@ too. A real account's set therefore comes from the factor's random mint.
 
 ### 9d. A code lands on the repair page
 
-**A step-up by recovery code always lands on the account's factors page with `?recovered=1`**, whatever return path the step-up began with. The page
-says how many unused codes are left and how to repair the factor that stopped working, then to generate a new set. A user holding an authenticator
-app the factor can replace is linked to replace it in place (§3c), because a second app row is impossible. A passkey is added before the old one is
-removed, since removing it first may be refused (§3c). Where the app cannot be replaced, the page gives the add-before-remove advice for both. A
-code is spent on getting in, so the repair is the next thing the user is shown.
+**A step-up by recovery code always lands on the account's factors page with `?recovered=1`**, whatever return path the step-up began with, and
+carries that path as `next` unless it is the factors page itself. The page says how many unused codes are left and to replace the sign-in method
+that was lost, or to continue and do it later. A user holding an authenticator app the factor can replace is linked to replace it in place (§3c),
+because a second app row is impossible. Where `next` was carried, a "Continue" button leads to it, naming the registered app it reaches in central
+mode ([`AUTH_CENTRAL.md`][ac-2g] §2g). A code is spent on getting in, so the repair is the next thing the user is shown, and the way
+on is beside it.
 
 ### 9e. The administrator's reset is the last resort
 
@@ -747,6 +757,7 @@ change would otherwise outlive it. No event or notice of its own records the rev
 `factors-reset` row and notice stand for it, so notice copy for those types may say the tokens were revoked.
 
 [ac]: ./AUTH_CENTRAL.md
+[ac-2g]: ./AUTH_CENTRAL.md#2g-a-recovery-code-still-reaches-the-app
 [ac-8]: ./AUTH_CENTRAL.md#8-central-mode-signs-no-token
 [am]: ./AUTH_MOUNTING.md
 [am-1]: ./AUTH_MOUNTING.md#1-the-mount-in-order

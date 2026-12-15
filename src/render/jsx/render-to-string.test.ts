@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { OtpauthTotpUri, parseOtpauthTotpUri } from "../../html/otpauth";
 import { createElement, Fragment } from "./element";
 import { renderPage, renderToString } from "./render-to-string";
 import type { ComponentFn, HTMLAttributes, JSX } from "./types";
@@ -634,6 +635,51 @@ describe("renderToString — URL attribute sanitization", () => {
   it("keeps a data- attribute whose remainder begins on", async () => {
     const node = createElement("div", { "data-onclick": "x", children: "x" });
     expect(String(await renderToString(node))).toBe('<div data-onclick="x">x</div>');
+  });
+});
+
+const TOTP_URI = "otpauth://totp/Forge:ada%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Forge&algorithm=SHA1&digits=6&period=30";
+
+const totpHref = TOTP_URI.replaceAll("&", "&amp;");
+
+function vettedTotpUri(): OtpauthTotpUri {
+  const parsed = parseOtpauthTotpUri(TOTP_URI);
+  if (parsed === null) throw new Error("the fixture URI is not of the factor's shape");
+  return parsed;
+}
+
+describe("renderToString — a vetted otpauth URI", () => {
+  it("is emitted verbatim, entity-escaped, as an <a href>", async () => {
+    const node = createElement("a", { href: vettedTotpUri(), children: "Open" });
+    expect(String(await renderToString(node))).toBe(`<a href="${totpHref}">Open</a>`);
+  });
+
+  it("collapses to '#' as the same URI in a plain string href", async () => {
+    const node = createElement("a", { href: TOTP_URI, children: "Open" });
+    expect(String(await renderToString(node))).toBe('<a href="#">Open</a>');
+  });
+
+  it.each([
+    { tag: "area", attr: "href", expected: '<area href="#">' },
+    { tag: "link", attr: "href", expected: '<link href="#">' },
+    { tag: "base", attr: "href", expected: '<base href="#">' },
+    { tag: "img", attr: "src", expected: '<img src="#">' },
+    { tag: "iframe", attr: "src", expected: '<iframe src="#"></iframe>' },
+    { tag: "form", attr: "action", expected: '<form action="#"></form>' },
+    { tag: "button", attr: "formaction", expected: '<button formaction="#"></button>' },
+    { tag: "a", attr: "xlink:href", expected: '<a xlink:href="#"></a>' },
+  ])("collapses to '#' on <$tag $attr>, which is not a link's destination", async ({ tag, attr, expected }) => {
+    expect(String(await renderToString(createElement(tag, { [attr]: vettedTotpUri() })))).toBe(expected);
+  });
+
+  it("collapses to '#' as an <animate> value written into an href", async () => {
+    const node = createElement("animate", { attributeName: "href", to: vettedTotpUri() });
+    expect(String(await renderToString(node))).toBe('<animate attributeName="href" to="#"></animate>');
+  });
+
+  it("refuses to render an object copied off its prototype rather than built by the parser", async () => {
+    const forged = Object.create(OtpauthTotpUri.prototype) as OtpauthTotpUri;
+    await expect(renderToString(createElement("a", { href: forged, children: "Open" }))).rejects.toThrow(TypeError);
   });
 });
 

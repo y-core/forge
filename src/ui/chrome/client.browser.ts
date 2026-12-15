@@ -3,9 +3,11 @@ import type { Page } from "@playwright/test";
 
 import { render } from "../../testing/render";
 import { mount } from "../client/browser.fixture";
+import { THEME_ATTR } from "../contracts/theme-toggle-contract";
+import { DARK_CLASS } from "../contracts/theme-toggle-contract";
 import { createIcon } from "../core/icon";
 import { Navbar } from "./navbar";
-import { DARK_CLASS, FOUC_SCRIPT, THEME_ATTR, THEME_STORAGE_KEY } from "./theme";
+import { FOUC_SCRIPT, THEME_STORAGE_KEY } from "./theme";
 import { ThemeToggle } from "./theme-toggle";
 
 declare global {

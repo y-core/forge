@@ -14,6 +14,7 @@ import type { OriginProtectionOptions } from "../security/types";
 import type { RateLimitOptions } from "../security/types";
 import type { SecurityHeadersOptions } from "../security/types";
 import type { SessionMiddleware } from "../session/types";
+import type { ThemePref } from "../ui/contracts/types";
 import type { v } from "../validation/validation";
 import type { Forge } from "./forge-app";
 import type { PIPELINE_ONLY_KEYS } from "./pipeline";
@@ -426,13 +427,17 @@ export type PageShell<Bindings = Record<string, unknown>> = (
 ) => JSXNode | Promise<JSXNode>;
 
 /** The chrome `createPageShell` renders around a mount's content. @public */
-export interface ShellDocument {
+export interface ShellDocument<Bindings = Record<string, unknown>> {
   /** Stylesheets to link; without one the page renders unstyled. */
   readonly stylesheet?: string | readonly string[];
   /** Scripts to load as modules from `<head>`. */
   readonly script?: string | readonly string[];
   /** `<html lang>`; defaults to `en`. */
   readonly lang?: string;
+  /** `"system"` follows the OS color scheme with no theme script; the default `"light"` always paints light. */
+  readonly colorScheme?: "light" | "system";
+  /** This request's theme, rendered on the server with no script: it overrides `colorScheme`, `dark` painting dark and `system` following the OS. */
+  readonly theme?: (c: AppContext<Bindings>) => ThemePref;
 }
 
 /** The message an error page discloses for `error`, or `undefined` to show the fixed page. @internal */

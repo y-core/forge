@@ -25,7 +25,7 @@ audience: consumer
 - §2 createSecurityHeaders and CSP nonce: the header factory and its nonce contract
 - §2a createSecurityHeaders factory pattern: per-request nonce, queued headers
 - §2c mergeSecurityHeaders for dev/prod split: layering the live-reload hash from a dev-only module
-- §2d getNonce and automatic URL sanitization: reading the nonce; `sanitizeUrl` at render time
+- §2d getNonce and automatic URL sanitization: reading the nonce; `sanitizeUrl` at render time; the vetted `otpauth://totp/` link
 - §2e Default header set: which headers are emitted, which are opt-in, and which are a route concern
 - §2f createRouteSecurityHeaders and the handler-set CSP: why a response's own CSP combines with the app's, and how a route loosens it instead
 - §2g Trusted types and htmx — the forge-htmx policy: the name to list, why a pass-through policy is acceptable, how it fails closed, and what
@@ -134,6 +134,17 @@ scheme; escaping is what closes the entity route.
 
 <!-- rule:forge-safe-url-renderer-only --> Together they are the render-layer complement to the nonce: a user-controlled URL cannot become script
 execution even if it reaches an attribute.
+
+**One scheme passes the URL pass, and only as a link's destination: a vetted `otpauth://totp/` URI.** `parseOtpauthTotpUri`
+(`@y-core/forge/html`) answers an `OtpauthTotpUri` for a string in exactly the shape the authenticator-app factor emits — the label, then
+`secret`, `issuer`, `algorithm=SHA1`, `digits` and `period` in that order, the label's issuer equal to the parameter, every component
+percent-encoded — and `null` for anything else. The renderer emits that value unchanged, escaped, on an `<a href>` and nowhere else; on any other
+URL attribute it is collapsed like a string. A plain string `otpauth:` URL is still collapsed on every link, so `sanitizeUrl` is not widened.
+The exception exists for the authenticator setup's "Open in authenticator app" link. **It is safe because of where the URI comes from**: the
+factor builds it on the server from its own enrollment secret, for the signed-in holder who began that enrollment, and renders it on a page that
+already shows the same secret as text and as a QR code, a page every auth render answers `no-store` and `noindex`. It is never built from request
+input. An `otpauth:` URL runs no script; the browser hands it to whichever app registered the scheme. **Do not admit another scheme through this
+path**, and do not pass a URI to the parser that a request supplied.
 
 **A handler drop and a double escape sit beside the URL pass.** An attribute whose lowercased name begins `on` is dropped outright, as every `hx-on`
 spelling and `style` are. A **string** `srcdoc` is escaped twice, because the browser decodes the attribute once before parsing the frame document,

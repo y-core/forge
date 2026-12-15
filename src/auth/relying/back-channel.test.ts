@@ -120,11 +120,11 @@ describe("createAuthBackChannelClient — redeemCode", () => {
 });
 
 describe("createAuthBackChannelClient — revokeSession", () => {
-  it("calls revoke with the hash and reads whether a child went", async () => {
+  it("calls revoke with the hash, scoped to the child by default, and reads whether a child went", async () => {
     const { client, sent } = clientAnswering(() => ok({ revoked: true }));
     expect([await client.revokeSession(fixedHash), sent]).toEqual([
       { ok: true, data: true },
-      [{ method: "revoke", input: { ...CREDENTIALS, tokenHash: fixedHash } }],
+      [{ method: "revoke", input: { ...CREDENTIALS, tokenHash: fixedHash, scope: "child" } }],
     ]);
   });
 

@@ -226,7 +226,7 @@ export function describeDevSettingsProblem(problem: DevSettingsProblem): string 
 }
 
 /** The profile `forge cf dev` serves: forge's defaults, overridden key by key by that section of the settings, then by the run's flags. @internal */
-export function buildDevProfile(name: DevProfileName, settings: DevSettings, override: DevOverride = {}): DevProfile {
+export function composeDevProfile(name: DevProfileName, settings: DevSettings, override: DevOverride = {}): DevProfile {
   const section: NonNullable<DevSettings["tests"]> = settings[name] ?? {};
   const base = DEFAULTS[name];
   const ip = override.ip ?? section.ip ?? base.ip;

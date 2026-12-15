@@ -373,7 +373,7 @@ const emailChange = (fieldError?: string) =>
 
 test.describe("auth htmx form — email change under Turnstile", () => {
   test("holds the press until the challenge issues a token, then swaps the 422 re-render over the card", async ({ page }) => {
-    const refusal = "Verification failed. Please try again.";
+    const refusal = "The security check did not pass. Try again.";
     const posts: string[] = [];
     await page.route(
       (url) => url.href.startsWith(TURNSTILE_SCRIPT_SRC),
@@ -416,7 +416,7 @@ const approval = (fieldError?: string) =>
 
 test.describe("auth htmx form — administrator approval under Turnstile", () => {
   test("holds the press until the challenge issues a token, then swaps the 422 re-render over the card", async ({ page }) => {
-    const refusal = "Approval failed. Please try again.";
+    const refusal = "That approval did not go through. Try again.";
     const posts: string[] = [];
     await page.route(
       (url) => url.href.startsWith(TURNSTILE_SCRIPT_SRC),

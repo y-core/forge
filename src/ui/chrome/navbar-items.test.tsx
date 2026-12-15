@@ -211,7 +211,7 @@ describe("Navbar — slots", () => {
     const popup = out.slice(out.indexOf('role="menu"'), out.indexOf('data-slot="navbar-disclosure"'));
 
     expect(/<div data-slot="navbar-slot"[^>]*>.*?<\/i><\/div>/.exec(popup)?.[0]).toBe(
-      '<div data-slot="navbar-slot" role="none" class="inline-flex items-center gap-2"><span>Signed in</span><i>menu</i></div>',
+      '<div data-slot="navbar-slot" role="none" class="flex flex-col"><span>Signed in</span><i>menu</i></div>',
     );
     expect(out.match(/<i>[a-z]+<\/i>/g)).toEqual(["<i>bar</i>", "<i>menu</i>", "<i>bar</i>"]);
   });
@@ -240,8 +240,34 @@ describe("Navbar — slots", () => {
       '<div data-slot="navbar-slot" class="inline-flex items-center gap-2" data-filter="user"><form><button type="submit">Sign out</button></form></div>',
     );
     expect(wrapper.exec(popup)?.[0]).toBe(
-      '<div data-slot="navbar-slot" role="none" class="inline-flex items-center gap-2" data-filter="user"><form><button type="submit">Sign out</button></form></div>',
+      '<div data-slot="navbar-slot" role="none" class="flex flex-col" data-filter="user"><form><button type="submit">Sign out</button></form></div>',
     );
+  });
+
+  it("stacks two filtered slots in a menu as block rows, each wrapper a column flex rather than an inline one", async () => {
+    const config: NavDefinition = {
+      sections: [
+        {
+          items: [
+            {
+              label: "Account",
+              items: [
+                { slot: "signin", filters: ["guest"] },
+                { slot: "signup", filters: ["guest"] },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const slots = { signin: <a href='/in'>Sign in</a>, signup: <a href='/up'>Sign up</a> };
+    const out = await render(<Navbar config={config} resolveHref={id} icon={icon} activeFilters={["guest"]} slots={slots} />);
+    const popup = out.slice(out.indexOf('role="menu"'), out.indexOf('data-slot="navbar-disclosure"'));
+
+    expect(popup.match(/<div data-slot="navbar-slot"[^>]*>.*?<\/a><\/div>/g)).toEqual([
+      '<div data-slot="navbar-slot" role="none" class="flex flex-col" data-filter="guest"><a href="/in">Sign in</a></div>',
+      '<div data-slot="navbar-slot" role="none" class="flex flex-col" data-filter="guest"><a href="/up">Sign up</a></div>',
+    ]);
   });
 });
 

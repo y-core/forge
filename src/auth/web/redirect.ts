@@ -13,3 +13,9 @@ export function createAuthRedirect(context: RequestContext, location: string, st
   if (isHxRequest(context)) return new Response(null, { status: 204, headers: createHxHeaders({ redirect: location }) });
   return createRedirectResponse(location, status);
 }
+
+/** Answers on the page the visitor is on: a 204 carrying `HX-Refresh` for an htmx request, else a `303` to `location`, the page itself. @internal */
+export function createAuthReload(context: RequestContext, location: string): Response {
+  if (isHxRequest(context)) return new Response(null, { status: 204, headers: createHxHeaders({ refresh: true }) });
+  return createRedirectResponse(location, AUTH_REDIRECT_STATUS);
+}

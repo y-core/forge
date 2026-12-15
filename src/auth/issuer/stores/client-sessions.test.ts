@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 
 import { convertUuidToBytes } from "../../../storage/db/uuid";
 import { AUTH_SESSION_IDLE_MS, AUTH_SESSION_MAX_MS } from "../../config";
@@ -183,14 +183,47 @@ describe("createAuthClientSessionStore — removal", () => {
     ]);
   });
 
+  it("records sessions-revoked from the parent the client's child names, then deletes that parent, in one batch", async () => {
+    const [client, db] = createFakeStoreClient(() => [], { rowsWritten: () => 1 });
+    const batch = spyOn(db, "batch");
+    const removed = await createAuthClientSessionStore(client, BOUNDS).removeParent(hash, CLIENT_ID, 7_000);
+    const [event, parent] = db.calls;
+    expect([removed, statementsOf(db), (event?.params[0] as Uint8Array | undefined)?.length, event?.params.slice(1), parent?.params]).toEqual([
+      { ok: true, data: true },
+      [
+        "INSERT INTO auth_security_events (id, user_id, type, factor_kind, session_id, admin_id, at) " +
+          "SELECT ?, auth_sessions.user_id, ?, NULL, auth_sessions.id, NULL, ? " +
+          "FROM auth_client_sessions JOIN auth_sessions ON auth_sessions.id = auth_client_sessions.parent_id " +
+          "WHERE auth_client_sessions.token_hash = ? AND auth_client_sessions.client_id = ?",
+        "DELETE FROM auth_sessions WHERE id = (SELECT parent_id FROM auth_client_sessions WHERE auth_client_sessions.token_hash = ? AND auth_client_sessions.client_id = ?)",
+      ],
+      16,
+      ["sessions-revoked", 7_000, hash, convertUuidToBytes(CLIENT_ID)],
+      [hash, convertUuidToBytes(CLIENT_ID)],
+    ]);
+    expect(batch.mock.calls.map(([statements]) => statements.length)).toEqual([2]);
+  });
+
+  it("answers `false` when the delete took no parent", async () => {
+    const [client] = createFakeStoreClient(() => [], { rowsWritten: () => 0 });
+    expect(await createAuthClientSessionStore(client, BOUNDS).removeParent(hash, CLIENT_ID, 7_000)).toEqual({ ok: true, data: false });
+  });
+
+  it("surfaces a failed parent removal as one AuthStoreError naming the operation", async () => {
+    expect(storeFailureOf(await createAuthClientSessionStore(createFakeFailingStoreClient(), BOUNDS).removeParent(hash, CLIENT_ID, 7_000))).toEqual(
+      ["unavailable", "clientSessions.removeParent"],
+    );
+  });
+
   it("answers `false` and `0` for ids that are not UUIDs without writing", async () => {
     const [client, db] = createFakeStoreClient();
     const store = createAuthClientSessionStore(client, BOUNDS);
-    expect([await store.remove(hash, "notes"), await store.removeForClient({ userId: "ada", clientId: CLIENT_ID }), db.calls.length]).toEqual([
-      { ok: true, data: false },
-      { ok: true, data: 0 },
-      0,
-    ]);
+    expect([
+      await store.remove(hash, "notes"),
+      await store.removeForClient({ userId: "ada", clientId: CLIENT_ID }),
+      await store.removeParent(hash, "notes", 7_000),
+      db.calls.length,
+    ]).toEqual([{ ok: true, data: false }, { ok: true, data: 0 }, { ok: true, data: false }, 0]);
   });
 });
 

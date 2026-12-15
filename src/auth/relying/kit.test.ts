@@ -81,7 +81,7 @@ describe("createAuthRelying — contribution", () => {
       origin: contribution.guards?.map((group) => group.origin),
       sessionMaxAgeAtLeastMs: contribution.sessionMaxAgeAtLeastMs,
     }).toEqual({
-      paths: [["/auth/signin", "/auth/signin/popup", "/auth/callback", "/auth/step-up"], ["/auth/signout"]],
+      paths: [["/auth/signin", "/auth/signup", "/auth/callback", "/auth/step-up"], ["/auth/signout"]],
       csrfCovers: [undefined, ["/auth/signout"]],
       origin: [undefined, { allowedOrigins: [APP_ORIGIN] }],
       sessionMaxAgeAtLeastMs: AUTH_SESSION_MAX_MS,
@@ -112,15 +112,15 @@ describe("createAuthRelying — contribution", () => {
 });
 
 describe("createAuthRelying — register", () => {
-  it("mounts the sign-in, popup, callback, step-up and sign-out routes", async () => {
+  it("mounts the sign-in, sign-up, callback, step-up and sign-out routes", async () => {
     const browser = relyingBrowser(mountRelyingKit().app);
     const signin = await browser.get("/auth/signin");
-    const popup = await browser.get("/auth/signin/popup");
+    const signup = await browser.get("/auth/signup");
     const callback = await browser.signIn();
     const stepUp = await browser.get("/auth/step-up");
     const signout = await browser.signOut();
 
-    expect([signin.status, popup.status, callback.status, stepUp.status, signout.status]).toEqual([302, 302, 303, 302, 303]);
+    expect([signin.status, signup.status, callback.status, stepUp.status, signout.status]).toEqual([302, 302, 303, 302, 303]);
   });
 
   it("builds one services instance, so a sign-out evicts the session the guards cached", async () => {
@@ -136,27 +136,12 @@ describe("createAuthRelying — register", () => {
   });
 });
 
-describe("createAuthRelying — signinPopup", () => {
-  it("answers the scope, the popup path, the trigger's fallback href and the dialog and retry refs for /dash", () => {
-    const { kit, app } = mountRelyingKit();
-    expect(kit.register(app).signinPopup("/dash")).toEqual({
-      root: { "data-scope": "auth-signin-popup", "data-auth-signin-popup-path": "/auth/signin/popup?next=%2Fdash" },
-      trigger: { "data-ref": "auth-signin-popup-trigger", href: "/auth/signin?next=%2Fdash" },
-      dialog: { "data-ref": "auth-signin-popup-dialog" },
-      retry: { "data-ref": "auth-signin-popup-retry" },
-    });
-  });
+describe("createAuthRelying — returnParam", () => {
+  it.each(["/auth/signin", "/auth/signup", "/auth/step-up"])("lands %s's callback on the path it carried under returnParam", async (path) => {
+    const { app } = mountRelyingKit({ overrides: { returnParam: "to" } });
+    const landed = await callbackFrom(relyingBrowser(app), `${path}?to=%2Fdash`);
 
-  it("carries the return-to under returnParam, which the mounted sign-in reads back", async () => {
-    const { kit, app } = mountRelyingKit({ overrides: { returnParam: "to" } });
-    const markup = kit.register(app).signinPopup("/dash");
-    const landed = await callbackFrom(relyingBrowser(app), markup.trigger["href"] ?? "");
-
-    expect({
-      popup: markup.root["data-auth-signin-popup-path"],
-      trigger: markup.trigger["href"],
-      landed: [landed.status, landed.headers.get("location")],
-    }).toEqual({ popup: "/auth/signin/popup?to=%2Fdash", trigger: "/auth/signin?to=%2Fdash", landed: [303, "/dash"] });
+    expect([landed.status, landed.headers.get("location")]).toEqual([303, "/dash"]);
   });
 });
 
@@ -232,6 +217,17 @@ describe("createAuthRelying — sign-out", () => {
     const res = await browser.signOut();
 
     expect([res.status, res.headers.get("location"), issuer.calls.slice(before).map((call) => call.method)]).toEqual([303, "/", ["revoke"]]);
+  });
+
+  it("revokes the parent over the back channel and answers on the page signed out from under signOut.global back-channel", async () => {
+    const { app, issuer } = mountRelyingKit({ overrides: { signOut: { global: "back-channel" } } });
+    const browser = relyingBrowser(app);
+    await browser.signIn();
+    const before = issuer.calls.length;
+    const res = await browser.signOut(APP_ORIGIN, { referer: `${APP_ORIGIN}/notes` });
+    const calls = issuer.calls.slice(before).map((call) => [call.method, call.method === "revoke" ? call.input.scope : undefined]);
+
+    expect([res.status, res.headers.get("location"), calls]).toEqual([303, "/notes", [["revoke", "parent"]]]);
   });
 
   it.each([
@@ -381,6 +377,12 @@ describe("createAuthRelying — nav", () => {
     const signout = await slotOf(await navOf({ nav: { signout: { label: "Log out" } } }), "signout");
 
     expect(textOf(signout, "button", 'type="submit"')).toBe("Log out");
+  });
+
+  it("passes nav.account through, opening the account link in a new tab without an opener", async () => {
+    const account = await slotOf(await navOf({ nav: { account: { newTab: true } } }), "account");
+
+    expect([attrOf(account, 'data-ref="account"', "target"), attrOf(account, 'data-ref="account"', "rel")]).toEqual(["_blank", "noopener"]);
   });
 
   it("fills no slot for an anonymous visitor", async () => {
@@ -797,7 +799,7 @@ describe("createAuthRelying — scheduled on a gap", () => {
 });
 
 describe("createAuthRelying — option types", () => {
-  it("refuses a kit without deletions, a binding read off the request context, and a non-boolean global sign-out", () => {
+  it("refuses a kit without deletions, a binding read off the request context, and a global sign-out that is neither a boolean nor back-channel", () => {
     const issuer = createFakeIssuer();
     const { deletions: _deletions, ...withoutDeletions } = relyingKitOptions(issuer);
     const builds = [
@@ -805,7 +807,7 @@ describe("createAuthRelying — option types", () => {
       () => createAuthRelying<RelyingEnv>(withoutDeletions),
       // @ts-expect-error — the binding is read off the Worker's env, which the cron has and no request context
       () => createAuthRelying<RelyingEnv>(relyingKitOptions(issuer, { binding: (c: AppContext<RelyingEnv>) => c.env.LIMITER as never })),
-      // @ts-expect-error — `global` is a boolean
+      // @ts-expect-error — `global` is a boolean or "back-channel"
       () => createAuthRelying<RelyingEnv>(relyingKitOptions(issuer, { signOut: { global: "yes" } })),
     ];
     expect(builds).toHaveLength(3);

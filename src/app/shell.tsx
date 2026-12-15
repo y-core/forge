@@ -8,12 +8,26 @@ import type { AppContext } from "../context/types";
 import { renderPage } from "../render/jsx/render-to-string";
 import type { JSXNode } from "../render/jsx/types";
 import { getNonce } from "../security/headers";
+import { DARK_CLASS, DARK_THEME_PREF, DEFAULT_THEME_PREF, THEME_ATTR } from "../ui/contracts/theme-toggle-contract";
+import type { ThemePref } from "../ui/contracts/types";
 import { renderMetaTags } from "./meta";
 import type { MetaOptions, PageShell, ShellDocument, ShellSlot } from "./types";
 
 /** Set by `Forge` for an app built with a shell; `renderShell` falls back to the bare shell where it is unset. @internal */
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are the app's, not this slot's
 export const shellCtx = createContextVar<PageShell<any>>("pageShell");
+
+const COLOR_SCHEMES: Readonly<Record<ThemePref, string>> = { light: "light", dark: "dark", system: "light dark" };
+
+function themePref<Bindings>(c: AppContext<Bindings>, document: ShellDocument<Bindings>): ThemePref | null {
+  if (document.theme !== undefined) return document.theme(c);
+  return document.colorScheme === "system" ? DEFAULT_THEME_PREF : null;
+}
+
+function rootAttrs(pref: ThemePref | null): Record<string, string> {
+  if (pref === null) return {};
+  return pref === DARK_THEME_PREF ? { [THEME_ATTR]: pref, class: DARK_CLASS } : { [THEME_ATTR]: pref };
+}
 
 function hrefs(value: string | readonly string[] | undefined): readonly string[] {
   if (value === undefined) return [];
@@ -27,23 +41,27 @@ function metaOptions(c: RequestContext<any, any>): MetaOptions {
 }
 
 /** Builds a shell for a deployment whose whole chrome is a stylesheet and a script; `meta.jsonLd` carries `createSecurityHeaders`' nonce where one is set. @public */
-export function createPageShell<Bindings = Record<string, unknown>>(document: ShellDocument = {}): PageShell<Bindings> {
-  return (c, content, slot) => (
-    <html lang={document.lang ?? "en"}>
-      <head>
-        <meta charset='utf-8' />
-        <meta name='viewport' content='width=device-width, initial-scale=1' />
-        {renderMetaTags(slot.meta, metaOptions(c))}
-        {hrefs(document.stylesheet).map((href) => (
-          <link rel='stylesheet' href={href} />
-        ))}
-        {hrefs(document.script).map((src) => (
-          <script type='module' src={src} />
-        ))}
-      </head>
-      <body>{content}</body>
-    </html>
-  );
+export function createPageShell<Bindings = Record<string, unknown>>(document: ShellDocument<Bindings> = {}): PageShell<Bindings> {
+  return (c, content, slot) => {
+    const pref = themePref(c, document);
+    return (
+      <html lang={document.lang ?? "en"} {...rootAttrs(pref)}>
+        <head>
+          <meta charset='utf-8' />
+          <meta name='viewport' content='width=device-width, initial-scale=1' />
+          {pref !== null && <meta name='color-scheme' content={COLOR_SCHEMES[pref]} />}
+          {renderMetaTags(slot.meta, metaOptions(c))}
+          {hrefs(document.stylesheet).map((href) => (
+            <link rel='stylesheet' href={href} />
+          ))}
+          {hrefs(document.script).map((src) => (
+            <script type='module' src={src} />
+          ))}
+        </head>
+        <body>{content}</body>
+      </html>
+    );
+  };
 }
 
 // The floor, not a placeholder: content handed straight to `renderPage` puts a doctype in front of a

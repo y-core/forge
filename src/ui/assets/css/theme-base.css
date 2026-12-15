@@ -93,6 +93,13 @@
   color-scheme: dark;
 }
 
+/* A page that renders no theme script follows the OS: the root `createPageShell` stamps `system` darkens under a dark preference. */
+@media (prefers-color-scheme: dark) {
+  :root[data-theme-preference="system"] {
+    color-scheme: dark;
+  }
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

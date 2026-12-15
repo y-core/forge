@@ -1,2 +1,7 @@
 @source "./";
 @source not "./**/*.{test,browser,fixture}.*";
+
+@theme {
+  --spacing-auth-frame: 44rem;
+  --radius-auth-frame: calc(var(--radius-box) * 1.5);
+}

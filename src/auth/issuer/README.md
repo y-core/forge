@@ -98,17 +98,19 @@ registerAuthIssuer(app, issuerMap, { auth: options, stores, publicOrigin: "https
 the issuer's own `/authorize` with an enabled client and its exact `redirect_uri`; anything else names nothing ([`AUTH_CENTRAL.md`][ac-2c] §2c).
 It reads the client once per rendered page, a refused submission's re-render included, and adds the client's origin to that page's
 `form-action`, so the sign-in's last redirect reaches the app ([`AUTH_CENTRAL.md`][ac-10] §10).
-Its `resolveReturn` turns a `?client=` naming an enabled client into a "Return to {name}" link to the origin of the client's first registered
-redirect URI, for a host `/account` page to render with `resolveAuthReturn` and `AuthReturnToApp` ([`AUTH_CENTRAL.md`][ac-2e] §2e).
+Its `resolveReturn` turns a `?client=` naming an enabled client into a "‹ Back to {name}" top-bar link to the origin of the client's first
+registered redirect URI, which forge's account home, `registerAccount`'s `/account`, draws; the `__Host-auth-return` cookie remembers the client
+across account pages until sign-out ([`AUTH_CENTRAL.md`][ac-2e] §2e).
 
 **`/authorize` first signs the visitor in, and clears any enrollment or step-up they owe**, then resumes the same request
-([`AUTH_CENTRAL.md`][ac-2] §2). It then answers in this order:
+([`AUTH_CENTRAL.md`][ac-2] §2). A visitor who is not signed in goes to the sign-in page, or to the sign-up page, `web.paths.auth.signup()`,
+when `prompt` lists `create`. It then answers in this order:
 
 1. **A request no address in it is trusted for is refused on the auth host's own page**, with 400 and no redirect: one failing the query schema or
    repeating a parameter, one naming an unknown or disabled client, and one whose `redirect_uri` is not registered character for character. The
    page never echoes the address.
 2. **A visitor whose account holds no grant for an invite-only client sees the access-denied page**, with 403 and a link to sign out and
-   switch account, and a "Return to {name}" link to the origin of the client's first registered redirect URI, whatever `redirect_uri` the
+   switch account, and a "‹ Back to {name}" top-bar link to the origin of the client's first registered redirect URI, whatever `redirect_uri` the
    request named ([`AUTH_CENTRAL.md`][ac-2e] §2e). An override names the app through `clientName` and links back through `returnTo`. At an
    open client the account is granted the client's default role instead, once, by `grantOpenDefault`, which re-reads the policy, the disabled
    state and the role as it writes. A client switched to invite
@@ -234,19 +236,22 @@ own pages ([`src/auth/README.md`][auth-views]). Each entry receives exactly the 
 
 ```tsx
 import { registerAuthIssuer, type AuthIssuerDeniedViewProps } from "@y-core/forge/auth/issuer";
-import { AuthReturnToApp } from "@y-core/forge/auth/web";
+import { AuthLayout, AuthStep } from "@y-core/forge/auth/web";
 
-const BrandDenied = ({ clientName, email, signoutPath, returnTo }: AuthIssuerDeniedViewProps) => (
-  <main>
-    <h1>You do not have access to {clientName}</h1>
-    <p>You are signed in as {email}.</p>
-    <a href={signoutPath}>Sign in with another account</a>
-    <AuthReturnToApp returnTo={returnTo} />
-  </main>
+const BrandDenied = ({ clientName, email, signoutPath, returnTo, brand }: AuthIssuerDeniedViewProps) => (
+  <AuthLayout
+    id='issuer-denied'
+    topBar={{ brand, link: returnTo === null ? undefined : { href: returnTo.href, label: `Back to ${returnTo.name}`, kind: "app" } }}>
+    <AuthStep heading={`You do not have access to ${clientName}`} description={`You are signed in as ${email}.`}>
+      <a href={signoutPath}>Sign in with another account</a>
+    </AuthStep>
+  </AuthLayout>
 );
 
 registerAuthIssuer(app, issuerMap, { auth: authOptions, stores, views: { denied: BrandDenied } });
 ```
+
+`refused` and `denied` receive `brand`, the `brand` of the `auth` options, for the top bar `AuthLayout` draws.
 
 | Entry | Option | Props | Status |
 | --- | --- | --- | --- |

@@ -207,16 +207,15 @@ export function relyingBrowser(app: Forge<RelyingEnv>, client: { readonly limite
     return send(`${relyingRoutes.callback.href()}?${query.toString()}`);
   }
   const signIn = (overrides: Record<string, string> = {}) => complete(relyingRoutes.signin.href(), overrides);
-  const signInPopup = (overrides: Record<string, string> = {}) => complete(relyingRoutes.signinPopup.href(), overrides);
-  async function signOut(origin = APP_ORIGIN): Promise<Response> {
+  async function signOut(origin = APP_ORIGIN, headers: Readonly<Record<string, string>> = {}): Promise<Response> {
     const token = await (await send("/page")).text();
     return send(relyingRoutes.signout.href(), {
       method: "POST",
-      headers: { origin, "content-type": "application/x-www-form-urlencoded" },
+      headers: { ...headers, origin, "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ [CSRF_FIELD_DEFAULT]: token }).toString(),
     });
   }
-  return { get: (path: string) => send(path), send, signIn, signInPopup, signOut, jar };
+  return { get: (path: string) => send(path), send, signIn, signOut, jar };
 }
 
 /** A second browser holding a copy of every cookie `browser` holds. @internal */

@@ -7,6 +7,7 @@ import type { Middleware } from "@remix-run/fetch-router";
 import { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
 
 import { Forge } from "../../app/forge-app";
+import { pendingCookieValue } from "../../context/pending-headers";
 import { getAppContext } from "../../context/types";
 import type { AppContext } from "../../context/types";
 import { sha256 } from "../../crypto/primitives/digest";
@@ -21,7 +22,7 @@ import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { createD1Client } from "../../storage/db/client";
 import { createFakeAuthD1 } from "../../testing/auth-fakes";
 import { createTestContext } from "../../testing/context";
-import { diffClasses, readClasses } from "../../testing/markup";
+import { findElements, findTags, readClasses } from "../../testing/markup";
 import { mapHandler } from "../../testing/route";
 import type { FakeAuthFactor } from "../../testing/types";
 import { AuthStoreError } from "../errors";
@@ -42,7 +43,9 @@ import type { AuthChallenge, AuthFactor, AuthFactorKind, AuthMessage, ChallengeS
 import { approvalCtx, requireAuth, requireFreshStepUp, resolveAuth } from "./guards";
 import { AUTH_SESSION_TOKEN_KEY } from "./identity";
 import {
+  loadAccountActivity,
   loadAccountFactors,
+  loadAccountHome,
   loadAccountPasskeyEnroll,
   loadAccountSessions,
   loadAdminElevate,
@@ -67,7 +70,7 @@ import {
   loadVerify,
 } from "./loaders";
 import { authServices } from "./options";
-import { AUTH_RESENT_PARAM } from "./paths";
+import { AUTH_NOTICE_SESSION_KEY, AUTH_RESENT_PARAM } from "./paths";
 import { AUTH_VIEWS } from "./render";
 import {
   AUTH_FACTOR_LOCKED_NOTICE,
@@ -105,6 +108,7 @@ import {
   createFakeFactorStore,
   createFakeRecoveryCodeService,
   createFakeSecondFactorOffering,
+  createFakeSecurityEventStore,
   fakeSessionCookie,
   HOSTILE_TEXT,
   HOSTILE_TEXT_ESCAPED,
@@ -114,8 +118,11 @@ import {
   demoteAuthIdentity,
   elementOf,
   elementsOf,
+  recoveryCodesOf,
   tagOf,
   textOf,
+  totpSecretOf,
+  totpUriOf,
 } from "./web.fixture";
 
 type Loader = (c: never, options: AuthWebOptions, state?: AuthPageState) => Promise<Response>;
@@ -425,6 +432,31 @@ const CASES: readonly Case[] = [
     identity: member,
   },
   {
+    label: "accountHome",
+    name: "accountHome",
+    load: loadAccountHome,
+    options: optionsWith({ users: createFakeAuthUserStore([viewer]) }),
+    identity: member,
+  },
+  {
+    label: "accountHome+return",
+    name: "accountHome",
+    load: loadAccountHome,
+    options: {
+      ...optionsWith({ users: createFakeAuthUserStore([viewer]) }),
+      journey: { resolveClient: async () => null, resolveReturn: async () => ({ name: "Notes", href: "https://notes.example.test" }) },
+    },
+    path: "/page?client=01920000-0000-7000-8000-000000000001",
+    identity: member,
+  },
+  {
+    label: "accountActivity",
+    name: "accountActivity",
+    load: loadAccountActivity,
+    options: optionsWith({ users: createFakeAuthUserStore([viewer]) }),
+    identity: member,
+  },
+  {
     label: "accountSessions",
     name: "accountSessions",
     load: loadAccountSessions,
@@ -468,6 +500,7 @@ const VIEW_GROUP: Readonly<Record<AuthViewName, readonly string[]>> = {
   verify: ["auth", "verify"],
   enrollPasskey: ["auth", "enroll"],
   enrollTotp: ["auth", "enroll"],
+  accountHome: ["account"],
   accountPasskeys: ["account"],
   accountPasskeyEnroll: ["account"],
   accountPasskey: ["account"],
@@ -479,6 +512,7 @@ const VIEW_GROUP: Readonly<Record<AuthViewName, readonly string[]>> = {
   accountFactors: ["account"],
   accountRecoveryCodes: ["account"],
   accountSessions: ["account"],
+  accountActivity: ["account"],
   adminUsers: ["admin", "users"],
   adminUser: ["admin", "users"],
   adminUserEdit: ["admin", "users"],
@@ -579,14 +613,14 @@ describe("resolveAuthView — the page each loader resolves to", () => {
     }
   });
 
-  it("titles a page by the view it resolved to, so two states of one page cannot read as two pages", async () => {
-    const titles = new Map<AuthViewName, Set<string>>();
-    for (const one of CASES) titles.set(one.name, (titles.get(one.name) ?? new Set()).add(titleOf((await pageOf(one)).body)));
-
-    for (const [name, seen] of titles) {
-      expect([name, seen.size]).toEqual([name, 1]);
-      expect([name, [...seen][0]]).not.toEqual([name, ""]);
+  it("titles every page with the words of its view's h1, so the tab and the page name one task", async () => {
+    const h1Of = (body: string): string => /<h1[^>]*>(.*?)<\/h1>/s.exec(body)?.[1]?.replace(/<[^>]*>/g, "") ?? "";
+    const mismatched: { label: string; title: string; h1: string }[] = [];
+    for (const one of CASES) {
+      const { body } = await pageOf(one);
+      if (titleOf(body) !== h1Of(body)) mismatched.push({ label: one.label, title: titleOf(body), h1: h1Of(body) });
     }
+    expect(mismatched).toEqual([]);
   });
 
   it("renders the refusal a case's state carries rather than dropping it on the way through the resolver", async () => {
@@ -620,6 +654,7 @@ describe("resolveAuthView refusals", () => {
     expect(await refusalOf(loadTotpEnroll, options, null)).toEqual(signin());
     expect(await refusalOf(loadEmailChange, options, null)).toEqual(signin());
     expect(await refusalOf(loadAccountSessions, options, null)).toEqual(signin());
+    expect(await refusalOf(loadAccountHome, options, null)).toEqual(signin());
     expect(await refusalOf(loadAdminUsers, options, null)).toEqual(signin());
     expect(await refusalOf(loadAdminUser, options, null, "/page/:id", "/page/u2")).toEqual(signin("/page/u2"));
     expect(await refusalOf(loadAdminElevate, options, null)).toEqual(signin());
@@ -776,6 +811,83 @@ describe("resolveAuthView refusals", () => {
       ]);
     });
   }
+});
+
+describe("the activity page's keyset cursor", () => {
+  const eventId = (index: number) => `0190c7a4-0000-7000-8000-${String(1000 - index).padStart(12, "0")}`;
+  const events = (count: number) =>
+    createFakeSecurityEventStore(
+      Array.from({ length: count }, (_, index) => ({
+        id: eventId(index),
+        userId: member.userId,
+        type: "signed-in" as const,
+        factorKind: "email-otp" as const,
+        sessionId: null,
+        adminId: null,
+        at: 1_735_689_600_000 - index * 60_000,
+      })),
+    );
+  const pageOf = async (count: number, path: string) => {
+    const html = await (await loaderApp(loadAccountActivity, optionsWith({ events: events(count) }), member).request(path)).text();
+    const datetimes = elementsOf(html, "tr", 'data-ref="security-event"').map((row) => attrOf(row, 'data-ref="security-event-at"', "datetime"));
+    return {
+      rows: datetimes.length,
+      first: datetimes[0] ?? null,
+      older: elementsOf(html, "a", 'data-ref="security-event-older"').map((link) => attrOf(link, 'data-ref="security-event-older"', "href")),
+      newest: elementsOf(html, "a", 'data-ref="security-event-newest"').map((link) => attrOf(link, 'data-ref="security-event-newest"', "href")),
+    };
+  };
+  const at = (index: number) => new Date(1_735_689_600_000 - index * 60_000).toISOString();
+
+  it("shows the newest 25 events and links Older by the last one's id, with no Newest on the first page", async () => {
+    expect(await pageOf(26, "/page")).toEqual({ rows: 25, first: at(0), older: [`/account/activity?after=${eventId(24)}`], newest: [] });
+  });
+
+  it("links no Older page when exactly a page of events exists", async () => {
+    expect(await pageOf(25, "/page")).toEqual({ rows: 25, first: at(0), older: [], newest: [] });
+  });
+
+  it("reads the page after the cursor, linking Newest back to the first page", async () => {
+    expect(await pageOf(30, `/page?after=${eventId(24)}`)).toEqual({ rows: 5, first: at(25), older: [], newest: ["/account/activity"] });
+  });
+
+  for (const cursor of ["x".repeat(40), "e1", "", "0190c7a4-0000-7000-8000-00000000000%20"]) {
+    it(`redirects a cursor that is not a UUID, ${JSON.stringify(cursor)}, to the plain path`, async () => {
+      const res = await loaderApp(loadAccountActivity, optionsWith({ events: events(3) }), member).request(`/page?after=${cursor}`);
+      expect({ status: res.status, location: res.headers.get("location") }).toEqual({ status: 302, location: "/account/activity" });
+    });
+  }
+
+  it("reads a well-formed cursor that names no event of this user as the events with an id below it", async () => {
+    const unknown = "0190c7a4-0000-7000-8000-00000000098f";
+    expect(await pageOf(30, `/page?after=${unknown}`)).toEqual({ rows: 19, first: at(11), older: [], newest: ["/account/activity"] });
+  });
+
+  it("answers a well-formed cursor below every event with an empty page linking Newest", async () => {
+    expect(await pageOf(3, "/page?after=0190c7a4-0000-7000-8000-000000000000")).toEqual({
+      rows: 0,
+      first: null,
+      older: [],
+      newest: ["/account/activity"],
+    });
+  });
+
+  it("navigates an htmx request with a malformed cursor to the plain activity page with HX-Redirect", async () => {
+    const res = await loaderApp(loadAccountActivity, optionsWith({ events: events(3) }), member).request("/page?after=nope", {
+      headers: { "HX-Request": "true" },
+    });
+    expect({ status: res.status, redirect: res.headers.get("hx-redirect") }).toEqual({ status: 204, redirect: "/account/activity" });
+  });
+
+  it("asks the store for one row past the page, so the page knows an older one exists without a second read", async () => {
+    const asked: unknown[] = [];
+    const store = events(3);
+    const spying = {
+      listByUser: async (userId: string, page?: { limit?: number; after?: string }) => (asked.push(page), store.listByUser(userId, page)),
+    };
+    await loaderApp(loadAccountActivity, optionsWith({ events: spying }), member).request(`/page?after=${eventId(0)}`);
+    expect(asked).toEqual([{ limit: 26, after: eventId(0) }]);
+  });
 });
 
 describe("no configuration makes a passkey start a sign-in", () => {
@@ -1090,18 +1202,25 @@ describe("AuthViewChrome", () => {
 
   it("leaves the root and the heading exactly as they are when the host passes neither", async () => {
     const html = await chromed({});
-    expect({
-      id: attrOf(html, 'data-slot="card"', "id"),
-      widths: readClasses(html, 'data-slot="card"').filter((token) => token.startsWith("max-w-")),
-    }).toEqual({ id: "auth-signin", widths: ["max-w-md"] });
-    expect(elementOf(html, "h1", 'class="text-xl"')).toBe('<h1 class="text-xl">Sign in</h1>');
+    expect({ root: tagOf(html, 'data-slot="auth-layout"'), heading: /<h1[^>]*>(.*?)<\/h1>/s.exec(html)?.[1] }).toEqual({
+      root: '<main id="auth-signin" data-slot="auth-layout" class="flex min-h-dvh w-full justify-center bg-muted sm:items-start">',
+      heading: "Sign in",
+    });
   });
 
-  it("lets the host's own width win over the view's, and demotes the heading it asked to demote", async () => {
+  it("hands a host that demotes the heading the bare step, carrying the host's class, the swap target and the demoted heading", async () => {
     const html = await chromed({ class: "max-w-none", level: 2 });
-    expect(diffClasses(html, await chromed({}), 'data-slot="card"')).toEqual({ added: ["max-w-none"], dropped: ["max-w-md"] });
-    expect(elementOf(html, "h2", 'class="text-xl"')).toBe('<h2 class="text-xl">Sign in</h2>');
-    expect(elementsOf(html, "h1", 'class="text-xl"')).toEqual([]);
+    expect({
+      mains: html.match(/<main[\s>]/g),
+      root: tagOf(html, 'data-slot="auth-step"'),
+      heading: /<h2[^>]*>(.*?)<\/h2>/s.exec(html)?.[1],
+      h1s: html.match(/<h1[\s>]/g),
+    }).toEqual({
+      mains: null,
+      root: '<section id="auth-signin" data-slot="auth-step" class="flex flex-col gap-6 max-w-none">',
+      heading: "Sign in",
+      h1s: null,
+    });
   });
 });
 
@@ -1133,6 +1252,36 @@ describe("the factors page served as an htmx fragment", () => {
 
 describe("every view places its heading where the host says", () => {
   const headingsOf = (html: string) => [...html.matchAll(/<(h[1-6])(?=[\s>])/g)].map((heading) => heading[1]);
+  const UNFRAMED: ReadonlySet<AuthViewName> = new Set(["adminUsers", "adminUser", "adminUserEdit", "adminElevate"]);
+  // A muted paragraph a page may hold beyond its one description: help a control names in `aria-describedby`, an empty state's,
+  // the journey's "Continue to" line, and the passkey ceremony's status lines, empty or hidden until the controller writes them.
+  const BESIDE_A_CONTROL = /data-slot="(field-description|empty-state-description|auth-step-description)"|data-ref="journey-app"|\shidden[\s>]/;
+  const CUT_COPY = [
+    "Each passkey works on the device or security key it was created on.",
+    "Once you confirm a code from it, the QR code and key are not shown again.",
+    "Codes from the old entry are no longer accepted.",
+    "Keep them somewhere safe, such as a password manager.",
+    "The holder then signs in with an emailed code and adds any mandatory second factor before reaching anything else.",
+    "Every factor stays as it is, and the holder is told.",
+  ];
+  const sentencesOf = (html: string) =>
+    html
+      .split(/<[^>]*>/)
+      .flatMap((text) =>
+        text
+          .replaceAll(/\s+/g, " ")
+          .trim()
+          .split(/(?<=[.!?]) (?=[A-Z])/),
+      )
+      .filter((sentence) => sentence !== "");
+  const strayMutedParagraphs = (html: string) => {
+    const described = new Set([...html.matchAll(/aria-describedby="([^"]*)"/g)].flatMap((match) => match[1]!.split(" ")));
+    return [...html.matchAll(/<p\b([^>]*)>(.*?)<\/p>/gs)]
+      .filter(([, attrs = ""]) => new Set(readClasses(`<p${attrs}>`)).has("text-muted-foreground") && !BESIDE_A_CONTROL.test(`${attrs}>`))
+      .filter(([, attrs = ""]) => !described.has(/\bid="([^"]*)"/.exec(attrs)?.[1] ?? ""))
+      .map(([, , text = ""]) => text.replace(/<[^>]*>/g, "").trim())
+      .filter((text) => text !== "");
+  };
 
   async function rendered<Name extends AuthViewName>(one: Case, name: Name, chrome: AuthViewChrome): Promise<string> {
     let html = "";
@@ -1167,7 +1316,146 @@ describe("every view places its heading where the host says", () => {
     it(`renders ${one.label} identically whether the chrome props are absent or undefined`, async () => {
       expect(await rendered(one, one.name, { class: undefined, level: undefined })).toBe(await rendered(one, one.name, {}));
     });
+
+    if (!UNFRAMED.has(one.name))
+      it(`gives ${one.label} one heading and at most one muted description, and no other muted paragraph`, async () => {
+        const html = await rendered(one, one.name, {});
+        const sentences = new Set(sentencesOf(html));
+        expect({
+          h1s: findElements(html, "h1").length,
+          descriptions: findTags(html, 'data-slot="auth-step-description"').length <= 1,
+          sectionDescriptions: findTags(html, 'data-slot="auth-account-section-description"'),
+          stray: strayMutedParagraphs(html),
+          cut: CUT_COPY.filter((copy) => sentences.has(copy)),
+        }).toEqual({ h1s: 1, descriptions: true, sectionDescriptions: [], stray: [], cut: [] });
+      });
   }
+});
+
+describe("the top bar resolveAuthView hands every view", () => {
+  const BRAND = { name: "Acme ID", logo: "/brand.svg" };
+  // Not on `AuthViewFrame`, so they take the top bar and draw none.
+  const UNFRAMED: ReadonlySet<AuthViewName> = new Set(["adminUsers", "adminUser", "adminUserEdit", "adminElevate"]);
+
+  async function resolved<Name extends AuthViewName>(one: Case, name: Name, brand: typeof BRAND | undefined, flash?: unknown) {
+    let found: { props: AuthViewProps[Name]; html: string } | null = null;
+    const app = guardedApp(
+      async (c) => {
+        const view = await resolveAuthView(c, { ...one.options, brand }, { name, state: one.state ?? {}, guarded: AUTH_VIEW_GUARDS[name] });
+        if (!view.ok) return view.error;
+        found = { props: view.data.props, html: String(await renderToString(view.data.node)) };
+        return new Response("");
+      },
+      one.identity ?? null,
+      one.pattern ?? "/page",
+      [createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie), ...(one.guards ?? [])],
+    );
+    mapHandler(app, "POST", "/flash", (context) => {
+      sessionCtx.get(context).flash(AUTH_NOTICE_SESSION_KEY, flash);
+      return new Response(null, { status: 204 });
+    });
+    const cookie = flash === undefined ? "" : ((await app.request("/flash", { method: "POST" })).headers.get("set-cookie") ?? "").split(";")[0];
+    await app.request(one.path ?? "/page", cookie === "" ? {} : { headers: { cookie: cookie ?? "" } });
+    if (found === null) throw new Error(`${one.label} resolved no view`);
+    return found as { props: AuthViewProps[Name]; html: string };
+  }
+
+  const UP_TO_ACCOUNT = { href: "/account", label: "Account", kind: "up" };
+  const UP_TO_PASSKEYS = { href: "/account/passkeys", label: "Passkeys", kind: "up" };
+  const TOP_LINK: Readonly<Record<string, unknown>> = {
+    accountHome: undefined,
+    "accountHome+return": { href: "https://notes.example.test", label: "Back to Notes", kind: "app" },
+    accountPasskeys: UP_TO_ACCOUNT,
+    "accountPasskeys+empty": UP_TO_ACCOUNT,
+    accountTotp: UP_TO_ACCOUNT,
+    accountEmailChange: UP_TO_ACCOUNT,
+    "accountEmailChange+sent": UP_TO_ACCOUNT,
+    accountFactors: UP_TO_ACCOUNT,
+    accountRecoveryCodes: UP_TO_ACCOUNT,
+    "accountRecoveryCodes+issued": UP_TO_ACCOUNT,
+    accountSessions: UP_TO_ACCOUNT,
+    accountActivity: UP_TO_ACCOUNT,
+    accountPasskey: UP_TO_PASSKEYS,
+    accountPasskeyEdit: UP_TO_PASSKEYS,
+    accountPasskeyEnroll: UP_TO_PASSKEYS,
+    accountTotpReplace: { href: "/account/totp", label: "Authenticator app", kind: "up" },
+  };
+
+  for (const one of CASES) {
+    const expected = TOP_LINK[one.label];
+    it(`hands ${one.label} ${expected === undefined ? "no top-bar link" : `the top-bar link "${(expected as { label: string }).label}"`}`, async () => {
+      expect((await resolved(one, one.name, undefined)).props.topBar?.link).toEqual(expected as never);
+    });
+  }
+
+  it("hands the onboarding recovery-code page no top-bar link, its Continue being the way on", async () => {
+    const mandatory = optionsWith({
+      users: createFakeAuthUserStore([viewer]),
+      factors: createFakeFactorRegistry(["totp-app"], ["totp-app"]),
+      enrollments: createFakeFactorStore(["totp-app"]),
+    });
+    const one: Case = { label: "onboarding", name: "accountRecoveryCodes", load: loadRecoveryCodes, options: mandatory, identity: member };
+    const { props } = await resolved(one, "accountRecoveryCodes", undefined);
+    expect({ onboarding: props.onboarding !== undefined, link: props.topBar?.link }).toEqual({ onboarding: true, link: undefined });
+  });
+
+  it("hands the page after an account write the notice it flashed, and draws it as a success toast", async () => {
+    const one = CASES.find((each) => each.label === "accountPasskeys");
+    if (one === undefined) throw new Error("no accountPasskeys case");
+    const { props, html } = await resolved(one, "accountPasskeys", undefined, "passkey-removed");
+    expect({ notice: props.topBar?.notice, toast: attrsOf(html, 'data-ref="auth-notice"')["data-tone"] }).toEqual({
+      notice: "passkey-removed",
+      toast: "success",
+    });
+  });
+
+  it.each([
+    { label: "an unknown key", flash: "account-deleted" },
+    { label: "a value that is no string", flash: 3 },
+    { label: "a key of the object prototype", flash: "toString" },
+  ])("ignores a flashed notice that is $label", async ({ flash }) => {
+    const one = CASES.find((each) => each.label === "accountPasskeys");
+    if (one === undefined) throw new Error("no accountPasskeys case");
+    const { props, html } = await resolved(one, "accountPasskeys", undefined, flash);
+    expect({ notice: props.topBar?.notice, toast: attrsOf(html, 'data-ref="auth-notice"') }).toEqual({ notice: undefined, toast: {} });
+  });
+
+  for (const one of CASES) {
+    it(`hands ${one.label} the brand in its top bar${UNFRAMED.has(one.name) ? "" : ", which the bar draws"}`, async () => {
+      const { props, html } = await resolved(one, one.name, BRAND);
+      expect({ brand: (props as AuthViewChrome).topBar?.brand, drawn: elementsOf(html, "span", 'data-ref="auth-brand"').length }).toEqual({
+        brand: BRAND,
+        drawn: UNFRAMED.has(one.name) ? 0 : 1,
+      });
+    });
+  }
+
+  for (const one of CASES.filter((each) => (TOP_LINK[each.label] as { kind?: string } | undefined)?.kind === "up")) {
+    it(`draws ${one.label}'s up link in its top bar, and no Continue on an ordinary visit`, async () => {
+      const { html } = await resolved(one, one.name, undefined);
+      expect({
+        up: [attrOf(html, 'data-ref="auth-top-link"', "href"), attrOf(html, 'data-ref="auth-top-link"', "data-kind")],
+        continues: elementsOf(html, "a", 'data-ref="auth-continue"'),
+      }).toEqual({ up: [(TOP_LINK[one.label] as { href: string }).href, "up"], continues: [] });
+    });
+  }
+
+  for (const one of CASES.filter((each) => !UNFRAMED.has(each.name))) {
+    it(`never skips a heading level on ${one.label}`, async () => {
+      const levels = [...(await resolved(one, one.name, undefined)).html.matchAll(/<h([1-6])(?=[\s>])/g)].map((match) => Number(match[1]));
+      expect(levels.filter((level, index) => level > (levels[index - 1] ?? 0) + 1)).toEqual([]);
+    });
+  }
+
+  it("hands no top bar and draws no brand where none is configured", async () => {
+    const one = CASES.find((each) => each.name === "signin");
+    if (one === undefined) throw new Error("no signin case");
+    const { props, html } = await resolved(one, "signin", undefined);
+    expect({ topBar: (props as AuthViewChrome).topBar, drawn: elementsOf(html, "span", 'data-ref="auth-brand"') }).toEqual({
+      topBar: undefined,
+      drawn: [],
+    });
+  });
 });
 
 describe("the passkey enrollment page's rendered redirect", () => {
@@ -1229,7 +1517,7 @@ describe("the verify page's step-up picker", () => {
     const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(held) });
     const html = await (await loaderApp(loadVerify, options, unproved).request(path)).text();
     return {
-      prompt: textOf(html, "div", 'data-slot="card-description"'),
+      prompt: textOf(html, "p", 'data-slot="auth-step-description"'),
       action: attrOf(html, "action", "action"),
       field: attrOf(html, 'name="code"', "data-slot"),
       choices: choicesOf(html),
@@ -1238,7 +1526,7 @@ describe("the verify page's step-up picker", () => {
 
   it("offers every other confirmed second factor by a link that keeps the return-to, and posts the one it asks for", async () => {
     expect(await verifyOf(["totp-app", "recovery-code"], "/page?next=%2Fapp")).toEqual({
-      prompt: "Enter the current code from your authenticator app.",
+      prompt: "Open your authenticator app and enter the code it shows — nothing is sent by email.",
       action: "/auth/verify?next=%2Fapp&amp;factor=totp-app",
       field: "otp-input",
       choices: [["/auth/verify?next=%2Fapp&amp;factor=recovery-code", "Use a recovery code instead"]],
@@ -1258,7 +1546,7 @@ describe("the verify page's step-up picker", () => {
     it(`falls back to the first held factor for a query naming ${forged === "" ? "nothing" : `"${forged}"`}, which this account cannot step up with`, async () => {
       const page = await verifyOf(["totp-app"], `/page?factor=${forged}`);
       expect({ prompt: page.prompt, action: page.action }).toEqual({
-        prompt: "Enter the current code from your authenticator app.",
+        prompt: "Open your authenticator app and enter the code it shows — nothing is sent by email.",
         action: "/auth/verify?factor=totp-app",
       });
     });
@@ -1276,7 +1564,7 @@ describe("the verify page's step-up picker over a locked authenticator app", () 
     const html = await res.text();
     return {
       status: res.status,
-      prompt: textOf(html, "div", 'data-slot="card-description"'),
+      prompt: textOf(html, "p", 'data-slot="auth-step-description"'),
       action: attrOf(html, "action", "action"),
       field: attrOf(html, 'name="code"', "data-slot"),
       ceremony: attrOf(html, `data-scope="${PASSKEY_SCOPE}"`, "data-scope"),
@@ -1294,8 +1582,9 @@ describe("the verify page's step-up picker over a locked authenticator app", () 
       ceremony: PASSKEY_SCOPE,
       notice: "",
       choices: [
-        ["/auth/verify?next=%2Fapp&amp;factor=totp-app", "Use your authenticator app instead"],
+        // The recovery link sits under the primary control, ahead of the other choices.
         ["/auth/verify?next=%2Fapp&amp;factor=recovery-code", "Use a recovery code instead"],
+        ["/auth/verify?next=%2Fapp&amp;factor=totp-app", "Use your authenticator app instead"],
       ],
     });
   });
@@ -1308,14 +1597,14 @@ describe("the verify page's step-up picker over a locked authenticator app", () 
   it("presents the locked app the query names, saying on the GET that it is locked, beside the other choices", async () => {
     expect(await verifyOf(["totp-app", "passkey", "recovery-code"], "/page?factor=totp-app")).toEqual({
       status: 200,
-      prompt: "Enter the current code from your authenticator app.",
+      prompt: "Open your authenticator app and enter the code it shows — nothing is sent by email.",
       action: "/auth/verify?factor=totp-app",
       field: "otp-input",
       ceremony: "",
       notice: AUTH_FACTOR_LOCKED_NOTICE,
       choices: [
-        ["/auth/verify?factor=passkey", "Use a passkey instead"],
         ["/auth/verify?factor=recovery-code", "Use a recovery code instead"],
+        ["/auth/verify?factor=passkey", "Use a passkey instead"],
       ],
     });
   });
@@ -1323,7 +1612,7 @@ describe("the verify page's step-up picker over a locked authenticator app", () 
   it("presents a locked app held as the only second factor, never passing it over for recovery codes, and offers them as the choice", async () => {
     expect(await verifyOf(["totp-app", "recovery-code"], "/page")).toEqual({
       status: 200,
-      prompt: "Enter the current code from your authenticator app.",
+      prompt: "Open your authenticator app and enter the code it shows — nothing is sent by email.",
       action: "/auth/verify?factor=totp-app",
       field: "otp-input",
       ceremony: "",
@@ -1376,8 +1665,8 @@ describe("the verify page's recovery-standing lookup", () => {
 
   it("reads only the demand's own resolution and its factor rows' locks for an authenticator-app step-up, which renders no passkey ceremony", async () => {
     const { html, reads } = await verifyReading(["totp-app"], {});
-    expect({ prompt: textOf(html, "div", 'data-slot="card-description"'), reads }).toEqual({
-      prompt: "Enter the current code from your authenticator app.",
+    expect({ prompt: textOf(html, "p", 'data-slot="auth-step-description"'), reads }).toEqual({
+      prompt: "Open your authenticator app and enter the code it shows — nothing is sent by email.",
       reads: 2,
     });
   });
@@ -1464,6 +1753,24 @@ describe("the verify page's resend control after a `?resent` stamp", () => {
   });
 });
 
+describe("the verify page's way off", () => {
+  const exitsOf = async (options: AuthWebOptions, identity: AuthIdentity | null) => {
+    const html = await (await loaderApp(loadVerify, options, identity).request("/page")).text();
+    const links = elementOf(html, "div", 'data-slot="auth-step-links"');
+    const exits = elementsOf(links, "a", 'data-slot="link"').map((link) => [attrOf(link, "href", "href"), textOf(link, "a", 'data-slot="link"')]);
+    return { signout: attrOf(links, 'data-ref="verify-signout"', "href"), exits };
+  };
+
+  it("offers a signed-in step-up the sign-out page, never a different email", async () => {
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(["totp-app", "recovery-code"]) });
+    expect(await exitsOf(options, unproved)).toEqual({ signout: "/auth/signout", exits: [["/auth/signout", "Not you? Sign out"]] });
+  });
+
+  it("offers a sign-in a different email, and no sign-out", async () => {
+    expect(await exitsOf(createFakeAuthWebOptions(), null)).toEqual({ signout: "", exits: [["/auth/signin", "Use a different email"]] });
+  });
+});
+
 describe("the verify page for a session holding no second factor", () => {
   async function mailingOptions() {
     const sent: AuthMessage[] = [];
@@ -1504,7 +1811,7 @@ describe("the verify page for a session holding no second factor", () => {
     for (const headers of SITES) {
       const html = await (await app.request(path, { headers })).text();
       pages.push({
-        prompt: textOf(html, "div", 'data-slot="card-description"'),
+        prompt: textOf(html, "p", 'data-slot="auth-step-description"'),
         button: textOf(html, "button", 'data-ref="verify-resend"'),
         resends: tagOf(html, 'action="/auth/verify/resend?next=%2Fapp"') !== "",
       });
@@ -1523,7 +1830,7 @@ describe("the verify page for a session holding no second factor", () => {
 
   it("asks for the emailed code once the visitor is back from the resend action", async () => {
     const { pages } = await arrive(unproved, `/page?next=%2Fapp&${AUTH_RESENT_PARAM}=1`);
-    expect(pages[0]).toEqual({ prompt: "Enter the code we emailed you.", button: "Send another code", resends: true });
+    expect(pages[0]).toEqual({ prompt: "We sent a 6-digit code to your email address.", button: "Resend code", resends: true });
   });
 
   it("mails nothing when the page re-renders a refused code, so the code being typed stays the live one", async () => {
@@ -1545,7 +1852,11 @@ describe("the verify page for an owed enrollment beside a confirmed second facto
       stepUpMaxAgeMs: 30_000,
     });
     const res = await guardedApp((c) => loadVerify(c as never, owing), { ...member, stepUpAt }, "/page", [guard]).request("/page");
-    return { status: res.status, location: res.headers.get("location"), prompt: textOf(await res.text(), "div", 'data-slot="card-description"') };
+    return {
+      status: res.status,
+      location: res.headers.get("location"),
+      prompt: textOf(await res.text(), "p", 'data-slot="auth-step-description"'),
+    };
   };
   const asksForCode = { status: 200, location: null, prompt: "Enter one of your recovery codes." };
 
@@ -1585,7 +1896,7 @@ describe("the verify page for an owed enrollment beside a confirmed second facto
 
   it("asks for the held factor whatever the mark when no guard established the window to measure it by", async () => {
     const res = await loaderApp(loadVerify, owing, member).request("/page");
-    expect({ status: res.status, prompt: textOf(await res.text(), "div", 'data-slot="card-description"') }).toEqual({
+    expect({ status: res.status, prompt: textOf(await res.text(), "p", 'data-slot="auth-step-description"') }).toEqual({
       status: 200,
       prompt: "Enter one of your recovery codes.",
     });
@@ -1680,16 +1991,16 @@ describe("the account passkey enrollment page's step-up check", () => {
 });
 
 describe("the passkey list's enrollment links", () => {
-  it("point both the header action and the empty state at the account enrollment page, which a settled visitor can reach", async () => {
+  it("points the page's one action at the account enrollment page under an empty list, which a settled visitor can reach", async () => {
     const options = optionsWith({
       users: createFakeAuthUserStore([viewer]),
       credentials: createFakeAuthCredentialStore([]),
       factors: createFakeFactorRegistry(["passkey"]),
     });
     const html = await (await loaderApp(loadPasskeyList, options, admin).request("/page")).text();
-    expect([attrOf(html, 'data-ref="passkey-enroll"', "href"), attrOf(html, 'data-ref="passkey-enroll-empty"', "href")]).toEqual([
+    expect([attrOf(html, 'data-ref="passkey-enroll"', "href"), textOf(html, "h3", 'data-slot="empty-state-title"')]).toEqual([
       "/account/passkeys/new",
-      "/account/passkeys/new",
+      "No passkeys yet",
     ]);
   });
 });
@@ -1725,7 +2036,7 @@ describe("authAfterStepUpTarget", () => {
       label: "lands a step-up by recovery code on the repair page, ahead of any enrollment owed",
       held: holdingServices(["totp-app", "recovery-code"], { mandatory: ["totp-app", "passkey"], passkey: true, remaining: 4 }),
       verified: "recovery-code",
-      expected: "/account/factors?recovered=1",
+      expected: "/account/factors?recovered=1&next=%2Fotherwise",
     },
     {
       label: "leaves a holder of the mandatory app on their page, owing no enrollment of the optional passkey",
@@ -1770,6 +2081,67 @@ describe("authAfterStepUpTarget", () => {
     const app = guardedApp(async (c) => targetResponse(await authAfterStepUpTarget(c, options, member, "totp-app", otherwise)), member);
     expect(await (await app.request("/page?next=%2Fapp")).text()).toBe(otherwise);
   });
+
+  it.each([
+    {
+      label: "carries an /authorize return-to as next",
+      otherwise: "/authorize?client_id=c&state=s",
+      expected: "/account/factors?recovered=1&next=%2Fauthorize%3Fclient_id%3Dc%26state%3Ds",
+    },
+    { label: "omits next when the return-to is the factors page itself", otherwise: "/account/factors", expected: "/account/factors?recovered=1" },
+    {
+      label: "omits next when the return-to is the factors page under a query",
+      otherwise: "/account/factors?recovered=1",
+      expected: "/account/factors?recovered=1",
+    },
+    { label: "omits next when the return-to would leave the origin", otherwise: "//evil.example/x", expected: "/account/factors?recovered=1" },
+  ])("on a recovery code, $label", async ({ otherwise, expected }) => {
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(["totp-app", "recovery-code"]) });
+    const app = guardedApp(async (c) => targetResponse(await authAfterStepUpTarget(c, options, member, "recovery-code", otherwise)), member);
+    expect(await (await app.request("/page")).text()).toBe(expected);
+  });
+});
+
+describe("the factors page's way on after a recovery code", () => {
+  const AUTHORIZE = "/authorize?client_id=c&state=s";
+  let reads = 0;
+  const continueOf = async (path: string, journey?: AuthJourneyOptions) => {
+    reads = 0;
+    const base = optionsWith({ ...holdingServices(["totp-app", "recovery-code"], { remaining: 3 }) });
+    const options = journey === undefined ? base : { ...base, journey };
+    const html = await (await loaderApp(loadAccountFactors, options, member, "/page", {}, [createSecurityHeaders()]).request(path)).text();
+    return { href: attrOf(html, 'data-ref="auth-continue"', "href"), label: textOf(html, "a", 'data-ref="auth-continue"') };
+  };
+  const naming = (name: string | null): AuthJourneyOptions => ({
+    resolveClient: async (_c, next) => {
+      reads += 1;
+      return name === null || next !== AUTHORIZE ? null : { name, origin: "https://notes.example.test" };
+    },
+    resolveReturn: async () => null,
+  });
+
+  it("reads the client once for the page", async () => {
+    await continueOf(`/page?recovered=1&next=${encodeURIComponent(AUTHORIZE)}`, naming("Notes"));
+    expect(reads).toBe(1);
+  });
+
+  it.each([
+    { label: "the registered app the return-to resolves to", journey: naming("Notes"), expected: "Continue to Notes" },
+    { label: "no app when the return-to resolves to none", journey: naming(null), expected: "Continue" },
+    { label: "no app on a mount with no journey", journey: undefined, expected: "Continue" },
+  ])("links the carried next, naming $label", async ({ journey, expected }) => {
+    expect(await continueOf(`/page?recovered=1&next=${encodeURIComponent(AUTHORIZE)}`, journey)).toEqual({
+      href: "/authorize?client_id=c&amp;state=s",
+      label: expected,
+    });
+  });
+
+  it.each([
+    { label: "no next", path: "/page?recovered=1" },
+    { label: "a next that would leave the origin", path: "/page?recovered=1&next=%2F%2Fevil.example" },
+  ])("offers no way on given $label", async ({ path }) => {
+    expect(await continueOf(path, naming("Notes"))).toEqual({ href: "", label: "" });
+  });
 });
 
 describe("the recovery-code resolvers", () => {
@@ -1789,9 +2161,9 @@ describe("the recovery-code resolvers", () => {
       return view.ok ? Response.json(view.data.props.factors) : view.error;
     }, member);
     expect(await (await app.request("/page")).json()).toEqual([
-      { kind: "email-otp", state: "always", at: null },
-      { kind: "totp-app", state: "none", at: null },
-      { kind: "recovery-code", state: "none", at: null },
+      { kind: "email-otp", state: "always", at: null, lastUsedAt: null },
+      { kind: "totp-app", state: "none", at: null, lastUsedAt: null },
+      { kind: "recovery-code", state: "none", at: null, lastUsedAt: null },
     ]);
   });
 
@@ -1799,7 +2171,7 @@ describe("the recovery-code resolvers", () => {
     const options = optionsWith({ ...holdingServices(["totp-app", "recovery-code"], { remaining: 3 }) });
     const html = await (await loaderApp(loadAccountFactors, options, member).request("/page?recovered=1")).text();
     expect(textOf(html, "div", 'data-slot="alert-description"')).toBe(
-      "You have 3 unused codes left. If your authenticator app or passkey no longer works, add a new one below before you remove the old one, then generate a new set of codes.",
+      "3 unused codes left. Replace the sign-in method you lost, or continue and do it later from your account.",
     );
   });
 
@@ -1829,7 +2201,7 @@ describe("the recovery-code resolvers", () => {
   it("titles an administrator's view of someone else's factors by the same word the holder's own page uses", async () => {
     const options = optionsWith({ admin: createFakeAdminUserStore([...roster, viewer]), ...holdingServices(["totp-app"]) });
     const html = await (await loaderApp(loadAdminUserFactors, options, admin, "/page/:id").request("/page/u2")).text();
-    expect(/<title>([^<]*)<\/title>/.exec(html)?.[1]).toBe("Factors");
+    expect(/<title>([^<]*)<\/title>/.exec(html)?.[1]).toBe("Sign-in methods");
   });
 
   it("offers neither the reset nor the lock clearing on an administrator's own factors", async () => {
@@ -1841,27 +2213,63 @@ describe("the recovery-code resolvers", () => {
     expect(tagOf(html, 'data-ref="factors-clear-locks"')).toBe("");
   });
 
-  it("counts the confirmed set's unused codes on the codes page, and posts each form on its own path and token", async () => {
+  it("counts the confirmed set's unused codes on the codes page, posting the generate form on its own path and token", async () => {
     const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(["totp-app", "recovery-code"], { remaining: 3 }) });
-    const html = await (
-      await loaderApp(loadRecoveryCodes, options, member, "/page", { issuedCodes: ["AAAA-BBBB"] }).request("/page?next=%2Fapp")
-    ).text();
-    const tokenOf = (action: string) => attrOf(elementOf(html, "form", `action="${action}"`), 'name="_csrf"', "value");
+    const html = await (await loaderApp(loadRecoveryCodes, options, member).request("/page?next=%2Fapp")).text();
     expect({
       standing: textOf(html, "span", 'data-ref="recovery-remaining"'),
-      generate: tokenOf("/account/recovery-codes?next=%2Fapp"),
-      confirm: tokenOf("/account/recovery-codes/confirm?next=%2Fapp"),
+      generate: attrOf(elementOf(html, "form", 'action="/account/recovery-codes?next=%2Fapp"'), 'name="_csrf"', "value"),
+    }).toEqual({ standing: "You have 3 unused recovery codes left.", generate: "csrf-for:/account/recovery-codes" });
+  });
+
+  it("names a just-issued set by its first code on the confirm form, with its own token, and the file after the request's host", async () => {
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(["totp-app", "recovery-code"], { remaining: 3 }) });
+    const issuedCodes = ["AAAA-BBBB", "CCCC-DDDD"];
+    const html = await (
+      await loaderApp(loadRecoveryCodes, options, member, "/page", { issuedCodes }).request("https://auth.example.com/page?next=%2Fapp")
+    ).text();
+    const form = elementOf(html, "form", 'action="/account/recovery-codes/confirm?next=%2Fapp"');
+    expect({
+      codes: recoveryCodesOf(html),
+      named: attrOf(form, 'name="code"', "value"),
+      confirm: attrOf(form, 'name="_csrf"', "value"),
+      filename: attrOf(html, 'data-ref="recovery-download"', "data-download-filename"),
     }).toEqual({
-      standing: "You have 3 unused recovery codes left.",
-      generate: "csrf-for:/account/recovery-codes",
+      codes: issuedCodes,
+      named: "AAAA-BBBB",
       confirm: "csrf-for:/account/recovery-codes/confirm",
+      filename: "auth.example.com-recovery-codes.txt",
     });
+  });
+
+  it("carries a refused confirmation's code back onto the form, showing no code, and its refusal inline", async () => {
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(["totp-app"]) });
+    const state = { stagedCode: "AAAA-BBBB", fieldError: "Select the box." };
+    const html = await (await loaderApp(loadRecoveryCodes, options, member, "/page", state).request("/page")).text();
+    expect({
+      named: attrOf(elementOf(html, "form", 'action="/account/recovery-codes/confirm"'), 'name="code"', "value"),
+      codes: recoveryCodesOf(html),
+      error: textOf(html, "p", 'id="field-saved-error"').replace(/<[^>]*>/g, ""),
+    }).toEqual({ named: "AAAA-BBBB", codes: [], error: "Select the box." });
+  });
+
+  it("titles the page with the heading its state shows", async () => {
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(["totp-app"]) });
+    const titleOf = async (state: AuthPageState) =>
+      /<title>(.*?)<\/title>/.exec(await (await loaderApp(loadRecoveryCodes, options, member, "/page", state).request("/page")).text())?.[1] ?? "";
+    expect([await titleOf({}), await titleOf({ issuedCodes: ["AAAA-BBBB"] })]).toEqual([
+      expect.stringMatching(/^Set up recovery codes/),
+      expect.stringMatching(/^Save your recovery codes/),
+    ]);
   });
 
   it("reports no codes for an account whose set was never confirmed, whatever a staged set holds", async () => {
     const options = optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(["totp-app"], { remaining: 7 }) });
     const html = await (await loaderApp(loadRecoveryCodes, options, member).request("/page")).text();
-    expect(textOf(html, "span", 'data-ref="recovery-remaining"')).toBe("You have no recovery codes yet.");
+    expect([elementOf(html, "span", 'data-ref="recovery-remaining"'), textOf(html, "span", 'data-ref="recovery-about"')]).toEqual([
+      "",
+      "Each code works once, in place of a second factor you can&#39;t reach.",
+    ]);
   });
 });
 
@@ -1875,9 +2283,9 @@ describe("the factors panel's enrollment rows", () => {
       return view.ok ? Response.json(view.data.props.factors) : view.error;
     }, member);
     expect(await (await app.request("/page")).json()).toEqual([
-      { kind: "email-otp", state: "always", at: null },
-      { kind: "totp-app", state: "pending", at: 42 },
-      { kind: "recovery-code", state: "none", at: null },
+      { kind: "email-otp", state: "always", at: null, lastUsedAt: null },
+      { kind: "totp-app", state: "pending", at: 42, lastUsedAt: null },
+      { kind: "recovery-code", state: "none", at: null, lastUsedAt: null },
     ]);
   });
 
@@ -1943,7 +2351,7 @@ describe("the factor resolvers over the real stores — the statements one page 
     const { options } = storedOptions(HOLDS_CODES);
     const html = await (await loaderApp(loadAccountFactors, options, stored).request("/page?recovered=1")).text();
     expect(textOf(html, "div", 'data-slot="alert-description"')).toBe(
-      "You have 4 unused codes left. If your authenticator app or passkey no longer works, add a new one below before you remove the old one, then generate a new set of codes.",
+      "4 unused codes left. Replace the sign-in method you lost, or continue and do it later from your account.",
     );
   });
 
@@ -1997,9 +2405,9 @@ describe("the factor resolvers over the real stores — the statements one page 
     expect(await (await app.request("/page")).json()).toEqual({
       standing: { recoverable: false, confirmed: true, remaining: 4 },
       factors: [
-        { kind: "email-otp", state: "always", at: null },
-        { kind: "totp-app", state: "none", at: null },
-        { kind: "recovery-code", state: "enrolled", at: 1 },
+        { kind: "email-otp", state: "always", at: null, lastUsedAt: null },
+        { kind: "totp-app", state: "none", at: null, lastUsedAt: null },
+        { kind: "recovery-code", state: "enrolled", at: 1, lastUsedAt: null },
       ],
     });
   });
@@ -2160,20 +2568,20 @@ describe("the factor resolvers reading one account's rows at once", () => {
       label: "authenticator app before passkey",
       seconds: ["totp-app", "passkey"],
       expected: [
-        { kind: "email-otp", state: "always", at: null },
-        { kind: "totp-app", state: "enrolled", at: 10 },
-        { kind: "passkey", state: "enrolled", at: 20 },
-        { kind: "recovery-code", state: "enrolled", at: 30 },
+        { kind: "email-otp", state: "always", at: null, lastUsedAt: null },
+        { kind: "totp-app", state: "enrolled", at: 10, lastUsedAt: null },
+        { kind: "passkey", state: "enrolled", at: 20, lastUsedAt: null },
+        { kind: "recovery-code", state: "enrolled", at: 30, lastUsedAt: null },
       ],
     },
     {
       label: "passkey before authenticator app",
       seconds: ["passkey", "totp-app"],
       expected: [
-        { kind: "email-otp", state: "always", at: null },
-        { kind: "passkey", state: "enrolled", at: 20 },
-        { kind: "totp-app", state: "enrolled", at: 10 },
-        { kind: "recovery-code", state: "enrolled", at: 30 },
+        { kind: "email-otp", state: "always", at: null, lastUsedAt: null },
+        { kind: "passkey", state: "enrolled", at: 20, lastUsedAt: null },
+        { kind: "totp-app", state: "enrolled", at: 10, lastUsedAt: null },
+        { kind: "recovery-code", state: "enrolled", at: 30, lastUsedAt: null },
       ],
     },
   ];
@@ -2188,6 +2596,30 @@ describe("the factor resolvers reading one account's rows at once", () => {
       expect(await panelFactorsOf(laidOut(rows, { seconds }))).toEqual(expected);
     });
   }
+
+  it("dates the passkey row by its newest credential use and hands the view no credential list", async () => {
+    const store = createFakeFactorStore([
+      { kind: "passkey", confirmedAt: 20 },
+      { kind: "totp-app", confirmedAt: 10 },
+    ]);
+    const used = [null, 300, 200].map((lastUsedAt, index) => createFakeAuthCredential({ id: `c${index}`, userId: member.userId, lastUsedAt }));
+    const options = optionsWith({
+      users: createFakeAuthUserStore([viewer]),
+      factors: createFactorRegistry(store, {
+        primary: createFakeFactorService("email-otp"),
+        second: createFakeSecondFactorOffering(["passkey", "totp-app"], [], createFakeRecoveryCodeService()),
+      }),
+      enrollments: store,
+      credentials: createFakeAuthCredentialStore(used),
+    });
+    const app = guardedApp(async (c) => {
+      const view = await resolveAuthView(c, options, { name: "accountFactors", guarded: AUTH_VIEW_GUARDS.accountFactors });
+      return view.ok
+        ? Response.json({ used: view.data.props.factors.map((row) => row.lastUsedAt), passkeys: "passkeys" in view.data.props })
+        : view.error;
+    }, member);
+    expect(await (await app.request("/page")).json()).toEqual({ used: [null, 300, null, null], passkeys: false });
+  });
 
   it("answers 503 on the authenticator-app page when the enrollments cannot be read, never the app as though it were not held", async () => {
     expect(await mandatoryOn("accountTotp", laidOut([{ kind: "totp-app" }], { mandatory: ["totp-app"], storeDown: true }))).toBe(503);
@@ -2211,7 +2643,10 @@ describe("the factor resolvers reading one account's rows at once", () => {
   it("reports no codes on the codes page while the only set is staged and never typed back", async () => {
     const options = laidOut([{ kind: "totp-app" }, { kind: "recovery-code", confirmedAt: null }], { remaining: 7 });
     const html = await (await loaderApp(loadRecoveryCodes, options, member).request("/page")).text();
-    expect(textOf(html, "span", 'data-ref="recovery-remaining"')).toBe("You have no recovery codes yet.");
+    expect([elementOf(html, "span", 'data-ref="recovery-remaining"'), textOf(html, "span", 'data-ref="recovery-about"')]).toEqual([
+      "",
+      "Each code works once, in place of a second factor you can&#39;t reach.",
+    ]);
   });
 
   it("sends an authenticator holder whose code set is only staged on to generate one after a step-up", async () => {
@@ -2311,23 +2746,23 @@ describe("the authenticator-app replacement page", () => {
     return guardedApp((c) => load(c as never, options), { ...member, stepUpAt }, "/page", [session, guard]).request(path);
   }
 
-  it("shows the new secret and its link, posting to the replacement's own confirmation, after a fresh step-up", async () => {
+  it("shows the new key and the QR code of its URI, posting to the replacement's own confirmation, after a fresh step-up", async () => {
     const res = await page(loadTotpReplace, replaceOptions(), NOW - 1);
     const html = await res.text();
     expect({
       status: res.status,
-      heading: textOf(html, "h1", 'class="text-xl"'),
-      secret: textOf(html, "code", 'data-ref="totp-secret"'),
-      uri: textOf(html, "code", 'data-ref="totp-uri"'),
+      heading: /<h1[^>]*>(.*?)<\/h1>/s.exec(html)?.[1],
+      secret: totpSecretOf(html),
+      uri: totpUriOf(html),
       posts: attrOf(html, 'method="post"', "action"),
       keeps: textOf(html, "span", 'data-ref="totp-replacing"'),
     }).toEqual({
       status: 200,
-      heading: "Replace your authenticator app",
+      heading: "Set up your new authenticator app",
       secret: PENDING.secret,
       uri: PENDING.uri,
       posts: "/account/totp/replace",
-      keeps: "Your current app keeps working until you confirm a code from the new one.",
+      keeps: "Scan the QR code with your new authenticator app; your current one keeps working until you confirm a code.",
     });
   });
 
@@ -2394,7 +2829,7 @@ describe("the authenticator-app replacement page", () => {
       href: attrOf(html, 'data-ref="factors-replace-app"', "href"),
     }).toEqual({
       description:
-        "You have 0 unused codes left. If your authenticator app no longer works, replace it. If a passkey no longer works, add a new one below before you remove the old one. Then generate a new set of codes.",
+        "0 unused codes left. Replace the sign-in method you lost, or continue and do it later from your account. If it was your authenticator app, replace it.",
       href: "/account/totp/replace",
     });
   });
@@ -2514,7 +2949,7 @@ describe("the authenticator-app pages on a GET, over the real factor", () => {
     begin: textOf(html, "button", 'data-ref="totp-begin"'),
     posts: attrOf(html, 'method="post"', "action"),
     token: attrOf(html, 'data-slot="form-csrf"', "value"),
-    secret: textOf(html, "code", 'data-ref="totp-secret"'),
+    secret: totpSecretOf(html),
   });
 
   it("offers a button posting to each mount's begin route, with a token bound to it, and writes nothing", async () => {
@@ -2733,17 +3168,20 @@ describe("resolveAuthView names the registered app a sign-in journey continues t
     expect({ asked, appName: props.appName, named: nameIn(html) }).toEqual({ asked: [AUTHORIZE_NEXT], appName: "Notes", named: "Notes" });
   });
 
-  it.each(["signup", "verify", "enrollPasskey", "enrollTotp"])("hands the %s page the app's name on a GET", async (label) => {
-    const { journey, asked } = recordingJourney();
-    const one = caseOf(label);
-    const { status, props, html } = await resolvedWith(one, withNext(one, AUTHORIZE_NEXT), { journey });
-    expect({ status, asked, appName: props.appName, named: nameIn(html) }).toEqual({
-      status: 200,
-      asked: [AUTHORIZE_NEXT],
-      appName: "Notes",
-      named: "Notes",
-    });
-  });
+  it.each(["signup", "verify", "enrollPasskey", "enrollTotp", "accountRecoveryCodes"])(
+    "hands the %s page the app's name on a GET",
+    async (label) => {
+      const { journey, asked } = recordingJourney();
+      const one = caseOf(label);
+      const { status, props, html } = await resolvedWith(one, withNext(one, AUTHORIZE_NEXT), { journey });
+      expect({ status, asked, appName: props.appName, named: nameIn(html) }).toEqual({
+        status: 200,
+        asked: [AUTHORIZE_NEXT],
+        appName: "Notes",
+        named: "Notes",
+      });
+    },
+  );
 
   it.each(["signoutConfirm", "unlock", "accountTotp", "accountPasskeyEnroll"])(
     "asks once and sets no appName on the %s page, which is no step of the journey",
@@ -2864,14 +3302,14 @@ describe("resolveAuthView names the registered app a sign-in journey continues t
     });
   });
 
-  it("lists the client origin on the recovery-code page a journey passes through, without naming the app", async () => {
+  it("lists the client origin on the recovery-code page a journey passes through, and names the app there", async () => {
     const { journey, asked } = recordingJourney();
     const one = caseOf("accountRecoveryCodes");
     const { status, props, formAction } = await resolvedWith(one, withNext(one, AUTHORIZE_NEXT), { journey });
-    expect({ status, asked, keyed: Object.hasOwn(props, "appName"), formAction }).toStrictEqual({
+    expect({ status, asked, appName: props.appName, formAction }).toStrictEqual({
       status: 200,
       asked: [AUTHORIZE_NEXT],
-      keyed: false,
+      appName: "Notes",
       formAction: NOTES_LISTED,
     });
   });
@@ -2927,10 +3365,23 @@ describe("resolveAuthReturn", () => {
     return { journey, asked };
   }
 
-  async function returnFor(query: string, { journey, method = "GET" }: { journey?: AuthJourneyOptions; method?: string } = {}) {
-    const c = createTestContext(new Request(`https://auth.example.test/account${query}`, { method }));
+  async function returnFor(
+    query: string,
+    { journey, method = "GET", cookie }: { journey?: AuthJourneyOptions; method?: string; cookie?: string } = {},
+  ) {
+    const c = createTestContext(
+      new Request(`https://auth.example.test/account${query}`, { method, ...(cookie === undefined ? {} : { headers: { cookie } }) }),
+    );
     return resolveAuthReturn(c, { ...createFakeAuthWebOptions(), journey });
   }
+
+  async function rememberedFor(query: string, journey: AuthJourneyOptions, cookie?: string) {
+    const c = createTestContext(new Request(`https://auth.example.test/account${query}`, cookie === undefined ? {} : { headers: { cookie } }));
+    const returnTo = await resolveAuthReturn(c, { ...createFakeAuthWebOptions(), journey });
+    return { returnTo, remembered: pendingCookieValue(c, "__Host-auth-return") };
+  }
+
+  const REMEMBERED = `__Host-auth-return=${btoa(CLIENT_ID)}`;
 
   it("asks the journey once with the client id and answers its link", async () => {
     const { journey, asked } = recordingReturn();
@@ -2963,4 +3414,118 @@ describe("resolveAuthReturn", () => {
     const journey: AuthJourneyOptions = { resolveClient: async () => null, resolveReturn: async (_c, clientId) => (asked.push(clientId), null) };
     expect({ returnTo: await returnFor(`?client=${CLIENT_ID}`, { journey }), asked }).toEqual({ returnTo: null, asked: [CLIENT_ID] });
   });
+
+  it("remembers a client the journey vouches for in __Host-auth-return, for the account pages after it", async () => {
+    const { journey } = recordingReturn();
+    expect(await rememberedFor(`?client=${CLIENT_ID}`, journey)).toEqual({ returnTo: NOTES_RETURN, remembered: btoa(CLIENT_ID) });
+  });
+
+  it("remembers nothing for a client the journey refuses, such as a disabled one", async () => {
+    const journey: AuthJourneyOptions = { resolveClient: async () => null, resolveReturn: async () => null };
+    expect(await rememberedFor(`?client=${CLIENT_ID}`, journey)).toEqual({ returnTo: null, remembered: null });
+  });
+
+  it.each([
+    { label: "a repeated client", query: `?client=${CLIENT_ID}&client=${CLIENT_ID}` },
+    { label: "a client that is no UUID", query: "?client=notes" },
+  ])("remembers nothing for $label", async ({ query }) => {
+    expect((await rememberedFor(query, recordingReturn().journey)).remembered).toBeNull();
+  });
+
+  it("answers the link the cookie names on a page with no client, asking the journey with its id and setting nothing", async () => {
+    const { journey, asked } = recordingReturn();
+    expect({ ...(await rememberedFor("", journey, REMEMBERED)), asked }).toEqual({ returnTo: NOTES_RETURN, remembered: null, asked: [CLIENT_ID] });
+  });
+
+  it("answers the link the cookie names on a POST too, which reads no client", async () => {
+    const { journey, asked } = recordingReturn();
+    expect({ returnTo: await returnFor(`?client=${CLIENT_ID}`, { journey, method: "POST", cookie: REMEMBERED }), asked }).toEqual({
+      returnTo: NOTES_RETURN,
+      asked: [CLIENT_ID],
+    });
+  });
+
+  it("answers no link for a remembered client the journey now refuses, such as one disabled since", async () => {
+    const journey: AuthJourneyOptions = { resolveClient: async () => null, resolveReturn: async () => null };
+    expect(await returnFor("", { journey, cookie: REMEMBERED })).toBeNull();
+  });
+
+  it("asks nothing for a cookie holding no UUID", async () => {
+    const { journey, asked } = recordingReturn();
+    expect({ returnTo: await returnFor("", { journey, cookie: `__Host-auth-return=${btoa("notes")}` }), asked }).toEqual({
+      returnTo: null,
+      asked: [],
+    });
+  });
+});
+
+describe("the setup trail each page is handed", () => {
+  const onboardingOn = async (
+    name: "enrollTotp" | "accountTotp" | "accountRecoveryCodes",
+    options: AuthWebOptions,
+    guards: readonly Middleware[] = [],
+  ): Promise<unknown> => {
+    const app = guardedApp(
+      async (c) => {
+        const view = await resolveAuthView(c, options, { name, guarded: AUTH_VIEW_GUARDS[name] });
+        return view.ok ? Response.json(view.data.props.onboarding ?? null) : view.error;
+      },
+      member,
+      "/page",
+      [createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie), ...guards],
+    );
+    return (await app.request("/page")).json();
+  };
+  const owing = (offered: readonly (AuthSecondFactorKind | TotpAppFactorService)[], mandatory: readonly AuthSecondFactorKind[]) =>
+    optionsWith({
+      users: createFakeAuthUserStore([viewer]),
+      sessions: onboardingSessions,
+      factors: createFactorRegistry(createFakeFactorStore([]), {
+        primary: createFakeFactorService("email-otp"),
+        second: createFakeSecondFactorOffering(offered, mandatory),
+      }),
+    });
+
+  it("hands the owed authenticator-app enrollment the onboarding's steps: the address, the app, then the codes", async () => {
+    expect(await onboardingOn("enrollTotp", owing([totpService], ["totp-app"]), [signedInJustNow])).toEqual({
+      steps: ["email-otp", "totp-app", "recovery-code"],
+    });
+  });
+
+  it("names every mandatory factor in the steps, in offer order, so the app is one step among them", async () => {
+    expect(await onboardingOn("enrollTotp", owing(["passkey", totpService], ["passkey", "totp-app"]), [signedInJustNow])).toEqual({
+      steps: ["email-otp", "passkey", "totp-app", "recovery-code"],
+    });
+  });
+
+  it("hands the account's own authenticator-app page no onboarding, even while a setup there is pending", async () => {
+    expect(await onboardingOn("accountTotp", optionsWith({ users: createFakeAuthUserStore([viewer]), factors: totpRegistry }))).toBeNull();
+  });
+
+  for (const { label, options, expected } of [
+    {
+      label: "the codes a mandatory authenticator app's holder has not saved yet",
+      options: laidOut(["totp-app"], { seconds: ["totp-app"], mandatory: ["totp-app"] }),
+      expected: { steps: ["email-otp", "totp-app", "recovery-code"] },
+    },
+    {
+      label: "the codes of a passkey-only deployment, naming no authenticator app",
+      options: laidOut(["passkey"], { seconds: ["passkey"], mandatory: ["passkey"] }),
+      expected: { steps: ["email-otp", "passkey", "recovery-code"] },
+    },
+    {
+      label: "no onboarding where a confirmed set is regenerated",
+      options: laidOut(["totp-app", "recovery-code"], { seconds: ["totp-app"], mandatory: ["totp-app"], remaining: 4 }),
+      expected: null,
+    },
+    {
+      label: "no onboarding where the first set follows an optional factor, since nothing was owed",
+      options: laidOut(["totp-app"], { seconds: ["totp-app"] }),
+      expected: null,
+    },
+  ]) {
+    it(`hands the recovery-code page ${label}`, async () => {
+      expect(await onboardingOn("accountRecoveryCodes", options)).toEqual(expected);
+    });
+  }
 });

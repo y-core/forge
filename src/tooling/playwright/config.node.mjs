@@ -203,7 +203,7 @@ function describeDevSettingsProblem(problem) {
     "fix them, or delete the file to serve forge's defaults"
   ].join("\n");
 }
-function buildDevProfile(name, settings, override = {}) {
+function composeDevProfile(name, settings, override = {}) {
   const section = settings[name] ?? {};
   const base = DEFAULTS[name];
   const ip = override.ip ?? section.ip ?? base.ip;
@@ -395,7 +395,7 @@ var TEST_SERVER_ARGS = "cf dev --tests";
 function readTestServer(root = process3.cwd()) {
   const settings = readDevSettings(root);
   if (!settings.ok) throw new Error(describeDevSettingsProblem(settings.error));
-  const profile = buildDevProfile("tests", settings.data);
+  const profile = composeDevProfile("tests", settings.data);
   return {
     command: `${shellQuote(join3(resolve(root), "node_modules", ".bin", "forge"))} ${TEST_SERVER_ARGS}`,
     port: profile.port,

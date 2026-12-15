@@ -256,20 +256,35 @@ export const rules = defineRules([
   },
   {
     id: "forge-auth-recovery-codes-no-file",
-    statement: "Code shall not hand a recovery-code set over as a file, whether a download endpoint, a `data:` link or a blob the page builds.",
+    statement:
+      "Code shall hand a recovery-code set over as a file only through `DownloadButton`, which builds it in the browser from the page: never a download endpoint, a `data:` link or a blob of its own.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`Content-Disposition|createObjectURL|\bdownload\b|data:text/`,
+        pattern: String.raw`Content-Disposition|createObjectURL|data:text/|\bdownload\s*(?:=|/?>)|^\s*download\s*$|<a\b[^>]*\sdownload\b|\.download\b|["']download["']`,
         paths: ["src/auth/web/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
           hits: [
             ["src/auth/web/views/recovery-codes.tsx", '<a download="codes.txt" href={href}>'],
+            ["src/auth/web/views/recovery-codes.tsx", "<a href={href} download>"],
+            ["src/auth/web/views/recovery-codes.tsx", '  download="codes.txt"'],
+            ["src/auth/web/views/recovery-codes.tsx", "  download={filename}"],
+            ["src/auth/web/views/recovery-codes.tsx", "  download"],
+            ["src/auth/web/views/recovery-codes.tsx", "  download>"],
+            ["src/auth/web/views/recovery-codes.tsx", "link.download = filename;"],
+            ["src/auth/web/views/recovery-codes.tsx", 'link.setAttribute("download", filename);'],
             ["src/auth/web/actions.ts", 'headers.set("Content-Disposition", "attachment");'],
           ],
-          passes: [["src/auth/web/views/recovery-codes.tsx", '<pre>{codes.join("\\n")}</pre>']],
+          passes: [
+            [
+              "src/auth/web/views/recovery-codes.tsx",
+              "<DownloadButton value={file} filename={recoveryCodesFilename(host)} data-ref='recovery-download'>",
+            ],
+            ["src/auth/web/views/recovery-codes.tsx", "/** A new set shown once with its download, copy and print. */"],
+            ["src/auth/web/views/recovery-codes.tsx", "        Download"],
+          ],
         },
       },
     ],
