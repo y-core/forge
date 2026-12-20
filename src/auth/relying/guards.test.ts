@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import type { RefuseHook } from "../../context/types";
+import { CSRF_FIELD_DEFAULT } from "../../form/constants";
 import { AUTH_SESSION_MAX_MS } from "../config";
 import { createAuthRelyingGuards } from "./guards";
 import { APP_ORIGIN, createFakeIssuer, ISSUER, mountRelying, relyingRoutes, relyingBrowser } from "./relying.fixture";
@@ -57,6 +58,45 @@ describe("the per-IP limit, mounted", () => {
   it("refuses the sign-out with 429 once the limit is spent", async () => {
     const browser = relyingBrowser(mountRelying().app, { limiter: { limit: async () => ({ success: false }) } });
     expect((await browser.signOut()).status).toBe(429);
+  });
+});
+
+describe("the sign-out's form encoding, mounted", () => {
+  async function signedIn() {
+    const { app, issuer } = mountRelying();
+    const browser = relyingBrowser(app);
+    await browser.signIn();
+    return { browser, issuer };
+  }
+
+  it("lets a urlencoded sign-out through to revoke the child and clear the session", async () => {
+    const { browser, issuer } = await signedIn();
+    const res = await browser.signOut();
+
+    expect([res.status, issuer.calls.filter((call) => call.method === "revoke").length, (await browser.get("/notes")).status]).toEqual([
+      303, 1, 302,
+    ]);
+  });
+
+  it.each([
+    ["a JSON body", { "content-type": "application/json" }],
+    ["a text/plain body", { "content-type": "text/plain" }],
+    ["no Content-Type", {}],
+  ])("answers 415 to %s carrying a valid token, revoking nothing and keeping the session", async (_kind, typed) => {
+    const { browser, issuer } = await signedIn();
+    const token = await (await browser.get("/page")).text();
+    const res = await browser.send("/auth/signout", {
+      method: "POST",
+      headers: { ...typed, origin: APP_ORIGIN },
+      body: new URLSearchParams({ [CSRF_FIELD_DEFAULT]: token }).toString(),
+    });
+
+    expect([res.status, await res.text(), issuer.calls.some((call) => call.method === "revoke"), (await browser.get("/notes")).status]).toEqual([
+      415,
+      "Unsupported Media Type",
+      false,
+      200,
+    ]);
   });
 });
 

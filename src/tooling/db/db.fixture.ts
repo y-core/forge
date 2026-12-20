@@ -270,6 +270,13 @@ export function createFakeDbIo(
       for (const key of [...files.keys()]) if (key === p || key.startsWith(`${p}/`)) files.delete(key);
       for (const dir of [...dirs]) if (dir === p || dir.startsWith(`${p}/`)) dirs.delete(dir);
     },
+    rename: (from, to) => {
+      const text = files.get(from);
+      if (text === undefined) return false;
+      files.delete(from);
+      files.set(to, text);
+      return true;
+    },
     mtime: (p) => (files.has(p) ? (options.now ?? new Date()).getTime() : null),
     now: () => new Date(startedAt.getTime() + elapsedMs),
     sleep: (ms) => {

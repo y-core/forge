@@ -165,15 +165,15 @@ which lives 60 seconds (§2).
 
 **Each client admits under one access policy: `invite`, the default, or `open`.** An `invite` client admits only an account holding a grant,
 and every other account sees the access-denied page (§2). An `open` client admits any account signed in to the auth host, and grants its
-`default_role` the first time an account signs in to it. A client registered before the policy existed reads as `invite`, so the default fails
-closed.
+`default_role` the first time an account signs in to it. A client row that names no policy reads as `invite`, the column's default, so the
+default fails closed.
 
 **An open client shall hold a default role, held to the rule a granted role is.** The schema refuses an `open` row without `default_role`. The
 admin form and `forge auth client add --policy open --default-role <role>` refuse a role `isClientRole` refuses, and
 `src/auth/clients/registration.ts` holds its shape. An `invite` client keeps no default role.
 
 **`/authorize` reads the grant first, and writes one only on a miss at an open client, and only while that client is still open.** The common
-path is the one read it always was. On a miss at an open client, `AuthClientGrantStore.grantOpenDefault` inserts the grant from the client row
+path is that one read. On a miss at an open client, `AuthClientGrantStore.grantOpenDefault` inserts the grant from the client row
 itself: `INSERT … SELECT … FROM auth_clients WHERE access_policy = 'open' AND disabled_at IS NULL … ON CONFLICT (user_id, client_id) DO NOTHING`,
 and reads it back in the same batch. The policy, the disabled state and the default role are re-read at write time, never taken from the read at
 the start of the request. A switch to `invite`, a disable or a default-role change that lands while a request is in flight therefore wins over
@@ -351,7 +351,9 @@ feed (§7), and `userExists` asks whether a user exists.
 **`revoke` ends the app's child, or with `scope: "parent"` the parent it belongs to.** The default scope, `child`, deletes the child alone. The
 parent scope deletes the parent session and with it every app's child, in one store batch that records `sessions-revoked` on the account,
 naming that parent, only where a parent went ([`AUTH_MOUNTING.md`][am-3a] §3a). It acts only through a child the calling client holds, so no
-app can end a parent it holds no child of. A parent already gone answers `revoked: false`.
+app can end a parent it holds no child of. `revoked: false` means the call ended nothing: no child the client holds matched the hash, so the
+auth host could not reach the parent through it, and that parent may still be live, as may every other app's child of it. An app shall not
+read a parent-scope `false` as a sign-out (§5).
 
 ## 4. Each app holds a child session
 
@@ -395,7 +397,7 @@ request outside its window to the step-up route. Given `onRefuse`, it first hand
 `{ guard: "step-up", status: 403, reason: "stale", returnTo }`, where `returnTo` is the same-origin path the step-up would return to, or `null`
 where it returns to none, as for a plain form's post. A page the hook answers replaces the redirect, and can link the step-up route with
 `returnTo` as its return-to (§2a); `undefined` keeps the redirect. Only the guard's own hook is asked, so a chain hook that answers every
-refusal never turns a step-up into an error page, and a `json` medium answers JSON as before.
+refusal never turns a step-up into an error page, and a `json` medium answers JSON.
 
 **Signing out of an app deletes that app's child only.** The visitor stays signed in to the auth host and to every other app.
 
@@ -403,11 +405,16 @@ refusal never turns a step-up into an error page, and a `json` medium answers JS
 host's `/signout`, because an app-only sign-out is undone by the next `/authorize`, which reuses the parent session silently. An app passes
 `signOut: { global: false }` to keep the app-only sign-out; one that mounts `registerAuthRelying` by hand opts in with `signOut: { global: true }`.
 
-**`signOut: { global: "back-channel" }` ends every app's session with no navigation to the auth host.** The sign-out revokes the parent over the
-binding (§3) and clears the app's session. It answers an htmx request with a 204 carrying `HX-Refresh: true`, and a plain form with a 303 to the
-page it was on: the `Referer`'s path on the app's public origin, else `signedOutPath`. A revoke that fails answers 503 and keeps the cookie, as
-every sign-out does. It needs no post-logout URI, and its form leaves no origin (§10). The auth host's `/signout` confirm page stays for an app
-that signs out on the front channel.
+**`signOut: { global: "back-channel" }` ends every app's session over the binding, and navigates to the auth host only when the revoke did not end
+the parent.** The sign-out revokes the parent over the binding (§3) and clears the app's session. It answers an htmx request with a 204 carrying
+`HX-Refresh: true`, and a plain form with a 303 to the page it was on: the `Referer`'s path on the app's public origin, else `signedOutPath`. A
+revoke that answers `revoked: false` ended no parent (§3), and one that fails may have ended none, so either falls back to the front channel: a
+redirect to the auth host's `/signout`, with no `client_id` or post-logout URI, whose confirm deletes the parent and every child with it and lands
+on the auth host's sign-in page. On `revoked: false` the app's child is already gone, so the app's session is cleared first. A failed revoke keeps
+the app's session, because its child may still resolve, and the cookie is cleared only once the revoke went. The sign-out thus fails closed rather
+than answering success over a parent still live. It needs no post-logout URI, and its form leaves the app's origin only on that fallback, which the
+auth host's entry in every page's `form-action` admits (§10). The auth host's `/signout` confirm page serves an app that signs out on the front
+channel, and this fallback.
 
 **Signing out at the auth host's `/signout` deletes the parent, and every child goes with it.** This is the one way to sign a browser out of every
 app at once. Both this sign-out and an app's `signOut.global` leave their origin by a redirect after a form, which each page's `form-action`
@@ -502,15 +509,16 @@ on the page its form is on, from configuration forge has already validated:
 
 | Chain | Submitting page | Declared by |
 | --- | --- | --- |
-| 1. An app's front-channel global sign-out: its POST answers 303 to the auth host's `/signout`; a back-channel one stays on the app | Any app page with the sign-out form | `createAuthRelyingGuards` (the kit's `contribution`) |
+| 1. An app's front-channel global sign-out: its POST answers 303 to the auth host's `/signout`; a back-channel one stays on the app unless its revoke ended no parent | Any app page with the sign-out form | `createAuthRelyingGuards` (the kit's `contribution`) |
 | 2. The auth host's sign-out: its POST answers 303 to the client's registered post-logout URI | The auth host's sign-out confirm page | The confirm page, which adds the post-logout URI's origin once it matched the client's registration |
 | 3. A sign-in or a sign-up: a POST to `/auth/verify` or the recovery-code confirm answers 303 to `/authorize`, which answers 302 to the client's `redirect_uri` | An auth host page carrying the return-to, a refused re-render included | `auth/web`, which adds the journey client's origin whenever the return-to resolves to a client (§2c) |
 | 4. An app's form to a `requireAuth` route with no session: 303 to the app's `/auth/signin`, which answers 302 to the auth host | Any app page with a form | `createAuthRelyingGuards` (the kit's `contribution`) |
 | 5. The same form with a step-up owed: 303 to the app's `/auth/step-up`, which answers 302 to the auth host | Any app page with a form | `createAuthRelyingGuards` (the kit's `contribution`) |
 
 A sign-up's form
-posts to `/auth/signup`, which answers 303 on the auth host's own origin, so it adds no chain. Every 302 and 303 is the one forge answered before;
-only the submitting page's header changed. `src/auth/relying/form-action.browser.ts` pins the chains with script disabled, over
+posts to `/auth/signup`, which answers 303 on the auth host's own origin, so it adds no chain. Each 302 and 303 is the plain redirect its route
+answers, and only the submitting page's `form-action` header admits it. `src/auth/relying/form-action.browser.ts` pins the chains with script
+disabled, over
 `tests/fixtures/auth-central`: chains 3 to 5 in Chromium, Firefox and WebKit, and chains 1 and 2 in Chromium and Firefox only. WebKit's run of
 chains 1 and 2 is not pinned: Playwright's WebKit closes the context on the confirm page's cross-origin 303. The same spec pins a back-channel
 sign-out's return to its own page, in all three engines.
@@ -541,7 +549,7 @@ an `AuthClientWriteStamp` of `{ at, adminId }`. The admin pages stamp the signed
 system does for `grant-auto`, which the schema refuses to carry an administrator.
 
 **The event is written in the batch of the change it records, and only where that change wrote a row.** A failed write records nothing, and an
-event never exists without its change. An idempotent write records no event: an `ensure` or `grantOpenDefault` whose insert did nothing, a `put`
+event never exists without its change. An idempotent write records no event: a `grantOpenDefault` whose insert did nothing, a `put`
 of the role already held, a `revoke` of no grant, or an update that matched no client. An update that matches a client records its event even
 when it sets what the client already holds; the admin pages' address, access and status forms and `forge auth client update` skip such a save.
 The row holds no secret, hash or URI, only that one changed.

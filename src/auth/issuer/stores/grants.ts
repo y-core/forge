@@ -47,27 +47,6 @@ export function createAuthClientGrantStore(db: D1Client): AuthClientGrantStore {
       return outcome.ok ? readMaybe("clientGrants.find", outcome.data, readClientGrant) : err(storeError("clientGrants.find", outcome.error));
     },
 
-    async ensure(member, role, stamp) {
-      const userKey = uuidKey(member.userId);
-      const clientKey = uuidKey(member.clientId);
-      const adminKey = stampAdminKey(stamp);
-      if (!userKey || !clientKey || adminKey === undefined) return err(unknownOwner("clientGrants.ensure"));
-      const outcome = await db.batch<ClientGrantRow>([
-        sql`INSERT INTO auth_client_grants (user_id, client_id, role, created_at, updated_at)
-            VALUES (${userKey}, ${clientKey}, ${role}, ${stamp.at}, ${stamp.at})
-            ON CONFLICT (user_id, client_id) DO NOTHING`,
-        authClientEventStatement({ clientKey, userKey, adminKey, action: "grant-added", at: stamp.at }, sql`changes() > 0`),
-        sql`SELECT * FROM auth_client_grants WHERE user_id = ${userKey} AND client_id = ${clientKey}`,
-      ]);
-      if (!outcome.ok) return err(storeError("clientGrants.ensure", outcome.error));
-      const [written, , read] = outcome.data;
-      return readRow("clientGrants.ensure", () => {
-        const row = read?.results[0];
-        if (row === undefined) throw new TypeError("client grant store: expected the ensured grant to read back");
-        return { grant: readClientGrant(row), created: (written?.rowsWritten ?? 0) > 0 };
-      });
-    },
-
     async grantOpenDefault(member, at) {
       const userKey = uuidKey(member.userId);
       const clientKey = uuidKey(member.clientId);

@@ -27,11 +27,12 @@ import { createUserStore } from "../../auth/stores/users";
 import type { AuthStoreResult } from "../../auth/types";
 import { ok } from "../../result/result";
 import type { Result } from "../../result/types";
+import type { SecretsTarget } from "../cf/secrets/types";
 import { CliError } from "../cli/errors";
 import { describeDbLocation } from "../db/context";
 import type { DbRunContext } from "../db/types";
 import { openAuthClientStore, openAuthHostDb } from "./d1";
-import { assertDeliverable, deliverClientSecret } from "./deliver";
+import { assertAppSecretUnset, assertDeliverable, deliverClientSecret } from "./deliver";
 import type { ClientGrant, ClientRegistration, ClientReport, ClientSecretDelivery, ClientUpdate } from "./types";
 
 /** The provided secret an app reads its client secret from, as `src/auth/relying/README.md` names it. @internal */
@@ -181,6 +182,11 @@ function registerClient(
   );
 }
 
+function retryAdd(target: SecretsTarget | undefined, secretName: string): string {
+  if (target === undefined) return "Run the same add again; it sets a new secret";
+  return `The same add refuses while ${target.scriptName} holds ${secretName}: delete it there in the Cloudflare dashboard, then run the add again`;
+}
+
 /** Registers a client on the auth host's database and sets its fresh secret on the app, answering the client and the line the set printed. @internal */
 export async function addClient(
   run: DbRunContext,
@@ -188,7 +194,8 @@ export async function addClient(
   delivery: ClientSecretDelivery,
 ): Promise<{ client: ClientReport; delivered: string }> {
   assertRegistrable(registration);
-  await assertDeliverable(delivery, run);
+  const target = await assertDeliverable(delivery, run);
+  if (target !== undefined) await assertAppSecretUnset(target, delivery.secretName, run);
   const store = await openAuthClientStore(run);
   await assertSlugFree(store, registration.slug, run);
   const secret = generateClientSecret();
@@ -196,7 +203,7 @@ export async function addClient(
   const created = await registerClient(store, registration, await hashClientSecret(secret), run);
   if (!created.ok) {
     external(
-      `${registration.slug}'s secret was set on the app but registering the client on ${describeDbLocation(run)} failed: ${describeStoreFailure(created.error)}. Run the same add again; it sets a new secret`,
+      `${registration.slug}'s secret was set on the app but registering the client on ${describeDbLocation(run)} failed: ${describeStoreFailure(created.error)}. ${retryAdd(target, delivery.secretName)}`,
     );
   }
   return { client: reportClient(created.data), delivered };

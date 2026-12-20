@@ -1,9 +1,17 @@
 import { dirname, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 
+import { createCfClient } from "../cf/api/client";
+import { WORKERS_SCRIPTS_READ_PERMISSION } from "../cf/api/endpoints";
+import { describeCfFailure } from "../cf/api/errors";
+import { resolveCfAuth } from "../cf/auth";
+import { localServeCommand } from "../cf/config/environment";
 import { locateWorkerConfig } from "../cf/dev/deploy";
 import { loadSecretDeclaration } from "../cf/secrets/declaration";
+import { readRemoteSecretNames, resolveSecretsTargets } from "../cf/secrets/remote";
 import { runSecretSet } from "../cf/secrets/set";
+import type { SecretsTarget } from "../cf/secrets/types";
+import type { WranglerConfig } from "../cf/types";
 import { CliError } from "../cli/errors";
 import type { CliContext } from "../cli/types";
 import type { DbRunContext } from "../db/types";
@@ -14,14 +22,25 @@ function refuse(message: string): never {
   throw new CliError("invalid-args", message);
 }
 
-/** Refuses, before the auth host's database is touched, a delivery that `forge cf secret set` would refuse after it. @internal */
-export async function assertDeliverable(delivery: ClientSecretDelivery, run: DbRunContext): Promise<void> {
+function resolveAppTarget(config: WranglerConfig, delivery: ClientSecretDelivery): SecretsTarget {
+  const { appRoot, appEnv } = delivery;
+  const targets = resolveSecretsTargets(config, appEnv ?? null);
+  if (!targets.ok && targets.error === "local-environment") {
+    refuse(`--app-env ${appEnv} is served only by \`${localServeCommand(appEnv)}\` and never deployed; name a deployed environment of the app`);
+  }
+  const target = targets.ok ? targets.data[0] : undefined;
+  return target ?? refuse(`--app-env ${appEnv} is not an environment ${appRoot}'s wrangler config declares`);
+}
+
+/** Refuses, before the auth host's database is touched, a delivery that `forge cf secret set` would refuse after it, answering the app's deployed Worker a remote delivery sets the secret on. @internal */
+export async function assertDeliverable(delivery: ClientSecretDelivery, run: DbRunContext): Promise<SecretsTarget | undefined> {
   const { appRoot, secretName, remote } = delivery;
   if (remote && run.io.env.IS_SANDBOX === "1") {
     refuse(`a deployed Worker's ${secretName} is set from the host, never from a workspace (IS_SANDBOX=1); here only a local client is registered`);
   }
   const located = locateWorkerConfig(appRoot, undefined);
   if ("message" in located) refuse(`--app ${appRoot}: ${[located.message, ...located.detail].join("; ")}`);
+  const target = remote ? resolveAppTarget(located.config, delivery) : undefined;
   let declared: Awaited<ReturnType<typeof loadSecretDeclaration>>;
   try {
     declared = await loadSecretDeclaration(dirname(resolve(appRoot, located.file)));
@@ -32,6 +51,25 @@ export async function assertDeliverable(delivery: ClientSecretDelivery, run: DbR
   if (declared?.[secretName]?.kind !== "provided") {
     refuse(
       `${appRoot} declares no provided secret ${secretName}; add it to the app's secrets declaration first, so the secret has a slot to go to`,
+    );
+  }
+  return target;
+}
+
+/** Refuses, before the auth host's database is touched, a fresh client whose secret would overwrite the one the app's deployed Worker already holds. @internal */
+export async function assertAppSecretUnset(target: SecretsTarget, secretName: string, run: DbRunContext): Promise<void> {
+  const { scriptName } = target;
+  const auth = await resolveCfAuth({ env: run.io.env, scope: WORKERS_SCRIPTS_READ_PERMISSION, accountId: target.accountId, fetch: run.io.fetch });
+  const names = await readRemoteSecretNames(createCfClient(auth, run.io.fetch), auth.accountId, scriptName);
+  if (!names.ok) {
+    throw new CliError(
+      "external",
+      `reading the secret names of ${scriptName} failed: ${describeCfFailure(names.error, scriptName, { redactMessage: true })}`,
+    );
+  }
+  if (names.data?.includes(secretName)) {
+    refuse(
+      `${scriptName} already holds ${secretName}, and add never overwrites a secret the app holds, so nothing was registered: \`forge auth client rotate\` gives the client that pairs with it a new secret`,
     );
   }
 }

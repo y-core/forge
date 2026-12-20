@@ -171,18 +171,6 @@ describe("createAuthClientSessionStore — removal", () => {
     ]);
   });
 
-  it("removes every child the user holds for the client, answering how many went", async () => {
-    const [client, db] = createFakeStoreClient(() => [], { rowsWritten: () => 2 });
-    expect(await createAuthClientSessionStore(client, BOUNDS).removeForClient({ userId: USER_ID, clientId: CLIENT_ID })).toEqual({
-      ok: true,
-      data: 2,
-    });
-    expect([statementsOf(db), db.calls[0]?.params]).toEqual([
-      ["DELETE FROM auth_client_sessions WHERE client_id = ? AND parent_id IN (SELECT id FROM auth_sessions WHERE user_id = ?)"],
-      [convertUuidToBytes(CLIENT_ID), convertUuidToBytes(USER_ID)],
-    ]);
-  });
-
   it("records sessions-revoked from the parent the client's child names, then deletes that parent, in one batch", async () => {
     const [client, db] = createFakeStoreClient(() => [], { rowsWritten: () => 1 });
     const batch = spyOn(db, "batch");
@@ -215,15 +203,14 @@ describe("createAuthClientSessionStore — removal", () => {
     );
   });
 
-  it("answers `false` and `0` for ids that are not UUIDs without writing", async () => {
+  it("answers `false` for ids that are not UUIDs without writing", async () => {
     const [client, db] = createFakeStoreClient();
     const store = createAuthClientSessionStore(client, BOUNDS);
-    expect([
-      await store.remove(hash, "notes"),
-      await store.removeForClient({ userId: "ada", clientId: CLIENT_ID }),
-      await store.removeParent(hash, "notes", 7_000),
-      db.calls.length,
-    ]).toEqual([{ ok: true, data: false }, { ok: true, data: 0 }, { ok: true, data: false }, 0]);
+    expect([await store.remove(hash, "notes"), await store.removeParent(hash, "notes", 7_000), db.calls.length]).toEqual([
+      { ok: true, data: false },
+      { ok: true, data: false },
+      0,
+    ]);
   });
 });
 

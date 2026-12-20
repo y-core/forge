@@ -20,6 +20,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Breaking Changes
 
+- **`DbIo.rename(from, to)` answers `false` when `from` is absent**, and `true` once renamed; v0.8.4's answered `void` and threw
+  (`git show v0.8.4:src/tooling/db/types.ts`, line 64). The migrate lock clears a stale takeover mutex by renaming it aside and removing it
+  only while it is still the file it judged (Fixed, "A stale apply-lock takeover runs under a `db-apply.lock.takeover` mutex and never moves the lock"). `realDbIo`
+  implements it; a `DbIo` of your own does not type-check until its `rename` answers a boolean. Migration step 203.
 - **`createAuthIssuerGuards` reads the auth host's sign-up page off `web.paths`, so `AuthIssuerGuardOptions.web` is
   `Pick<AuthWebOptions, "returnParam" | "paths">`.** `/authorize` sends an anonymous visitor whose `prompt` lists `create` to
   `paths.auth.signup()` (Added, "`/authorize` honors `prompt=create`"). A host passing its `AuthWebOptions` as `web`, as the documented mount
@@ -1692,10 +1696,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `sessions-revoked` on the account in the same batch. Without `scope`, or with `"child"`, it deletes the child alone, as before
   ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §3, §5).
 - **`signOut.global: "back-channel"` on `createAuthRelying`, typed `AuthRelyingGlobalSignOut` on `registerAuthRelying`'s `signOut`, signs
-  out of every app with no navigation to the auth host.** The sign-out revokes the parent over the binding, clears the app's session, and
-  answers an htmx request with a 204 carrying `HX-Refresh: true`, and a plain form with a 303 to the page it was on, read off a same-origin
-  `Referer`, else `signedOutPath`. A failed revoke answers 503 and keeps the cookie, as every sign-out does. `true`, the kit's default, still
-  sends the browser to the auth host's `/signout` ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §5).
+  out of every app over the binding.** The sign-out asks the auth host to revoke the parent session. When the revoke answers `true`, the
+  sign-out clears the app's session and answers in place: an htmx request with a 204 carrying `HX-Refresh: true`, and a plain form with a 303
+  to the page it was on, read off a same-origin `Referer`, else `signedOutPath`. When it answers `false`, the sign-out clears the app's
+  session and redirects (a 303, or `HX-Redirect` for htmx) to the auth host's `/signout`, whose confirm ends the parent session and every
+  child. When the revoke fails, the sign-out keeps the app's session and redirects to the auth host's `/signout` the same way. `true`, the
+  kit's default, always sends the browser to the auth host's `/signout` ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §3, §5).
 - **`requireFreshStepUp` takes `onRefuse`, typed `AuthFreshStepUpOptions`, and `Refusal` gains
   `{ guard: "step-up", status: 403, reason: "stale", returnTo }`.** An html request outside the window is handed to the guard's own hook
   first, `returnTo` being the same-origin path the step-up would return to, or `null`; an answer replaces the redirect, so an app can render
@@ -1826,8 +1832,13 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`@y-core/forge/services/mail` sends email from a Worker behind one `MailTransport` contract.** `createCloudflareEmailTransport` sends
   through a Cloudflare Email Service `send_email` binding and `createMailChannelsTransport` posts to MailChannels. Each answers a `Result`
   whose `MailDeliveryError.failure` (`invalid`, `rejected`, `unavailable` or `unknown`) says whether a retry is safe, and logs no address or
-  content. A message is checked before sending against `MAIL_LIMITS` and the header-injection rules. `sendMailToEach` sends each `to` address
-  its own copy and reports failures by index, and `createMailChannelsConfigSchema` validates MailChannels' settings as a required config group
+  content. A message is checked before sending against `MAIL_LIMITS` and the header-injection rules. `CloudflareEmailTransportOptions.waitUntil`
+  takes `ctx.waitUntil.bind(ctx)`: when the transport's deadline or the caller's abort ends the race, the transport hands it the still-pending
+  `binding.send`, so the runtime keeps that send alive, and the promise it passes never rejects. `sendMailToEach` sends each `to` address its
+  own copy and reports failures by index in a `MailBatchError`, constructed as `(failures, attempted, recipients, receipts)`, all required:
+  `attempted` counts the copies tried, `recipients` the copies the message held, and `receipts` the receipts of those sent. An abort after
+  the batch starts stops it and answers that error, and a copy the abort cut short is a failure `unknown` with code `aborted`; an abort
+  before the batch starts rejects. `createMailChannelsConfigSchema` validates MailChannels' settings as a required config group
   ([`src/services/mail/README.md`](src/services/mail/README.md)).
 - **`createMailAuthNotifier` in `@y-core/forge/auth` is an `AuthNotifier` over a `MailTransport`.** It mails every code, link and security
   notice as plain text in forge's copy, in the `timeZone` you name; `copy` replaces the text and `render` adds your html. A failed send
@@ -1893,7 +1904,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   PKCE in a `__Host-` cookie), the callback (checks `state` and `iss`, mints the app's own session token and redeems the code with its hash),
   step-up (`max_age` from the app's window) and sign-out (revokes the app's session, optionally the whole browser at the auth host).
   `createAuthRelyingGuards` takes the same `services`, required as `AuthRelyingGuardOptions.services`, and lists their `issuer` in every page's
-  `form-action`; the auth host's sign-out confirm page lists the post-logout URI's origin. Chromium and WebKit check every redirect after a form
+  `form-action`; the auth host's sign-out confirm page lists the post-logout URI's origin. The guards check the sign-out route's form encoding,
+  as the issuer's auth forms do: a sign-out POST without a form `Content-Type` is answered 415, and the kit's nav form and its htmx post are
+  form-encoded. Chromium and WebKit check every redirect after a form
   against the submitting page's policy, so a global sign-out, and a form to a `requireAuth` route with no session or a step-up owed, reach the
   auth host. The sign-in and guarded-submission chains are pinned in Chromium, Firefox and WebKit; the global sign-out round trip is pinned in
   Chromium and Firefox only, as Playwright's WebKit closes the context on the confirm page's cross-origin 303
@@ -1928,7 +1941,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `previousSecretLive` rather than the previous hash.
 - **`forge auth client add|update|rotate|disable`** registers an app on the auth host's D1, locally or with `--target remote`, and sets the app's
   client secret through `forge cf secret set` without ever printing it. `add` prints the `clientId` and `clientSecret: (env) => env.<NAME>` lines
-  to paste into the app's `createAuthRelying` options. `rotate` keeps the previous secret valid until
+  to paste into the app's `createAuthRelying` options. With `--target remote`, `add` and `rotate` take `--app-env`, the app environment
+  whose deployed Worker receives the secret, and name it together with `--env`, the auth host's environment, or neither: one without the
+  other is refused. An `--app-env` the app's wrangler config does not declare, or a local `dev` or `test`, is refused before the auth host's
+  database is touched. A remote `add` reads the app Worker's secret names first and refuses, registering nothing, when that Worker already
+  holds the secret; `rotate` replaces it. `rotate` keeps the previous secret valid until
   `rotate --retire-previous`, and that and `disable` ask first. It and the admin pages check one set of registration rules: a slug of lowercase letters, digits and
   inner hyphens up to 64 characters, a name up to 100, and at most 10 exact https URIs of up to 2048 characters per list. `update` replaces a
   client's redirect and post-logout URIs as a pair, its `--policy` and `--default-role`, or both, keeping its id and secret.
@@ -1936,8 +1953,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `default_role`, which an open client must hold; run `forge db migrate compose` to pick the columns up. An `AuthClient` and an
   `AuthClientInput` carry `access` (`AuthClientAccess`, over `ClientAccessPolicy`), and `AuthClientStore.setAccess` replaces it. On an open
   client, `/authorize` admits an account holding no grant in the default role through `AuthClientGrantStore.grantOpenDefault`, so
-  `AuthIssuerStores.grants` now picks `find` and `grantOpenDefault`. The new `AuthClientGrantStore.ensure` stays the generic insert-if-absent:
-  it inserts a grant unless one is held and reads it back in one batch (`AuthClientGrantEnsured`). The default role is held to `isClientRole` (at most `CLIENT_ROLE_MAX` characters), as a granted role is. The admin
+  `AuthIssuerStores.grants` now picks `find` and `grantOpenDefault`. The default role is held to `isClientRole` (at most `CLIENT_ROLE_MAX` characters), as a granted role is. The admin
   app page and the registration form set who can sign in, and `forge auth client add` takes `--policy open|invite` and `--default-role`,
   refusing `open` without a role. Removing an account's grant on an open client is undone at its next sign-in; to keep one person out,
   make the app invite only ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2b).
@@ -1948,7 +1964,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2b).
 - **Every client and grant write records a client event.** `auth/issuer/schema.sql` gains `auth_client_events`; run
   `forge db migrate compose` to pick it up. Every `AuthClientStore` and `AuthClientGrantStore` write (`create`, `setUris`, `rotateSecret`,
-  `retirePreviousSecret`, `setDisabled`, `setAccess`, `put`, `ensure` and `revoke`) takes a `stamp: AuthClientWriteStamp` of
+  `retirePreviousSecret`, `setDisabled`, `setAccess`, `put` and `revoke`) takes a `stamp: AuthClientWriteStamp` of
   `{ at, adminId }` in place of `at`, and records an `AuthClientEvent` (`AuthClientEventAction`) in its own batch where it changed a row.
   `createAuthClientEventStore` reads them as an `AuthClientEventStore`, `AuthIssuerAdminStores.events` takes it, and the admin app page shows
   a History block of `AuthIssuerClientHistoryEntry` rows. `purgeAuthClientEvents` deletes them on the security events' terms
@@ -2148,8 +2164,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `WebBotAuthKeyLookup` in `VerifyWebBotAuthOptions`, asked by `WebBotAuthKeyQuery`, the Signature-Agent URL and the keyid together, never the
   keyid alone. Only Ed25519 keys are used, and `deriveJwkThumbprint` computes an Ed25519 JWK's keyid. A `Signature-Input` or `Signature` that
   is not a structured-field Dictionary answers a `StructuredFieldError` naming the header and the member. One call decides at most eight labels,
-  in wire order; each label past them is `invalid` with `too-many-labels`, and the lookup is asked once per distinct agent and keyid. `created`
-  and `expires` are returned as signed and never compared with a clock, so the caller enforces lifetime and skew (`src/security/README.md`
+  in wire order; each label past them is `invalid` with `too-many-labels`, and the lookup is asked once per distinct agent and keyid. A label
+  outside its validity window is `invalid` with no key lookup: `expired` when its `expires` is more than `toleranceSeconds` past,
+  `not-yet-valid` when its `created` is more than `toleranceSeconds` ahead, and `expires-before-created` when the two are inverted.
+  `VerifyWebBotAuthOptions` takes `toleranceSeconds`, the allowed clock skew in seconds in either direction (default 300, a whole number of at
+  least 1, else the call rejects), and `now`, a clock in epoch milliseconds (default `Date.now`), named as in `WebhookSigningOptions`
+  (`src/security/README.md`
   "Verifying a signed agent's request").
 - **`fetchWorker(name, input, init)` on `serveWorker`'s `ServedWorker`** dispatches to the Worker served as `name`, a path resolved against `origin`,
   and returns a standard `Response`, so a node suite reaches an https harness's Workers without casting `harness.getWorker(name).fetch`; it throws
@@ -2165,6 +2185,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Changed
 
+- **The issuer stores hold no `AuthClientGrantStore.ensure` and no `AuthClientSessionStore.removeForClient`**, and
+  `@y-core/forge/auth/issuer` exports no `AuthClientGrantEnsured`: no version released them, so nothing adopts their removal.
 - **The verify page says which code it asks for.** An authenticator-app step-up read almost exactly like the emailed-code page, so a
   visitor waited for mail that never came. Its prompt now reads "Open your authenticator app and enter the code it shows for {brand} —
   nothing is sent by email", naming `AuthWebOptions.brand` where one is set. The field is labelled "Authenticator app code" over
@@ -3104,7 +3126,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **A recorded load ends an unterminated last statement on a line of its own**, so a trailing `-- note` no longer swallows forge's history row.
 - **A stale apply-lock takeover runs under a `db-apply.lock.takeover` mutex and never moves the lock**, so a third run that creates its lock
   mid-takeover no longer leaves two runs holding it, and a fresh lock written over a stale one, readable or not, is left intact while the taker
-  refuses; a mutex left by a crashed taker is cleared after 10 s ([`DATABASE_MANAGEMENT.md`](docs/DATABASE_MANAGEMENT.md) §6a).
+  refuses; a mutex left by a crashed taker is cleared after 10 s ([`DATABASE_MANAGEMENT.md`](docs/DATABASE_MANAGEMENT.md) §6a). The crashed
+  mutex is renamed aside and removed only while it is still the file judged; one that replaced it is put back, or kept aside when a third
+  taker already holds the path, and the takeover refused. A taker checks that the mutex still holds its own body before it replaces the stale
+  lock, and refuses if not. `forge cf dev --tests`'s state lock takes over the same way.
 - **`forge db migrate --rehearse` holds a local dump to its sidecar's md5 before loading it**, as a restore does
   ([`DATABASE_BACKUPS.md`](docs/DATABASE_BACKUPS.md) §5).
 - **The backup census names a carriage return beside the two characters `\r`** in [`DATABASE_BACKUPS.md`](docs/DATABASE_BACKUPS.md) §2 and
@@ -3668,6 +3693,8 @@ Take these steps in order.
 202. **Pass the page links to a `SecurityEventListView` you render yourself** (Breaking Changes, "`SecurityEventListViewProps` requires
      `olderPath`, `newestPath` and `icon`"): read one row past your page size, pass `olderPath` built from the last shown event's id where that
      extra row came back and `null` otherwise, `newestPath` where the page was read with a cursor, and your `AuthWebOptions.icon`.
+203. **Make `rename(from, to)` on a `DbIo` of your own answer a boolean** (Breaking Changes, "`DbIo.rename(from, to)` answers `false` when
+     `from` is absent"): answer `true` once the file is renamed, `false` when `from` does not exist, and throw on any other failure.
 
 ---
 

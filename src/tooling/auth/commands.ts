@@ -29,7 +29,8 @@ const DELIVERY_FLAGS = {
   },
   "app-env": {
     type: "string" as const,
-    description: "With --target remote, set the secret on the deployed Worker of this app environment instead of the app's top-level Worker",
+    description:
+      "With --target remote, set the secret on the deployed Worker of this app environment instead of the app's top-level Worker. Named with --env, the auth host's environment, or not at all",
   },
   "secret-name": {
     type: "string" as const,
@@ -43,13 +44,28 @@ function refuse(message: string): never {
   throw new CliError("invalid-args", message);
 }
 
+function assertPairedEnvironments(hostEnv: string | null, appEnv: string | undefined): void {
+  if (hostEnv !== null && appEnv === undefined) {
+    refuse(
+      `--env ${hostEnv} registers the client on the auth host's ${hostEnv} database, and without --app-env its secret would be set on the app's top-level Worker; name the app's environment with --app-env, or drop --env for both top levels`,
+    );
+  }
+  if (hostEnv === null && appEnv !== undefined) {
+    refuse(
+      `--app-env ${appEnv} sets the secret on the app's ${appEnv} Worker, and without --env the client is registered on the auth host's top-level database; name the auth host's environment with --env, or drop --app-env for both top levels`,
+    );
+  }
+}
+
 function resolveDelivery(flags: DeliveryFlags, run: DbRunContext): ClientSecretDelivery {
   const place = run.config.target.place;
   if (place !== "local" && place !== "remote") {
     refuse(`a client is registered on the auth host's local or remote database; ${place} has no app secret to pair it with`);
   }
   if (flags.app === undefined) refuse("name the relying app's root with --app, where its client secret is set");
-  if (flags["app-env"] !== undefined && place !== "remote") refuse("--app-env names a deployed Worker, so it needs --target remote");
+  const appEnv = flags["app-env"];
+  if (appEnv !== undefined && place !== "remote") refuse("--app-env names a deployed Worker, so it needs --target remote");
+  if (place === "remote") assertPairedEnvironments(run.config.env, appEnv);
   return {
     appRoot: resolve(flags.app),
     remote: place === "remote",

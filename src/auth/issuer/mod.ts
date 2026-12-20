@@ -7,7 +7,6 @@ export type {
   AuthClientEventPurgeReport,
   AuthClientEventStore,
   AuthClientGrant,
-  AuthClientGrantEnsured,
   AuthClientGrantStore,
   AuthClientInput,
   AuthClientMember,

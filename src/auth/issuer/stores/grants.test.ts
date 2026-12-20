@@ -34,68 +34,6 @@ describe("createAuthClientGrantStore — put", () => {
   });
 });
 
-describe("createAuthClientGrantStore — ensure", () => {
-  const ENSURE_SQL = [
-    "INSERT INTO auth_client_grants (user_id, client_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, client_id) DO NOTHING",
-    `${CLIENT_EVENT} changes() > 0`,
-    "SELECT * FROM auth_client_grants WHERE user_id = ? AND client_id = ?",
-  ];
-  const held = { user_id: userKey, client_id: clientKey, role: "admin", created_at: 500, updated_at: 700 };
-
-  function readsBack(rows: unknown[]) {
-    return (statement: string) => (statement.startsWith("SELECT") ? rows : []);
-  }
-
-  it("inserts without overwriting and reads the grant back in one batch, answering `created` when the insert wrote a row", async () => {
-    const written = { user_id: userKey, client_id: clientKey, role: "member", created_at: 1_000, updated_at: 1_000 };
-    const [client, db] = createFakeStoreClient(readsBack([written]), { rowsWritten: (statement) => (statement.startsWith("INSERT") ? 1 : 0) });
-    const ensured = await createAuthClientGrantStore(client).ensure(MEMBER, "member", STAMP);
-    const grantCalls = db.calls.filter((call) => !call.sql.includes("auth_client_events"));
-    expect([ensured, statementsOf(db), grantCalls.map((call) => call.params)]).toEqual([
-      { ok: true, data: { grant: { ...MEMBER, role: "member", createdAt: 1_000, updatedAt: 1_000 }, created: true } },
-      ENSURE_SQL,
-      [
-        [userKey, clientKey, "member", 1_000, 1_000],
-        [userKey, clientKey],
-      ],
-    ]);
-  });
-
-  it("answers the grant already held, its role and stamps untouched, as not `created` when the insert wrote nothing", async () => {
-    const [client] = createFakeStoreClient(readsBack([held]), { rowsWritten: () => 0 });
-    expect(await createAuthClientGrantStore(client).ensure(MEMBER, "member", STAMP)).toEqual({
-      ok: true,
-      data: { grant: { ...MEMBER, role: "admin", createdAt: 500, updatedAt: 700 }, created: false },
-    });
-  });
-
-  it.each([
-    { name: "a user id", member: { ...MEMBER, userId: "ada" } },
-    { name: "a client id", member: { ...MEMBER, clientId: "notes" } },
-  ])("refuses $name that is not a UUID as the reference failure the foreign key would give, without writing", async ({ member }) => {
-    const [client, db] = createFakeStoreClient();
-    expect([storeFailureOf(await createAuthClientGrantStore(client).ensure(member, "member", STAMP)), db.calls.length]).toEqual([
-      ["reference", "clientGrants.ensure"],
-      0,
-    ]);
-  });
-
-  it("surfaces a D1 failure as one AuthStoreError naming the operation", async () => {
-    expect(storeFailureOf(await createAuthClientGrantStore(createFakeFailingStoreClient()).ensure(MEMBER, "member", STAMP))).toEqual([
-      "unavailable",
-      "clientGrants.ensure",
-    ]);
-  });
-
-  it("reports a batch whose read-back finds no grant as `unavailable`", async () => {
-    const [client] = createFakeStoreClient(() => [], { rowsWritten: () => 1 });
-    expect(storeFailureOf(await createAuthClientGrantStore(client).ensure(MEMBER, "member", STAMP))).toEqual([
-      "unavailable",
-      "clientGrants.ensure",
-    ]);
-  });
-});
-
 describe("createAuthClientGrantStore — reads", () => {
   const row = { user_id: userKey, client_id: clientKey, role: "member", created_at: 1_000, updated_at: 2_000 };
 
@@ -193,16 +131,6 @@ describe("createAuthClientGrantStore — client events", () => {
     ]);
   });
 
-  it("ensure records `grant-added` directly after its insert, guarded on the insert having written a row", async () => {
-    const held = { user_id: userKey, client_id: clientKey, role: "member", created_at: 7_000, updated_at: 7_000 };
-    const [client, db] = createFakeStoreClient((statement) => (statement.startsWith("SELECT") ? [held] : []), { rowsWritten: () => 1 });
-    await createAuthClientGrantStore(client).ensure(MEMBER, "member", byAdmin);
-    expect([statementsOf(db)[1], db.calls[1]?.params]).toEqual([
-      `${CLIENT_EVENT} changes() > 0`,
-      [expect.any(Uint8Array), clientKey, userKey, adminKey, "grant-added", 7_000],
-    ]);
-  });
-
   it("revoke records `grant-revoked` directly after the grant's delete, after the session sweep, guarded on the delete", async () => {
     const [client, db] = createFakeStoreClient(() => [], { rowsWritten: () => 1 });
     await createAuthClientGrantStore(client).revoke(MEMBER, byAdmin);
@@ -224,7 +152,6 @@ describe("createAuthClientGrantStore — client events", () => {
 
   it.each([
     { name: "put", write: (store: Store) => store.put(MEMBER, "member", MALFORMED), answer: ["reference", "clientGrants.put"] },
-    { name: "ensure", write: (store: Store) => store.ensure(MEMBER, "member", MALFORMED), answer: ["reference", "clientGrants.ensure"] },
     { name: "revoke", write: (store: Store) => store.revoke(MEMBER, MALFORMED), answer: { ok: true, data: false } },
   ])("$name answers a stamp whose administrator id is not a UUID as its not-found form, sending no statement", async ({ write, answer }) => {
     const [client, db] = createFakeStoreClient(() => [], { rowsWritten: () => 1 });

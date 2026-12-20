@@ -153,9 +153,11 @@ registerAuthRelying(app, authRoutes, { services });
   parent session and every app's child with it. Each of your pages lists the auth host in its `form-action`, so the form reaches the auth
   host in every engine ([`AUTH_CENTRAL.md`][ac-10] §10). With `signOut: { global: "back-channel" }` it revokes the parent session over the
   binding instead, every app's child with it, and answers in place: a 204 with `HX-Refresh: true` to an htmx request, and otherwise a 303 to the
-  page the form was on, read off a same-origin `Referer`, else to `signedOutPath`. It answers 503 and keeps the session when the auth host
-  cannot revoke.
-  Render the sign-out as a form posting a CSRF token minted for its path; the group refuses one without it, or from another origin, with 403.
+  page the form was on, read off a same-origin `Referer`, else to `signedOutPath`. A parent revoke that answers `revoked: false` clears your
+  session, and one that fails keeps it; either then sends the browser on to the auth host's `/signout`, whose confirm ends the parent and every
+  child. An app-only or front-channel sign-out answers 503 and keeps the session when the auth host cannot revoke.
+  Render the sign-out as a form posting a CSRF token minted for its path; the group refuses a body that is not form-encoded with 415, and one
+  without the token, or from another origin, with 403.
 
 **Register the routes with the `services` instance your guards read**, so a sign-out evicts the session from the cache the guards resolve
 through. Every other option is [`AuthRelyingRouteOptions`](./types.ts)'s TSDoc; a value no request could be served with throws at registration.

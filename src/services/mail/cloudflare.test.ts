@@ -29,6 +29,25 @@ function createBinding(answer: (message: CloudflareEmailMessage) => Promise<{ me
 
 const never = (): Promise<{ messageId: string }> => new Promise(() => {});
 
+type HeldSend = PromiseWithResolvers<{ messageId: string }>;
+
+function captureWaitUntil(): { waitUntil: (promise: Promise<unknown>) => void; promises: Promise<unknown>[]; state: () => string } {
+  const promises: Promise<unknown>[] = [];
+  let state = "none";
+  return {
+    promises,
+    state: () => state,
+    waitUntil: (promise) => {
+      promises.push(promise);
+      state = "pending";
+      promise.then(
+        () => (state = "resolved"),
+        () => (state = "rejected"),
+      );
+    },
+  };
+}
+
 describe("createCloudflareEmailTransport", () => {
   it("sends the exact binding message and answers its message id", async () => {
     const { binding, calls } = createBinding(async () => ({ messageId: "m-1" }));
@@ -149,6 +168,60 @@ describe("createCloudflareEmailTransport", () => {
     await expect(pending).rejects.toThrow("caller gave up");
     await expect(transport.send(MESSAGE, { signal: AbortSignal.abort() })).rejects.toThrow();
     expect(calls).toHaveLength(1);
+  });
+
+  it.each([
+    ["delivers", (held: HeldSend) => held.resolve({ messageId: "late" })],
+    ["rejects", (held: HeldSend) => held.reject(codedError("E_DELIVERY_FAILED"))],
+  ] as const)("hands waitUntil the send still pending at its deadline, which resolves once the send later %s", async (_, finish) => {
+    const held = Promise.withResolvers<{ messageId: string }>();
+    const { binding, calls } = createBinding(() => held.promise);
+    const handed = captureWaitUntil();
+    const transport = createCloudflareEmailTransport(
+      binding,
+      { from: "app@example.com" },
+      { logger: quietLogger, timeoutMs: 1, waitUntil: handed.waitUntil },
+    );
+    const result = await transport.send(MESSAGE);
+
+    expect(result.ok ? null : [result.error.failure, result.error.code]).toEqual(["unknown", "timeout"]);
+    expect([calls.length, handed.promises.length, handed.state()]).toEqual([1, 1, "pending"]);
+    finish(held);
+    expect(await Promise.allSettled(handed.promises)).toEqual([{ status: "fulfilled", value: expect.anything() }]);
+  });
+
+  it("hands waitUntil the send still pending when the caller aborts, and rejects with the caller's reason", async () => {
+    const held = Promise.withResolvers<{ messageId: string }>();
+    const { binding } = createBinding(() => held.promise);
+    const handed = captureWaitUntil();
+    const transport = createCloudflareEmailTransport(binding, { from: "app@example.com" }, { logger: quietLogger, waitUntil: handed.waitUntil });
+    const controller = new AbortController();
+    const reason = new Error("caller gave up");
+    const pending = transport.send(MESSAGE, { signal: controller.signal });
+    controller.abort(reason);
+
+    await expect(pending).rejects.toBe(reason);
+    expect([handed.promises.length, handed.state()]).toEqual([1, "pending"]);
+    held.resolve({ messageId: "late" });
+    expect(await Promise.allSettled(handed.promises)).toEqual([{ status: "fulfilled", value: expect.anything() }]);
+  });
+
+  it.each([
+    ["the send delivers before the deadline", async () => ({ messageId: "m" }), undefined],
+    [
+      "the send rejects before the deadline",
+      async () => {
+        throw codedError("E_RATE_LIMIT_EXCEEDED");
+      },
+      undefined,
+    ],
+    ["the caller aborted before sending", never, AbortSignal.abort()],
+  ] as const)("does not call waitUntil when %s", async (_, answer, signal) => {
+    const { binding } = createBinding(answer);
+    const handed = captureWaitUntil();
+    const transport = createCloudflareEmailTransport(binding, { from: "app@example.com" }, { logger: quietLogger, waitUntil: handed.waitUntil });
+    await transport.send(MESSAGE, signal === undefined ? undefined : { signal }).catch(() => null);
+    expect(handed.promises).toHaveLength(0);
   });
 
   it("logs no address, subject, body or provider text for any outcome", async () => {

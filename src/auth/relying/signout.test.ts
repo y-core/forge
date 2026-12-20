@@ -199,13 +199,44 @@ describe("the back-channel global sign-out", () => {
     ]);
   });
 
-  it("answers 503 and keeps the session when the auth host cannot revoke the parent", async () => {
+  const PLAIN = {};
+  const HTMX = { "hx-request": "true" };
+  const TO_SIGNOUT = { status: 303, location: `${ISSUER}/signout`, hxRedirect: null };
+  const HX_TO_SIGNOUT = { status: 204, location: null, hxRedirect: `${ISSUER}/signout` };
+
+  // The auth host no longer holding the child is what makes it answer `revoked: false`; the other app's child shows the parent outlived it.
+  function revokeEndsNothing(issuer: ReturnType<typeof createFakeIssuer>, child: string) {
+    issuer.sessions.delete(child);
+    issuer.sessions.add("another-app-child");
+  }
+  function revokeFails(issuer: ReturnType<typeof createFakeIssuer>) {
+    issuer.state.faults.revoke = "unavailable";
+  }
+
+  const CLEARED = { after: [302, "/auth/signin?next=%2Fnotes"], otherChild: true };
+  const KEPT = { after: [200, null], otherChild: false };
+
+  it.each([
+    ["clears the session and sends a plain form whose parent revoke answers false", revokeEndsNothing, PLAIN, TO_SIGNOUT, CLEARED],
+    ["clears the session and sends an htmx request whose parent revoke answers false", revokeEndsNothing, HTMX, HX_TO_SIGNOUT, CLEARED],
+    ["keeps the session and sends a plain form whose parent revoke fails", revokeFails, PLAIN, TO_SIGNOUT, KEPT],
+    ["keeps the session and sends an htmx request whose parent revoke fails", revokeFails, HTMX, HX_TO_SIGNOUT, KEPT],
+  ])("%s on to the auth host's sign-out, naming no post-logout URI", async (_label, arrange, headers, expected, outcome) => {
     const { browser, issuer } = signedInAt();
     await browser.signIn();
-    issuer.state.faults.revoke = "unavailable";
-    const res = await browser.signOut(APP_ORIGIN, { referer: `${APP_ORIGIN}/notes` });
+    const child = issuer.calls.find((call) => call.method === "token")?.tokenHash ?? "";
+    arrange(issuer, child);
+    const res = await browser.signOut(APP_ORIGIN, { ...headers, referer: `${APP_ORIGIN}/notes` });
+    const after = await browser.get("/notes");
 
-    expect([res.status, res.headers.get("location"), (await browser.get("/notes")).status]).toEqual([503, null, 200]);
+    expect({
+      status: res.status,
+      location: res.headers.get("location"),
+      hxRedirect: res.headers.get("hx-redirect"),
+      revokes: issuer.calls.filter((call) => call.method === "revoke").map((call) => [call.tokenHash, call.input.scope]),
+      after: [after.status, after.headers.get("location")],
+      otherChild: issuer.sessions.has("another-app-child"),
+    }).toEqual({ ...expected, revokes: [[child, "parent"]], ...outcome });
   });
 
   it("revokes the child alone for an app-only sign-out", async () => {

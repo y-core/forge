@@ -15,6 +15,10 @@ The verbs take `forge db`'s shared flags (`--target`, `--db`, `--config`, `--env
 chosen exactly as [`forge db`][db-readme] chooses one. `--target local` sets the secret in the app's `.forge/secrets/provided.json`, and
 `--target remote` on the app's deployed Worker.
 
+**Under `--target remote`, `--env` and `--app-env` are named together or not at all.** `--env staging` alone would register the client on the
+auth host's staging database and set its secret on the app's top-level Worker, overwriting production's, so it is refused, as is `--app-env`
+without `--env`. An `--app-env` the app's wrangler config does not declare is refused before the auth host's database is touched.
+
 ---
 
 ## Getting started
@@ -45,7 +49,10 @@ configure the app, in its createAuthRelying options:
 
 **Every URI is exact and https.** An https `localhost` or `*.localhost` origin is accepted, and an `http` URI is refused, as is one with a
 fragment or userinfo. `--redirect-uri` is required and repeatable; `--post-logout-uri` is repeatable. `--secret-name` names another provided
-secret than `AUTH_CLIENT_SECRET`, and `--app-env` with `--target remote` sets it on that environment's Worker.
+secret than `AUTH_CLIENT_SECRET`, and `--app-env` with `--target remote` and `--env` sets it on that environment's Worker.
+
+**A remote `add` never overwrites a secret the app holds.** It reads the app Worker's secret names first and refuses, registering nothing, when
+the secret is already there: `forge auth client rotate` gives the client that pairs with it a new secret.
 
 **Who may sign in is `--policy`, `invite` unless named.** An `invite` client admits only the accounts an administrator granted access. An
 `open` one admits any account signed in to the auth host and grants it `--default-role` the first time it signs in, so `--policy open` is refused

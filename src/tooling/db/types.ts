@@ -62,6 +62,8 @@ export interface DbIo {
   readDir(path: string): string[];
   mkdir(path: string): void;
   remove(path: string): void;
+  /** Moves the file, replacing whatever is at `to`, and returns false when nothing is at `from`. */
+  rename(from: string, to: string): boolean;
   /** Modification time in epoch milliseconds, or null when the path is absent. */
   mtime(path: string): number | null;
   now(): Date;

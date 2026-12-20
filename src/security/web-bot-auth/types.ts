@@ -58,9 +58,13 @@ export interface WebBotAuthKeyQuery {
 /** Answers the JWK that `agent` publishes under `keyid`, or `undefined` when it has none or cannot be resolved. @public */
 export type WebBotAuthKeyLookup = (query: WebBotAuthKeyQuery) => Promise<JsonWebKey | undefined>;
 
-/** Options for `verifyWebBotAuth`: the key lookup that resolves every label's key. @public */
+/** Options for `verifyWebBotAuth`: the key lookup that resolves every label's key, and the clock each label's validity window is judged by. @public */
 export interface VerifyWebBotAuthOptions {
   readonly lookupKey: WebBotAuthKeyLookup;
+  /** Allowed clock skew in seconds, in either direction; defaults to 300. */
+  readonly toleranceSeconds?: number;
+  /** Milliseconds since the epoch; defaults to `Date.now`. */
+  readonly now?: () => number;
 }
 
 /** A structurally valid Web Bot Auth signature: who it names, under which key, and its unjudged validity window. @public */
@@ -70,16 +74,16 @@ export interface WebBotAuthSignature {
   /** The Signature-Agent URL as sent. */
   readonly agentUrl: string;
   readonly keyid: string;
-  /** Seconds since the epoch, as signed; not compared with any clock. */
+  /** Seconds since the epoch, as signed; no later than the clock plus the tolerance. */
   readonly created: number;
-  /** Seconds since the epoch, as signed; not compared with any clock. */
+  /** Seconds since the epoch, as signed; no earlier than the clock minus the tolerance. */
   readonly expires: number;
   readonly nonce?: string;
   /** Every covered component identifier, serialized, in signed order. */
   readonly components: readonly string[];
 }
 
-/** Why a label is malformed, covers a component it may not, fails its signature check, or lies past the per-call label cap (`too-many-labels`). @public */
+/** Why a label is malformed, lies outside its validity window, covers a component it may not, fails its signature check, or lies past the per-call label cap (`too-many-labels`). @public */
 export type WebBotAuthInvalidReason =
   | "too-many-labels"
   | "unpaired-label"
@@ -90,6 +94,9 @@ export type WebBotAuthInvalidReason =
   | "missing-keyid"
   | "missing-created"
   | "missing-expires"
+  | "expired"
+  | "not-yet-valid"
+  | "expires-before-created"
   | "unsupported-component"
   | "duplicate-component"
   | "authority-not-covered"

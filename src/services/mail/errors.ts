@@ -1,4 +1,4 @@
-import type { MailBatchFailure, MailDeliveryErrorDetails, MailFailure, MailProvider } from "./types";
+import type { MailBatchFailure, MailDeliveryErrorDetails, MailFailure, MailProvider, MailReceipt } from "./types";
 
 const FAILURE_MESSAGES: Record<MailFailure, string> = {
   invalid: "mail refused before sending: the message is invalid",
@@ -26,16 +26,26 @@ export class MailDeliveryError extends Error {
   }
 }
 
-/** Why one or more copies in `sendMailToEach` failed; the copies not listed were sent. @public */
+/** Why one or more copies in `sendMailToEach` failed, or why it stopped on an abort; the copies below `attempted` not listed were sent, and `receipts` holds theirs. @public */
 export class MailBatchError extends Error {
   readonly failures: readonly MailBatchFailure[];
-  /** How many copies were attempted. */
+  /** How many copies were attempted, in `to` order; fewer than `recipients` only when the caller aborted. */
   readonly attempted: number;
+  /** How many copies the message held; the copies from index `attempted` on were never sent. */
+  readonly recipients: number;
+  /** The receipts of the copies that were sent, in `to` order. */
+  readonly receipts: readonly MailReceipt[];
 
-  constructor(failures: readonly MailBatchFailure[], attempted: number) {
-    super(`mail delivery failed for ${failures.length} of ${attempted} recipients`);
+  constructor(failures: readonly MailBatchFailure[], attempted: number, recipients: number, receipts: readonly MailReceipt[]) {
+    super(
+      attempted < recipients
+        ? `mail delivery stopped after ${attempted} of ${recipients} recipients, ${failures.length} failed`
+        : `mail delivery failed for ${failures.length} of ${attempted} recipients`,
+    );
     this.name = "MailBatchError";
     this.failures = failures;
     this.attempted = attempted;
+    this.recipients = recipients;
+    this.receipts = receipts;
   }
 }

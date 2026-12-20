@@ -1,6 +1,8 @@
 import { join } from "node:path";
 import process from "node:process";
 
+import { claimTakeoverMutex } from "../../cf/takeover-mutex";
+import type { TakeoverMutexFiles } from "../../cf/types";
 import { CliError } from "../../cli/errors";
 import type { DbIo, Home } from "../types";
 
@@ -75,20 +77,25 @@ function judgeStale(io: DbIo, path: string, verb: string, now: number): string |
   return text;
 }
 
-function takeMutex(io: DbIo, mutex: string, body: string, now: number): boolean {
-  if (io.createExclusive(mutex, body)) return true;
-  const modified = io.mtime(mutex);
-  if (modified !== null && now - modified < APPLY_TAKEOVER_STALE_MS) return false;
-  io.remove(mutex);
-  return io.createExclusive(mutex, body);
+function mutexFiles(io: DbIo): TakeoverMutexFiles {
+  return {
+    readText: (path) => readTextOrNull(io, path),
+    mtime: (path) => io.mtime(path),
+    createExclusive: (path, text) => io.createExclusive(path, text),
+    rename: (from, to) => io.rename(from, to),
+    remove: (path) => io.remove(path),
+  };
 }
 
 function takeOver(io: DbIo, path: string, verb: string, body: string, now: number): void {
   const mutex = `${path}.takeover`;
-  // While the mutex stands, only its holder judges and replaces a stale lock, so of two takers at most one removes it.
-  if (!takeMutex(io, mutex, body, now)) throw heldError(verb, path, heldBy(io, path, now));
+  // While the mutex stands, only its holder judges and replaces a stale lock, so of two takers at most one removes it;
+  // a taker whose body is no longer the mutex's lost it to another and goes no further.
+  if (!claimTakeoverMutex(mutexFiles(io), { mutex, body, at: now, staleMs: APPLY_TAKEOVER_STALE_MS }))
+    throw heldError(verb, path, heldBy(io, path, now));
   try {
     const judged = judgeStale(io, path, verb, now);
+    if (readTextOrNull(io, mutex) !== body) throw heldError(verb, path, heldBy(io, path, now));
     if (judged !== null && readTextOrNull(io, path) === judged) io.remove(path);
     if (!io.createExclusive(path, body)) throw heldError(verb, path, heldBy(io, path, now));
   } finally {

@@ -92,7 +92,7 @@ export interface MailChannelsTransportOptions {
 export interface MailDeliveryErrorDetails {
   /** The provider's HTTP status, where one arrived. */
   readonly status?: number | null;
-  /** A machine-readable reason: forge's own for `invalid`, the binding's `E_*` code for `cloudflare`, `timeout` for a transport's deadline, `scripted` from `dev`, else `null`. */
+  /** A machine-readable reason: forge's own for `invalid`, the binding's `E_*` code for `cloudflare`, `timeout` for a transport's deadline, `aborted` for a `sendMailToEach` copy the caller's abort cut short, `scripted` from `dev`, else `null`. */
   readonly code?: string | null;
   /** How long the provider asked the caller to wait, from `Retry-After`. */
   readonly retryAfterMs?: number | null;
@@ -145,4 +145,6 @@ export interface CloudflareEmailTransportOptions {
   readonly logger?: Logger;
   /** The transport's own deadline, in milliseconds; defaults to 10 000. */
   readonly timeoutMs?: number;
+  /** Keeps a send the deadline or the caller's abort cut short alive — pass `ctx.waitUntil.bind(ctx)`; the promise never rejects. */
+  readonly waitUntil?: (promise: Promise<unknown>) => void;
 }

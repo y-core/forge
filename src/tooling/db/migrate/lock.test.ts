@@ -178,8 +178,42 @@ describe("acquireApplyLock()", () => {
     expect(JSON.parse(io.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime() });
   });
 
-  it("leaves a successor's takeover mutex standing when its own was cleared as crashed mid-takeover", () => {
-    const io = createFakeDbIo({ [LOCK]: JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 }) }, { now: fixedNow });
+  it("leaves intact a fresh taker's mutex that replaced the stale one before it was set aside, and refuses without touching the lock", () => {
+    const stale = JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 });
+    const io = createFakeDbIo({ [LOCK]: stale, [MUTEX]: "left by a crashed taker" }, { now: fixedNow });
+    const mtime = io.mtime;
+    io.mtime = (p) => (p === MUTEX ? fixedNow.getTime() - APPLY_TAKEOVER_STALE_MS - 1 : mtime(p));
+    const fresh = `${JSON.stringify({ pid: 5, startedAt: fixedNow.getTime() })}\n`;
+    const rename = io.rename;
+    io.rename = (from, to) => {
+      if (from === MUTEX) io.files.set(MUTEX, fresh);
+      return rename(from, to);
+    };
+    expect(() => acquireApplyLock(io, home)).toThrow(
+      `Another apply holds ${LOCK} (pid 4242, since 2026-09-11T08:59:59.999Z). Wait for it to finish, or delete that file if the process is gone.`,
+    );
+    expect(Object.fromEntries(io.files)).toEqual({ [LOCK]: stale, [MUTEX]: fresh });
+  });
+
+  it("takes over the stale lock when the stale mutex vanished before it was set aside, leaving no mutex behind", () => {
+    const io = createFakeDbIo(
+      { [LOCK]: JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 }), [MUTEX]: "left by a crashed taker" },
+      { now: fixedNow },
+    );
+    const mtime = io.mtime;
+    io.mtime = (p) => (p === MUTEX ? fixedNow.getTime() - APPLY_TAKEOVER_STALE_MS - 1 : mtime(p));
+    const rename = io.rename;
+    io.rename = (from, to) => {
+      if (from === MUTEX) io.files.delete(MUTEX);
+      return rename(from, to);
+    };
+    acquireApplyLock(io, home);
+    expect(Object.fromEntries(io.files)).toEqual({ [LOCK]: `${JSON.stringify({ pid: process.pid, startedAt: fixedNow.getTime() })}\n` });
+  });
+
+  it("refuses without touching the stale lock, leaving a successor's takeover mutex standing, when its own was cleared as crashed mid-takeover", () => {
+    const stale = JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 });
+    const io = createFakeDbIo({ [LOCK]: stale }, { now: fixedNow });
     const successor = JSON.stringify({ pid: 5, startedAt: fixedNow.getTime() });
     const readText = io.readText;
     let swapped = false;
@@ -191,8 +225,37 @@ describe("acquireApplyLock()", () => {
       }
       return readText(p);
     };
-    acquireApplyLock(io, home);
-    expect(io.files.get(MUTEX)).toBe(successor);
+    expect(() => acquireApplyLock(io, home)).toThrow(
+      `Another apply holds ${LOCK} (pid 4242, since 2026-09-11T08:59:59.999Z). Wait for it to finish, or delete that file if the process is gone.`,
+    );
+    expect(Object.fromEntries(io.files)).toEqual({ [LOCK]: stale, [MUTEX]: successor });
+  });
+
+  it("refuses without touching the stale lock when a third taker claimed the mutex that a slower taker set aside and could not put back", () => {
+    const stale = JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 });
+    const io = createFakeDbIo({ [LOCK]: stale, [MUTEX]: "left by a crashed taker" }, { now: fixedNow });
+    const mtime = io.mtime;
+    io.mtime = (p) => (p === MUTEX ? fixedNow.getTime() - APPLY_TAKEOVER_STALE_MS - 1 : mtime(p));
+    const bodyOfC = JSON.stringify({ pid: 6, startedAt: fixedNow.getTime() });
+    const readText = io.readText;
+    let interleaved = false;
+    // B has replaced the crashed mutex and judged the lock stale; A, which judged the crashed mutex too, now sets B's aside,
+    // C claims the empty path, and A's put-back of B's mutex fails.
+    io.readText = (p) => {
+      const text = readText(p);
+      if (p === LOCK && !interleaved) {
+        interleaved = true;
+        const aside = `${MUTEX}.stale-a`;
+        io.rename(MUTEX, aside);
+        io.createExclusive(MUTEX, bodyOfC);
+        if (!io.createExclusive(MUTEX, readText(aside))) io.files.delete(aside);
+      }
+      return text;
+    };
+    expect(() => acquireApplyLock(io, home)).toThrow(
+      `Another apply holds ${LOCK} (pid 4242, since 2026-09-11T08:59:59.999Z). Wait for it to finish, or delete that file if the process is gone.`,
+    );
+    expect(Object.fromEntries(io.files)).toEqual({ [LOCK]: stale, [MUTEX]: bodyOfC });
   });
 
   it("leaves one holder when a second run takes over in the middle of a stalled takeover and a third run follows", () => {

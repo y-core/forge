@@ -1,5 +1,6 @@
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
+import { assertWholeAtLeastOne, readEpochSeconds } from "../webhook";
 import { deriveJwkThumbprint, importEd25519Jwk, verifyEd25519Signature } from "./key";
 import { composeSignatureBase, createFieldDictionaryReader } from "./signature-base";
 import { parseStructuredDictionary, parseStructuredItem, serializeStructuredItem } from "./structured-field";
@@ -23,6 +24,7 @@ const ED25519_ALG = "ed25519";
 const ALLOWED_DERIVED = ["@authority", "@target-uri", "@method", "@path", "@query"] as const;
 const SIGNATURE_AGENT_FIELD = "signature-agent";
 const LEGACY_AGENT_COMPONENT = '"signature-agent"';
+const WEB_BOT_AUTH_TOLERANCE_SECONDS_DEFAULT = 300;
 
 /** How many labels one call decides, in wire order; each label past it is invalid `too-many-labels`, with no base composed and no lookup. @internal */
 export const MAX_WEB_BOT_AUTH_LABELS = 8;
@@ -56,8 +58,14 @@ interface LabelMembers {
   readonly signature: StructuredItem | StructuredInnerList | undefined;
 }
 
+interface ValidityClock {
+  readonly nowSeconds: number;
+  readonly toleranceSeconds: number;
+}
+
 interface VerifyCall {
   readonly request: Request;
+  readonly clock: ValidityClock;
   readonly readDictionary: FieldDictionaryReader;
   readonly readLegacyAgent: () => Result<StructuredItem, string>;
   readonly lookupKey: WebBotAuthKeyLookup;
@@ -94,6 +102,25 @@ function readSignedParams(params: StructuredParameters): Result<SignedParams, La
   const expires = readIntegerParam(params, "expires");
   if (expires === undefined) return err({ reason: "missing-expires" });
   return ok({ keyid, created, expires, nonce: readStringParam(params, "nonce") });
+}
+
+function checkValidityWindow(params: SignedParams, clock: ValidityClock): Result<SignedParams, LabelFailure> {
+  if (params.expires < params.created) return err({ reason: "expires-before-created" });
+  if (clock.nowSeconds - params.expires > clock.toleranceSeconds) return err({ reason: "expired" });
+  if (params.created - clock.nowSeconds > clock.toleranceSeconds) return err({ reason: "not-yet-valid" });
+  return ok(params);
+}
+
+function readValidityClock(options: VerifyWebBotAuthOptions): ValidityClock {
+  const toleranceSeconds = options.toleranceSeconds ?? WEB_BOT_AUTH_TOLERANCE_SECONDS_DEFAULT;
+  assertWholeAtLeastOne(
+    "verifyWebBotAuth",
+    "toleranceSeconds",
+    toleranceSeconds,
+    "second",
+    "a zero window refuses every label from a clock not in step",
+  );
+  return { nowSeconds: readEpochSeconds(options.now), toleranceSeconds };
 }
 
 function isSupportedComponent(item: StructuredItem): boolean {
@@ -188,6 +215,8 @@ async function verifyLabel(call: VerifyCall, label: string, members: LabelMember
   if (signature.kind !== "item" || signature.value.type !== "bytes") return refuse(label, { reason: "malformed-signature" });
   const params = readSignedParams(input.params);
   if (!params.ok) return refuse(label, params.error);
+  const timely = checkValidityWindow(params.data, call.clock);
+  if (!timely.ok) return refuse(label, timely.error);
   const coverage = readCoverage(label, input.items);
   if (!coverage.ok) return refuse(label, coverage.error);
   const base = composeSignatureBase(call.request, input, call.readDictionary);
@@ -202,11 +231,12 @@ function listLabels(inputs: StructuredDictionary, signatures: StructuredDictiona
   return [...new Set([...inputs.keys(), ...signatures.keys()])];
 }
 
-/** Verifies the first `MAX_WEB_BOT_AUTH_LABELS` Web Bot Auth signature labels on a request per draft-ietf-webbotauth-httpsig-protocol-01, looking each distinct agent and keyid up once. @public */
+/** Verifies the first `MAX_WEB_BOT_AUTH_LABELS` Web Bot Auth signature labels on a request per draft-ietf-webbotauth-httpsig-protocol-01, refusing a label outside its `created`–`expires` window beyond the clock skew, and looking each distinct agent and keyid up once. @public */
 export async function verifyWebBotAuth(
   request: Request,
   options: VerifyWebBotAuthOptions,
 ): Promise<Result<readonly WebBotAuthLabelResult[], StructuredFieldError>> {
+  const clock = readValidityClock(options);
   const inputs = parseStructuredDictionary("Signature-Input", request.headers.get("signature-input") ?? "");
   if (!inputs.ok) return inputs;
   const signatures = parseStructuredDictionary("Signature", request.headers.get("signature") ?? "");
@@ -215,6 +245,7 @@ export async function verifyWebBotAuth(
   const members = (label: string): LabelMembers => ({ input: inputs.data.get(label), signature: signatures.data.get(label) });
   const call: VerifyCall = {
     request,
+    clock,
     readDictionary: createFieldDictionaryReader(request),
     readLegacyAgent: createLegacyAgentReader(request),
     lookupKey: createSharedKeyLookup(options.lookupKey),

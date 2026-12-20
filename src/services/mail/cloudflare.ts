@@ -41,9 +41,11 @@ export function createCloudflareEmailTransport(
       const { deadline, signal } = createMailDeadline(options.timeoutMs, callerSignal);
 
       // The binding takes no signal, so the send is raced against the deadline; a send that loses may still be delivered.
-      const settled = await raceAbort(binding.send(createCloudflareEmailMessage(resolved)), signal);
+      const sending = settleSend(binding.send(createCloudflareEmailMessage(resolved)));
+      const settled = await raceAbort(sending, signal);
       if (settled.kind === "sent") return ok({ provider: "cloudflare", messageId: settled.messageId });
       if (settled.kind === "aborted") {
+        options.waitUntil?.(sending);
         if (callerSignal?.aborted) throw callerSignal.reason;
         return reportMailFailure(logger, "cloudflare", "unknown", { code: deadline.aborted ? "timeout" : null });
       }
@@ -96,19 +98,22 @@ function convertAddress(address: MailAddress): CloudflareEmailAddress {
   return name === undefined ? readMailAddress(address) : { email: readMailAddress(address), name };
 }
 
-async function raceAbort(sending: Promise<{ readonly messageId: string }>, signal: AbortSignal): Promise<Settled> {
+function settleSend(sending: Promise<{ readonly messageId: string }>): Promise<Settled> {
+  return sending.then(
+    (result): Settled => ({ kind: "sent", messageId: result.messageId }),
+    (thrown: unknown): Settled => ({ kind: "thrown", thrown }),
+  );
+}
+
+async function raceAbort(settling: Promise<Settled>, signal: AbortSignal): Promise<Settled> {
   let onAbort = (): void => {};
   const aborted = new Promise<Settled>((resolve) => {
     onAbort = () => resolve({ kind: "aborted" });
     if (signal.aborted) onAbort();
     else signal.addEventListener("abort", onAbort, { once: true });
   });
-  const settled = sending.then(
-    (result): Settled => ({ kind: "sent", messageId: result.messageId }),
-    (thrown: unknown): Settled => ({ kind: "thrown", thrown }),
-  );
   try {
-    return await Promise.race([settled, aborted]);
+    return await Promise.race([settling, aborted]);
   } finally {
     signal.removeEventListener("abort", onAbort);
   }

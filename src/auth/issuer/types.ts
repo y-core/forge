@@ -85,19 +85,11 @@ export interface AuthClientGrant extends AuthClientMember {
   readonly updatedAt: number;
 }
 
-/** What `AuthClientGrantStore.ensure` answers: the grant now held, and whether this call wrote it. @public */
-export interface AuthClientGrantEnsured {
-  readonly grant: AuthClientGrant;
-  readonly created: boolean;
-}
-
 /** Which users may use which clients, and in what role; every write records a client event in its own batch where it changed a row. @public */
 export interface AuthClientGrantStore {
   /** Admits `member` to the client in `role`, or changes the role of a grant already held. */
   put(member: AuthClientMember, role: string, stamp: AuthClientWriteStamp): Promise<AuthStoreResult<void>>;
   find(member: AuthClientMember): Promise<AuthStoreResult<AuthClientGrant | null>>;
-  /** Admits `member` in `role` unless a grant is already held, whose role it leaves alone, and reads the grant back in the same batch. */
-  ensure(member: AuthClientMember, role: string, stamp: AuthClientWriteStamp): Promise<AuthStoreResult<AuthClientGrantEnsured>>;
   /** Admits `member` in the client's default role only while the client is open and enabled, reading both at write time, and answers the grant held afterwards or `null`. */
   grantOpenDefault(member: AuthClientMember, at: number): Promise<AuthStoreResult<AuthClientGrant | null>>;
   /** The user's grants ordered by client id, at most a page, starting after the client id `page.after` names. */
@@ -217,8 +209,6 @@ export interface AuthClientSessionStore {
   resolveForClient(tokenHash: Uint8Array<ArrayBuffer>, clientId: string, at: number): Promise<AuthStoreResult<AuthClientSessionResolved | null>>;
   /** Deletes the child `tokenHash` names when `clientId` holds it; `false` when nothing matched. */
   remove(tokenHash: Uint8Array<ArrayBuffer>, clientId: string): Promise<AuthStoreResult<boolean>>;
-  /** Deletes every child the user holds for the client, and answers how many went. */
-  removeForClient(member: AuthClientMember): Promise<AuthStoreResult<number>>;
   /** Deletes the parent of the child `tokenHash` names when `clientId` holds it, and with it every child, recording `sessions-revoked` at `at`; `false` when nothing matched. */
   removeParent(tokenHash: Uint8Array<ArrayBuffer>, clientId: string, at: number): Promise<AuthStoreResult<boolean>>;
 }

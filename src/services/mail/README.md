@@ -37,6 +37,11 @@ one bad address fails only its own copy and nobody sees another recipient, use `
 index in `to`, never by its address. A message with no `to` address, or with `cc` or `bcc`, is refused whole as a `MailDeliveryError` with `failure:
 "invalid"` and code `no-recipient` or `batch-copies`, and nothing is sent; a failed copy answers a `MailBatchError` instead.
 
+Aborting your signal before the first copy makes `sendMailToEach` reject, as `send` does. An abort after that stops the batch and answers a
+`MailBatchError` rather than rejecting, so you still learn which copies went: `attempted` is how many copies were tried, in `to` order, and
+`recipients` how many the message held. A copy the abort cut short is listed with `failure: "unknown"` and code `aborted`, because it may have
+been sent. The copies below `attempted` that are not listed were sent, and the copies from `attempted` on were not.
+
 Attachments are bytes (`Uint8Array` or `ArrayBuffer`). The transport encodes them as its provider needs. An attachment with a `contentId` is
 inline, referenced from the html as `cid:{contentId}`.
 
@@ -82,6 +87,19 @@ const transport = createCloudflareEmailTransport(c.env.EMAIL, { from: { email: "
 `SendEmailBinding` types the binding structurally, so you need no workers-types package. The binding takes no `AbortSignal`, so the transport
 races the send against its deadline (10 seconds; pass `timeoutMs`). A send that loses the race answers `unknown` with `code: "timeout"` and may
 still be delivered.
+
+Pass `waitUntil` to keep that losing send alive. When the deadline or your abort ends the race, the transport hands the still-pending send to
+`waitUntil`, so the runtime does not cancel it when the response is returned. The promise it passes never rejects.
+
+```ts
+import { createCloudflareEmailTransport } from "@y-core/forge/services/mail";
+
+const transport = createCloudflareEmailTransport(
+  c.env.EMAIL,
+  { from: { email: "noreply@example.com", name: "Acme" } },
+  { waitUntil: c.executionCtx.waitUntil.bind(c.executionCtx) },
+);
+```
 
 ---
 

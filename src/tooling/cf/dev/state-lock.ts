@@ -5,6 +5,8 @@ import process from "node:process";
 
 import { v } from "../../../validation/validation";
 import { CliError } from "../../cli/errors";
+import { claimTakeoverMutex, renameIfPresent } from "../takeover-mutex";
+import type { TakeoverMutexFiles } from "../types";
 import { startStateHeartbeat } from "./state-heartbeat";
 import type { StateLockDeps, StateLockHolder } from "./types";
 
@@ -120,19 +122,20 @@ function refuseHeld(path: string, label: string, at: number): never {
   throw heldError(label, parseRecord(readText(path)), modifiedAt(path) ?? at);
 }
 
-function takeMutex(mutex: string, body: string, at: number): boolean {
-  if (createExclusive(mutex, body)) return true;
-  const modified = modifiedAt(mutex);
-  if (modified !== null && at - modified < STATE_TAKEOVER_STALE_MS) return false;
-  rmSync(mutex, { force: true });
-  return createExclusive(mutex, body);
-}
+const mutexFiles: TakeoverMutexFiles = {
+  readText,
+  mtime: modifiedAt,
+  createExclusive,
+  rename: renameIfPresent,
+  remove: (path) => rmSync(path, { force: true }),
+};
 
 function takeOver(path: string, label: string, body: string, at: number, holder: StateLockHolder, isRunning: (pid: number) => boolean): void {
   const mutex = `${path}.takeover`;
-  if (!takeMutex(mutex, body, at)) refuseHeld(path, label, at);
+  if (!claimTakeoverMutex(mutexFiles, { mutex, body, at, staleMs: STATE_TAKEOVER_STALE_MS })) refuseHeld(path, label, at);
   try {
     const judged = judgeHeld(path, label, at, holder, isRunning);
+    if (readText(mutex) !== body) refuseHeld(path, label, at);
     if (judged !== null && readText(path) === judged) rmSync(path, { force: true });
     if (!createExclusive(path, body)) refuseHeld(path, label, at);
   } finally {

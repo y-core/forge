@@ -833,11 +833,7 @@ async function pinKeys(jwks: readonly JsonWebKey[]): Promise<Map<string, JsonWeb
 async function findSigner(request: Request, keys: Map<string, JsonWebKey>): Promise<WebBotAuthSignature | undefined> {
   const labels = await verifyWebBotAuth(request, { lookupKey: ({ agent, keyid }) => Promise.resolve(keys.get(`${agent} ${keyid}`)) });
   if (!labels.ok) return undefined;
-  const now = Math.floor(Date.now() / 1000);
-  for (const label of labels.data) {
-    if (label.outcome === "verified" && label.signature.created <= now && now < label.signature.expires) return label.signature;
-  }
-  return undefined;
+  return labels.data.find((label) => label.outcome === "verified")?.signature;
 }
 ```
 
@@ -847,14 +843,18 @@ async function findSigner(request: Request, keys: Map<string, JsonWebKey>): Prom
 | --- | --- | --- |
 | `verified` | The signature checks against the key your lookup answered | `signature` |
 | `unverified` | The label is well formed, but no usable key decides it | `signature` and a `reason` |
-| `invalid` | The label is malformed, covers what it may not, or its signature does not match | a `reason`, and a `detail` for some reasons |
+| `invalid` | The label is malformed, lies outside its validity window, covers what it may not, or its signature does not match | a `reason`, and a `detail` for some reasons |
 
 An `unverified` label is `unknown-key` when your lookup answers `undefined`, `unsupported-key` when the key is not a usable Ed25519 key, and
 `key-mismatch` when the key's thumbprint is not the label's `keyid`. Only Ed25519 keys are used. If `Signature-Input` or `Signature` is not a
 structured-field Dictionary, the whole call answers a `StructuredFieldError`, whose `message` names the header and the member.
 
-**`verified` says who signed, not whether to admit them.** Trust is yours: an agent is trusted when your lookup answers its keys. The `created` and
-`expires` in `signature` are returned as signed and never compared with a clock. You enforce the lifetime, and any allowance for clock skew.
+**`verified` says who signed, not whether to admit them.** Trust is yours: an agent is trusted when your lookup answers its keys.
+
+**A label outside its validity window is `invalid`, and costs no lookup.** It is `expired` when its `expires` is more than `toleranceSeconds`
+before the clock, and `not-yet-valid` when its `created` is more than `toleranceSeconds` after it. `toleranceSeconds` defaults to 300 and is a
+whole number of at least 1; any other value makes the call reject. `now` answers milliseconds since the epoch and defaults to `Date.now`. Every
+label in a call is judged at the same instant. A label whose `expires` comes before its `created` is `expires-before-created`.
 
 **Your lookup gets `{ agent, keyid }`, and it indexes keys by both.** A keyid alone does not identify a key, because two agents can publish the
 same one. `agent` is the label's Signature-Agent URL with its query and fragment dropped, as `URL.href` writes it, so a bare origin gains a

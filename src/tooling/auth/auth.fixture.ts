@@ -37,12 +37,15 @@ function writeAuthHostConfig(root: string, over: Record<string, unknown> = {}): 
   // `--tests` opens only `env.test`, so it repeats the top level's D1 and vars for a tests run to reach the same `DB` and selectors.
   const withTests = {
     ...config,
-    env: { test: { d1_databases: config.d1_databases, ...(config.vars === undefined ? {} : { vars: config.vars }) } },
+    env: {
+      test: { d1_databases: config.d1_databases, ...(config.vars === undefined ? {} : { vars: config.vars }) },
+      staging: { d1_databases: config.d1_databases },
+    },
   };
   writeFileSync(path, `${JSON.stringify(withTests, null, 2)}\n`, "utf-8");
 }
 
-/** An auth host's root: a wrangler config binding its D1 as `DB`, at the top level and in `env.test`. */
+/** An auth host's root: a wrangler config binding its D1 as `DB`, at the top level, in `env.test` and in `env.staging`. */
 export function authHostRoot(): string {
   const root = tempRoot("forge-auth-host-");
   writeAuthHostConfig(root);
@@ -119,7 +122,7 @@ export async function openIssuerD1(): Promise<TestD1> {
   return openBunD1({ root, migrations: "migrations" });
 }
 
-/** A fake I/O whose local `DB` is `d1`, and whose D1 REST queries and Worker secret writes are answered: queries run on `d1`, writes succeed. */
+/** A fake I/O whose local `DB` is `d1`, and whose D1 REST queries and Worker secret calls are answered: queries run on `d1`, a Worker holds no secret, writes succeed. */
 export function authIo(d1: TestD1, env?: Record<string, string>): FakeDbIo {
   const io = createFakeDbIo({}, env === undefined ? {} : { env });
   // The fake types its bindings by the backup verbs' narrower surface; `forge auth` reads this one as D1.
@@ -132,6 +135,10 @@ export function authIo(d1: TestD1, env?: Record<string, string>): FakeDbIo {
       for (const { sql } of batch) answers.push({ results: (await d1.binding.prepare(sql).all()).results, success: true, meta: {} });
       return cfEnvelope(answers);
     },
+  });
+  io.restRules.push({
+    match: (url, init) => (init?.method ?? "GET") === "GET" && new URL(url).pathname.endsWith("/secrets"),
+    reply: () => cfEnvelope([]),
   });
   io.restRules.push({ match: (url) => new URL(url).pathname.includes("/workers/scripts/"), reply: () => cfEnvelope(null) });
   return io;

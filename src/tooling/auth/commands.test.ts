@@ -6,7 +6,8 @@ import { hashClientSecret, verifyClientSecret } from "../../auth/clients/secret"
 import { convertBytesToUuid } from "../../storage/db/uuid";
 import type { TestD1 } from "../../testing/d1/bun";
 import { deriveRecoveryCodes } from "../../testing/totp";
-import { cfRefusal, REMOTE_ENV } from "../db/db.fixture";
+import { cfEnvelope, cfRefusal, REMOTE_ENV } from "../db/db.fixture";
+import type { FakeRestCall } from "../db/db.fixture";
 import {
   authHostRoot,
   authIo,
@@ -65,6 +66,25 @@ function sentSecret(io: ReturnType<typeof authIo>): { script: string; value: str
     call.body ?? "",
   );
   return { script, value: match?.[1] ?? match?.[2] ?? "" };
+}
+
+function secretWrites(io: ReturnType<typeof authIo>): FakeRestCall[] {
+  return io.restCalls.filter((call) => call.method !== "GET" && call.url.includes("/workers/scripts/"));
+}
+
+function d1Queries(io: ReturnType<typeof authIo>): FakeRestCall[] {
+  return io.restCalls.filter((call) => call.url.includes("/d1/database/"));
+}
+
+function holding(...names: string[]): () => Response {
+  return () => cfEnvelope(names.map((name) => ({ name, type: "secret_text" })));
+}
+
+function answerSecretNames(io: ReturnType<typeof authIo>, worker: string, answer: () => Response): void {
+  io.restRules.unshift({
+    match: (url, init) => (init?.method ?? "GET") === "GET" && new URL(url).pathname.endsWith(`/workers/scripts/${worker}/secrets`),
+    reply: answer,
+  });
 }
 
 describe("createAuthCommands()", () => {
@@ -232,9 +252,145 @@ describe("forge auth client add", () => {
   it("sets the secret on the named environment's Worker under --app-env", async () => {
     const io = authIo(d1);
 
-    await runAuth(io, addArgv(authHostRoot(), relyingAppRoot(), "--target", "remote", "--app-env", "staging"));
+    await runAuth(io, addArgv(authHostRoot(), relyingAppRoot(), "--target", "remote", "--env", "staging", "--app-env", "staging"));
 
     expect(sentSecret(io)?.script).toBe("notes-staging");
+  });
+
+  it.each([
+    { flags: ["--env", "staging"], refusal: "--env staging registers the client on the auth host's staging database, and without --app-env" },
+    { flags: ["--app-env", "staging"], refusal: "--app-env staging sets the secret on the app's staging Worker, and without --env" },
+  ])("refuses --target remote with only $flags, before any request is sent", async ({ flags, refusal }) => {
+    const io = authIo(d1);
+
+    const cli = await runAuth(io, addArgv(authHostRoot(), relyingAppRoot(), "--target", "remote", ...flags));
+
+    expect([cli.code, cli.err.join("\n").includes(refusal), io.restCalls, await d1.rows("SELECT slug FROM auth_clients")]).toEqual([
+      1,
+      true,
+      [],
+      [],
+    ]);
+  });
+
+  it("registers with --env and no --app-env under --target local, which sets no deployed Worker's secret", async () => {
+    const io = authIo(d1);
+    const app = relyingAppRoot();
+
+    const cli = await runAuth(io, addArgv(authHostRoot(), app, "--env", "staging"));
+
+    expect(cli.code).toBeNull();
+    expect((await verifyClientSecret(localSecret(app) ?? "", await clientSlots(d1, "notes"))).ok).toBe(true);
+    expect(io.restCalls).toEqual([]);
+  });
+
+  it("refuses --app-env under --target local, registering nothing", async () => {
+    const io = authIo(d1);
+    const app = relyingAppRoot();
+
+    const cli = await runAuth(io, addArgv(authHostRoot(), app, "--env", "staging", "--app-env", "staging"));
+
+    expect(cli.code).toBe(1);
+    expect(cli.err.join("\n")).toContain("--app-env names a deployed Worker, so it needs --target remote");
+    expect(await d1.rows("SELECT slug FROM auth_clients")).toEqual([]);
+    expect(existsSync(join(app, ".forge", "secrets", "provided.json"))).toBe(false);
+  });
+
+  it.each([
+    { appEnv: "stagign", refusal: "--app-env stagign is not an environment" },
+    { appEnv: "dev", refusal: "--app-env dev is served only by `forge cf dev` and never deployed" },
+    { appEnv: "test", refusal: "--app-env test is served only by `forge cf dev --tests` and never deployed" },
+  ])("refuses --app-env $appEnv, which names no deployed Worker of the app, before any request is sent", async ({ appEnv, refusal }) => {
+    const io = authIo(d1);
+
+    const cli = await runAuth(io, addArgv(authHostRoot(), relyingAppRoot(), "--target", "remote", "--env", "staging", "--app-env", appEnv));
+
+    expect([cli.code, cli.err.join("\n").includes(refusal), io.restCalls, await d1.rows("SELECT slug FROM auth_clients")]).toEqual([
+      1,
+      true,
+      [],
+      [],
+    ]);
+  });
+
+  it.each([
+    {
+      what: "the app's Worker holds the secret",
+      flags: [],
+      worker: "notes",
+      answer: holding("AUTH_CLIENT_SECRET"),
+      refusal: "notes already holds AUTH_CLIENT_SECRET",
+    },
+    {
+      what: "the app's staging Worker holds the secret",
+      flags: ["--env", "staging", "--app-env", "staging"],
+      worker: "notes-staging",
+      answer: holding("AUTH_CLIENT_SECRET"),
+      refusal: "notes-staging already holds AUTH_CLIENT_SECRET",
+    },
+    {
+      what: "reading the Worker's secret names fails",
+      flags: [],
+      worker: "notes",
+      answer: () => cfRefusal(10000, "Authentication error", 403),
+      refusal: "reading the secret names of notes failed",
+    },
+  ])("refuses a remote add when $what, registering nothing and setting nothing", async ({ flags, worker, answer, refusal }) => {
+    const io = authIo(d1);
+    answerSecretNames(io, worker, answer);
+
+    const cli = await runAuth(io, addArgv(authHostRoot(), relyingAppRoot(), "--target", "remote", ...flags));
+
+    expect([
+      cli.code,
+      cli.err.join("\n").includes(refusal),
+      secretWrites(io),
+      d1Queries(io),
+      await d1.rows("SELECT slug FROM auth_clients"),
+    ]).toEqual([1, true, [], [], []]);
+  });
+
+  it.each([
+    { what: "the app's Worker holds only other secrets", flags: [], worker: "notes", answer: holding("OTHER_KEY"), written: "notes" },
+    {
+      what: "the app's Worker is not deployed yet",
+      flags: [],
+      worker: "notes",
+      answer: () => cfRefusal(10007, "workers.api.error.script_not_found", 404),
+      written: "notes",
+    },
+    {
+      what: "only the app's top-level Worker holds the secret, under --app-env staging",
+      flags: ["--env", "staging", "--app-env", "staging"],
+      worker: "notes",
+      answer: holding("AUTH_CLIENT_SECRET"),
+      written: "notes-staging",
+    },
+  ])("registers on a remote add when $what, setting the secret once", async ({ flags, worker, answer, written }) => {
+    const io = authIo(d1);
+    answerSecretNames(io, worker, answer);
+
+    const cli = await runAuth(io, addArgv(authHostRoot(), relyingAppRoot(), "--target", "remote", ...flags));
+
+    expect(cli.code).toBeNull();
+    expect(secretWrites(io).map((call) => /\/workers\/scripts\/([^/]+)\//.exec(call.url)?.[1])).toEqual([written]);
+    expect((await verifyClientSecret(sentSecret(io)?.value ?? "", await clientSlots(d1, "notes"))).ok).toBe(true);
+  });
+
+  it("names deleting the Worker's secret as the recovery when registering fails after a remote add set it", async () => {
+    const io = authIo(d1);
+    io.restRules.unshift({
+      match: (url, init) => new URL(url).pathname.endsWith("/query") && String(init?.body).includes("INSERT INTO auth_clients"),
+      reply: () => cfRefusal(7500, "internal error", 500),
+    });
+
+    const cli = await runAuth(io, addArgv(authHostRoot(), relyingAppRoot(), "--target", "remote"));
+
+    expect(cli.code).toBe(1);
+    expect(cli.err.join("\n")).toContain(
+      "The same add refuses while notes holds AUTH_CLIENT_SECRET: delete it there in the Cloudflare dashboard, then run the add again",
+    );
+    expect(sentSecret(io)?.script).toBe("notes");
   });
 
   it("refuses a deployed target inside a workspace before the database is touched", async () => {
@@ -332,6 +488,53 @@ describe("forge auth client rotate", () => {
     expect(cli.code).toBe(1);
     expect(cli.err.join("\n")).toContain("was rotated on app-db (remote), but its new secret was not set on the app");
     expect(await verifyClientSecret(held, await clientSlots(d1, "notes"))).toMatchObject({ ok: true, data: "previous" });
+  });
+
+  it("refuses --app-env naming no environment of the app before the database is touched, the client keeping its secret", async () => {
+    const io = authIo(d1);
+    const host = authHostRoot();
+    const app = relyingAppRoot();
+    await runAuth(io, addArgv(host, app, "--target", "remote", "--env", "staging", "--app-env", "staging"));
+    const held = sentSecret(io)?.value ?? "";
+    const sentBefore = io.restCalls.length;
+
+    const cli = await runAuth(io, [
+      "client",
+      "rotate",
+      "notes",
+      "--root",
+      host,
+      "--app",
+      app,
+      "--target",
+      "remote",
+      "--env",
+      "staging",
+      "--app-env",
+      "stagign",
+    ]);
+
+    expect(cli.code).toBe(1);
+    expect(cli.err.join("\n")).toContain("--app-env stagign is not an environment");
+    expect(io.restCalls.slice(sentBefore)).toEqual([]);
+    const slots = await clientSlots(d1, "notes");
+    expect([await verifyClientSecret(held, slots), slots.previousSecretHash]).toEqual([{ ok: true, data: "current" }, null]);
+  });
+
+  it("refuses a remote rotate with --env and no --app-env before any request is sent, the client keeping its secret", async () => {
+    const io = authIo(d1);
+    const host = authHostRoot();
+    const app = relyingAppRoot();
+    await runAuth(io, addArgv(host, app, "--target", "remote", "--env", "staging", "--app-env", "staging"));
+    const held = sentSecret(io)?.value ?? "";
+    const sentBefore = io.restCalls.length;
+
+    const cli = await runAuth(io, ["client", "rotate", "notes", "--root", host, "--app", app, "--target", "remote", "--env", "staging"]);
+
+    expect(cli.code).toBe(1);
+    expect(cli.err.join("\n")).toContain("without --app-env its secret would be set on the app's top-level Worker");
+    expect(io.restCalls.slice(sentBefore)).toEqual([]);
+    expect(await verifyClientSecret(held, await clientSlots(d1, "notes"))).toEqual({ ok: true, data: "current" });
   });
 
   it("refuses a client the database does not hold", async () => {

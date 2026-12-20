@@ -154,16 +154,6 @@ export function createFakeIssuerAdminStores(
       return ok();
     },
     find: async (member) => (failing === "grants" ? down("clientGrants.find") : ok(grantRows.get(`${member.userId}/${member.clientId}`) ?? null)),
-    ensure: async (member, role, stamp) => {
-      stamps.push(stamp);
-      if (failing === "grants") return down("clientGrants.ensure");
-      const key = `${member.userId}/${member.clientId}`;
-      const existing = grantRows.get(key);
-      if (existing !== undefined) return ok({ grant: existing, created: false });
-      const grant = { ...member, role, createdAt: stamp.at, updatedAt: stamp.at };
-      grantRows.set(key, grant);
-      return ok({ grant, created: true });
-    },
     grantOpenDefault: async (member, at) => {
       if (failing === "grants") return down("clientGrants.grantOpenDefault");
       const key = `${member.userId}/${member.clientId}`;

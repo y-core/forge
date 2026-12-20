@@ -89,13 +89,5 @@ export function createAuthClientSessionStore(db: D1Client, options: Required<Aut
       ]);
       return outcome.ok ? ok((outcome.data[1]?.rowsWritten ?? 0) > 0) : err(storeError("clientSessions.removeParent", outcome.error));
     },
-
-    async removeForClient(member) {
-      const userKey = uuidKey(member.userId);
-      const clientKey = uuidKey(member.clientId);
-      if (!userKey || !clientKey) return ok(0);
-      const outcome = await db.execute(buildAuthClientSessionSweep(userKey, clientKey));
-      return outcome.ok ? ok(outcome.data.rowsWritten) : err(storeError("clientSessions.removeForClient", outcome.error));
-    },
   };
 }

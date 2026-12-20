@@ -99,9 +99,6 @@ export function createFakeBindingStores(clients: readonly AuthClient[]) {
         children.delete(key(tokenHash));
         return ok(true);
       },
-      async removeForClient() {
-        return ok(0);
-      },
       async removeParent(tokenHash, clientId, at) {
         const child = children.get(key(tokenHash));
         if (!child || child.clientId !== clientId) return ok(false);

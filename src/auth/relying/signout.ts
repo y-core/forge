@@ -29,9 +29,23 @@ function answerInPlace<Bindings>(c: AppContext<Bindings>, settings: AuthRelyingS
   return response;
 }
 
+function frontChannelSignout<Bindings>(
+  c: AppContext<Bindings>,
+  settings: AuthRelyingSettings<Bindings>,
+  postLogout: "signed-out-path" | "none",
+): Response {
+  const target = new URL(settings.signoutUrl);
+  // A back-channel app registers no post-logout URI, and the auth host refuses an unregistered one.
+  if (postLogout === "signed-out-path") {
+    target.searchParams.set("client_id", settings.options.services.client.clientId);
+    target.searchParams.set("post_logout_redirect_uri", `${settings.publicOrigin(c)}${settings.signedOutPath}`);
+  }
+  return createAuthRedirect(c, target.href);
+}
+
 // Revoking first and clearing the cookie only once it went: a sign-out that answered success while the
 // auth host still resolved the token would leave a session behind that a copied cookie could use.
-/** The sign-out: deletes this app's child session over the binding, clears the session, and lands on `signedOutPath` — or, with `signOut.global`, ends every app's session, through the auth host's sign-out page, or over the binding and back on the page signed out from with `"back-channel"` (`AUTH_CENTRAL.md` §5). @internal */
+/** The sign-out: deletes this app's child session over the binding, clears the session, and lands on `signedOutPath` — or, with `signOut.global`, ends every app's session, through the auth host's sign-out page, or over the binding and back on the page signed out from with `"back-channel"`, falling back to the auth host's sign-out page when the parent revoke answers `false`, clearing the session, or fails, keeping it (`AUTH_CENTRAL.md` §5). @internal */
 export function createAuthRelyingSignoutAction<Bindings>(settings: AuthRelyingSettings<Bindings>): RequestHandler {
   const { signOut } = settings.options;
   const scope: AuthBackChannelRevokeScope = signOut?.global === "back-channel" ? "parent" : "child";
@@ -40,24 +54,29 @@ export function createAuthRelyingSignoutAction<Bindings>(settings: AuthRelyingSe
     const session = sessionCtx.get(c, NO_SESSION);
     const client = await resolveAuthBackChannelClient(c, settings.options.services.client, OPERATION, settings.timeoutMs);
     const log = settings.logger(c);
+    // A parent revoke that ended nothing, or failed, falls back to the auth host's sign-out, whose parent deletion takes this child too.
+    let parentEnded = true;
     const revoking = {
       async remove(tokenHash: Uint8Array<ArrayBuffer>) {
         const revoked = await client.revokeSession(tokenHash, scope);
         settings.options.services.evictSession(tokenHash);
-        if (revoked.ok) return ok(revoked.data);
+        if (revoked.ok) {
+          parentEnded = revoked.data;
+          return ok(revoked.data);
+        }
         logAuthBackChannelFailure(log, "revoke", revoked.error);
         c.executionCtx.waitUntil(log.flush());
         return err(new AuthStoreError("unavailable", "relying.revokeSession"));
       },
     };
     const cleared = await clearAuthSession(session, revoking, signOut?.keepVisitorData === true ? { keepVisitorData: true } : undefined);
-    if (!cleared.ok) return new Response("Service Unavailable", { status: 503, headers: NO_STORE });
-    if (signOut?.global === "back-channel") return answerInPlace(c, settings);
+    if (!cleared.ok) {
+      return scope === "parent"
+        ? frontChannelSignout(c, settings, "none")
+        : new Response("Service Unavailable", { status: 503, headers: NO_STORE });
+    }
+    if (signOut?.global === "back-channel") return parentEnded ? answerInPlace(c, settings) : frontChannelSignout(c, settings, "none");
     if (signOut?.global !== true) return createAuthRedirect(c, settings.signedOutPath);
-
-    const target = new URL(settings.signoutUrl);
-    target.searchParams.set("client_id", settings.options.services.client.clientId);
-    target.searchParams.set("post_logout_redirect_uri", `${settings.publicOrigin(c)}${settings.signedOutPath}`);
-    return createAuthRedirect(c, target.href);
+    return frontChannelSignout(c, settings, "signed-out-path");
   };
 }

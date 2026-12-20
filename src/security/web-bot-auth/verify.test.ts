@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 
 import { deriveJwkThumbprint } from "./key";
 import type { WebBotAuthKeyLookup, WebBotAuthSignature } from "./types";
@@ -25,6 +25,8 @@ interface FreshKey {
 const K1_KEYID = "poqkLGiymh_W0uP6PZFw-dvez3QJT5SolqXBCW38r0U";
 const K1_ENTRY: LookupEntry = [VECTOR_AGENT, TEST_KEY_ED25519.thumbprint, TEST_KEY_ED25519.jwk];
 const V1_COVERED = '("@authority" "signature-agent";key="sig2")';
+const INSIDE_BOTH_VECTOR_WINDOWS_MS = 1_735_690_000_000;
+const now = (): number => INSIDE_BOTH_VECTOR_WINDOWS_MS;
 
 const V1_SIGNATURE: WebBotAuthSignature = {
   agent: "https://signature-agent.test/",
@@ -70,7 +72,7 @@ async function createFreshKey(): Promise<FreshKey> {
 
 async function verifyWith(headers: Record<string, string>, entries: readonly LookupEntry[] = [K1_ENTRY], url?: string) {
   const { lookupKey, queries } = createFakeKeyLookup(entries);
-  const result = await verifyWebBotAuth(createTestRequest(headers, url), { lookupKey });
+  const result = await verifyWebBotAuth(createTestRequest(headers, url), { lookupKey, now });
   return { result, queries };
 }
 
@@ -82,7 +84,7 @@ describe("verifyWebBotAuth", () => {
     });
   });
 
-  it("verifies the -01 App. E.2.2 legacy sf-string vector, though its expires is in the past", async () => {
+  it("verifies the -01 App. E.2.2 legacy sf-string vector at a time inside its window", async () => {
     const headers = {
       "Signature-Agent": VECTOR_E22_LEGACY.signatureAgent,
       "Signature-Input": VECTOR_E22_LEGACY.signatureInput,
@@ -162,7 +164,7 @@ describe("verifyWebBotAuth", () => {
 
   it("verifies a label that covers @target-uri in place of @authority", async () => {
     const key = await createFreshKey();
-    const params = `;created=1;keyid="${key.keyid}";expires=2;tag="web-bot-auth"`;
+    const params = `;created=1735689600;keyid="${key.keyid}";expires=1735693200;tag="web-bot-auth"`;
     const base = [
       '"@target-uri": https://example.com/foo?param=Value&Pet=dog',
       '"signature-agent";key="s": "https://agent.test"',
@@ -183,8 +185,8 @@ describe("verifyWebBotAuth", () => {
             agent: "https://agent.test/",
             agentUrl: "https://agent.test",
             keyid: key.keyid,
-            created: 1,
-            expires: 2,
+            created: 1735689600,
+            expires: 1735693200,
             components: ['"@target-uri"', '"signature-agent";key="s"'],
           },
         },
@@ -231,7 +233,7 @@ describe("verifyWebBotAuth", () => {
 
   describe("with several labels", () => {
     async function signExtraLabel(key: FreshKey, label: string, agentUrl: string): Promise<{ input: string; signature: Uint8Array<ArrayBuffer> }> {
-      const params = `;created=1;keyid="${key.keyid}";expires=2;tag="web-bot-auth"`;
+      const params = `;created=1735689600;keyid="${key.keyid}";expires=1735693200;tag="web-bot-auth"`;
       const covered = `("@authority" "signature-agent";key="${label}")`;
       const base = `"@authority": example.com\n"signature-agent";key="${label}": "${agentUrl}"\n"@signature-params": ${covered}${params}`;
       return { input: `${label}=${covered}${params}`, signature: await key.sign(base) };
@@ -252,8 +254,8 @@ describe("verifyWebBotAuth", () => {
         agent: `${agentUrl}/`,
         agentUrl,
         keyid: key.keyid,
-        created: 1,
-        expires: 2,
+        created: 1735689600,
+        expires: 1735693200,
         components: ['"@authority"', `"signature-agent";key="${label}"`],
       });
       return { ...run, key, signatureOf };
@@ -436,31 +438,18 @@ describe("verifyWebBotAuth", () => {
     expect(await verifyWith({})).toStrictEqual({ result: { ok: true, data: [] }, queries: [] });
   });
 
-  it("returns created and expires as signed, without judging them against each other or a clock", async () => {
+  it("refuses, without a lookup, a label whose expires comes before its created", async () => {
     const key = await createFreshKey();
-    const params = `;created=4102444800;keyid="${key.keyid}";expires=1;tag="web-bot-auth"`;
+    const params = `;created=1735690200;keyid="${key.keyid}";expires=1735689800;tag="web-bot-auth"`;
     const base = `"@authority": example.com\n"signature-agent": "https://agent.test"\n"@signature-params": ("@authority" "signature-agent")${params}`;
     const headers = {
       "Signature-Agent": '"https://agent.test"',
       "Signature-Input": `t=("@authority" "signature-agent")${params}`,
       Signature: `t=:${encodeBytes(await key.sign(base))}:`,
     };
-    expect((await verifyWith(headers, [["https://agent.test/", key.keyid, key.jwk]])).result).toStrictEqual({
-      ok: true,
-      data: [
-        {
-          label: "t",
-          outcome: "verified",
-          signature: {
-            agent: "https://agent.test/",
-            agentUrl: "https://agent.test",
-            keyid: key.keyid,
-            created: 4102444800,
-            expires: 1,
-            components: ['"@authority"', '"signature-agent"'],
-          },
-        },
-      ],
+    expect(await verifyWith(headers, [["https://agent.test/", key.keyid, key.jwk]])).toStrictEqual({
+      result: { ok: true, data: [{ label: "t", outcome: "invalid", reason: "expires-before-created" }] },
+      queries: [],
     });
   });
 
@@ -481,7 +470,7 @@ describe("verifyWebBotAuth", () => {
           ? '"https://agent.test"'
           : labels.map(({ label, agentUrl }) => `${label}="${agentUrl ?? "https://agent.test"}"`).join(", "),
         "Signature-Input": labels
-          .map((entry) => `${entry.label}=${covered(entry)};created=1;keyid="${entry.keyid}";expires=2;tag="web-bot-auth"`)
+          .map((entry) => `${entry.label}=${covered(entry)};created=1735689600;keyid="${entry.keyid}";expires=1735693200;tag="web-bot-auth"`)
           .join(", "),
         Signature: labels.map(({ label }) => `${label}=:AAAA:`).join(", "),
       };
@@ -492,8 +481,8 @@ describe("verifyWebBotAuth", () => {
         agent: `${agentUrl}/`,
         agentUrl,
         keyid,
-        created: 1,
-        expires: 2,
+        created: 1735689600,
+        expires: 1735693200,
         components: ['"@authority"', `"signature-agent";key="${label}"`],
       };
       return { label, outcome: "unverified", reason: "unknown-key", signature };
@@ -516,7 +505,7 @@ describe("verifyWebBotAuth", () => {
     });
 
     it("serves one looked-up key to every label naming its pair, each verified on its own", async () => {
-      const extra = `sig3=("@authority" "signature-agent";key="sig3");created=1;keyid="${K1_KEYID}";expires=2;tag="web-bot-auth"`;
+      const extra = `sig3=("@authority" "signature-agent";key="sig3");created=1735689600;keyid="${K1_KEYID}";expires=1735693200;tag="web-bot-auth"`;
       const headers = v1Headers({
         "Signature-Agent": `${VECTOR_E21_DICTIONARY.signatureAgent}, sig3="https://signature-agent.test"`,
         "Signature-Input": `${VECTOR_E21_DICTIONARY.signatureInput}, ${extra}`,
@@ -549,7 +538,7 @@ describe("verifyWebBotAuth", () => {
     it("rejects with the lookup's own error when the lookup rejects", async () => {
       const failure = new Error("directory unreachable");
       const lookupKey: WebBotAuthKeyLookup = () => Promise.reject(failure);
-      await expect(verifyWebBotAuth(createTestRequest(v1Headers()), { lookupKey })).rejects.toBe(failure);
+      await expect(verifyWebBotAuth(createTestRequest(v1Headers()), { lookupKey, now })).rejects.toBe(failure);
     });
 
     it("rejects with the same error object when two labels share the rejected lookup", async () => {
@@ -565,7 +554,7 @@ describe("verifyWebBotAuth", () => {
           { label: "b", keyid: "k" },
         ]),
       );
-      const settled = await verifyWebBotAuth(request, { lookupKey }).then(
+      const settled = await verifyWebBotAuth(request, { lookupKey, now }).then(
         () => "resolved",
         (reason: unknown) => reason,
       );
@@ -628,7 +617,7 @@ describe("verifyWebBotAuth", () => {
         }
       }
       const { lookupKey } = createFakeKeyLookup([]);
-      return verifyWebBotAuth(new CountingRequest("https://example.com/"), { lookupKey }).then(() =>
+      return verifyWebBotAuth(new CountingRequest("https://example.com/"), { lookupKey, now }).then(() =>
         reads.filter((name) => name === "signature-agent"),
       );
     }
@@ -641,6 +630,209 @@ describe("verifyWebBotAuth", () => {
     it("parses the legacy Signature-Agent Item once for several legacy labels, beside the raw read each label's base line makes", async () => {
       const labels = ["a", "b", "c"].map((label) => ({ label, keyid: "k", legacy: true }));
       expect((await verifyCounting(structuralHeaders(labels))).length).toBe(4);
+    });
+  });
+
+  describe("against the validity window", () => {
+    const NOW_SECONDS = 1_800_000_000;
+    const NOW_MS = NOW_SECONDS * 1000;
+    const AGENT_URL = "https://agent.test";
+
+    interface WindowLabel {
+      readonly label: string;
+      readonly created: number;
+      readonly expires: number;
+    }
+
+    async function windowHeaders(key: FreshKey, labels: readonly WindowLabel[]): Promise<Record<string, string>> {
+      const signed = await Promise.all(
+        labels.map(async ({ label, created, expires }) => {
+          const covered = `("@authority" "signature-agent";key="${label}")`;
+          const params = `;created=${created};keyid="${key.keyid}";expires=${expires};tag="web-bot-auth"`;
+          const base = `"@authority": example.com\n"signature-agent";key="${label}": "${AGENT_URL}"\n"@signature-params": ${covered}${params}`;
+          return {
+            agent: `${label}="${AGENT_URL}"`,
+            input: `${label}=${covered}${params}`,
+            signature: `${label}=:${encodeBytes(await key.sign(base))}:`,
+          };
+        }),
+      );
+      return {
+        "Signature-Agent": signed.map((entry) => entry.agent).join(", "),
+        "Signature-Input": signed.map((entry) => entry.input).join(", "),
+        Signature: signed.map((entry) => entry.signature).join(", "),
+      };
+    }
+
+    async function verifyAt(
+      key: FreshKey,
+      labels: readonly WindowLabel[],
+      clock: { readonly now?: () => number; readonly toleranceSeconds?: number },
+    ) {
+      const { lookupKey, queries } = createFakeKeyLookup([[`${AGENT_URL}/`, key.keyid, key.jwk]]);
+      const result = await verifyWebBotAuth(createTestRequest(await windowHeaders(key, labels)), { lookupKey, ...clock });
+      return { result, queries };
+    }
+
+    function verifiedAs(key: FreshKey, { label, created, expires }: WindowLabel) {
+      const signature: WebBotAuthSignature = {
+        agent: `${AGENT_URL}/`,
+        agentUrl: AGENT_URL,
+        keyid: key.keyid,
+        created,
+        expires,
+        components: ['"@authority"', `"signature-agent";key="${label}"`],
+      };
+      return { label, outcome: "verified", signature };
+    }
+
+    it.each([
+      {
+        name: "an expires exactly the default 300 s behind the clock",
+        created: NOW_SECONDS - 600,
+        expires: NOW_SECONDS - 300,
+        nowMs: NOW_MS,
+        outcome: "verified",
+      },
+      { name: "an expires 301 s behind the clock", created: NOW_SECONDS - 601, expires: NOW_SECONDS - 301, nowMs: NOW_MS, outcome: "expired" },
+      {
+        name: "a created exactly the default 300 s ahead of the clock",
+        created: NOW_SECONDS + 300,
+        expires: NOW_SECONDS + 600,
+        nowMs: NOW_MS,
+        outcome: "verified",
+      },
+      {
+        name: "a created 301 s ahead of the clock",
+        created: NOW_SECONDS + 301,
+        expires: NOW_SECONDS + 601,
+        nowMs: NOW_MS,
+        outcome: "not-yet-valid",
+      },
+      {
+        name: "an expires 300 s behind a clock 999 ms into the next second, floored",
+        created: NOW_SECONDS - 600,
+        expires: NOW_SECONDS - 300,
+        nowMs: NOW_MS + 999,
+        outcome: "verified",
+      },
+      {
+        name: "a created 301 s ahead of a clock 999 ms into its second, floored",
+        created: NOW_SECONDS + 301,
+        expires: NOW_SECONDS + 601,
+        nowMs: NOW_MS + 999,
+        outcome: "not-yet-valid",
+      },
+      {
+        name: "an expires 1 s behind under toleranceSeconds 1",
+        created: NOW_SECONDS - 10,
+        expires: NOW_SECONDS - 1,
+        nowMs: NOW_MS,
+        toleranceSeconds: 1,
+        outcome: "verified",
+      },
+      {
+        name: "an expires 2 s behind under toleranceSeconds 1",
+        created: NOW_SECONDS - 10,
+        expires: NOW_SECONDS - 2,
+        nowMs: NOW_MS,
+        toleranceSeconds: 1,
+        outcome: "expired",
+      },
+      {
+        name: "a created 2 s ahead under toleranceSeconds 1",
+        created: NOW_SECONDS + 2,
+        expires: NOW_SECONDS + 10,
+        nowMs: NOW_MS,
+        toleranceSeconds: 1,
+        outcome: "not-yet-valid",
+      },
+      {
+        name: "an expires 600 s behind under toleranceSeconds 600",
+        created: NOW_SECONDS - 900,
+        expires: NOW_SECONDS - 600,
+        nowMs: NOW_MS,
+        toleranceSeconds: 600,
+        outcome: "verified",
+      },
+      {
+        name: "a created 600 s ahead under toleranceSeconds 600",
+        created: NOW_SECONDS + 600,
+        expires: NOW_SECONDS + 900,
+        nowMs: NOW_MS,
+        toleranceSeconds: 600,
+        outcome: "verified",
+      },
+    ])("judges $name as $outcome", async ({ created, expires, nowMs, toleranceSeconds, outcome }) => {
+      const key = await createFreshKey();
+      const label = { label: "w", created, expires };
+      const run = await verifyAt(key, [label], { now: () => nowMs, ...(toleranceSeconds === undefined ? {} : { toleranceSeconds }) });
+      expect(run).toStrictEqual(
+        outcome === "verified"
+          ? { result: { ok: true, data: [verifiedAs(key, label)] }, queries: [{ agent: `${AGENT_URL}/`, keyid: key.keyid }] }
+          : { result: { ok: true, data: [{ label: "w", outcome: "invalid", reason: outcome }] }, queries: [] },
+      );
+    });
+
+    it.each([0, -1, 1.5, Number.NaN])("rejects the call, before any lookup, for toleranceSeconds %p", async (toleranceSeconds) => {
+      const key = await createFreshKey();
+      const { lookupKey, queries } = createFakeKeyLookup([[`${AGENT_URL}/`, key.keyid, key.jwk]]);
+      const headers = await windowHeaders(key, [{ label: "w", created: NOW_SECONDS - 10, expires: NOW_SECONDS + 10 }]);
+      const settled = await verifyWebBotAuth(createTestRequest(headers), { lookupKey, now: () => NOW_MS, toleranceSeconds }).then(
+        () => "resolved",
+        (reason: unknown) =>
+          reason instanceof Error ? reason.message.startsWith(`verifyWebBotAuth: toleranceSeconds is ${toleranceSeconds},`) : reason,
+      );
+      expect({ settled, queries }).toStrictEqual({ settled: true, queries: [] });
+    });
+
+    it("refuses the -01 App. E.2.2 vector as expired, without a lookup, 301 s past its expires", async () => {
+      const headers = {
+        "Signature-Agent": VECTOR_E22_LEGACY.signatureAgent,
+        "Signature-Input": VECTOR_E22_LEGACY.signatureInput,
+        Signature: VECTOR_E22_LEGACY.signature,
+      };
+      const { lookupKey, queries } = createFakeKeyLookup([K1_ENTRY]);
+      const result = await verifyWebBotAuth(createTestRequest(headers), { lookupKey, now: () => (1735693200 + 301) * 1000 });
+      expect({ result, queries }).toStrictEqual({
+        result: { ok: true, data: [{ label: "sig2", outcome: "invalid", reason: "expired" }] },
+        queries: [],
+      });
+    });
+
+    it("decides each label against one clock read: an expired label refused, a current one verified", async () => {
+      const key = await createFreshKey();
+      const stale = { label: "stale", created: NOW_SECONDS - 1000, expires: NOW_SECONDS - 301 };
+      const current = { label: "current", created: NOW_SECONDS - 10, expires: NOW_SECONDS + 10 };
+      let reads = 0;
+      const run = await verifyAt(key, [stale, current], {
+        now: () => {
+          reads += 1;
+          return NOW_MS;
+        },
+      });
+      expect({ ...run, reads }).toStrictEqual({
+        result: { ok: true, data: [{ label: "stale", outcome: "invalid", reason: "expired" }, verifiedAs(key, current)] },
+        queries: [{ agent: `${AGENT_URL}/`, keyid: key.keyid }],
+        reads: 1,
+      });
+    });
+
+    it("judges the window by Date.now when no clock is injected", async () => {
+      const key = await createFreshKey();
+      const label = { label: "w", created: NOW_SECONDS - 600, expires: NOW_SECONDS - 301 };
+      const clock = spyOn(Date, "now").mockReturnValue(NOW_MS);
+      try {
+        const expired = await verifyAt(key, [label], {});
+        clock.mockReturnValue(NOW_MS - 1000);
+        const current = await verifyAt(key, [label], {});
+        expect({ expired: expired.result, current: current.result }).toStrictEqual({
+          expired: { ok: true, data: [{ label: "w", outcome: "invalid", reason: "expired" }] },
+          current: { ok: true, data: [verifiedAs(key, label)] },
+        });
+      } finally {
+        clock.mockRestore();
+      }
     });
   });
 });

@@ -322,3 +322,21 @@ export interface DeployHazard {
 
 /** How `writeFileAtomic` sets the written file's mode: owner-only after sweeping the temp files a crashed write left, or the replaced file's own. @internal */
 export type AtomicWriteMode = "owner-only" | "preserve";
+
+/** The file operations a takeover mutex is claimed through, each answering null or false for a path that is absent. @internal */
+export interface TakeoverMutexFiles {
+  readText(path: string): string | null;
+  mtime(path: string): number | null;
+  createExclusive(path: string, text: string): boolean;
+  /** Moves the file, replacing whatever is at `to`, and returns false when nothing is at `from`. */
+  rename(from: string, to: string): boolean;
+  remove(path: string): void;
+}
+
+/** One taker's claim on a takeover mutex: the mutex, the body it writes there, its clock reading, and the age past which a mutex counts as left by a crashed taker. @internal */
+export interface TakeoverMutexClaim {
+  readonly mutex: string;
+  readonly body: string;
+  readonly at: number;
+  readonly staleMs: number;
+}

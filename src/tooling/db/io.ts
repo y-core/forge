@@ -9,6 +9,7 @@ import { retryWithBackoff } from "../../storage/db/retry";
 import type { D1DatabaseLike } from "../../storage/db/types";
 import type { D1RetryPolicy } from "../../storage/db/types";
 import { loadWranglerConfig } from "../cf/config/parse";
+import { renameIfPresent } from "../cf/takeover-mutex";
 import { writeFileAtomic } from "../cf/write-atomic";
 import { CliError } from "../cli/errors";
 import { cutSqlStatements } from "./backup/split";
@@ -278,6 +279,7 @@ export function realDbIo(
     readDir: (p) => readdirSync(p),
     mkdir: (p) => mkdirSync(p, { recursive: true, mode: 0o700 }),
     remove: (p) => rmSync(p, { recursive: true, force: true }),
+    rename: renameIfPresent,
     mtime: (p) => (existsSync(p) ? statSync(p).mtimeMs : null),
     now: () => new Date(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),

@@ -249,17 +249,15 @@ test.describe("removal", () => {
     }).toEqual({ revoked: { ok: true, data: true }, grant: { ok: true, data: null }, roles: [null, "member", "member"], notesChildren: 1 });
   });
 
-  test("removeForClient deletes every child the user holds for the client, across browsers", async () => {
+  test("revoking a grant drops every child the user holds for the client, across browsers", async () => {
     const notes = await registered("notes");
     const laptop = await signedIn();
     const phoneId = generateUuidv7();
     await insertSession(db, { tokenHash: tokenHash(), userId: laptop.userId, signedInAt: SIGNED_IN_AT, expiresAt: EXPIRES_AT, id: phoneId });
     await childOf(laptop, notes);
     await childSessions.create({ parentId: phoneId, clientId: notes, tokenHash: tokenHash(), signedInAt: SIGNED_IN_AT });
-    expect([await childSessions.removeForClient({ userId: laptop.userId, clientId: notes }), await childCount(notes)]).toEqual([
-      { ok: true, data: 2 },
-      0,
-    ]);
+    const revoked = await createAuthClientGrantStore(client).revoke({ userId: laptop.userId, clientId: notes }, { at: Date.now(), adminId: null });
+    expect([revoked, await childCount(notes)]).toEqual([{ ok: true, data: true }, 0]);
   });
 
   test("remove deletes a child only for the client that holds it", async () => {
@@ -346,60 +344,6 @@ async function boundRows<T>(statement: string, ...params: unknown[]): Promise<T[
       .all<T>()
   ).results;
 }
-
-test.describe("ensure", () => {
-  async function grantRows(member: { readonly userId: string; readonly clientId: string }) {
-    return boundRows<{ role: string; created_at: number; updated_at: number }>(
-      "SELECT role, created_at, updated_at FROM auth_client_grants WHERE user_id = ? AND client_id = ?",
-      convertUuidToBytes(member.userId),
-      convertUuidToBytes(member.clientId),
-    );
-  }
-
-  test("writes the grant the first time and only reads it the second, leaving one row with its first created_at", async () => {
-    const grants = createAuthClientGrantStore(client);
-    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
-    const first = await grants.ensure(member, "member", { at: 2_000, adminId: null });
-    const second = await grants.ensure(member, "viewer", { at: 3_000, adminId: null });
-    expect([first, second, await grantRows(member)]).toEqual([
-      { ok: true, data: { grant: { ...member, role: "member", createdAt: 2_000, updatedAt: 2_000 }, created: true } },
-      { ok: true, data: { grant: { ...member, role: "member", createdAt: 2_000, updatedAt: 2_000 }, created: false } },
-      [{ role: "member", created_at: 2_000, updated_at: 2_000 }],
-    ]);
-  });
-
-  test("leaves a held admin grant's role and stamps alone", async () => {
-    const grants = createAuthClientGrantStore(client);
-    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
-    await grants.put(member, "admin", { at: 1_500, adminId: null });
-    expect([await grants.ensure(member, "member", { at: 2_000, adminId: null }), await grantRows(member)]).toEqual([
-      { ok: true, data: { grant: { ...member, role: "admin", createdAt: 1_500, updatedAt: 1_500 }, created: false } },
-      [{ role: "admin", created_at: 1_500, updated_at: 1_500 }],
-    ]);
-  });
-
-  test("two ensures racing for one member write exactly one grant, and both answer it", async () => {
-    const grants = createAuthClientGrantStore(client);
-    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
-    const raced = await Promise.all([
-      grants.ensure(member, "member", { at: 2_000, adminId: null }),
-      grants.ensure(member, "member", { at: 2_001, adminId: null }),
-    ]);
-    const rows = await grantRows(member);
-    expect([
-      raced.map((outcome) => (outcome.ok ? outcome.data.created : outcome.error.code)).sort(),
-      raced.map((outcome) => outcome.ok && outcome.data.grant.createdAt),
-      rows.length,
-    ]).toEqual([[false, true], [rows[0]?.created_at, rows[0]?.created_at], 1]);
-  });
-
-  test("refuses a user deleted since as a reference failure, writing no grant", async () => {
-    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
-    await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(member.userId)).run();
-    const ensured = await createAuthClientGrantStore(client).ensure(member, "member", { at: 2_000, adminId: null });
-    expect([!ensured.ok && ensured.error.code, await grantRows(member)]).toEqual(["reference", []]);
-  });
-});
 
 test.describe("access", () => {
   test("an open client created with a default role reads back open, holding that role", async () => {
@@ -617,14 +561,6 @@ test.describe("client events", () => {
         { ok: true, data: false },
         before,
       ]);
-    });
-
-    test("ensure called twice, which records one grant-added", async () => {
-      const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
-      const grants = createAuthClientGrantStore(client);
-      await grants.ensure(member, "member", byAdmin(2_000));
-      await grants.ensure(member, "member", byAdmin(3_000));
-      expect((await eventRows()).slice(1)).toEqual([recorded("grant-added", member.clientId, 2_000, { userId: member.userId, adminId: ADMIN_ID })]);
     });
 
     test("an update of a client that does not exist", async () => {
