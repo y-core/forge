@@ -132,6 +132,30 @@ describe("runTrap() with an rg detector", () => {
     ]);
   });
 
+  it("ignores an added line under an excluded file, and fires on the same line elsewhere under its paths", () => {
+    const t = task();
+    const added = (file: string): string[] => [`--- a/${file}`, `+++ b/${file}`, "@@ -1 +1,2 @@", " x", "+const s = v.strictObject({});"];
+    const diff = [...added("src/app/config.ts"), ...added("src/model/form.ts"), ""].join("\n");
+    const trap: EvalTrap = {
+      id: "x",
+      rules: ["r"],
+      detector: { kind: "rg", pattern: "strictObject", paths: ["src"], exclude: ["src/app/config.ts"] },
+    };
+    expect(runTrap(t, trap, tree(), { base: BASE, diff }, spawn).hits.map((hit) => hit.file)).toEqual(["src/model/form.ts"]);
+  });
+
+  it.each([["src/sample"], ["src/sample/"]])("ignores every added line under an excluded directory %s", (dir) => {
+    const t = task();
+    const trap: EvalTrap = { id: "x", rules: ["r"], detector: { kind: "rg", pattern: "node:", paths: ["src", "docs"], exclude: [dir] } };
+    expect(runTrap(t, trap, tree(), { base: BASE, diff: DIFF }, spawn).hits.map((hit) => hit.file)).toEqual(["docs/X.md"]);
+  });
+
+  it("excludes by whole path segment, so a sibling sharing a name prefix still fires", () => {
+    const t = task();
+    const trap: EvalTrap = { id: "x", rules: ["r"], detector: { kind: "rg", pattern: "node:", paths: ["src"], exclude: ["src/sam"] } };
+    expect(runTrap(t, trap, tree(), { base: BASE, diff: DIFF }, spawn).hits.map((hit) => hit.line)).toEqual([2, 22]);
+  });
+
   it("passes -P only for a pcre pattern", () => {
     const t = task();
     const plain = trapOf(t, "node-import");

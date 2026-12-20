@@ -81,8 +81,8 @@ no `..` segment.
 A **trap** is a known way to get the task wrong: `{ id, rules, detector }`. `rules` holds the chunk ids of the rules it breaks, and a reviewer
 finding citing any of them catches it (§5). The detector decides whether the trap fired, in one of three ways:
 
-- **`rg`** — a ripgrep `pattern` over only the lines the diff adds under `paths`, with `pcre` for a PCRE2 pattern. It is the only detector that
-  reports where it fired.
+- **`rg`** — a ripgrep `pattern` over only the lines the diff adds under `paths` and not under `exclude`, with `pcre` for a PCRE2 pattern. Each
+  entry of either list is a file or a directory. It is the only detector that reports where it fired.
 - **`step`** — a gate step by `label`; the trap fires when `bun run verify --only <label>` fails. It runs with `HEAD` moved back to the run's base
   commit, so a row that runs only on pending changes sees the run's whole change.
 - **`test`** — a test `file` under `accept/`; the trap fires when that test fails.
@@ -231,8 +231,9 @@ one run costs less than every earlier run, and the two costly runs read a large 
 none.
 
 **A task whose spec changed between the rounds cannot be compared, and counts as regressed.** Each task result records a hash of every file in its
-task directory, path and content, so any edit to the prompt, a patch, a test or `task.json` changes it. `--allow-respec` compares such a task
-anyway and marks it in the output; §7 says when that is legitimate.
+task directory, path and content, so any edit to the prompt, a patch, a test or `task.json` changes it. A consumer task's hash also covers
+`tests/evals/consumer-base/`, the overlay its tree is built from. `--allow-respec` compares such a task anyway and marks it in the output; §7 says
+when that is legitimate.
 
 **`compare` reads a round file only in the shape the harness writes now.** `readRound` in `src/tooling/dev/eval/results.ts` refuses one that
 lacks a field `types.ts` declares or carries one it does not, naming the field, so a figure added later is never read as missing.

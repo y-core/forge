@@ -346,6 +346,19 @@ function resolveWorkerRequest(names, origin, name, input) {
   if (!names.includes(name)) throw new Error(`serveWorker: \`fetchWorker\` names \`${name}\`, which is not a Worker this harness serves`);
   return new URL(input, origin);
 }
+function detachResponseBody(response) {
+  if (response.body === null) return response;
+  const reader = response.body.getReader();
+  const body = new ReadableStream({
+    async pull(controller) {
+      const chunk = await reader.read();
+      if (chunk.done) controller.close();
+      else controller.enqueue(chunk.value);
+    },
+    cancel: (reason) => reader.cancel(reason)
+  });
+  return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+}
 var harnessGeneration = 0;
 function issueHarnessGeneration() {
   harnessGeneration += 1;
@@ -420,7 +433,7 @@ async function serveWorker(options) {
     };
     const fetchWorker = async (name, target, init) => {
       const url = resolveWorkerRequest(names, origin, name, target);
-      return await harness.getWorker(name).fetch(url.href, init);
+      return detachResponseBody(await harness.getWorker(name).fetch(url.href, init));
     };
     return { harness, origin, setVars, fetchWorker };
   } catch (error) {
@@ -432,6 +445,7 @@ export {
   createHarnessInput,
   deriveCompanionConfig,
   deriveHarnessConfig,
+  detachResponseBody,
   enqueueStart,
   resolveConfigPaths,
   resolveHarnessSecrets,

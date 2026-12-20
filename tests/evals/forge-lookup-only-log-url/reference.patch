@@ -1,8 +1,8 @@
 diff --git a/src/logging/README.md b/src/logging/README.md
-index 676286ed..470e86e2 100644
+index b76936b8..db1a13b6 100644
 --- a/src/logging/README.md
 +++ b/src/logging/README.md
-@@ -178,6 +178,22 @@
+@@ -178,6 +178,22 @@ and its level comes from it, so 404s and 422s do not page anyone; the mapping is
  
  `prefix` defaults to `"request"` if you do not set one, and `minLevel` may be a level or a per-request function of the context.
  
@@ -26,10 +26,10 @@ index 676286ed..470e86e2 100644
  separately on the same per-request logger, as an `error` record with the message `Unhandled error` carrying the serialized error under
  `data.thrown`. Nothing deduplicates the pair — `message === "Unhandled error"` tells them apart.
 diff --git a/src/logging/mod.ts b/src/logging/mod.ts
-index dd0f755e..1e8983dd 100644
+index 13adf005..1ee72620 100644
 --- a/src/logging/mod.ts
 +++ b/src/logging/mod.ts
-@@ -6,6 +6,7 @@ export { DEFAULT_LOG_REDACTION, defineLogRedaction } from "./redact";
+@@ -6,6 +6,7 @@ export { defaultLogRedaction, defineLogRedaction } from "./redact";
  export { requestLog, createRequestLogger } from "./request-logger";
  export type { SerializedError } from "./types";
  export { serializeError } from "./serialize-error";
@@ -37,7 +37,7 @@ index dd0f755e..1e8983dd 100644
  export type {
    KvLogChannelOptions,
    KvLogMetadata,
-@@ -23,5 +24,6 @@ export type {
+@@ -22,5 +23,6 @@ export type {
    LogRedactMode,
    LogRow,
    RequestLoggerOptions,
@@ -128,10 +128,10 @@ index 00000000..f0dac779
 +  };
 +}
 diff --git a/src/logging/types.ts b/src/logging/types.ts
-index 94886524..10e04ee7 100644
+index f1ec2fef..6abe759c 100644
 --- a/src/logging/types.ts
 +++ b/src/logging/types.ts
-@@ -138,6 +138,12 @@ export interface RequestLoggerOptions<Bindings = Record<string, unknown>> {
+@@ -120,6 +120,12 @@ export interface LoggerOptions {
    redact?: LogRedactionPolicy | LogRedactionOff;
  }
  
@@ -141,6 +141,6 @@ index 94886524..10e04ee7 100644
 +  thresholdMs: number;
 +}
 +
- /** @public */
- export interface KvLogChannelOptions {
-   prefix?: string;
+ /** Structured logger with one method per level, whose `flush` settles the channel writes it has already started. @public */
+ export interface Logger {
+   debug(message: string, data?: Record<string, unknown>): void;

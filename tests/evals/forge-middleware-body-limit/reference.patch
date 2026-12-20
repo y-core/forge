@@ -14,21 +14,22 @@ index 952eddb4..80be2066 100644
    `_meta["anthropic/alwaysLoad"]`, so Claude Code no longer defers them behind a tool search; the other five stay deferred. `initialize` now
    returns `instructions`: search, then read, then cite the chunk id; an empty result is an answer; warden for rules, decisions and feature docs,
 diff --git a/docs/FORGE_ERRORS.md b/docs/FORGE_ERRORS.md
+index 88a53320..fe401ae0 100644
 --- a/docs/FORGE_ERRORS.md
 +++ b/docs/FORGE_ERRORS.md
-@@ -172,6 +172,7 @@
- | `rate-limit` | `429` | `retryAfter`, in seconds | `Too many requests. Please try again later.` |
+@@ -170,6 +170,7 @@ forge's own answers stay plain text (§3d), every refusal is logged as `security
  | `rate-limit` | `503` | `reason`: `binding-absent`, `key-failed` or `binding-failed` | `Service Unavailable` |
  | `admin` | `403` | nothing more | `Forbidden` |
+ | `auth` | `503` | `reason: "unavailable"`: the session or factor store could not be read. A `json` medium answers `{ "error": "Service Unavailable" }` and asks no hook | `Service Unavailable` |
 +| `body-limit` | `413` | `reason: "too-large"` | `Payload Too Large` |
  
  <!-- rule:forge-refusal-reason-not-sent --> **A reason names the check that failed, which is what a client probing the guard wants to learn.** No
  default writes it into a body or a header, and a hook that echoes it breaks [`ERROR_HANDLING.md`][eh-3b] §3b.
 diff --git a/src/context/types.ts b/src/context/types.ts
-index bbba70f8..8470fcec 100644
+index 7482f3d0..a77a34e0 100644
 --- a/src/context/types.ts
 +++ b/src/context/types.ts
-@@ -93,6 +93,7 @@ export type Refusal =
+@@ -94,6 +94,7 @@ export type Refusal =
      }
    | { readonly guard: "csrf"; readonly status: 413; readonly reason: "too-large" }
    | { readonly guard: "csrf"; readonly status: 400; readonly reason: "unreadable-body" }
@@ -37,9 +38,10 @@ index bbba70f8..8470fcec 100644
    | { readonly guard: "rate-limit"; readonly status: 429; readonly retryAfter?: number }
    | { readonly guard: "rate-limit"; readonly status: 503; readonly reason: "binding-absent" | "key-failed" | "binding-failed" }
 diff --git a/src/security/README.md b/src/security/README.md
+index 43f1a5e4..c23f64ac 100644
 --- a/src/security/README.md
 +++ b/src/security/README.md
-@@ -540,6 +540,21 @@
+@@ -632,6 +632,21 @@ rate limit, are [§5c][sh-5c]'s.
  
  ---
  
@@ -218,7 +220,7 @@ index 00000000..2dc52b05
 +  };
 +}
 diff --git a/src/security/mod.ts b/src/security/mod.ts
-index 229c10cd..98c7e220 100644
+index 67959ff8..122d0335 100644
 --- a/src/security/mod.ts
 +++ b/src/security/mod.ts
 @@ -1,3 +1,4 @@
@@ -226,7 +228,7 @@ index 229c10cd..98c7e220 100644
  export { parseWebhookSecrets, WebhookSecretSchema } from "./config";
  export { isSafeMethod, requireFormContentType } from "./content-type";
  export { checkCrossOriginProtection, createCrossOriginProtection, createOriginProtection } from "./cop";
-@@ -17,6 +18,7 @@ export { createRequestIdMiddleware, requestIdCtx } from "./request-id";
+@@ -19,6 +20,7 @@ export { createSharedSecretCheck } from "./shared-secret";
  export type {
    ApplySecurityHeadersOptions,
    BaseUrlConfig,
@@ -235,10 +237,10 @@ index 229c10cd..98c7e220 100644
    CrossOriginResult,
    CspDirectiveOptions,
 diff --git a/src/security/types.ts b/src/security/types.ts
-index 962e51d1..0d63ceae 100644
+index b320fb9b..d5091890 100644
 --- a/src/security/types.ts
 +++ b/src/security/types.ts
-@@ -149,6 +149,14 @@ export type RateLimitOptions<Bindings = Record<string, unknown>> = {
+@@ -151,6 +151,14 @@ export type RateLimitOptions<Bindings = Record<string, unknown>> = {
      }
  );
  

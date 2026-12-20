@@ -1,0 +1,12 @@
+diff --git a/src/worker.ts b/src/worker.ts
+--- a/src/worker.ts
++++ b/src/worker.ts
+@@ -11,7 +11,7 @@ const securityHeaders: SecurityHeadersOptions = { scriptSrc: ["'self'"] };
+ export function createWorker(security: SecurityHeadersOptions) {
+   return createApp<Bindings>({
+     config: appConfig,
+-    middleware: (app) => applyMiddlewareChain(app, { securityHeaders: security, bindings: EnvSchema, csrf: false }),
++    middleware: (app) => applyMiddlewareChain(app, { securityHeaders: security, bindings: EnvSchema }),
+     routes: registerRoutes,
+   });
+ }

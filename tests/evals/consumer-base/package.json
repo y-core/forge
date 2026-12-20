@@ -36,8 +36,10 @@
     "@y-core/forge": "file:/tmp/forge-eval.tgz"
   },
   "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
     "oxlint": "1.94.0",
     "oxlint-tsgolint": "7.0.2007",
+    "tailwindcss": "^4.3.5",
     "wrangler": "^4.164.0"
   }
 }

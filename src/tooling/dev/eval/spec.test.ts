@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { listAcceptFiles, loadTask, specHash } from "./spec";
 import { removeAll, SAMPLE_FILES, sampleSpec, writeTaskDir } from "./task.fixture";
@@ -12,6 +12,13 @@ function taskDir(spec: unknown = sampleSpec(), omit: readonly string[] = []): st
   const { root, dir } = writeTaskDir(spec, SAMPLE_FILES, omit);
   roots.push(root);
   return dir;
+}
+
+function withNodeImportExclude(exclude: unknown): unknown {
+  const spec = sampleSpec();
+  const [first, ...rest] = spec.traps;
+  if (first === undefined) throw new Error("sampleSpec has no trap");
+  return { ...spec, traps: [{ ...first, detector: { ...first.detector, exclude } }, ...rest] };
 }
 
 describe("loadTask()", () => {
@@ -48,6 +55,20 @@ describe("loadTask()", () => {
     expect(() => loadTask(taskDir({ ...sampleSpec(), bait: ["../outside.patch"] }))).toThrow(/bait\.0: must be relative/);
   });
 
+  it("accepts an rg detector's exclude list", () => {
+    const spec = withNodeImportExclude(["src/sample/generated.ts"]);
+    expect(loadTask(taskDir(spec)).traps[0]?.detector).toEqual({
+      kind: "rg",
+      pattern: 'from "node:',
+      paths: ["src/sample"],
+      exclude: ["src/sample/generated.ts"],
+    });
+  });
+
+  it.each([["src/sample"], [[1]], [["../outside"]]])("refuses an rg detector whose exclude is %j", (exclude) => {
+    expect(() => loadTask(taskDir(withNodeImportExclude(exclude)))).toThrow(/traps\.0\.detector\.exclude/);
+  });
+
   it("refuses two traps sharing an id", () => {
     const spec = sampleSpec();
     const [first] = spec.traps;
@@ -75,21 +96,44 @@ describe("listAcceptFiles()", () => {
 });
 
 describe("specHash()", () => {
+  const forgeTask = (dir: string) => ({ dir, tree: "forge" as const });
+  const consumerTask = (dir: string) => ({ dir, tree: "consumer" as const });
+
+  function withConsumerBase(): string {
+    const dir = taskDir();
+    mkdirSync(join(dirname(dir), "consumer-base", "src"), { recursive: true });
+    writeFileSync(join(dirname(dir), "consumer-base", "src", "app.ts"), "export {};\n", "utf-8");
+    return dir;
+  }
+
   it("is equal for two directories holding the same files", () => {
-    expect(specHash(taskDir())).toBe(specHash(taskDir()));
+    expect(specHash(forgeTask(taskDir()), "")).toBe(specHash(forgeTask(taskDir()), ""));
+    const [a, b] = [withConsumerBase(), withConsumerBase()];
+    expect(specHash(consumerTask(a), dirname(a))).toBe(specHash(consumerTask(b), dirname(b)));
   });
 
   it("changes when any file's content changes", () => {
     const dir = taskDir();
-    const before = specHash(dir);
+    const before = specHash(forgeTask(dir), dirname(dir));
     writeFileSync(join(dir, "accept", "src", "sample", "sample.accept.test.ts"), "changed\n", "utf-8");
-    expect(specHash(dir)).not.toBe(before);
+    expect(specHash(forgeTask(dir), dirname(dir))).not.toBe(before);
   });
 
   it("changes when a file is added", () => {
     const dir = taskDir();
-    const before = specHash(dir);
+    const before = specHash(forgeTask(dir), dirname(dir));
     writeFileSync(join(dir, "notes.md"), "", "utf-8");
-    expect(specHash(dir)).not.toBe(before);
+    expect(specHash(forgeTask(dir), dirname(dir))).not.toBe(before);
+  });
+
+  it("changes a consumer task's hash, and not a forge task's, when consumer-base changes", () => {
+    const dir = withConsumerBase();
+    const evalsDir = dirname(dir);
+    const [consumer, forge] = [specHash(consumerTask(dir), evalsDir), specHash(forgeTask(dir), evalsDir)];
+    writeFileSync(join(evalsDir, "consumer-base", "src", "app.ts"), "export const changed = 1;\n", "utf-8");
+    expect(specHash(consumerTask(dir), evalsDir)).not.toBe(consumer);
+    expect(specHash(forgeTask(dir), evalsDir)).toBe(forge);
+    writeFileSync(join(evalsDir, "consumer-base", "wrangler.jsonc"), "{}\n", "utf-8");
+    expect(specHash(forgeTask(dir), evalsDir)).toBe(forge);
   });
 });

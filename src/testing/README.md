@@ -750,7 +750,8 @@ await served.fetchWorker("my-app", "/__reset", { method: "POST" });
 ```
 
 `fetchWorker` dispatches to the Worker served as `name`, whatever host `input` names. It resolves a path against `origin` and
-returns a standard `Response`. It throws naming a Worker the harness does not serve. Like the harness, it answers only under node.
+returns a standard `Response` whose body stays readable until you read or cancel it, however long the test waits first. It throws naming a
+Worker the harness does not serve. Like the harness, it answers only under node.
 
 The harness serves a copy of the config from a temp directory of its own, its relative paths made absolute, and `harness.close()` deletes the
 directory. A run killed before `close()` leaves the copy in the system temp directory, never in your tree.

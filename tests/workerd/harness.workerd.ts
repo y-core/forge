@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 
 import type { D1Database } from "../../src/storage/db/types";
 import { serveWorker } from "../../src/testing/harness";
@@ -475,6 +477,37 @@ test("dispatches fetchWorker over https to the named Worker whatever host the UR
         primaryBody: { worker: "scheme-primary", protocol: "https:" },
         refused: new Error("serveWorker: `fetchWorker` names `absent`, which is not a Worker this harness serves"),
       });
+    } finally {
+      await served.harness.close();
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const BULK_BYTES = 4 * 1024 * 1024;
+
+async function collectGarbage(rounds: number): Promise<void> {
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc") as () => void;
+  for (let round = 0; round < rounds; round += 1) {
+    gc();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+test("keeps a fetchWorker body readable across garbage collections before it is read", async () => {
+  const root = mkdtempSync(join(tmpdir(), "forge-harness-bulk-"));
+  try {
+    writeFileSync(join(root, "worker.js"), `export default { fetch: () => new Response("x".repeat(${BULK_BYTES})) };\n`);
+    writeFileSync(join(root, "wrangler.jsonc"), JSON.stringify({ name: "bulk", main: "worker.js", compatibility_date: "2026-01-01" }));
+    const served = await serveWorker({ config: join(root, "wrangler.jsonc") });
+    try {
+      const res = await served.fetchWorker("bulk", "/");
+      await collectGarbage(5);
+      const body = await res.text();
+
+      expect([body.length, body === "x".repeat(BULK_BYTES)]).toEqual([BULK_BYTES, true]);
     } finally {
       await served.harness.close();
     }

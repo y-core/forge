@@ -10,6 +10,7 @@ import {
   createHarnessInput,
   resolveHarnessSecrets,
   enqueueStart,
+  detachResponseBody,
   resolveConfigPaths,
   resolveWorkerRequest,
   serveWorker,
@@ -345,6 +346,106 @@ describe("resolveWorkerRequest", () => {
     expect(() => resolveWorkerRequest(NAMES, ORIGIN, "ledger", "/")).toThrow(
       "serveWorker: `fetchWorker` names `ledger`, which is not a Worker this harness serves",
     );
+  });
+});
+
+describe("detachResponseBody", () => {
+  const ENCODER = new TextEncoder();
+
+  function streamOf(chunks: readonly string[], onCancel: (reason: unknown) => void = () => {}): ReadableStream<Uint8Array> {
+    const queue = [...chunks];
+    return new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const next = queue.shift();
+        if (next === undefined) controller.close();
+        else controller.enqueue(ENCODER.encode(next));
+      },
+      cancel: onCancel,
+    });
+  }
+
+  async function readChunks(body: ReadableStream<Uint8Array>): Promise<string[]> {
+    const decoder = new TextDecoder();
+    const chunks: string[] = [];
+    for await (const chunk of body) chunks.push(decoder.decode(chunk));
+    return chunks;
+  }
+
+  it("locks the source body before it returns", () => {
+    const source = new Response(streamOf(["a"]));
+    detachResponseBody(source);
+
+    expect(source.body?.locked).toBe(true);
+  });
+
+  it("passes each chunk through in order, one at a time, under the source's status, status text and headers", async () => {
+    const pinned = detachResponseBody(
+      new Response(streamOf(["one", "two", "three"]), { status: 201, statusText: "Made", headers: { "x-a": "1" } }),
+    );
+
+    expect([pinned.status, pinned.statusText, pinned.headers.get("x-a"), await readChunks(pinned.body ?? streamOf([]))]).toEqual([
+      201,
+      "Made",
+      "1",
+      ["one", "two", "three"],
+    ]);
+  });
+
+  it("hands a cancel and its reason on to the source", async () => {
+    const reasons: unknown[] = [];
+    const pinned = detachResponseBody(new Response(streamOf(["a"], (reason) => reasons.push(reason))));
+    await pinned.body?.cancel("done reading");
+
+    expect(reasons).toEqual(["done reading"]);
+  });
+
+  it("hands the consumer the chunks read before a source error, then that error", async () => {
+    const boom = new Error("connection reset");
+    let pulls = 0;
+    const source = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        if (pulls === 1) controller.enqueue(ENCODER.encode("a"));
+        else controller.error(boom);
+      },
+    });
+    const reader = (detachResponseBody(new Response(source)).body ?? streamOf([])).getReader();
+    const first = await reader.read();
+
+    expect([new TextDecoder().decode(first.value), await reader.read().catch((error: unknown) => error)]).toEqual(["a", boom]);
+  });
+
+  it("pins an empty body that is not null, and reads it as empty", async () => {
+    const source = new Response("");
+    const pinned = detachResponseBody(source);
+
+    expect([pinned === source, source.body?.locked, await pinned.text()]).toEqual([false, true, ""]);
+  });
+
+  it("reads a source that never ends chunk by chunk, and a cancel stops it", async () => {
+    const reasons: unknown[] = [];
+    let count = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(ENCODER.encode(String(count)));
+        count += 1;
+      },
+      cancel(reason) {
+        reasons.push(reason);
+      },
+    });
+    const reader = (detachResponseBody(new Response(endless)).body ?? streamOf([])).getReader();
+    const decoder = new TextDecoder();
+    const read = [decoder.decode((await reader.read()).value), decoder.decode((await reader.read()).value)];
+    await reader.cancel("enough");
+
+    expect([read, reasons]).toEqual([["0", "1"], ["enough"]]);
+  });
+
+  it("returns a bodiless response as it is", () => {
+    const source = new Response(null, { status: 204 });
+
+    expect(detachResponseBody(source)).toBe(source);
   });
 });
 

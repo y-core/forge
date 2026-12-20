@@ -1,0 +1,4 @@
+@import "@y-core/forge/ui/assets/css/tailwind.css";
+@import "@y-core/forge/app/sources.css";
+@import "@y-core/forge/render/htmx/sources.css";
+@source "..";

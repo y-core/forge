@@ -1,5 +1,5 @@
 import { mock } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
@@ -26,6 +26,7 @@ interface WorldAnswers {
   session: (request: SessionRequest) => SpawnOutcome | undefined;
   transcript: (sessionId: string, args: string[]) => string;
   failing: (command: string, args: string[]) => boolean;
+  output: (command: string, args: string[]) => string;
   worktree: Record<string, string>;
 }
 
@@ -85,6 +86,7 @@ export function createFakeWorld() {
     session: () => undefined,
     transcript,
     failing: () => false,
+    output: () => "",
     worktree: {},
   };
   let commits = 0;
@@ -105,6 +107,7 @@ export function createFakeWorld() {
   };
 
   const spawn = mock((command: string, args: string[], options: SpawnOptions): SpawnOutcome => {
+    if (Array.isArray(options.stdio) && typeof options.stdio[1] === "number") writeSync(options.stdio[1], answers.output(command, args));
     if (answers.failing(command, args)) return { status: 1, stdout: "", stderr: `${command} failed` };
     if (command === "rg") return emulateRg(args, options.input ?? "");
     if (command === "claude" && args[0] === "--version") return { status: 0, stdout: `${answers.version}\n` };
@@ -189,4 +192,9 @@ export function statusFromDisk(world: ReturnType<typeof createFakeWorld>): void 
       return [...changed, ...added].map((line) => `${line}\n`).join("");
     },
   });
+}
+
+/** What `bun run verify:unit --json` prints when the gate fails: bun's command line, the failures array, then bun's exit notice. */
+export function printUnitFailures(failures: readonly { step: string; message: string }[]): string {
+  return `$ forge verify --tier unit --json\n${JSON.stringify(failures, null, 2)}\nerror: script "verify:unit" exited with code 1\n`;
 }

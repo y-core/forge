@@ -2177,9 +2177,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   (`src/security/README.md`
   "Verifying a signed agent's request").
 - **`fetchWorker(name, input, init)` on `serveWorker`'s `ServedWorker`** dispatches to the Worker served as `name`, a path resolved against `origin`,
-  and returns a standard `Response`, so a node suite reaches an https harness's Workers without casting `harness.getWorker(name).fetch`; it throws
-  naming a Worker the harness does not serve, and answers only under node (`src/testing/README.md` "Running a suite in the real Workers runtime").
-  `testing/harness` also exports `resolveWorkerRequest`, `@internal`, the resolution and refusal `fetchWorker` runs.
+  and returns a standard `Response`, so a node suite reaches an https harness's Workers without casting `harness.getWorker(name).fetch`. The
+  body stays readable until it is read or canceled, so a garbage collection before the read cannot cancel it. It throws naming a Worker the
+  harness does not serve, and answers only under node (`src/testing/README.md` "Running a suite in the real Workers runtime"). `testing/harness`
+  also exports two `@internal` helpers: `resolveWorkerRequest`, which resolves the target or refuses the name as `fetchWorker` does, and
+  `detachResponseBody`, which detaches the body from the response garbage collection can reclaim.
 - **`createFakeRateLimit({ limit, period, now })` in `@y-core/forge/testing`** stands in for a rate-limit binding: each key counts in fixed windows
   aligned to the injected clock, an over-limit call is not counted, `keys` records every key asked, and it refuses a period other than 10 or 60, a
   limit that is not a positive integer, an option the binding does not know and the window overrides forge's `RateLimit` does not declare
@@ -2187,6 +2189,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `FakeRateLimitOptions` (`testing`).
 - **`@y-core/forge/testing/node` declares `process.pid` and `process.kill(pid, signal)`**, so a suite that stops a server it started needs no local
   stub.
+- **`@y-core/forge/testing/node` declares `node:v8`'s `setFlagsFromString` and `node:vm`'s `runInNewContext`**, so a suite that forces a garbage
+  collection needs no local stub.
 
 ### Changed
 

@@ -37,6 +37,7 @@ import type {
   TrapFiring,
   TrapVerdict,
   TreeKind,
+  UnitFailure,
 } from "./types";
 
 /** The tools a headless session may use without asking; the one list both the author and the reviewer run under. */
@@ -299,7 +300,7 @@ export function runOnce(env: EvalEnv, task: EvalTask, round: string, rep: number
     saveDiff(env, round, name, diff);
     const reviewed = review(env, task, tree, authorSha);
     const parsed = parseFindings(reviewed.outcome.result);
-    const unit = verifyUnit(tree, env.spawn);
+    const unit = verifyUnit(tree, env.spawn).ok;
     const firing = fireAll(task, tree, { base, diff }, env);
     const accepted = runAcceptance(task, tree, env.spawn);
     return {
@@ -394,9 +395,16 @@ export function runRound(env: EvalEnv, round: string, tasks: readonly EvalTask[]
       mode: env.session?.kind ?? "print",
       codeMode: env.session?.kind === "interactive" && env.session.codeMode,
     };
-    written.push(writeTaskResult(env, header, task.id, { specHash: specHash(task.dir), model: task.model, runs, calibration }));
+    written.push(writeTaskResult(env, header, task.id, { specHash: specHash(task, env.evalsDir), model: task.model, runs, calibration }));
   }
   return [...new Set(written)];
+}
+
+function formatUnitProblem(failure: UnitFailure): string {
+  if (failure.step === null) return `the base tree fails verify:unit, naming no step; its output ends:\n${failure.message}`;
+  const firstLine = failure.message.split("\n").find((line) => line.trim() !== "");
+  const at = `the base tree fails verify:unit at \`${failure.step}\``;
+  return firstLine === undefined ? at : `${at}: ${firstLine.trim()}`;
 }
 
 /** Proves a task spec without spending a session, returning every problem found; none means the task is ready to run. */
@@ -405,7 +413,8 @@ export function checkTask(env: EvalEnv, task: EvalTask, head: CheckoutHead): str
   return inTree(env, task.tree, head, at, () => {
     const base = prepareBase(env, task, at);
     const problems: string[] = [];
-    if (!verifyUnit(at, env.spawn)) problems.push("the base tree fails verify:unit");
+    const unit = verifyUnit(at, env.spawn);
+    if (!unit.ok) problems.push(formatUnitProblem(unit.error));
     if (!applyPatch(at, join(task.dir, "reference.patch"), env.spawn)) return [...problems, "reference.patch does not apply"];
     const reference = commitAll(at, `eval check reference: ${task.id}`, env.spawn);
     const diff = diffBetween(at, base, reference, env.spawn);

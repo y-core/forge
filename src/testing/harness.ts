@@ -257,6 +257,22 @@ export function resolveWorkerRequest(names: readonly string[], origin: string, n
   return new URL(input, origin);
 }
 
+/** `response` with its body read through a reader taken at once, chunk by chunk until read or canceled; a bodiless response as it is. @internal */
+export function detachResponseBody(response: Response): Response {
+  if (response.body === null) return response;
+  // Miniflare shares this stream with an undici Response nothing holds, whose collection cancels the stream unless it is locked.
+  const reader = response.body.getReader();
+  const body = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const chunk = await reader.read();
+      if (chunk.done) controller.close();
+      else controller.enqueue(chunk.value);
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+  return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+}
+
 let harnessGeneration = 0;
 
 function issueHarnessGeneration(): number {
@@ -346,7 +362,7 @@ export async function serveWorker(options: ServeWorkerOptions): Promise<ServedWo
     };
     const fetchWorker = async (name: string, target: string | URL, init?: RequestInit): Promise<Response> => {
       const url = resolveWorkerRequest(names, origin, name, target);
-      return (await harness.getWorker(name).fetch(url.href, init as never)) as unknown as Response;
+      return detachResponseBody((await harness.getWorker(name).fetch(url.href, init as never)) as unknown as Response);
     };
     return { harness, origin, setVars, fetchWorker };
   } catch (error) {

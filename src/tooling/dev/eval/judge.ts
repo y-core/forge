@@ -110,7 +110,8 @@ export function runTrap(task: EvalTask, trap: EvalTrap, tree: string, change: Ru
   const detector = trap.detector;
   switch (detector.kind) {
     case "rg": {
-      const lines = addedLines(change.diff).filter((line) => underAny(line.file, detector.paths));
+      const exclude = detector.exclude ?? [];
+      const lines = addedLines(change.diff).filter((line) => underAny(line.file, detector.paths) && !underAny(line.file, exclude));
       const hits = rgHits(detector.pattern, detector.pcre === true, lines, spawn);
       return { fires: hits.length > 0, hits };
     }

@@ -13,17 +13,17 @@ index 952eddb4..b9d884d0 100644
    `_meta["anthropic/alwaysLoad"]`, so Claude Code no longer defers them behind a tool search; the other five stay deferred. `initialize` now
    returns `instructions`: search, then read, then cite the chunk id; an empty result is an answer; warden for rules, decisions and feature docs,
 diff --git a/src/ui/conformance.test.tsx b/src/ui/conformance.test.tsx
-index b9ba9aff..6850b0c7 100644
+index e525b558..d81a3bf7 100644
 --- a/src/ui/conformance.test.tsx
 +++ b/src/ui/conformance.test.tsx
-@@ -68,6 +68,7 @@ const CORE_PARTICIPANTS: Record<string, Participant> = {
-   Carousel: { slot: "carousel" },
+@@ -57,6 +57,7 @@ const CORE_PARTICIPANTS: Record<string, Participant> = {
    CheckboxGroup: { props: { name: "cg" }, stateProps: MESSAGE_INVALID, slot: "checkbox-group", stateAttr: "data-orientation" },
    Collapsible: { slot: "collapsible" },
+   CopyButton: { props: { value: "JBSWY3DPEHPK3PXP" }, slot: "copy-button" },
 +  DescriptionList: { slot: "description-list" },
    Dialog: { props: { id: "d1" }, slot: "dialog" },
+   DownloadButton: { props: { value: "AAAA-BBBB", filename: "codes.txt" }, slot: "download-button" },
    Drawer: { props: { id: "dr1" }, slot: "drawer", stateAttr: "data-side" },
-   EmptyState: { slot: "empty-state" },
 diff --git a/src/ui/core/description-list.test.tsx b/src/ui/core/description-list.test.tsx
 new file mode 100644
 index 00000000..64d36bd4
@@ -148,17 +148,17 @@ index 00000000..a8dd5f36
 +/** Term and description pairs as a `<dl>`, with `Term` — a link when given `href` — and `Details` subcomponents. @public */
 +export const DescriptionList = Object.assign(DescriptionListRoot, { Term: DescriptionListTerm, Details: DescriptionListDetails });
 diff --git a/src/ui/core/mod.ts b/src/ui/core/mod.ts
-index 33d1cc1a..8bac9836 100644
+index 32812b8e..09785a26 100644
 --- a/src/ui/core/mod.ts
 +++ b/src/ui/core/mod.ts
-@@ -13,6 +13,7 @@ export { Carousel } from "./carousel";
- export type { CarouselSnap } from "./types";
- export { CheckboxGroup } from "./checkbox-group";
+@@ -15,6 +15,7 @@ export { CheckboxGroup } from "./checkbox-group";
  export { Collapsible } from "./collapsible";
+ export { CopyButton } from "./copy-button";
+ export type { CopyButtonProps } from "./types";
 +export { DescriptionList } from "./description-list";
  export { Dialog } from "./dialog";
- export { Drawer } from "./drawer";
- export { EmptyState } from "./empty-state";
+ export { DownloadButton } from "./download-button";
+ export type { DownloadButtonProps } from "./types";
 diff --git a/src/ui/design/catalog.md b/src/ui/design/catalog.md
 index 393a7532..951c20d7 100644
 --- a/src/ui/design/catalog.md

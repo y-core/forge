@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { evalCheckStep, listEvalEntryFiles } from "./step";
 import { removeAll, SAMPLE_FILES, sampleSpec, writeTaskDir } from "./task.fixture";
-import { answerChecksCleanly, createFakeWorld } from "./world.fixture";
+import { answerChecksCleanly, createFakeWorld, printUnitFailures } from "./world.fixture";
 
 const roots: string[] = [];
 afterAll(() => removeAll(roots));
@@ -72,7 +72,13 @@ describe("evalCheckStep()", () => {
   it("fails when the base tree is red", async () => {
     const w = worldWithTask();
     w.answers.failing = (command, args) => command === "bun" && args[1] === "verify:unit";
-    expect(await failures(w)).toContainEqual(["fail", "sample-task: the base tree fails verify:unit", "tests/evals/sample-task/task.json"]);
+    w.answers.output = (command, args) =>
+      command === "bun" && args[1] === "verify:unit" ? printUnitFailures([{ step: "typecheck", message: "src/a.ts(1,1): error TS2304" }]) : "";
+    expect(await failures(w)).toContainEqual([
+      "fail",
+      "sample-task: the base tree fails verify:unit at `typecheck`: src/a.ts(1,1): error TS2304",
+      "tests/evals/sample-task/task.json",
+    ]);
   });
 
   it("refuses to pass when there is no task to check", async () => {

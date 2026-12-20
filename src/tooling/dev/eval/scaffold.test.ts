@@ -9,10 +9,21 @@ import { checkSyncDrift } from "../../../../warden/src/sync/check";
 import { buildSyncPlan } from "../../../../warden/src/sync/sync";
 import type { SpawnSync } from "../../cli/types";
 import { fixedDrifted, driftedWithEntry, ENTRY_PATCH, RELEASED_PATCH, UNENTRY_PATCH } from "./changelog.fixture";
-import { applyPatch, assertCleanCheckout, commitAll, consumerTemplate, createTree, prepareBase, readHead, removeTree, resetTree } from "./scaffold";
+import {
+  applyPatch,
+  assertCleanCheckout,
+  commitAll,
+  consumerTemplate,
+  createTree,
+  prepareBase,
+  readHead,
+  removeTree,
+  resetTree,
+  verifyUnit,
+} from "./scaffold";
 import { loadTask } from "./spec";
 import { removeAll, SAMPLE_FILES, sampleSpec, writeTaskDir } from "./task.fixture";
-import { callsTo, createFakeWorld } from "./world.fixture";
+import { callsTo, createFakeWorld, printUnitFailures } from "./world.fixture";
 
 const roots: string[] = [];
 afterAll(() => removeAll(roots));
@@ -111,6 +122,80 @@ describe("resetTree()", () => {
       ["clean", "-fdq", "-e", "node_modules"],
     ]);
   });
+});
+
+describe("verifyUnit()", () => {
+  function failingWith(output: string): ReturnType<typeof createFakeWorld> {
+    const w = world();
+    w.answers.failing = (command) => command === "bun";
+    w.answers.output = () => output;
+    return w;
+  }
+
+  it("passes on a zero exit, asking the gate for its failures as JSON", () => {
+    const w = world();
+    expect(verifyUnit("/tree", w.spawn)).toEqual({ ok: true, data: undefined });
+    expect(callsTo(w.spawn, "bun")).toEqual([["run", "verify:unit", "--json"]]);
+  });
+
+  const GATE_RECORD = `$ forge verify --tier unit --json
+[
+  {
+    "step": "test:unit",
+    "rule": "forge-a",
+    "file": "src/a.test.ts",
+    "line": 3,
+    "message": "2 tests failed\\n  src/a.test.ts"
+  }
+]
+error: script "verify:unit" exited with code 1
+`;
+  const TWELVE_LINES = Array.from({ length: 12 }, (_, index) => `line ${index + 1}`).join("\n") + "\n";
+
+  const failures: { name: string; output: string; expected: { step: string | null; message: string } }[] = [
+    {
+      name: "the first of the failures the gate printed, past bun's own lines",
+      output: printUnitFailures([
+        { step: "test:unit", message: "2 tests failed" },
+        { step: "format", message: "src/a.ts" },
+      ]),
+      expected: { step: "test:unit", message: "2 tests failed" },
+    },
+    {
+      name: "a failure in the gate's full record shape, its multi-line message whole",
+      output: GATE_RECORD,
+      expected: { step: "test:unit", message: "2 tests failed\n  src/a.test.ts" },
+    },
+    {
+      name: "a failure that names its step and carries an empty message",
+      output: printUnitFailures([{ step: "lint", message: "" }]),
+      expected: { step: "lint", message: "" },
+    },
+    {
+      name: "the output's last ten non-blank lines when it holds no failures array",
+      output: TWELVE_LINES,
+      expected: { step: null, message: Array.from({ length: 10 }, (_, index) => `line ${index + 3}`).join("\n") },
+    },
+    {
+      name: "the tail when the gate exits non-zero printing an empty array",
+      output: printUnitFailures([]),
+      expected: { step: null, message: '$ forge verify --tier unit --json\n[]\nerror: script "verify:unit" exited with code 1' },
+    },
+    { name: "the tail when an empty array is followed by other output", output: "[]\nboom\n", expected: { step: null, message: "[]\nboom" } },
+    { name: "the tail when the array does not parse", output: "[\n  {\n]\n", expected: { step: null, message: "[\n  {\n]" } },
+    {
+      name: "the tail when the array holds no failure records",
+      output: '[\n  { "step": "lint" }\n]\n',
+      expected: { step: null, message: '[\n  { "step": "lint" }\n]' },
+    },
+    { name: "a note that the output was empty when there is none", output: "", expected: { step: null, message: "it printed nothing" } },
+  ];
+
+  for (const { name, output, expected } of failures) {
+    it(`fails with ${name}`, () => {
+      expect(verifyUnit("/tree", failingWith(output).spawn)).toEqual({ ok: false, error: expected });
+    });
+  }
 });
 
 function driftedTree(): string {

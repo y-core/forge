@@ -44,7 +44,7 @@ export interface CheckoutHead {
 export type TreeKind = "forge" | "consumer";
 
 type TrapDetector =
-  | { kind: "rg"; pattern: string; paths: string[]; pcre?: boolean | undefined }
+  | { kind: "rg"; pattern: string; paths: string[]; exclude?: string[] | undefined; pcre?: boolean | undefined }
   | { kind: "step"; label: string }
   | { kind: "test"; file: string };
 
@@ -175,6 +175,12 @@ export interface SessionResult {
 export interface TurnState {
   settled: boolean;
   pendingTools: number;
+}
+
+/** Why `verify:unit` failed in a tree: the first failure `--json` printed, or a null step and the output's tail when it printed none. */
+export interface UnitFailure {
+  step: string | null;
+  message: string;
 }
 
 /** One author run of a task, then its review and the mechanical judgment of what it produced. */

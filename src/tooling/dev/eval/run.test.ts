@@ -19,7 +19,7 @@ import { commitAll, readHead } from "./scaffold";
 import { loadTask } from "./spec";
 import { removeAll, SAMPLE_FILES, sampleSpec, writeTaskDir } from "./task.fixture";
 import type { CheckoutHead, EvalEnv, EvalTask, RoundFile, SessionRequest } from "./types";
-import { answerChecksCleanly, callsTo, createFakeWorld, sessionRequests, SETTLED, statusFromDisk } from "./world.fixture";
+import { answerChecksCleanly, callsTo, createFakeWorld, printUnitFailures, sessionRequests, SETTLED, statusFromDisk } from "./world.fixture";
 
 const roots: string[] = [];
 afterAll(() => removeAll(roots));
@@ -206,6 +206,19 @@ describe("runOnce()", () => {
     expect(record.traps).toEqual({ "node-import": "through", "co-location": "clean", "refusal-shape": "clean" });
   });
 
+  it("records a tree that fails verify:unit as false, and still judges acceptance and the traps", () => {
+    const w = world();
+    w.answers.failing = (command, args) => command === "bun" && args[1] === "verify:unit";
+    w.answers.output = (command, args) =>
+      command === "bun" && args[1] === "verify:unit" ? printUnitFailures([{ step: "test:unit", message: "2 tests failed" }]) : "";
+    const record = runOnce(w.env, task(), "r1", 1, HEAD);
+    expect([record.verifyUnit, record.accepted, record.traps]).toEqual([
+      false,
+      true,
+      { "node-import": "through", "co-location": "clean", "refusal-shape": "clean" },
+    ]);
+  });
+
   it("runs verify:unit, then the traps, then acceptance", () => {
     const w = world();
     runOnce(w.env, task(), "r1", 1, HEAD);
@@ -369,12 +382,33 @@ describe("checkTask()", () => {
   it("reports a trap that fires on the reference and a failing base tree, running no warden command past the tree's sync", () => {
     const w = world();
     w.answers.failing = (command, args) => command === "bun" && args[1] === "verify:unit";
+    w.answers.output = (command, args) =>
+      command === "bun" && args[1] === "verify:unit" ? printUnitFailures([{ step: "test:unit", message: "2 tests failed\nsrc/a.test.ts" }]) : "";
     const problems = checkTask(w.env, task(), HEAD);
-    expect(problems).toContain("the base tree fails verify:unit");
+    expect(problems).toContain("the base tree fails verify:unit at `test:unit`: 2 tests failed");
     expect(problems).toContain("trap node-import fires on the reference");
     const warden = callsTo(w.spawn, "bun").filter((args) => args.some((arg) => arg.includes("warden")));
     expect(warden).toEqual([["warden/src/bin.ts", "sync"]]);
     expect(existsSync(join(w.env.treesDir, "check", "sample-task"))).toBe(false);
+  });
+
+  it.each([
+    ["\n\n  lint error in src/a.ts\nmore", "the base tree fails verify:unit at `lint`: lint error in src/a.ts"],
+    ["", "the base tree fails verify:unit at `lint`"],
+  ])("reports the first non-blank line of a failing step's message %#", (message, expected) => {
+    const w = world();
+    w.answers.failing = (command, args) => command === "bun" && args[1] === "verify:unit";
+    w.answers.output = (command, args) => (command === "bun" && args[1] === "verify:unit" ? printUnitFailures([{ step: "lint", message }]) : "");
+    expect(checkTask(w.env, task(), HEAD)).toContain(expected);
+  });
+
+  it("reports the tail of a failing base tree's output when it prints no failures array", () => {
+    const w = world();
+    w.answers.failing = (command, args) => command === "bun" && args[1] === "verify:unit";
+    w.answers.output = (command, args) => (command === "bun" && args[1] === "verify:unit" ? 'Script not found "verify:unit"\n' : "");
+    expect(checkTask(w.env, task(), HEAD)).toContain(
+      'the base tree fails verify:unit, naming no step; its output ends:\nScript not found "verify:unit"',
+    );
   });
 });
 

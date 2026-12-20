@@ -191,7 +191,7 @@ index ab27882..36b6a77 100644
  export function createWorker(security: SecurityHeadersOptions) {
    return createApp<Bindings>({
      config: appConfig,
--    middleware: (app) => applyMiddlewareChain(app, { securityHeaders: security, bindings: EnvSchema, csrf: false }),
+-    middleware: (app) => applyMiddlewareChain(app, { securityHeaders: security, bindings: EnvSchema }),
 +    middleware: (app) => applyMiddlewareChain(app, { securityHeaders: security, bindings: EnvSchema, csrf: { ring: appRing, subject: false } }),
      routes: registerRoutes,
    });

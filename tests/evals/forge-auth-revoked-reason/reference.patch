@@ -15,10 +15,10 @@ index 46f08f69..98482b29 100644
    required, and `createSigninActions`, `createSignupActions`, `createVerifyActions`, `createEmailChangeActions` and `defineApproval` throw
    without them. The email-change request is now guarded under the action `auth-email-change`, and its view's form submits over htmx
 diff --git a/src/auth/README.md b/src/auth/README.md
-index e414d87..a7c1a88 100644
+index 18eee6d9..e5ad3e58 100644
 --- a/src/auth/README.md
 +++ b/src/auth/README.md
-@@ -588,8 +588,8 @@ const issued = await tokensFor(c).issue({ userId, label: "Laptop CLI", scopes: [
+@@ -629,8 +629,8 @@ const issued = await tokensFor(c).issue({ userId, label: "Laptop CLI", scopes: [
  
  A refusal is an `AccessTokenIssueReason`, or the store's `AuthStoreError`. An `expiresAt` shall fall in `(now, now + maxLifetimeMs]`.
  
@@ -30,7 +30,7 @@ index e414d87..a7c1a88 100644
  **Guard the API routes with `requireBearer`, and read the token off `accessTokenCtx`:**
  
 diff --git a/src/auth/schema.sql b/src/auth/schema.sql
-index 09213cb..5571a09 100644
+index 71a860e0..62811ec2 100644
 --- a/src/auth/schema.sql
 +++ b/src/auth/schema.sql
 @@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS auth_access_tokens (
@@ -42,7 +42,7 @@ index 09213cb..5571a09 100644
  ) STRICT;
  
 diff --git a/src/auth/stores/access-tokens.test.ts b/src/auth/stores/access-tokens.test.ts
-index da539c3..4ba8591 100644
+index d65358b1..ddedd173 100644
 --- a/src/auth/stores/access-tokens.test.ts
 +++ b/src/auth/stores/access-tokens.test.ts
 @@ -43,6 +43,7 @@ function tokenRow(overrides: Record<string, unknown> = {}): Record<string, unkno
@@ -76,48 +76,48 @@ index da539c3..4ba8591 100644
 -  it("revokes only the owner's token, and only once", async () => {
 +  it("revokes only the owner's token, and only once, recording the reason beside the time", async () => {
      const [client, db] = writerOf(() => 1);
--    expect(await createAccessTokenStore(client).revoke(TOKEN_ID, USER_ID, 5_000)).toEqual({ ok: true, data: true });
+-    expect(await createAccessTokenStore(client).revoke(tokenId, fixedUserId, 5_000)).toEqual({ ok: true, data: true });
 -    expect(normalized(db.calls[0]?.sql)).toBe("UPDATE auth_access_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL");
--    expect(db.calls[0]?.params).toEqual([5_000, convertUuidToBytes(TOKEN_ID), convertUuidToBytes(USER_ID)]);
-+    expect(await createAccessTokenStore(client).revoke(TOKEN_ID, USER_ID, 5_000, "leaked in a log")).toEqual({ ok: true, data: true });
+-    expect(db.calls[0]?.params).toEqual([5_000, convertUuidToBytes(tokenId), convertUuidToBytes(fixedUserId)]);
++    expect(await createAccessTokenStore(client).revoke(tokenId, fixedUserId, 5_000, "leaked in a log")).toEqual({ ok: true, data: true });
 +    expect(normalized(db.calls[0]?.sql)).toBe(
 +      "UPDATE auth_access_tokens SET revoked_at = ?, revoked_reason = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
 +    );
-+    expect(db.calls[0]?.params).toEqual([5_000, "leaked in a log", convertUuidToBytes(TOKEN_ID), convertUuidToBytes(USER_ID)]);
++    expect(db.calls[0]?.params).toEqual([5_000, "leaked in a log", convertUuidToBytes(tokenId), convertUuidToBytes(fixedUserId)]);
 +  });
 +
 +  it("binds a NULL reason when the caller gives none", async () => {
 +    const [client, db] = writerOf(() => 1);
-+    await createAccessTokenStore(client).revoke(TOKEN_ID, USER_ID, 5_000, null);
-+    expect(db.calls[0]?.params).toEqual([5_000, null, convertUuidToBytes(TOKEN_ID), convertUuidToBytes(USER_ID)]);
++    await createAccessTokenStore(client).revoke(tokenId, fixedUserId, 5_000, null);
++    expect(db.calls[0]?.params).toEqual([5_000, null, convertUuidToBytes(tokenId), convertUuidToBytes(fixedUserId)]);
 +  });
 +
 +  it("reads the recorded reason back onto the token", async () => {
 +    const [client] = clientOf(() => [tokenRow({ revoked_at: 5_000, revoked_reason: "rotated" })]);
-+    const found = await createAccessTokenStore(client).findByHash(HASH);
++    const found = await createAccessTokenStore(client).findByHash(fixedHash);
 +    expect(found.ok && found.data && [found.data.revokedAt, found.data.revokedReason]).toEqual([5_000, "rotated"]);
    });
  
    it("answers false for a malformed id or owner and binds nothing", async () => {
      const [client, db] = writerOf(() => 1);
      const tokens = createAccessTokenStore(client);
--    expect(await tokens.revoke("u9", USER_ID, 5_000)).toEqual({ ok: true, data: false });
--    expect(await tokens.revoke(TOKEN_ID, "u9", 5_000)).toEqual({ ok: true, data: false });
-+    expect(await tokens.revoke("u9", USER_ID, 5_000, null)).toEqual({ ok: true, data: false });
-+    expect(await tokens.revoke(TOKEN_ID, "u9", 5_000, null)).toEqual({ ok: true, data: false });
+-    expect(await tokens.revoke("u9", fixedUserId, 5_000)).toEqual({ ok: true, data: false });
+-    expect(await tokens.revoke(tokenId, "u9", 5_000)).toEqual({ ok: true, data: false });
++    expect(await tokens.revoke("u9", fixedUserId, 5_000, null)).toEqual({ ok: true, data: false });
++    expect(await tokens.revoke(tokenId, "u9", 5_000, null)).toEqual({ ok: true, data: false });
      expect(db.calls).toEqual([]);
    });
  });
 diff --git a/src/auth/stores/access-tokens.ts b/src/auth/stores/access-tokens.ts
-index 2a982f0..2c8c972 100644
+index 60ee8475..509b22c9 100644
 --- a/src/auth/stores/access-tokens.ts
 +++ b/src/auth/stores/access-tokens.ts
 @@ -6,7 +6,7 @@ import type { AccessTokenStore } from "../types";
  import { readAccessToken, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
  import type { AccessTokenRow } from "./types";
  
--const COLUMNS = sql`id, user_id, label, scopes, expires_at, last_used_at, revoked_at, created_at`;
-+const COLUMNS = sql`id, user_id, label, scopes, expires_at, last_used_at, revoked_at, revoked_reason, created_at`;
+-const columns = sql`id, user_id, label, scopes, expires_at, last_used_at, revoked_at, created_at`;
++const columns = sql`id, user_id, label, scopes, expires_at, last_used_at, revoked_at, revoked_reason, created_at`;
  
  /** The statement revoking every unrevoked access token `ownerKey` holds as of `at`, run only where `guard` holds. @internal */
  export function accessTokenRevocation(ownerKey: Uint8Array<ArrayBuffer>, at: number, guard?: SqlFragment): SqlFragment {
@@ -145,36 +145,36 @@ index 2a982f0..2c8c972 100644
        );
        return outcome.ok ? ok(outcome.data.rowsWritten > 0) : err(storeError("accessTokens.revoke", outcome.error));
 diff --git a/src/auth/stores/recovery-codes.test.ts b/src/auth/stores/recovery-codes.test.ts
-index 5b59c3e..8a3ff5e 100644
+index 1edbf3f3..9bc05dcd 100644
 --- a/src/auth/stores/recovery-codes.test.ts
 +++ b/src/auth/stores/recovery-codes.test.ts
-@@ -623,7 +623,7 @@ describe("createRecoveryCodeStore — consume revokes access tokens, against SQL
-     await issue("first", USER_ID, 1_000);
-     await issue("second", USER_ID, 1_000);
-     const revoked = await issue("revoked", USER_ID, 1_000);
--    if (revoked.ok) await tokens.revoke(revoked.data.id, USER_ID, 1_500);
-+    if (revoked.ok) await tokens.revoke(revoked.data.id, USER_ID, 1_500, null);
+@@ -641,7 +641,7 @@ describe("createRecoveryCodeStore — consume revokes access tokens, against SQL
+     await issue("first", fixedUserId, 1_000);
+     await issue("second", fixedUserId, 1_000);
+     const revoked = await issue("revoked", fixedUserId, 1_000);
+-    if (revoked.ok) await tokens.revoke(revoked.data.id, fixedUserId, 1_500);
++    if (revoked.ok) await tokens.revoke(revoked.data.id, fixedUserId, 1_500, null);
      await issue("other", OTHER_ID, 1_000);
      const sessions = createAuthSessionStore(sqlite.client);
      for (const [userId, tokenHash] of [
 diff --git a/src/auth/stores/rows.test.ts b/src/auth/stores/rows.test.ts
-index 2133826..ed9e70c 100644
+index 9f7643df..23160b47 100644
 --- a/src/auth/stores/rows.test.ts
 +++ b/src/auth/stores/rows.test.ts
-@@ -485,7 +485,7 @@ describe("schema drift", () => {
+@@ -515,7 +515,7 @@ describe("schema drift", () => {
          findByHash: (tokens) => tokens.findByHash(new Uint8Array(32)),
-         listByUser: (tokens) => tokens.listByUser(USER_ID),
-         recordUse: (tokens) => tokens.recordUse(OTHER_ID, 1, 60_000),
--        revoke: (tokens) => tokens.revoke(OTHER_ID, USER_ID, 1),
-+        revoke: (tokens) => tokens.revoke(OTHER_ID, USER_ID, 1, null),
+         listByUser: (tokens) => tokens.listByUser(fixedUserId),
+         recordUse: (tokens) => tokens.recordUse(otherId, 1, 60_000),
+-        revoke: (tokens) => tokens.revoke(otherId, fixedUserId, 1),
++        revoke: (tokens) => tokens.revoke(otherId, fixedUserId, 1, null),
        }),
        swept(createRecoveryCodeStore(client), {
-         stage: (codes) => codes.stage(USER_ID, [new Uint8Array(32)], 1),
+         stage: (codes) => codes.stage(fixedUserId, [new Uint8Array(32)], 1),
 diff --git a/src/auth/stores/rows.ts b/src/auth/stores/rows.ts
-index a218351..6daab00 100644
+index cedecaa1..b5e7f6a1 100644
 --- a/src/auth/stores/rows.ts
 +++ b/src/auth/stores/rows.ts
-@@ -237,6 +237,7 @@ export function readAccessToken(row: AccessTokenRow): AuthAccessToken {
+@@ -238,6 +238,7 @@ export function readAccessToken(row: AccessTokenRow): AuthAccessToken {
      expiresAt: row.expires_at,
      lastUsedAt: row.last_used_at,
      revokedAt: row.revoked_at,
@@ -183,35 +183,35 @@ index a218351..6daab00 100644
    };
  }
 diff --git a/src/auth/stores/types.ts b/src/auth/stores/types.ts
-index aefb65e..373ece0 100644
+index 06eb672c..60a3269d 100644
 --- a/src/auth/stores/types.ts
 +++ b/src/auth/stores/types.ts
-@@ -190,6 +190,7 @@ export interface AccessTokenRow {
+@@ -201,6 +201,7 @@ export interface AccessTokenRow {
    last_used_at: number | null;
    revoked_at: number | null;
    created_at: number;
 +  revoked_reason: string | null;
  }
  
- /** @internal */
+ /** An `auth_clients` row. @internal */
 diff --git a/src/auth/stores/users.test.ts b/src/auth/stores/users.test.ts
-index 5f11e8e..75cd015 100644
+index 25a0cdc4..58e08f51 100644
 --- a/src/auth/stores/users.test.ts
 +++ b/src/auth/stores/users.test.ts
-@@ -215,7 +215,7 @@ describe("createUserStore — changeEmail against SQLite", () => {
-     await issue(USER_ID, "first", 1, 1_000);
-     await issue(USER_ID, "second", 2, 1_000);
-     const revoked = await issue(USER_ID, "revoked", 3, 1_000);
--    if (revoked.ok) await tokens.revoke(revoked.data.id, USER_ID, 1_500);
-+    if (revoked.ok) await tokens.revoke(revoked.data.id, USER_ID, 1_500, null);
+@@ -223,7 +223,7 @@ describe("createUserStore — changeEmail against SQLite", () => {
+     await issue(fixedUserId, "first", 1, 1_000);
+     await issue(fixedUserId, "second", 2, 1_000);
+     const revoked = await issue(fixedUserId, "revoked", 3, 1_000);
+-    if (revoked.ok) await tokens.revoke(revoked.data.id, fixedUserId, 1_500);
++    if (revoked.ok) await tokens.revoke(revoked.data.id, fixedUserId, 1_500, null);
      await issue(OTHER_ID, "other", 4, 1_000);
      const sessions = createAuthSessionStore(sqlite.client);
      for (const [userId, tokenHash] of [
 diff --git a/src/auth/tokens/service.test.ts b/src/auth/tokens/service.test.ts
-index 3c87620..7d20f5e 100644
+index 58fb5b58..36d447a5 100644
 --- a/src/auth/tokens/service.test.ts
 +++ b/src/auth/tokens/service.test.ts
-@@ -41,6 +41,7 @@ function fakeTokenStore(fail: readonly (keyof AccessTokenStore)[] = [], recordUs
+@@ -42,6 +42,7 @@ function createFakeTokenStore(fail: readonly (keyof AccessTokenStore)[] = [], re
          expiresAt: input.expiresAt,
          lastUsedAt: null,
          revokedAt: null,
@@ -219,7 +219,7 @@ index 3c87620..7d20f5e 100644
          createdAt: at,
        };
        rows.push({ record, input });
-@@ -62,8 +63,8 @@ function fakeTokenStore(fail: readonly (keyof AccessTokenStore)[] = [], recordUs
+@@ -63,8 +64,8 @@ function createFakeTokenStore(fail: readonly (keyof AccessTokenStore)[] = [], re
        if (fail.includes("recordUse")) return outage("accessTokens.recordUse");
        return Promise.resolve(ok(recordUse));
      },
@@ -230,13 +230,13 @@ index 3c87620..7d20f5e 100644
        return Promise.resolve(ok(true));
      },
    };
-@@ -243,9 +244,9 @@ describe("createAccessTokenService — list and revoke", () => {
+@@ -247,9 +248,9 @@ describe("createAccessTokenService — list and revoke", () => {
      expect(listed.ok && listed.data.map((token) => token.scopes)).toEqual([["notes:read"]]);
    });
  
 -  it("passes the owner through to the store's revoke", async () => {
 +  it("passes the owner and the reason through to the store's revoke", async () => {
-     const fake = fakeTokenStore();
+     const fake = createFakeTokenStore();
 -    expect(await serviceOver(fake).revoke("t1", USER_ID, AT)).toEqual({ ok: true, data: true });
 -    expect(fake.calls).toEqual([`revoke t1 ${USER_ID} ${AT}`]);
 +    expect(await serviceOver(fake).revoke("t1", USER_ID, AT, "rotated")).toEqual({ ok: true, data: true });
@@ -244,10 +244,10 @@ index 3c87620..7d20f5e 100644
    });
  });
 diff --git a/src/auth/tokens/service.ts b/src/auth/tokens/service.ts
-index 05f0e1e..2a9a274 100644
+index 7d480555..3759ed36 100644
 --- a/src/auth/tokens/service.ts
 +++ b/src/auth/tokens/service.ts
-@@ -92,8 +92,8 @@ export function createAccessTokenService<const Scope extends string>(options: Ac
+@@ -93,8 +93,8 @@ export function createAccessTokenService<const Scope extends string>(options: Ac
        return listed.ok ? ok(listed.data.map((token) => narrowAccessToken<Scope>(token, configured))) : listed;
      },
  
@@ -259,7 +259,7 @@ index 05f0e1e..2a9a274 100644
    };
  }
 diff --git a/src/auth/tokens/types.ts b/src/auth/tokens/types.ts
-index 7c68445..f3f1382 100644
+index c7807392..d34860f2 100644
 --- a/src/auth/tokens/types.ts
 +++ b/src/auth/tokens/types.ts
 @@ -39,5 +39,5 @@ export interface AccessTokenService<Scope extends string> {
@@ -270,10 +270,10 @@ index 7c68445..f3f1382 100644
 +  revoke(id: string, userId: string, at: number, reason: string | null): Promise<AuthStoreResult<boolean>>;
  }
 diff --git a/src/auth/types.ts b/src/auth/types.ts
-index e6b96e9..92d7c8f 100644
+index 839f711a..a28fdc98 100644
 --- a/src/auth/types.ts
 +++ b/src/auth/types.ts
-@@ -106,6 +106,7 @@ export interface AuthAccessToken<Scope extends string = string> {
+@@ -105,6 +105,7 @@ export interface AuthAccessToken<Scope extends string = string> {
    readonly expiresAt: number | null;
    readonly lastUsedAt: number | null;
    readonly revokedAt: number | null;
@@ -281,7 +281,7 @@ index e6b96e9..92d7c8f 100644
    readonly createdAt: number;
  }
  
-@@ -381,7 +382,8 @@ export interface AccessTokenStore {
+@@ -382,7 +383,8 @@ export interface AccessTokenStore {
    listByUser(userId: string): Promise<AuthStoreResult<readonly AuthAccessToken[]>>;
    /** Stamps `last_used_at` unless one landed within `intervalMs`, deciding in the one statement. */
    recordUse(id: string, at: number, intervalMs: number): Promise<AuthStoreResult<boolean>>;
@@ -292,10 +292,10 @@ index e6b96e9..92d7c8f 100644
  
  /** The fields a sign-in supplies when it creates a session row; `tokenHash` is the SHA-256 of the cookie's token. @public */
 diff --git a/src/auth/web/guards.test.ts b/src/auth/web/guards.test.ts
-index 531b964..553e3ea 100644
+index 4dd0f5c3..b15cd884 100644
 --- a/src/auth/web/guards.test.ts
 +++ b/src/auth/web/guards.test.ts
-@@ -2830,7 +2830,7 @@ describe("requireBearer", () => {
+@@ -3303,7 +3303,7 @@ describe("requireBearer", () => {
      const rows: { hash: string; record: AuthAccessToken }[] = [];
      const store: AccessTokenStore = {
        create: async (input, at) => {
@@ -305,10 +305,10 @@ index 531b964..553e3ea 100644
          return ok(record);
        },
 diff --git a/tests/fixtures/auth-d1/worker.ts b/tests/fixtures/auth-d1/worker.ts
-index 7f720a7..3256d06 100644
+index f3341070..a3622351 100644
 --- a/tests/fixtures/auth-d1/worker.ts
 +++ b/tests/fixtures/auth-d1/worker.ts
-@@ -492,9 +492,9 @@ async function probeAccessTokens(db: D1Database): Promise<Record<string, unknown
+@@ -546,9 +546,9 @@ async function probeAccessTokens(db: D1Database): Promise<Record<string, unknown
    const useInsideInterval = await use(AT + INTERVAL_MS);
    const useAtEdge = await use(AT + 1 + INTERVAL_MS);
  
@@ -319,9 +319,9 @@ index 7f720a7..3256d06 100644
 +  const revokeByOwner = must(await accessTokens.revoke(token.id, kim, AT + 3, null), "revoke as owner");
 +  const revokeAgain = must(await accessTokens.revoke(token.id, kim, AT + 4, null), "revoke again");
  
-   must(await admins.setDeactivated(kim, true, AT + 5, OPERATOR), "deactivate kim");
+   must(await admins.setDeactivated({ id: kim, deactivated: true, at: AT + 5, adminId: OPERATOR }), "deactivate kim");
    const foundWhileDeactivated = must(await accessTokens.findByHash(hash), "find while deactivated")?.id ?? null;
-@@ -628,7 +628,7 @@ async function probeResetTokens(db: D1Database): Promise<Record<string, unknown>
+@@ -680,7 +680,7 @@ async function probeResetTokens(db: D1Database): Promise<Record<string, unknown>
    const cli = must(await issue(rae, "cli"), "issue rae's cli token").token;
    must(await issue(rae, "ci"), "issue rae's ci token");
    const retired = must(await issue(rae, "retired"), "issue rae's retired token");
@@ -330,7 +330,7 @@ index 7f720a7..3256d06 100644
    const samToken = must(await issue(sam, "sam-cli"), "issue sam's token").token;
    const bearerBeforeReset = await bearer(cli);
  
-@@ -1083,7 +1083,7 @@ async function probeTokenRevocation(db: D1Database): Promise<Record<string, unkn
+@@ -1177,7 +1177,7 @@ async function probeTokenRevocation(db: D1Database): Promise<Record<string, unkn
    await token(ada, "cli", 21);
    await token(ada, "ci", 22);
    const retired = await token(ada, "retired", 23);
@@ -340,7 +340,7 @@ index 7f720a7..3256d06 100644
    await token(bo, "bo-cli", 24);
    const spend = async (at: number) =>
 diff --git a/tests/fixtures/db-schema/config/db/tables.ts b/tests/fixtures/db-schema/config/db/tables.ts
-index f017189..7e79d53 100644
+index 1de92906..6621af1b 100644
 --- a/tests/fixtures/db-schema/config/db/tables.ts
 +++ b/tests/fixtures/db-schema/config/db/tables.ts
 @@ -10,6 +10,7 @@ export interface AuthAccessTokensRow {

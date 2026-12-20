@@ -10,6 +10,8 @@ import { networkInterfaces, tmpdir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import process, { argv, env, execPath, exit } from "node:process";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const url: URL = pathToFileURL(here);
@@ -73,8 +75,11 @@ const ownPid: number = process.pid;
 const signaled: true = process.kill(ownPid, 0);
 const continued: true = process.kill(ownPid, "SIGCONT");
 const quit: (code?: number) => never = exit;
+setFlagsFromString("--expose-gc");
+const collect = runInNewContext("gc") as () => void;
 
 export const used = [
+  collect,
   compiled,
   module,
   blob,

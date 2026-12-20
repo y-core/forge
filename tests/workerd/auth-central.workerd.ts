@@ -351,6 +351,7 @@ test("answers a callback whose code the auth host cannot redeem with the app's o
 test("names the registered app on the issuer's sign-in page, and no app for a client paired with another's callback", async () => {
   const browser = fleetBrowser(fleet, HOSTS);
   const page = await browser.follow(`${NOTES}/notes`);
+  const pageHtml = await page.res.text();
   const signinFor = (clientId: string) => {
     const authorize = new URLSearchParams({
       client_id: clientId,
@@ -362,16 +363,17 @@ test("names the registered app on the issuer's sign-in page, and no app for a cl
     return `${ISSUER}/auth/signin?next=${encodeURIComponent(`/authorize?${authorize.toString()}`)}`;
   };
   const paired = await browser.send(signinFor(clients.notes));
+  const pairedHtml = await paired.text();
   const mismatched = await browser.send(signinFor(clients.books));
   const mismatchedHtml = await mismatched.text();
   const heading = (/<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(mismatchedHtml)?.[1] ?? "").replace(/<[^>]*>/g, "").trim();
 
-  expect([page.visited.map(at), page.res.status, textAt(await page.res.text(), "journey-app-name")]).toEqual([
+  expect([page.visited.map(at), page.res.status, textAt(pageHtml, "journey-app-name")]).toEqual([
     [`${NOTES}/notes`, `${NOTES}/auth/signin`, `${ISSUER}/authorize`, `${ISSUER}/auth/signin`],
     200,
     "notes",
   ]);
-  expect([paired.status, textAt(await paired.text(), "journey-app-name")]).toEqual([200, "notes"]);
+  expect([paired.status, textAt(pairedHtml, "journey-app-name")]).toEqual([200, "notes"]);
   expect([
     mismatched.status,
     mismatchedHtml.includes('data-ref="journey-app"'),
@@ -534,12 +536,13 @@ test("a revoked grant refuses the app's very next request", async () => {
   const userId = await account({ notes: "member" });
   const browser = await signedIn(userId);
   const before = await browser.send(`${NOTES}/notes`);
+  const beforeBody = await before.json();
   const revoked = await createAuthClientGrantStore(createD1Client(issuerDb)).revoke(
     { userId, clientId: clients.notes },
     { at: Date.now(), adminId: null },
   );
   const after = await browser.send(`${NOTES}/notes`);
-  expect([before.status, await before.json(), revoked]).toEqual([200, { userId, role: "member" }, { ok: true, data: true }]);
+  expect([before.status, beforeBody, revoked]).toEqual([200, { userId, role: "member" }, { ok: true, data: true }]);
   expect(await refusal(after)).toEqual({ status: 302, location: "/auth/signin?next=%2Fnotes" });
 });
 
@@ -547,25 +550,28 @@ test("a demotion is seen by requireClientRole on the app's very next request", a
   const userId = await account({ notes: "admin" });
   const browser = await signedIn(userId);
   const before = await browser.send(`${NOTES}/admin`);
+  const beforeBody = await before.text();
   const demoted = await createAuthClientGrantStore(createD1Client(issuerDb)).put({ userId, clientId: clients.notes }, "member", {
     at: Date.now(),
     adminId: null,
   });
   const after = await browser.send(`${NOTES}/admin`);
+  const afterBody = await after.text();
   const still = await browser.send(`${NOTES}/notes`);
-  expect([before.status, await before.text(), demoted.ok]).toEqual([200, "Administration.", true]);
-  expect([after.status, await after.text(), still.status, await still.json()]).toEqual([403, "Forbidden", 200, { userId, role: "member" }]);
+  expect([before.status, beforeBody, demoted.ok]).toEqual([200, "Administration.", true]);
+  expect([after.status, afterBody, still.status, await still.json()]).toEqual([403, "Forbidden", 200, { userId, role: "member" }]);
 });
 
 test("a session one app holds never resolves at another app, though the user holds a grant for both", async () => {
   const userId = await account({ notes: "member", books: "member" });
   const browser = await signedIn(userId);
   const own = await browser.send(`${NOTES}/notes`);
+  const ownBody = await own.json();
   const booksJar = browser.jar(new URL(BOOKS).host);
   booksJar.clear();
   for (const [name, value] of browser.jar(new URL(NOTES).host)) booksJar.set(name, value);
   const presented = await browser.send(`${BOOKS}/notes`);
-  expect([own.status, await own.json()]).toEqual([200, { userId, role: "member" }]);
+  expect([own.status, ownBody]).toEqual([200, { userId, role: "member" }]);
   expect(await refusal(presented)).toEqual({ status: 302, location: "/auth/signin?next=%2Fnotes" });
 });
 

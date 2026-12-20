@@ -1,9 +1,12 @@
+import type { Hash } from "node:crypto";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, relative, resolve } from "node:path";
 
 import { v } from "../../../validation/mod";
 import type { EvalTask, EvalTaskSpec } from "./types";
+
+const CONSUMER_BASE = "consumer-base";
 
 const ID = /^[a-z][a-z0-9-]*$/;
 
@@ -20,6 +23,7 @@ const DetectorSchema = v.variant("kind", [
     kind: v.literal("rg"),
     pattern: v.pipe(v.string(), v.nonEmpty()),
     paths: v.pipe(v.array(TreePathSchema), v.nonEmpty()),
+    exclude: v.optional(v.array(TreePathSchema)),
     pcre: v.optional(v.boolean()),
   }),
   v.strictObject({ kind: v.literal("step"), label: v.pipe(v.string(), v.nonEmpty()) }),
@@ -87,14 +91,19 @@ function filesUnder(dir: string): string[] {
     .sort();
 }
 
-/** Hashes every file in a task directory, path and content. */
-export function specHash(dir: string): string {
-  const hash = createHash("sha256");
+function hashFiles(hash: Hash, dir: string, label: string): void {
   for (const file of filesUnder(dir)) {
-    hash.update(file);
+    hash.update(join(label, file));
     hash.update("\0");
     hash.update(readFileSync(join(dir, file)));
     hash.update("\0");
   }
+}
+
+/** Hashes every file in a task directory, path and content, and for a consumer task every file in `<evalsDir>/consumer-base/` too. */
+export function specHash(task: Pick<EvalTask, "dir" | "tree">, evalsDir: string): string {
+  const hash = createHash("sha256");
+  hashFiles(hash, task.dir, "");
+  if (task.tree === "consumer") hashFiles(hash, join(evalsDir, CONSUMER_BASE), join("..", CONSUMER_BASE));
   return hash.digest("hex");
 }

@@ -1,10 +1,13 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { err, ok } from "../../../result/result";
+import type { Result } from "../../../result/types";
+import { v } from "../../../validation/validation";
 import { capture, captureStreams } from "../../cli/proc";
 import type { SpawnSync } from "../../cli/types";
 import { CHANGELOG, changelogHunks, editUnreleased } from "./changelog";
-import type { CheckoutHead, EvalEnv, EvalTask, TreeKind } from "./types";
+import type { CheckoutHead, EvalEnv, EvalTask, TreeKind, UnitFailure } from "./types";
 
 const PACKAGE = "@y-core/forge";
 
@@ -74,9 +77,29 @@ export function diffBetween(tree: string, from: string, to: string, spawn: Spawn
   return step("git", ["diff", "--no-color", "--no-ext-diff", from, to], tree, spawn);
 }
 
-/** True when `bun run verify:unit` passes in the tree. */
-export function verifyUnit(tree: string, spawn: SpawnSync): boolean {
-  return capture("bun", ["run", "verify:unit"], { cwd: tree }, spawn).code === 0;
+const UNIT_TAIL_LINES = 10;
+
+const UnitFailuresSchema = v.pipe(v.string(), v.parseJson(), v.array(v.object({ step: v.string(), message: v.string() })));
+
+function readUnitFailure(output: string): UnitFailure {
+  // `bun run` frames the gate's array with its own lines; the array opens and closes at column 0, and every line inside it is indented.
+  const lines = output.split("\n");
+  const start = lines.findLastIndex((line) => line === "[" || line === "[]");
+  const end = lines.indexOf(lines[start] === "[]" ? "[]" : "]", start);
+  const parsed = v.safeParse(UnitFailuresSchema, start === -1 || end === -1 ? "" : lines.slice(start, end + 1).join("\n"));
+  const first = parsed.success ? parsed.output[0] : undefined;
+  if (first !== undefined) return { step: first.step, message: first.message };
+  const tail = lines
+    .filter((line) => line.trim() !== "")
+    .slice(-UNIT_TAIL_LINES)
+    .join("\n");
+  return { step: null, message: tail === "" ? "it printed nothing" : tail };
+}
+
+/** Runs `bun run verify:unit --json` in the tree, failing with the first step it names, else with the tail of its output. */
+export function verifyUnit(tree: string, spawn: SpawnSync): Result<void, UnitFailure> {
+  const result = capture("bun", ["run", "verify:unit", "--json"], { cwd: tree }, spawn);
+  return result.code === 0 ? ok() : err(readUnitFailure(result.output));
 }
 
 /** Builds the consumer template for a forge commit once: the fixture, the eval overlay, and this checkout packed and installed, refusing a dirty checkout. */
