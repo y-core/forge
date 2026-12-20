@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
 
 import type { Middleware, RequestHandler } from "@remix-run/fetch-router";
 import { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
@@ -22,6 +22,7 @@ import type { Result } from "../../result/types";
 import { createSecurityHeaders } from "../../security/headers";
 import { cfHeadersTrustedCtx } from "../../security/request-id";
 import { sessionCtx, createSessionMiddleware } from "../../session/session";
+import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { createTestContext, nullLogger } from "../../testing/context";
 import { mapHandler } from "../../testing/route";
 import type { TestAction } from "../../testing/types";
@@ -42,6 +43,9 @@ import type { AuthSigninFlow } from "../flows/types";
 import { importAuthKeyRing } from "../keys/ring";
 import { createPasskeyKeyPair, createFakePasskeyRegistration } from "../passkey/passkey.fixture";
 import type { PasskeyKeyPair } from "../passkey/passkey.fixture";
+import { createOtpStateStore } from "../stores/otp-state";
+import { openAuthSqlite } from "../stores/schema.fixture";
+import type { AuthSqlite } from "../stores/schema.fixture";
 import type {
   AdminUserOutcome,
   AdminUserStore,
@@ -728,7 +732,7 @@ describe("createVerifyActions on the second half of a sign-in", () => {
       const factors = createFactorRegistry(createFakeFactorStore([]), { primary });
       const state: OtpStateStore = {
         issue: async () => ok({ status: "issued" as const }),
-        countAttempt: async () => ok({ state: null, lockStarted: false, lockedAt: null }),
+        countAttempt: async () => ok({ state: null, ceilingReached: false }),
         read: async () => ok(null),
         discard: async () => ok(),
         clear: async () => ok(null),
@@ -1031,39 +1035,6 @@ describe("createVerifyActions on a step-up", () => {
     });
   });
 
-  describe("emailed codes locked by wrong codes across windows", () => {
-    const NOW = 10_000_000;
-    const OTP_LOCKED =
-      "Too many wrong codes, so sign-in codes are locked. Open the unlock link we emailed you, or ask for a new code to have it sent again.";
-
-    async function lockedEmailStepUp(reason: "lock-started" | "locked") {
-      const notices = createFakeSecurityNotices();
-      const services = createFakeAuthServices({
-        sessions: actionSessions,
-        notices,
-        users: createFakeAuthUserStore([signedIn]),
-        factors: createFactorRegistry(createFakeFactorStore([]), {
-          primary: { ...createFakeFactorService("email-otp"), attemptWindowMs: 900_000 },
-        }),
-        signin: createFakeAuthSigninFlow({ stepUp: async () => err(reason) }),
-      });
-      const options = postingOptions({ resolveServices: () => services, now: () => NOW });
-      const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify", createVerifyActions(options).submit);
-      const res = await app.request("/auth/verify", solvedBody("auth-verify", { code: "123456" }));
-      return {
-        status: res.status,
-        retryAfter: res.headers.get("retry-after"),
-        notice: textOf(await res.text(), "div", 'data-slot="alert-description"'),
-        sent: notices.sent,
-      };
-    }
-
-    it("tells the signed-in holder their codes are locked, at 422 with no Retry-After, and sends no factor-locked notice — the factor mails the link itself", async () => {
-      const page = { status: 422, retryAfter: null, notice: OTP_LOCKED, sent: [] };
-      expect([await lockedEmailStepUp("lock-started"), await lockedEmailStepUp("locked")]).toEqual([page, page]);
-    });
-  });
-
   describe("a second factor whose attempt budget the real factor spends", () => {
     const TOTP_SECRET = new Uint8Array(20).fill(7);
 
@@ -1123,7 +1094,7 @@ describe("createVerifyActions on a step-up", () => {
       });
       const state: OtpStateStore = {
         issue: async () => ok({ status: "issued" as const }),
-        countAttempt: async () => ok({ state: null, lockStarted: false, lockedAt: null }),
+        countAttempt: async () => ok({ state: null, ceilingReached: false }),
         read: async () => ok(null),
         discard: async () => ok(),
         clear: async () => ok(null),
@@ -5925,7 +5896,8 @@ describe("the auth-session row each action acts on", () => {
   });
 
   describe("a single-factor re-proof through the resend action", () => {
-    async function reproofScene(guessWindowMs?: number) {
+    async function reproofScene(guessWindowMs?: number, backing?: { readonly state: OtpStateStore; readonly user: AuthUser }) {
+      const user = backing?.user ?? signedIn;
       let clock = CLOCK;
       const now = () => clock;
       const sent: AuthMessage[] = [];
@@ -5934,7 +5906,7 @@ describe("the auth-session row each action acts on", () => {
         const held = codes.get(userId);
         return held !== undefined && held.expiresAt > at && held.binding === bytesToHex(binding) ? held : undefined;
       };
-      const state: OtpStateStore = {
+      const state: OtpStateStore = backing?.state ?? {
         issue: async (userId, code, cooldownMs, binding) => {
           const held = codes.get(userId);
           if (held !== undefined && held.issuedAt > code.issuedAt - cooldownMs) return ok({ status: "refused" as const });
@@ -5943,10 +5915,10 @@ describe("the auth-session row each action acts on", () => {
         },
         countAttempt: async (userId, at, { maxAttempts }, binding) => {
           const held = live(userId, at, binding);
-          if (held === undefined || held.attempts >= maxAttempts) return ok({ state: null, lockStarted: false, lockedAt: null });
+          if (held === undefined || held.attempts >= maxAttempts) return ok({ state: null, ceilingReached: false });
           const spent = { ...held, attempts: held.attempts + 1 };
           codes.set(userId, spent);
-          return ok({ state: spent, lockStarted: false, lockedAt: null });
+          return ok({ state: spent, ceilingReached: false });
         },
         read: async (userId, at, binding) => ok(live(userId, at, binding) ?? null),
         discard: async () => ok(),
@@ -5968,14 +5940,13 @@ describe("the auth-session row each action acts on", () => {
         state,
         nonces,
         notifier,
-        address: async () => ok(signedIn.email),
-        defer: () => undefined,
+        address: async () => ok(user.email),
         unlockUrl: (token) => `https://app.example/auth/unlock?token=${token}`,
         ...(guessWindowMs === undefined ? {} : { guessWindowMs }),
       });
-      const users = createFakeAuthUserStore([signedIn]);
+      const users = createFakeAuthUserStore([user]);
       const factors = createFactorRegistry(createFakeFactorStore([]), { primary: emailOtp });
-      const sessions = createFakeAuthSessionStore([signedIn]);
+      const sessions = createFakeAuthSessionStore([user]);
       const signin = createSigninFlow({ keys, users, state, factors, defer: () => undefined });
       const services = createFakeAuthServices({ users, factors, signin, sessions });
       const options = postingOptions({ resolveServices: () => services, now });
@@ -5989,7 +5960,7 @@ describe("the auth-session row each action acts on", () => {
         return next();
       });
       mapHandler(app, "POST", "/seed", async (context) => {
-        await establishAuthSession(sessionCtx.get(context), sessions, "u9", clock, clock, { kind: "email-otp" });
+        await establishAuthSession(sessionCtx.get(context), sessions, user.id, clock, clock, { kind: "email-otp" });
         return new Response("seeded");
       });
       const verify = createVerifyActions(options);
@@ -6104,6 +6075,57 @@ describe("the auth-session row each action acts on", () => {
         counts.push(sent.length);
       }
       expect(counts).toEqual([1, 1, 2]);
+    });
+
+    describe("on an account whose emailed codes are locked, from the browser holding a live code", () => {
+      const owner = createFakeAuthUser({ id: generateUuidv7(), email: "owner@example.com" });
+      let sqlite: AuthSqlite;
+
+      beforeAll(async () => {
+        sqlite = await openAuthSqlite();
+      });
+
+      afterAll(async () => {
+        await sqlite.dispose();
+      });
+
+      async function lockedScene() {
+        await sqlite.d1.reset();
+        await sqlite.signUp(owner.id);
+        const scene = await reproofScene(undefined, { state: createOtpStateStore(sqlite.client), user: owner });
+        await scene.send("/auth/verify/resend", solvedBody("auth-resend", {}));
+        const code = lastCode(scene.sent);
+        await sqlite.d1.binding
+          .prepare("UPDATE auth_otp_budget SET failed_total = 30, locked_at = ? WHERE user_id = ?")
+          .bind(CLOCK, convertUuidToBytes(owner.id))
+          .run();
+        return { ...scene, code };
+      }
+
+      it("answers a wrong code at 422 with the did-not-match notice, not a lock, and the guarded mutation stays refused", async () => {
+        const { send, code } = await lockedScene();
+        const res = await send("/auth/verify", solvedBody("auth-verify", { code: code === "000000" ? "111111" : "000000" }));
+        const after = await send("/account/email");
+        expect({
+          status: res.status,
+          notice: refusalIn(await res.text()),
+          after: { status: after.status, location: after.headers.get("location") },
+        }).toEqual({
+          status: 422,
+          notice: "That did not match. Ask for a new code and try again.",
+          after: { status: 303, location: "/auth/verify" },
+        });
+      });
+
+      it("lets the right code through, so the guarded mutation is admitted", async () => {
+        const { send, code } = await lockedScene();
+        const verified = await send("/auth/verify", solvedBody("auth-verify", { code }));
+        const after = await send("/account/email");
+        expect({ verified: verified.status, after: { status: after.status, body: await after.text() } }).toEqual({
+          verified: 303,
+          after: { status: 200, body: "changed" },
+        });
+      });
     });
   });
 

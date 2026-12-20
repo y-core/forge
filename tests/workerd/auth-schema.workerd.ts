@@ -374,14 +374,16 @@ test.describe("the guess locks and the token revocations against real D1", () =>
     });
   });
 
-  test("locks emailed codes at the ceiling across windows, recording otp-locked once, and answers the next issue with the lock", () => {
+  test("stops new emailed codes at the ceiling across windows, the next issue stamping the lock and recording otp-locked once, while a live code with an open window keeps its guesses and one whose window lapsed past the ceiling gets none", () => {
     const lockedAt = guessAt(AUTH_OTP_GUESS_CEILING, AUTH_OTP_MAX_ATTEMPTS);
     expect({ locked: locks.otpLock?.locked, issueWhileLocked: locks.otpLock?.issueWhileLocked }).toEqual({
       locked: {
         issued: { status: "issued" },
+        owned: { status: "issued" },
         admitted: AUTH_OTP_GUESS_CEILING,
-        lockGuess: { state: null, lockStarted: true, lockedAt },
-        afterLock: { state: null, lockStarted: false, lockedAt },
+        locking: { status: "locked", lockedAt },
+        afterLock: { admitted: true },
+        lapsedAfterLock: { admitted: false, ceilingReached: true },
       },
       issueWhileLocked: { status: "locked", lockedAt },
     });
@@ -395,7 +397,7 @@ test.describe("the guess locks and the token revocations against real D1", () =>
       unlockAgain: false,
       budget: UNLOCKED,
       issueAfterUnlock: { status: "issued" },
-      guessAfterUnlock: { admitted: true, lockStarted: false, lockedAt: null },
+      guessAfterUnlock: { admitted: true },
       cleared: [{ factorKind: "email-otp", byOperator: false }],
       events: { "locks-cleared": 1, "otp-locked": 1 },
     });

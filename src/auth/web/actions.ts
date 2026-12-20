@@ -118,9 +118,6 @@ const SIGNIN_NOTICE: Readonly<Record<Exclude<AuthSigninNotice, "throttled" | "un
   unusable: "This sign-in method can't be checked right now. Choose another method below.",
 };
 
-const OTP_LOCKED_NOTICE =
-  "Too many wrong codes, so sign-in codes are locked. Open the unlock link we emailed you, or ask for a new code to have it sent again.";
-
 const THROTTLED_RESEND_NOTICE = "Too many attempts. Wait a while before asking for another code.";
 
 const THROTTLED_RETRY_NOTICE = "Too many attempts. Wait a while, then try again.";
@@ -161,7 +158,6 @@ function verifyNoticeFor(factor: AuthFactorKind, reason: AuthSigninReason): stri
   const notice = redactSigninReason(reason);
   if (notice === "unrecognized") return UNRECOGNIZED_NOTICE[factor];
   if (notice === "throttled") return factor === "email-otp" ? THROTTLED_RESEND_NOTICE : THROTTLED_RETRY_NOTICE;
-  if (notice === "locked" && factor === "email-otp") return OTP_LOCKED_NOTICE;
   return SIGNIN_NOTICE[notice];
 }
 
@@ -420,7 +416,7 @@ export function createVerifyActions<Bindings>(options: AuthWebOptions<Bindings>)
         const stepped = await services.signin.stepUp(demand.identity.userId, demand.factor, parsed.data.code, at, await authFactorCaller(session));
         if (!stepped.ok) {
           if (stepped.error === "unusable") requestLog.getOptional(c)?.warn("auth.factor.unusable", { kind: demand.factor });
-          if (stepped.error === "lock-started" && demand.factor !== "email-otp")
+          if (stepped.error === "lock-started")
             services.notices.send(demand.identity.email, { type: "factor-locked", factorKind: demand.factor, at });
           const error = verifyNoticeFor(demand.factor, stepped.error);
           if (redactSigninReason(stepped.error) !== "throttled") return loadVerify(c, options, { error, status: 422 });

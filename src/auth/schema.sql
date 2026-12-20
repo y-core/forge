@@ -144,14 +144,14 @@ CREATE TABLE IF NOT EXISTS auth_otp_state (
   token TEXT NOT NULL,
   issued_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  window_started_at INTEGER,
   PRIMARY KEY (user_id, binding)
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS auth_otp_budget (
   user_id BLOB PRIMARY KEY NOT NULL REFERENCES auth_users (id) ON DELETE CASCADE,
   last_issued_at INTEGER NOT NULL,
-  attempts INTEGER NOT NULL DEFAULT 0,
-  window_started_at INTEGER,
   failed_total INTEGER NOT NULL DEFAULT 0,
   locked_at INTEGER
 ) STRICT;

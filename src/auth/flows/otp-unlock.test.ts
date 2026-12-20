@@ -47,7 +47,7 @@ afterAll(async () => {
 async function lockAt(userId: string, lockedAt: number): Promise<void> {
   await sqlite.d1.binding
     .prepare(
-      "INSERT INTO auth_otp_budget (user_id, last_issued_at, attempts, window_started_at, failed_total, locked_at) VALUES (?, 1, 3, 2, ?, ?) " +
+      "INSERT INTO auth_otp_budget (user_id, last_issued_at, failed_total, locked_at) VALUES (?, 1, ?, ?) " +
         "ON CONFLICT (user_id) DO UPDATE SET failed_total = excluded.failed_total, locked_at = excluded.locked_at",
     )
     .bind(convertUuidToBytes(userId), AUTH_OTP_GUESS_CEILING, lockedAt)

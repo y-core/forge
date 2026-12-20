@@ -1,6 +1,7 @@
 import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
 import type { D1Client, SqlFragment } from "../../storage/db/types";
+import { AUTH_OTP_GUESS_CEILING } from "../config";
 import type { AdminUserOutcome, AdminUserStore, AuthStoreResult, AuthUserPage } from "../types";
 import { accessTokenRevocation } from "./access-tokens";
 import { normalizeEmail } from "./email";
@@ -195,13 +196,14 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
       const key = uuidKey(id);
       const admin = uuidKey(adminId);
       if (!key || !admin) return ok("not-found");
+      const otpLocked = sql`(locked_at IS NOT NULL OR failed_total >= ${AUTH_OTP_GUESS_CEILING})`;
       const locked = sql`(EXISTS (SELECT 1 FROM auth_factors WHERE user_id = ${key} AND locked_at IS NOT NULL)
-        OR EXISTS (SELECT 1 FROM auth_otp_budget WHERE user_id = ${key} AND locked_at IS NOT NULL))`;
+        OR EXISTS (SELECT 1 FROM auth_otp_budget WHERE user_id = ${key} AND ${otpLocked}))`;
       const outcome = await db.batch<{ present: number }>([
         sql`SELECT COUNT(*) AS present FROM auth_users WHERE id = ${key}`,
         authSecurityEventStatement({ userKey: key, type: "locks-cleared", factorKind: null, sessionTokenHash: null, adminKey: admin, at }, locked),
         sql`UPDATE auth_factors SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND locked_at IS NOT NULL`,
-        sql`UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND locked_at IS NOT NULL`,
+        sql`UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND ${otpLocked}`,
       ]);
       if (!outcome.ok) return err(storeError("adminUsers.clearLocks", outcome.error));
       const probe = outcome.data[0]?.results[0];

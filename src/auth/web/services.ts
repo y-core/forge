@@ -199,16 +199,7 @@ async function buildServices<Bindings>(
   const challenges = createChallengeStore(db, prefixed(options.prefixes?.challenge));
   const deps = { keys, algorithms, db, users, enrollments, credentials, challenges, address: requiredAddress };
   const second = options.secondFactors === undefined ? undefined : secondOffering(options.secondFactors, c, deps);
-  const primary = createEmailOtpFactor({
-    keys,
-    state,
-    nonces,
-    notifier,
-    address,
-    logger,
-    defer,
-    unlockUrl: (token) => options.unlockUrl(c, token),
-  });
+  const primary = createEmailOtpFactor({ keys, state, nonces, notifier, address, logger, unlockUrl: (token) => options.unlockUrl(c, token) });
   const factors = createFactorRegistry(enrollments, second === undefined ? { primary } : { primary, second });
 
   return {

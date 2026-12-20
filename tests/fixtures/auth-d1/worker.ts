@@ -385,7 +385,14 @@ async function probeOwnershipAndCounter(db: D1Database): Promise<Record<string, 
   const factor = must(await factors.enroll({ userId: erin, kind: "totp-app", secret: new Uint8Array([9]) }, AT), "enroll factor");
   const link = must(await links.link({ userId: erin, provider: "github", subject: "erin" }, AT), "link erin");
   must(
-    await otp.issue(erin, { token: "c2VhbGVk", attempts: 0, issuedAt: AT, expiresAt: AT + 600_000 }, 60_000, new Uint8Array(32), 5),
+    await otp.issue(
+      erin,
+      { token: "c2VhbGVk", attempts: 0, issuedAt: AT, expiresAt: AT + 600_000 },
+      60_000,
+      new Uint8Array(32),
+      OTP_BUDGET,
+      NO_ORIGIN,
+    ),
     "issue erin's code",
   );
   must(
@@ -948,6 +955,7 @@ async function probeStaleTotpPurge(db: D1Database): Promise<Record<string, unkno
 
 const LOCK_WINDOW_MS = 60_000;
 const otpBinding = new Uint8Array(32).fill(5);
+const otpOwnerBinding = new Uint8Array(32).fill(6);
 const WATCHED_EVENTS = ["factor-guesses", "factor-locked", "factor-replaced", "locks-cleared", "otp-locked", "recovery-code-used"];
 
 function guessAt(n: number, perWindow: number): number {
@@ -990,7 +998,12 @@ async function budgetRow(db: D1Database, userId: string): Promise<{ failedTotal:
 }
 
 const totpAttemptBudget = totpBudget(AUTH_TOTP_MAX_ATTEMPTS, LOCK_WINDOW_MS);
-const OTP_BUDGET: AuthOtpGuessBudget = { maxAttempts: AUTH_OTP_MAX_ATTEMPTS, windowMs: LOCK_WINDOW_MS, ceiling: AUTH_OTP_GUESS_CEILING };
+const OTP_BUDGET: AuthOtpGuessBudget = {
+  maxAttempts: AUTH_OTP_MAX_ATTEMPTS,
+  windowMs: LOCK_WINDOW_MS,
+  ceiling: AUTH_OTP_GUESS_CEILING,
+  maxPending: AUTH_OTP_MAX_PENDING,
+};
 const clearAt = guessAt(AUTH_FACTOR_GUESS_CEILING + AUTH_TOTP_MAX_ATTEMPTS + 1, AUTH_TOTP_MAX_ATTEMPTS);
 const nextAt = guessAt(AUTH_FACTOR_GUESS_CEILING + 3 * AUTH_TOTP_MAX_ATTEMPTS, AUTH_TOTP_MAX_ATTEMPTS);
 
@@ -1010,17 +1023,28 @@ async function lockOutTotp(factors: FactorStore, userId: string) {
 }
 
 async function lockOutOtp(otp: OtpStateStore, userId: string) {
-  const issued = must(
-    await otp.issue(userId, { token: "c2VhbGVk", attempts: 0, issuedAt: AT, expiresAt: AT + DAY }, 60_000, otpBinding, AUTH_OTP_MAX_PENDING),
-    "issue the code to lock",
-  );
-  const guess = async (n: number): Promise<AuthOtpGuessSpent> =>
-    must(await otp.countAttempt(userId, guessAt(n, AUTH_OTP_MAX_ATTEMPTS), OTP_BUDGET, otpBinding, NO_ORIGIN), `otp guess ${n}`);
+  const issue = async (token: string, at: number, binding = otpBinding) =>
+    must(
+      await otp.issue(userId, { token, attempts: 0, issuedAt: at, expiresAt: AT + DAY }, 60_000, binding, OTP_BUDGET, NO_ORIGIN),
+      `issue ${token}`,
+    );
+  const issued = await issue("c2VhbGVk", AT);
+  const owned = await issue("b3duZWQ", AT + 60_000, otpOwnerBinding);
+  const guess = async (n: number, binding = otpBinding): Promise<AuthOtpGuessSpent> =>
+    must(await otp.countAttempt(userId, guessAt(n, AUTH_OTP_MAX_ATTEMPTS), OTP_BUDGET, binding), `otp guess ${n}`);
   let admitted = 0;
   for (let n = 0; n < AUTH_OTP_GUESS_CEILING; n++) if ((await guess(n)).state !== null) admitted++;
-  const lockGuess = await guess(AUTH_OTP_GUESS_CEILING);
-  const afterLock = await guess(AUTH_OTP_GUESS_CEILING + AUTH_OTP_MAX_ATTEMPTS);
-  return { issued, admitted, lockGuess, afterLock };
+  const locking = await issue("bG9ja2luZw", guessAt(AUTH_OTP_GUESS_CEILING, AUTH_OTP_MAX_ATTEMPTS));
+  const lapsedAfterLock = await guess(AUTH_OTP_GUESS_CEILING);
+  const afterLock = await guess(AUTH_OTP_GUESS_CEILING, otpOwnerBinding);
+  return {
+    issued,
+    owned,
+    admitted,
+    locking,
+    afterLock: { admitted: afterLock.state !== null },
+    lapsedAfterLock: { admitted: lapsedAfterLock.state !== null, ceilingReached: lapsedAfterLock.ceilingReached },
+  };
 }
 
 async function probeFactorLock(db: D1Database): Promise<Record<string, unknown>> {
@@ -1107,19 +1131,19 @@ async function probeOtpLock(db: D1Database): Promise<Record<string, unknown>> {
   const ISSUE_AT = guessAt(AUTH_OTP_GUESS_CEILING + 2 * AUTH_OTP_MAX_ATTEMPTS, AUTH_OTP_MAX_ATTEMPTS);
   const issue = async (token: string, issuedAt: number) =>
     must(
-      await otp.issue(otto, { token, attempts: 0, issuedAt, expiresAt: ISSUE_AT + DAY }, 60_000, otpBinding, AUTH_OTP_MAX_PENDING),
+      await otp.issue(otto, { token, attempts: 0, issuedAt, expiresAt: ISSUE_AT + DAY }, 60_000, otpBinding, OTP_BUDGET, NO_ORIGIN),
       `issue ${token}`,
     );
 
   const locked = await lockOutOtp(otp, otto);
-  const lockedAt = locked.lockGuess.lockedAt ?? -1;
+  const lockedAt = locked.locking.status === "locked" ? locked.locking.lockedAt : -1;
   const issueWhileLocked = await issue("bG9ja2Vk", ISSUE_AT);
   const unlockWrongStamp = must(await otp.unlock(otto, lockedAt + 1, ISSUE_AT + 1), "unlock a stamp never locked");
   const unlock = must(await otp.unlock(otto, lockedAt, ISSUE_AT + 2), "unlock");
   const unlockAgain = must(await otp.unlock(otto, lockedAt, ISSUE_AT + 3), "unlock again");
   const budget = await budgetRow(db, otto);
   const issueAfterUnlock = await issue("dW5sb2Nr", ISSUE_AT + LOCK_WINDOW_MS);
-  const spent = must(await otp.countAttempt(otto, ISSUE_AT + 2 * LOCK_WINDOW_MS, OTP_BUDGET, otpBinding, NO_ORIGIN), "guess after unlock");
+  const spent = must(await otp.countAttempt(otto, ISSUE_AT + 2 * LOCK_WINDOW_MS, OTP_BUDGET, otpBinding), "guess after unlock");
   return {
     locked,
     issueWhileLocked,
@@ -1128,7 +1152,7 @@ async function probeOtpLock(db: D1Database): Promise<Record<string, unknown>> {
     unlockAgain,
     budget,
     issueAfterUnlock,
-    guessAfterUnlock: { admitted: spent.state !== null, lockStarted: spent.lockStarted, lockedAt: spent.lockedAt },
+    guessAfterUnlock: { admitted: spent.state !== null },
     cleared: await locksCleared(db, otto),
     events: await eventCounts(db, otto),
   };

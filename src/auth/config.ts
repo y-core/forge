@@ -21,10 +21,10 @@ export const AUTH_OTP_DIGITS = 6;
 /** How long an emailed one-time code stays valid, in milliseconds. @public */
 export const AUTH_OTP_TTL_MS = 300_000;
 
-/** How many guesses one identity's emailed codes allow inside one guess window, however many codes are issued in it. @public */
+/** How many guesses one browser's emailed code allows per guess window, kept across a resend to a live code and reset when the code expires. @public */
 export const AUTH_OTP_MAX_ATTEMPTS = 3;
 
-/** How long one identity's guess window runs from its first guess, in milliseconds. @public */
+/** How long one browser's guess window runs from its first guess, in milliseconds. @public */
 export const AUTH_OTP_GUESS_WINDOW_MS = 900_000;
 
 /** How long one identity must wait between issued codes, in milliseconds. @public */
@@ -33,7 +33,7 @@ export const AUTH_OTP_COOLDOWN_MS = 60_000;
 /** How many other browsers may hold one identity's live emailed codes before a new browser's request is refused. @public */
 export const AUTH_OTP_MAX_PENDING = 5;
 
-/** How many emailed-code guesses one account allows across every guess window before its codes lock, refusing even a correct code until the unlock link, or an administrator's reset or clear-lock, clears them. @public */
+/** How many emailed-code guesses one account allows across every browser and guess window before it is sent no new code, only the unlock link, until that link, a correct code, or an administrator's reset or clear-lock clears the count; a code already live keeps what its current guess window has left, and opens no new window, up to the account-wide cap. @public */
 export const AUTH_OTP_GUESS_CEILING = 30;
 
 /** How long the link that unlocks an account's emailed codes stays valid, in milliseconds. @public */

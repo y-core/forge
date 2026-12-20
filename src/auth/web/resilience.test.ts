@@ -325,7 +325,7 @@ async function harness(requirement: AuthSecondFactorRequirement, stepUpMaxAgeMs?
   const logger: Logger = { ...nullLogger, warn: (message, data) => void warnings.push([message, data]), child: () => logger };
   const otpState: OtpStateStore = {
     issue: () => Promise.resolve(ok({ status: "issued" as const })),
-    countAttempt: () => Promise.resolve(ok({ state: null, lockStarted: false, lockedAt: null })),
+    countAttempt: () => Promise.resolve(ok({ state: null, ceilingReached: false })),
     read: () => Promise.resolve(ok(null)),
     discard: () => Promise.resolve(ok()),
     clear: () => Promise.resolve(ok(null)),

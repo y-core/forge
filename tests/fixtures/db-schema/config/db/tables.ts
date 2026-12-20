@@ -66,8 +66,6 @@ export interface AuthNoncesRow {
 export interface AuthOtpBudgetRow {
   user_id: number[];
   last_issued_at: number;
-  attempts: number;
-  window_started_at: number | null;
   failed_total: number;
   locked_at: number | null;
 }
@@ -78,6 +76,8 @@ export interface AuthOtpStateRow {
   token: string;
   issued_at: number;
   expires_at: number;
+  attempts: number;
+  window_started_at: number | null;
 }
 
 export interface AuthRecoveryCodesRow {

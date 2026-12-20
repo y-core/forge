@@ -301,13 +301,15 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `TotpAppFactorService` and gains `peekEnrollment` and `peekReplacement`; the authenticator-app pages answer 404 for an offered `totp-app`
   service without `peekEnrollment`. `TotpEnrollState` gains `{ status: "unstarted", mode, beginPath }`, which a replaced `enrollTotp`,
   `accountTotp` or `accountTotpReplace` view renders (`docs/AUTH_FLOWS.md` §4). Migration step 18.
-- **Schema: `auth_otp_state` is keyed by account and browser, and its guess budget moves to the new table `auth_otp_budget`.** The primary
-  key becomes `(user_id, binding)` and `binding` becomes `NOT NULL`; `attempts` and `window_started_at` move to `auth_otp_budget`, which holds
-  each account's cooldown and guess budget across every browser. A code asked for from another browser no longer cancels the owner's pending
-  one. `OtpStateStore.issue` takes a fifth argument, `maxPending`, and refuses a new browser while that many others hold live codes
-  (`AUTH_OTP_MAX_PENDING`, new). The composed migration copies the pending codes into the rebuilt `auth_otp_state` and creates
-  `auth_otp_budget` empty, so each account's cooldown and guess count start again. A code pending at deploy has no budget row, so it reads as
-  expired and its visitor asks for a new one. Migration step 23.
+- **Schema: `auth_otp_state` is keyed by account and browser and keeps each browser's guess window, and the account's cooldown and guess count live
+  in the new table `auth_otp_budget`.** The primary key becomes `(user_id, binding)` and `binding` becomes `NOT NULL`. `attempts` and
+  `window_started_at` stay on `auth_otp_state`, so each browser's code allows `AUTH_OTP_MAX_ATTEMPTS` guesses per `AUTH_OTP_GUESS_WINDOW_MS` and
+  another browser's wrong guesses spend none of its window; they refuse it only once the account's count reaches the ceiling
+  ([`AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §8). `auth_otp_budget` holds the account's cooldown, `failed_total` and `locked_at` across every
+  browser. A code asked for from another browser no longer cancels the owner's pending one, and a new browser is refused while
+  `AUTH_OTP_MAX_PENDING` (new) others hold live codes. The composed migration copies the pending codes, with their guess windows, into the rebuilt
+  `auth_otp_state` and creates `auth_otp_budget` empty, so each account's cooldown and guess count start again. A code pending at deploy has no
+  budget row, so it reads as expired and its visitor asks for a new one. Migration step 23.
 - **Schema: `auth_factors` adds `failed_total INTEGER NOT NULL DEFAULT 0` and `locked_at INTEGER`, which the authenticator-app lock under
   Added keeps.** `AuthSecurityEventType`, and so `AuthNotifiedEventType`, gain `factor-locked`; notice copy keyed by `AuthNotifiedEventType`
   stops compiling until it has that entry. `AuthFactorReason` gains `locked` and `lock-started`, `AuthSigninNotice` gains `locked`, and
@@ -317,13 +319,14 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   Migration step 23.
 - **The email-code contracts change for the email-code lock under Added.** `AuthSecurityEventType` gains `otp-locked` and `locks-cleared`;
   `AuthNotifiedEventType` gains `locks-cleared` and excludes `otp-locked`, so notice copy keyed by it stops compiling until it has the new entry.
-  `AuthMessage` gains the kind `otp-unlock`, so an `AuthNotifier` with an exhaustive `switch` on `message.kind` stops compiling until it handles
-  it. `createAuthRequestServices` takes a required `unlockUrl(c, token)`, and `EmailOtpOptions` takes a required `unlockUrl` and `defer`.
-  `OtpStateStore.issue` answers an `AuthOtpIssue` (`issued`, `refused` or `locked`) where it answered a `boolean`;
-  `OtpStateStore.countAttempt(userId, at, budget, binding, origin)` takes an `AuthOtpGuessBudget` (`maxAttempts`, `windowMs`, `ceiling`) and the
-  acting `origin`, and answers an `AuthOtpGuessSpent` (`state`, `lockStarted`, `lockedAt`); the new `OtpStateStore.unlock(userId, lockedAt, at)`
-  clears only the lock stamped at `lockedAt`. `AdminUserStore.resetFactors` clears the email-code lock. A store written by hand does the same
-  (`docs/AUTH_MOUNTING.md` §3a). Migration step 23.
+  `AuthMessage` gains the kind `otp-unlock`, so an `AuthNotifier` with an exhaustive `switch` on `message.kind` stops compiling until it handles it.
+  `createAuthRequestServices` takes a required `unlockUrl(c, token)`, and `EmailOtpOptions` takes a required `unlockUrl`.
+  `OtpStateStore.issue(userId, state, cooldownMs, binding, budget, origin)` takes the `AuthOtpGuessBudget` and the acting `origin`, stamps the lock
+  and records `otp-locked` when it is the first request at the ceiling, and answers an `AuthOtpIssue` (`issued`, `refused` or `locked`) where it
+  answered a `boolean`. `OtpStateStore.countAttempt(userId, at, budget, binding)` takes an `AuthOtpGuessBudget` (`maxAttempts`, `windowMs`,
+  `ceiling`, `maxPending`), spends against the guessing browser's own window, and answers an `AuthOtpGuessSpent` (`state`, and `ceilingReached`, true for a live code refused at the ceiling). The new
+  `OtpStateStore.unlock(userId, lockedAt, at)` clears only the lock stamped at `lockedAt`. `AdminUserStore.resetFactors` clears the email-code lock.
+  A store written by hand does the same (`docs/AUTH_MOUNTING.md` §3a). Migration step 23.
 - **The verification contracts change for the `factor-guesses` event under Added.** `AuthSecurityEventType`, and so `AuthNotifiedEventType`,
   gain `factor-guesses`: notice copy keyed by `AuthNotifiedEventType` stops compiling until it has that entry. `AuthSecurityNotice` becomes a
   union whose `factor-guesses` member carries `guesses`: a notifier reading it narrows on `type`, and an `interface` extending it no longer
@@ -2038,13 +2041,13 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`createSharedSecretCheck(name, secret)` in `@y-core/forge/security`** builds an access check admitting a request whose `name` header equals
   `secret(env)`, compared in constant time. A secret failing `SECURITY_HARDENING.md` §8's strength rule throws on the request that checks it
   (`src/security/README.md` "Admitting an uptime monitor with a shared secret").
-- **Administrators can clear an authenticator-app or email-code lock without the full reset.** `AdminUserStore.clearLocks(id, at, adminId)`
-  and `AdminUserService.clearLocks` clear `failed_total` and `locked_at` on the user's locked authenticator-app factor and locked emailed codes
-  in one batch, record one `locks-cleared` event naming the administrator only where something was locked, and answer `changed`, `unchanged`
-  or `not-found`. Every factor, passkey, recovery code and session is kept. `defineAdminRoutes` gains `users.clearLocks`
-  (`POST /users/:id/factors/unlock`) in `admin.users`, behind `require-fresh-step-up`, and `registerAdmin` mounts it. `createAdminUserActions`
-  gains `clearLocks`, which tells the account holder and refuses the administrator's own account with 409 `self`. The admin factors page of
-  another account renders the control (`AuthFactorsViewProps.clearLocks`) (`docs/AUTH_FLOWS.md` §9e).
+- **Administrators can clear an authenticator-app or email-code lock without the full reset.** `AdminUserStore.clearLocks(id, at, adminId)` and
+  `AdminUserService.clearLocks` clear `failed_total` and `locked_at` on the user's locked authenticator-app factor and emailed codes that are locked
+  or whose count reached the ceiling in one batch, record one `locks-cleared` event naming the administrator only where something was locked, and
+  answer `changed`, `unchanged` or `not-found`. Every factor, passkey, recovery code and session is kept. `defineAdminRoutes` gains
+  `users.clearLocks` (`POST /users/:id/factors/unlock`) in `admin.users`, behind `require-fresh-step-up`, and `registerAdmin` mounts it.
+  `createAdminUserActions` gains `clearLocks`, which tells the account holder and refuses the administrator's own account with 409 `self`. The admin
+  factors page of another account renders the control (`AuthFactorsViewProps.clearLocks`) (`docs/AUTH_FLOWS.md` §9e).
 - **`defineSecrets` and `secret()` (`config`) declare an app's secrets and read them.** A key root's `secret("APP_KEY")` returns
   `[active, inactive]`, the pair `importKeyRing` and `importAuthKeyRing` take, now typed `readonly [string, ...string[]]`. It refuses a missing
   slot, a bad selector, equal slots, and a slot that is not one hex key of at least 64 characters carrying at least eight distinct byte values.
@@ -2059,15 +2062,17 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   second factor; asked for by `?factor=`, or held as the only one, it renders the `locked` notice on the `GET`, beside the other choices. A
   submitted code answers 422 with the `AuthSigninNotice` `locked`, and no `Retry-After`, and a verify page whose factor read fails answers 503.
   Recovery codes pass `ceiling: null` and never lock (`docs/AUTH_FLOWS.md` §9a).
-- **An account's emailed codes lock after `AUTH_OTP_GUESS_CEILING` (30) guesses without a correct one.** `auth_otp_budget` holds the count in
-  `failed_total` and the lock in `locked_at`. The count spans guess windows and new codes. Only a correct code, the unlock link or the
-  administrator's clear-lock or reset clears it; `discard` does not. The first guess refused at the ceiling locks the codes, records one
-  `otp-locked` security event, and mails the `AuthMessage` kind `otp-unlock`, whose single-use link lasts `AUTH_OTP_UNLOCK_TTL_MS` (1 h). While the
-  codes are locked, every guess is refused, a correct one too, and a sign-in or step-up request mails the link again under the cooldown and issues
-  no code; its page is unchanged. The link opens the `defineAuthRoutes` routes `unlock` (`GET /unlock?token=…`, so the request log's `path` never
-  holds the token) and `unlockSubmit` (`POST /unlock`), which `registerAuth` mounts; the `POST` clears the lock, records `locks-cleared`, signs
-  nobody in and lands on sign-in. A `GET` of a link with no token or one the flow refuses shows no button and answers `422`, as the `POST` does. On
-  a step-up, verify answers 422 with a notice specific to emailed codes.
+- **An account is sent no new emailed code after `AUTH_OTP_GUESS_CEILING` (30) guesses without a correct one.** `auth_otp_budget` holds the count in
+  `failed_total` and the lock in `locked_at`. The count spans every browser, guess window and new code. Only a correct code, the unlock link or the
+  administrator's clear-lock or reset clears it; `discard` does not. The first sign-in or step-up request once the count reaches the ceiling locks
+  the codes, records one `otp-locked` security event, and mails the `AuthMessage` kind `otp-unlock` in place of a code, whose single-use link lasts
+  `AUTH_OTP_UNLOCK_TTL_MS` (1 h). While the codes are locked, a request mails the link again under the cooldown and issues no code, a browser's own
+  resend included; its page is unchanged. A code already live keeps what its current window has left, or its first window, but opens no new
+  window once the count reaches the ceiling, so an attacker's live codes cannot spend the owner's pending code's guesses, and past the ceiling an
+  account, which holds at most `AUTH_OTP_MAX_PENDING` live codes, admits at most `(AUTH_OTP_MAX_PENDING + 1) × maxAttempts` more guesses. The link opens the
+  `defineAuthRoutes` routes `unlock` (`GET /unlock?token=…`, so the request log's `path` never holds the token) and `unlockSubmit`
+  (`POST /unlock`), which `registerAuth` mounts; the `POST` clears the lock, records `locks-cleared`, signs nobody in and lands on sign-in. A `GET`
+  of a link with no token or one the flow refuses shows no button and answers `422`, as the `POST` does.
 - **A code accepted after at least the factor's `maxAttempts` wrong ones since its last success records one `factor-guesses` security event,
   and sends the account holder a `security-event` notice that counts them.** This covers an authenticator-app code, an emailed code, and a
   passkey step-up or a spent recovery code that clears the authenticator app's count, which those two measure against its default
@@ -3319,8 +3324,11 @@ Take these steps in order.
 23. **Compose the auth migration** with `forge db migrate compose` and review it: it drops `auth_security_events_at`, recreates the
     changed auth indexes, adds `auth_access_tokens_lapsed`, rebuilds an existing `auth_sessions` in its new column order with `UNIQUE (id)` in place of `auth_sessions_id`, adds
     `auth_user_tombstones` with its trigger, adds `failed_total` and `locked_at` to `auth_factors`, rebuilds `auth_otp_state` on
-    `(user_id, binding)`, and creates `auth_otp_budget` with its `failed_total` and `locked_at` columns. This describes a v0.8.4 base: on an
-    app that composed against a pre-release tree, whose `auth_otp_budget` lacks those two columns, it adds them instead. Apply it before the
+    `(user_id, binding)`, and creates `auth_otp_budget`. This describes a v0.8.4 base, where the rebuild keeps each pending code's `attempts`
+    and `window_started_at`. On an app that composed against a pre-release tree, it instead adds `attempts` and `window_started_at` to
+    `auth_otp_state`, adds `failed_total` and `locked_at` to `auth_otp_budget` where they are missing, and drops `auth_otp_budget`'s `attempts`
+    and `window_started_at`. Approve those drops with the `--allow-destructive` digest compose prints; each browser's code then starts a fresh
+    window, and an account already locked stays locked, its mailed unlock link still clearing it. Apply it before the
     new Worker deploys: without the columns every emailed code asked for or guessed, every authenticator-app or recovery-code guess and every
     passkey step-up answers 503. Delete any `auth_otp_state` row whose `binding` is `NULL` before you apply it, or the rebuild fails on
     `NOT NULL`; only a release older than `binding` wrote one, and its visitor asks for a new code. A code pending at deploy, bound or not,
@@ -3330,7 +3338,8 @@ Take these steps in order.
     `failed_attempts`. A `FactorStore`, `CredentialStore`, `RecoveryCodeStore` or `OtpStateStore` written by hand implements the new
     `recordVerification`, `recordUse`, `consume` or `clear`, each recording `factor-guesses`, and a direct caller of
     `verifyPasskeyAuthentication` passes `origin`. An `AdminUserStore` or `AdminUserService` written by hand implements `clearLocks`. A store written by hand also revokes the user's access tokens in `changeEmail`'s and `consume`'s batch. An
-    `OtpStateStore` written by hand implements the new `issue`, `countAttempt` and `unlock`, and `resetFactors` clears the email-code lock.
+    `OtpStateStore` written by hand implements the new `issue`, `countAttempt` and `unlock` (`docs/AUTH_MOUNTING.md` §3a), and `resetFactors`
+    clears the email-code lock.
     Pass `unlockUrl` to `createAuthRequestServices`, and handle `otp-unlock` in your `AuthNotifier`.
     Where you map the auth route maps yourself, map `auth.unlock` to the `loadUnlock` page, `auth.unlockSubmit` to `createUnlockActions`'
     `unlockSubmit`, and the admin `users.clearLocks` to `createAdminUserActions`' `clearLocks`; `registerAuth` and `registerAdmin` already do.

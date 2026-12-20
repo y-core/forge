@@ -1777,7 +1777,7 @@ describe("the verify page for a session holding no second factor", () => {
     const deferred: Promise<unknown>[] = [];
     const state: OtpStateStore = {
       issue: async () => ok({ status: "issued" as const }),
-      countAttempt: async () => ok({ state: null, lockStarted: false, lockedAt: null }),
+      countAttempt: async () => ok({ state: null, ceilingReached: false }),
       read: async () => ok(null),
       discard: async () => ok(),
       clear: async () => ok(null),
@@ -1786,15 +1786,7 @@ describe("the verify page for a session holding no second factor", () => {
     const keys = await importAuthKeyRing(["17bd3b2b6521b7cfde60fad521de43d2860704680c51641152e6e05aa786d162"]);
     const nonces = { markConsumed: async () => ok(true) };
     const notifier = { send: async (message: AuthMessage) => (sent.push(message), ok()) };
-    const emailOtp = createEmailOtpFactor({
-      keys,
-      state,
-      nonces,
-      notifier,
-      address: () => ok(viewer.email),
-      defer: (work) => void deferred.push(work),
-      unlockUrl: (token) => token,
-    });
+    const emailOtp = createEmailOtpFactor({ keys, state, nonces, notifier, address: () => ok(viewer.email), unlockUrl: (token) => token });
     const users = createFakeAuthUserStore([viewer]);
     const factors = createFactorRegistry(createFakeFactorStore([]), { primary: emailOtp });
     const signin = createSigninFlow({ keys, users, state, factors, defer: (work) => void deferred.push(work) });

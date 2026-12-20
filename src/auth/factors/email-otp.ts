@@ -78,7 +78,7 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
     max: MAX_GUESS_WINDOW_MS,
     unit: "millisecond",
     floor: "below a minute the window renews the budget faster than a person can type a code",
-    ceiling: "a spent budget is a lockout an attacker holds on the user's behalf for the whole window",
+    ceiling: "a spent budget is a lockout the browser's owner waits out for the whole window",
   });
   const cooldownMs = resolveAuthLimit("createEmailOtpFactor", "cooldownMs", options.cooldownMs, {
     fallback: AUTH_OTP_COOLDOWN_MS,
@@ -89,7 +89,7 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
     ceiling: "a wait longer than an hour locks a user out of their own sign-in",
   });
 
-  const budget: AuthOtpGuessBudget = { maxAttempts, windowMs: guessWindowMs, ceiling: AUTH_OTP_GUESS_CEILING };
+  const budget: AuthOtpGuessBudget = { maxAttempts, windowMs: guessWindowMs, ceiling: AUTH_OTP_GUESS_CEILING, maxPending: AUTH_OTP_MAX_PENDING };
 
   const logger = options.logger ?? createLogger("auth/factors");
 
@@ -109,22 +109,6 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
     } catch (error) {
       return err(error);
     }
-  }
-
-  function mailUnlockLater(userId: string, lockedAt: number, at: number): void {
-    const work = Promise.resolve()
-      .then(async () => {
-        const to = await options.address(userId);
-        return to.ok ? mailUnlockLink(to.data, userId, lockedAt, at) : err(to.error);
-      })
-      .then(
-        (mailed) => {
-          if (!mailed.ok) logger.error("auth.email-otp.unlock.failed", { thrown: summarizeAuthFailure(mailed.error) });
-        },
-        (error: unknown) => logger.error("auth.email-otp.unlock.failed", { thrown: summarizeAuthFailure(error) }),
-      )
-      .then(() => logger.flush());
-    options.defer(work);
   }
 
   function unavailable(event: string, error: unknown): Result<never, AuthFactorReason> {
@@ -152,7 +136,9 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
     const token = await encodeAuthToken(options.keys, "verify", `${userId}${PAYLOAD_SEPARATOR}${code}`, ttlMs, { now: at });
     const expiresAt = at + ttlMs;
 
-    const claimed = await options.state.issue(userId, { token, attempts: 0, issuedAt: at, expiresAt }, cooldownMs, binding, AUTH_OTP_MAX_PENDING);
+    const claimed = await options.state.issue(userId, { token, attempts: 0, issuedAt: at, expiresAt }, cooldownMs, binding, budget, {
+      sessionTokenHash: caller.sessionTokenHash,
+    });
     if (!claimed.ok) return settled(unavailable("auth.email-otp.issue.failed", claimed.error), true);
     if (claimed.data.status === "refused") return settled(err("too-soon"));
     if (claimed.data.status === "locked") {
@@ -179,7 +165,7 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
   ): Promise<Result<AuthFactorVerified, AuthFactorReason>> {
     if (caller.binding === null) return err("unavailable");
     const binding = await sha256(caller.binding);
-    const counted = await options.state.countAttempt(userId, at, budget, binding, { sessionTokenHash: caller.sessionTokenHash });
+    const counted = await options.state.countAttempt(userId, at, budget, binding);
     if (!counted.ok) return unavailable("auth.email-otp.count.failed", counted.error);
 
     // Read and opened on every outcome, not only where the answer needs them: a refusal that
@@ -189,11 +175,7 @@ export function createEmailOtpFactor(options: EmailOtpOptions): ImplicitFactorSe
     const spent = counted.data.state;
     const token = spent === null ? await sealAuthStandInToken(options.keys, "verify") : spent.token;
     const decoded = await decodeAuthToken(options.keys, "verify", token, { now: at });
-    if (counted.data.lockStarted) {
-      mailUnlockLater(userId, at, at);
-      return err("lock-started");
-    }
-    if (spent === null) return err(counted.data.lockedAt !== null ? "locked" : live.data === null ? "expired" : "too-many-attempts");
+    if (spent === null) return err(live.data === null || counted.data.ceilingReached ? "expired" : "too-many-attempts");
     if (!decoded.ok) return err(decoded.error === "expired" ? "expired" : "unrecognized");
 
     const [subject, code] = decoded.data.payload.split(PAYLOAD_SEPARATOR);

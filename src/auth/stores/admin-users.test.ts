@@ -6,6 +6,7 @@ import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
+import { AUTH_OTP_GUESS_CEILING } from "../config";
 import type { AdminUserStore } from "../types";
 import { createAdminUserStore } from "./admin-users";
 import { eventParams, securityEventText, squashSql } from "./events.fixture";
@@ -206,7 +207,7 @@ describe("createAdminUserStore — resetFactors", () => {
 
 describe("createAdminUserStore — clearLocks", () => {
   const LOCKED =
-    "(EXISTS (SELECT 1 FROM auth_factors WHERE user_id = ? AND locked_at IS NOT NULL) OR EXISTS (SELECT 1 FROM auth_otp_budget WHERE user_id = ? AND locked_at IS NOT NULL))";
+    "(EXISTS (SELECT 1 FROM auth_factors WHERE user_id = ? AND locked_at IS NOT NULL) OR EXISTS (SELECT 1 FROM auth_otp_budget WHERE user_id = ? AND (locked_at IS NOT NULL OR failed_total >= ?)))";
 
   function clearerOf(present: number, recorded: number): [D1Client, FakeDb] {
     return clientOf((sql) => (sql.includes("AS present") ? [{ present }] : []), {
@@ -225,10 +226,13 @@ describe("createAdminUserStore — clearLocks", () => {
       { sql: "SELECT COUNT(*) AS present FROM auth_users WHERE id = ?", params: [key] },
       {
         sql: securityEventText({ guard: LOCKED }),
-        params: ["event-id", key, "locks-cleared", null, convertUuidToBytes(fixedAdminId), 9_000, key, key],
+        params: ["event-id", key, "locks-cleared", null, convertUuidToBytes(fixedAdminId), 9_000, key, key, AUTH_OTP_GUESS_CEILING],
       },
       { sql: "UPDATE auth_factors SET failed_total = 0, locked_at = NULL WHERE user_id = ? AND locked_at IS NOT NULL", params: [key] },
-      { sql: "UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ? AND locked_at IS NOT NULL", params: [key] },
+      {
+        sql: "UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ? AND (locked_at IS NOT NULL OR failed_total >= ?)",
+        params: [key, AUTH_OTP_GUESS_CEILING],
+      },
     ]);
   });
 
@@ -703,22 +707,20 @@ describe("createAdminUserStore — resetFactors against SQLite", () => {
     ] as const) {
       await sqlite.signUp(userId);
       await sqlite.d1.binding
-        .prepare(
-          "INSERT INTO auth_otp_budget (user_id, last_issued_at, attempts, window_started_at, failed_total, locked_at) VALUES (?, 1, 3, 2, ?, ?)",
-        )
+        .prepare("INSERT INTO auth_otp_budget (user_id, last_issued_at, failed_total, locked_at) VALUES (?, 1, ?, ?)")
         .bind(convertUuidToBytes(userId), failed, lockedAt)
         .run();
     }
     const budgetOf = (userId: string) =>
       sqlite.d1.binding
-        .prepare("SELECT last_issued_at, attempts, window_started_at, failed_total, locked_at FROM auth_otp_budget WHERE user_id = ?")
+        .prepare("SELECT last_issued_at, failed_total, locked_at FROM auth_otp_budget WHERE user_id = ?")
         .bind(convertUuidToBytes(userId))
         .first();
     const untouched = await budgetOf(other);
     const outcome = await createAdminUserStore(sqlite.client).resetFactors({ id: locked, at: 9_000, adminId: fixedAdminId });
     expect({ outcome, locked: await budgetOf(locked), other: await budgetOf(other) }).toEqual({
       outcome: { ok: true, data: "changed" },
-      locked: { last_issued_at: 1, attempts: 3, window_started_at: 2, failed_total: 0, locked_at: null },
+      locked: { last_issued_at: 1, failed_total: 0, locked_at: null },
       other: untouched,
     });
   });
@@ -745,9 +747,7 @@ describe("createAdminUserStore — clearLocks against SQLite", () => {
       .bind(convertUuidToBytes(generateUuidv7()), key, totp.failed, totp.lockedAt)
       .run();
     await sqlite.d1.binding
-      .prepare(
-        "INSERT INTO auth_otp_budget (user_id, last_issued_at, attempts, window_started_at, failed_total, locked_at) VALUES (?, 1, 3, 2, ?, ?)",
-      )
+      .prepare("INSERT INTO auth_otp_budget (user_id, last_issued_at, failed_total, locked_at) VALUES (?, 1, ?, ?)")
       .bind(key, budget.failed, budget.lockedAt)
       .run();
   }
@@ -760,10 +760,7 @@ describe("createAdminUserStore — clearLocks against SQLite", () => {
         .prepare("SELECT failed_attempts, failed_total, locked_at FROM auth_factors WHERE user_id = ? AND kind = 'totp-app'")
         .bind(key)
         .first(),
-      budget: await sqlite.d1.binding
-        .prepare("SELECT attempts, window_started_at, failed_total, locked_at FROM auth_otp_budget WHERE user_id = ?")
-        .bind(key)
-        .first(),
+      budget: await sqlite.d1.binding.prepare("SELECT failed_total, locked_at FROM auth_otp_budget WHERE user_id = ?").bind(key).first(),
       credentials: await all("SELECT id FROM auth_credentials WHERE user_id = ?"),
       codes: await all("SELECT id FROM auth_recovery_codes WHERE user_id = ?"),
       sessions: await all("SELECT id FROM auth_sessions WHERE user_id = ?"),
@@ -800,7 +797,7 @@ describe("createAdminUserStore — clearLocks against SQLite", () => {
     expect({ outcome, ...after, credentials: after.credentials.length, codes: after.codes.length, sessions: after.sessions.length }).toEqual({
       outcome: { ok: true, data: "changed" },
       totp: { failed_attempts: 2, failed_total: 0, locked_at: null },
-      budget: { attempts: 3, window_started_at: 2, failed_total: 0, locked_at: null },
+      budget: { failed_total: 0, locked_at: null },
       credentials: 1,
       codes: 1,
       sessions: 1,
@@ -828,17 +825,33 @@ describe("createAdminUserStore — clearLocks against SQLite", () => {
         { ok: true, data: "changed" },
         { ok: true, data: "changed" },
       ],
-      app: {
-        totp: { failed_attempts: 2, failed_total: 0, locked_at: null },
-        budget: { attempts: 3, window_started_at: 2, failed_total: 12, locked_at: null },
-        events: 1,
-      },
-      codes: {
-        totp: { failed_attempts: 2, failed_total: 12, locked_at: null },
-        budget: { attempts: 3, window_started_at: 2, failed_total: 0, locked_at: null },
-        events: 1,
-      },
+      app: { totp: { failed_attempts: 2, failed_total: 0, locked_at: null }, budget: { failed_total: 12, locked_at: null }, events: 1 },
+      codes: { totp: { failed_attempts: 2, failed_total: 12, locked_at: null }, budget: { failed_total: 0, locked_at: null }, events: 1 },
     });
+  });
+
+  it("clears emailed codes whose count reached the ceiling before any request stamped the lock, resetting the count in one event", async () => {
+    await sqlite.d1.reset();
+    const [owner, admin] = [generateUuidv7(), generateUuidv7()];
+    await sqlite.signUp(admin);
+    await seed(owner, { failed: 12, lockedAt: null }, { failed: 30, lockedAt: null });
+    const outcome = await createAdminUserStore(sqlite.client).clearLocks({ id: owner, at: 9_000, adminId: admin });
+    const after = await stateOf(owner);
+    expect({ outcome, totp: after.totp, budget: after.budget, events: after.events }).toEqual({
+      outcome: { ok: true, data: "changed" },
+      totp: { failed_attempts: 2, failed_total: 12, locked_at: null },
+      budget: { failed_total: 0, locked_at: null },
+      events: [{ type: "locks-cleared", factor_kind: null, admin_id: [...convertUuidToBytes(admin)], at: 9_000 }],
+    });
+  });
+
+  it("writes nothing for emailed codes one guess below the ceiling with no lock stamped", async () => {
+    await sqlite.d1.reset();
+    const [owner, admin] = [generateUuidv7(), generateUuidv7()];
+    await seed(owner, { failed: 12, lockedAt: null }, { failed: 29, lockedAt: null });
+    const before = await stateOf(owner);
+    const outcome = await createAdminUserStore(sqlite.client).clearLocks({ id: owner, at: 9_000, adminId: admin });
+    expect({ outcome, after: await stateOf(owner) }).toEqual({ outcome: { ok: true, data: "unchanged" }, after: before });
   });
 
   it("writes nothing for an account holding guesses but no lock, and nothing for an unknown id", async () => {

@@ -29,7 +29,7 @@ const fixedUserId = generateUuidv7();
 const otherId = generateUuidv7();
 const ORIGIN = { sessionTokenHash: new Uint8Array(32) };
 const BUDGET = { maxAttempts: 5, lockoutMs: 900_000, ceiling: AUTH_FACTOR_GUESS_CEILING };
-const OTP_BUDGET = { maxAttempts: 3, windowMs: 900_000, ceiling: AUTH_OTP_GUESS_CEILING };
+const OTP_BUDGET = { maxAttempts: 3, windowMs: 900_000, ceiling: AUTH_OTP_GUESS_CEILING, maxPending: 5 };
 const fixedFrame = new Uint8Array([9, 8, 7]);
 
 type FakeDb = ReturnType<typeof createFakeD1>;
@@ -208,13 +208,13 @@ describe("an id that is not a canonical UUID", () => {
       ["identityLinks.unlink — owner", links.unlink(otherId, id), unchanged],
       [
         "otpState.issue",
-        otp.issue(id, { token: "c2VhbGVk", attempts: 0, issuedAt: 1, expiresAt: 2 }, 60_000, new Uint8Array(32), 5),
+        otp.issue(id, { token: "c2VhbGVk", attempts: 0, issuedAt: 1, expiresAt: 2 }, 60_000, new Uint8Array(32), OTP_BUDGET, ORIGIN),
         { ok: true, data: { status: "refused" } },
       ],
       [
         "otpState.countAttempt",
-        otp.countAttempt(id, 1, OTP_BUDGET, new Uint8Array(32), ORIGIN),
-        { ok: true, data: { state: null, lockStarted: false, lockedAt: null } },
+        otp.countAttempt(id, 1, OTP_BUDGET, new Uint8Array(32)),
+        { ok: true, data: { state: null, ceilingReached: false } },
       ],
       ["otpState.read", otp.read(id, 1, new Uint8Array(32)), none],
       ["otpState.discard", otp.discard(id, "c2VhbGVk"), { ok: true, data: undefined }],
@@ -495,8 +495,9 @@ describe("schema drift", () => {
         unlink: (links) => links.unlink(otherId, fixedUserId),
       }),
       swept(createOtpStateStore(client), {
-        issue: (otp) => otp.issue(fixedUserId, { token: "c2VhbGVk", attempts: 0, issuedAt: 1, expiresAt: 2 }, 60_000, new Uint8Array(32), 5),
-        countAttempt: (otp) => otp.countAttempt(fixedUserId, 1, OTP_BUDGET, new Uint8Array(32), ORIGIN),
+        issue: (otp) =>
+          otp.issue(fixedUserId, { token: "c2VhbGVk", attempts: 0, issuedAt: 1, expiresAt: 2 }, 60_000, new Uint8Array(32), OTP_BUDGET, ORIGIN),
+        countAttempt: (otp) => otp.countAttempt(fixedUserId, 1, OTP_BUDGET, new Uint8Array(32)),
         read: (otp) => otp.read(fixedUserId, 1, new Uint8Array(32)),
         discard: (otp) => otp.discard(fixedUserId, "c2VhbGVk"),
         clear: (otp) => otp.clear(fixedUserId, 1, 3, ORIGIN),

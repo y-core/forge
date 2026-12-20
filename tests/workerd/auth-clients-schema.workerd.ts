@@ -216,10 +216,7 @@ test("composes the base and issuer schemas over v0.8.4's, rebuilding auth_sessio
     const user = await insertUser(db);
     const kept = await insertSession(db, user);
 
-    const upgrade = await composeAndMigrate(root, { "schema.sql": fixedBase, "issuer.sql": fixedIssuer }, "central_auth", [
-      '-- forge:drops column "auth_otp_state"."attempts"',
-      '-- forge:drops column "auth_otp_state"."window_started_at"',
-    ]);
+    const upgrade = await composeAndMigrate(root, { "schema.sql": fixedBase, "issuer.sql": fixedIssuer }, "central_auth");
     expect(upgrade.includes('CREATE TABLE "_forge_new_auth_sessions"')).toBe(true);
     expect(await count(db, "auth_sessions", "id = ?", kept)).toBe(1);
     expect(await cascades(db)).toEqual(EXPECTED);
@@ -229,6 +226,7 @@ test("composes the base and issuer schemas over v0.8.4's, rebuilding auth_sessio
 test("applies step 23 over v0.8.4's factor and code rows once the code with no binding is gone, and the stores run on what it kept", async () => {
   const BINDING = new Uint8Array(32).fill(4);
   const NO_ORIGIN = { sessionTokenHash: null };
+  const OTP_BUDGET = { maxAttempts: AUTH_OTP_MAX_ATTEMPTS, windowMs: 900_000, ceiling: AUTH_OTP_GUESS_CEILING, maxPending: AUTH_OTP_MAX_PENDING };
   await inRoot(async (root, open) => {
     await composeAndMigrate(root, { "schema.sql": previousRelease }, "v0_8_4");
     const db = await open();
@@ -247,10 +245,7 @@ test("applies step 23 over v0.8.4's factor and code rows once the code with no b
     await run(db, code, owner, "kept", 2, 1, BINDING);
     await run(db, code, stranger, "unbound", 0, null, null);
 
-    await compose(root, { "schema.sql": fixedBase }, "step_23", [
-      '-- forge:drops column "auth_otp_state"."attempts"',
-      '-- forge:drops column "auth_otp_state"."window_started_at"',
-    ]);
+    await compose(root, { "schema.sql": fixedBase }, "step_23");
     const refused = await runForgeDb(root, ["migrate", "--yes"]);
     expect(refused.code).not.toBe(0);
     expect(`${refused.stderr}${refused.stdout}`).toMatch(/NOT NULL constraint failed: _forge_new_auth_otp_state\.binding/);
@@ -259,7 +254,9 @@ test("applies step 23 over v0.8.4's factor and code rows once the code with no b
 
     await run(db, "DELETE FROM auth_otp_state WHERE binding IS NULL");
     ran(await runForgeDb(root, ["migrate", "--yes"]), "migrate step_23");
-    expect(await db.rows("SELECT token, length(binding) AS bytes FROM auth_otp_state")).toEqual([{ token: "kept", bytes: 32 }]);
+    expect(await db.rows("SELECT token, length(binding) AS bytes, attempts, window_started_at FROM auth_otp_state")).toEqual([
+      { token: "kept", bytes: 32, attempts: 2, window_started_at: 1 },
+    ]);
     expect(await db.rows("SELECT * FROM auth_otp_budget")).toEqual([]);
 
     const client = createD1Client(db.binding);
@@ -293,20 +290,83 @@ test("applies step 23 over v0.8.4's factor and code rows once the code with no b
         { token: "fresh", attempts: 0, issuedAt: 3_000, expiresAt: 4_000_000_000_000 },
         60_000,
         BINDING,
-        AUTH_OTP_MAX_PENDING,
-      ),
-    ).toEqual({ ok: true, data: { status: "issued" } });
-    expect(
-      await otp.countAttempt(
-        userId,
-        3_001,
-        { maxAttempts: AUTH_OTP_MAX_ATTEMPTS, windowMs: 900_000, ceiling: AUTH_OTP_GUESS_CEILING },
-        BINDING,
+        OTP_BUDGET,
         NO_ORIGIN,
       ),
-    ).toEqual({
+    ).toEqual({ ok: true, data: { status: "issued" } });
+    expect(await otp.countAttempt(userId, 3_001, OTP_BUDGET, BINDING)).toEqual({
       ok: true,
-      data: { state: { token: "fresh", attempts: 1, issuedAt: 3_000, expiresAt: 4_000_000_000_000 }, lockStarted: false, lockedAt: null },
+      data: { state: { token: "fresh", attempts: 3, issuedAt: 3_000, expiresAt: 4_000_000_000_000 }, ceilingReached: false },
+    });
+  });
+});
+
+function replacedOnce(text: string, from: string, to: string): string {
+  if (text.split(from).length !== 2) throw new Error(`expected exactly one occurrence of ${JSON.stringify(from)}`);
+  return text.replace(from, to);
+}
+
+// The pre-release tree kept each code's guess window on the account's budget row rather than on the code.
+const preReleaseBase = replacedOnce(
+  replacedOnce(
+    fixedBase,
+    "  expires_at INTEGER NOT NULL,\n  attempts INTEGER NOT NULL DEFAULT 0,\n  window_started_at INTEGER,\n  PRIMARY KEY (user_id, binding)",
+    "  expires_at INTEGER NOT NULL,\n  PRIMARY KEY (user_id, binding)",
+  ),
+  "  last_issued_at INTEGER NOT NULL,\n  failed_total INTEGER NOT NULL DEFAULT 0,",
+  "  last_issued_at INTEGER NOT NULL,\n  attempts INTEGER NOT NULL DEFAULT 0,\n  window_started_at INTEGER,\n  failed_total INTEGER NOT NULL DEFAULT 0,",
+);
+
+test("applies amended step 23 over a pre-release tree once the budget's two window drops are approved, keeping the lock its mailed link still clears", async () => {
+  const BINDING = new Uint8Array(32).fill(4);
+  const OTHER = new Uint8Array(32).fill(5);
+  const NO_ORIGIN = { sessionTokenHash: null };
+  const OTP_BUDGET = { maxAttempts: AUTH_OTP_MAX_ATTEMPTS, windowMs: 900_000, ceiling: AUTH_OTP_GUESS_CEILING, maxPending: AUTH_OTP_MAX_PENDING };
+  await inRoot(async (root, open) => {
+    await composeAndMigrate(root, { "schema.sql": preReleaseBase }, "pre_release");
+    const db = await open();
+    const owner = await insertUser(db);
+    const userId = convertBytesToUuid(owner);
+    await run(
+      db,
+      "INSERT INTO auth_otp_state (user_id, binding, token, issued_at, expires_at) VALUES (?, ?, 'kept', 1, 4000000000000)",
+      owner,
+      BINDING,
+    );
+    await run(
+      db,
+      "INSERT INTO auth_otp_budget (user_id, last_issued_at, attempts, window_started_at, failed_total, locked_at) VALUES (?, 1, 2, 1, 30, 5000)",
+      owner,
+    );
+
+    await composeAndMigrate(root, { "schema.sql": fixedBase }, "step_23", [
+      '-- forge:drops column "auth_otp_budget"."attempts"',
+      '-- forge:drops column "auth_otp_budget"."window_started_at"',
+    ]);
+    expect({
+      codes: await db.rows("SELECT token, attempts, window_started_at FROM auth_otp_state"),
+      budget: await db.rows("SELECT last_issued_at, failed_total, locked_at FROM auth_otp_budget"),
+    }).toEqual({
+      codes: [{ token: "kept", attempts: 0, window_started_at: null }],
+      budget: [{ last_issued_at: 1, failed_total: 30, locked_at: 5000 }],
+    });
+
+    const otp = createOtpStateStore(createD1Client(db.binding));
+    const request = await otp.issue(
+      userId,
+      { token: "fresh", attempts: 0, issuedAt: 70_000, expiresAt: 4_000_000_000_000 },
+      60_000,
+      OTHER,
+      OTP_BUDGET,
+      NO_ORIGIN,
+    );
+    const guess = await otp.countAttempt(userId, 70_001, OTP_BUDGET, BINDING);
+    const unlocked = await otp.unlock(userId, 5000, 70_002);
+    expect({ request, guess, unlocked, budget: await db.rows("SELECT failed_total, locked_at FROM auth_otp_budget") }).toEqual({
+      request: { ok: true, data: { status: "locked", lockedAt: 5000 } },
+      guess: { ok: true, data: { state: { token: "kept", attempts: 1, issuedAt: 1, expiresAt: 4_000_000_000_000 }, ceilingReached: false } },
+      unlocked: { ok: true, data: true },
+      budget: [{ failed_total: 0, locked_at: null }],
     });
   });
 });

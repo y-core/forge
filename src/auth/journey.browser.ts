@@ -9,7 +9,7 @@ import { serveTurnstileStandIn } from "../testing/turnstile";
 import { addVirtualAuthenticator } from "../testing/webauthn";
 import { bundleModules, pasteText } from "../ui/client/browser.fixture";
 import { readQrCode } from "../ui/core/qr-code.fixture";
-import { AUTH_FACTOR_GUESS_CEILING, AUTH_OTP_GUESS_CEILING, AUTH_OTP_MAX_ATTEMPTS, AUTH_TOTP_MAX_ATTEMPTS } from "./config";
+import { AUTH_FACTOR_GUESS_CEILING, AUTH_OTP_GUESS_CEILING, AUTH_TOTP_MAX_ATTEMPTS } from "./config";
 import { JOURNEY_NOTICE, JOURNEY_RESET, JOURNEY_SCRIPT, JOURNEY_SEED } from "./journey.fixture";
 import type { JourneyNotice, JourneySeed } from "./journey.fixture";
 import { AUTH_FACTOR_LOCKED_NOTICE } from "./web/resolve";
@@ -378,8 +378,16 @@ test(
   },
 );
 
+function unlockLinks(served: ServedWorker, email: string): string[] {
+  return notices(served, email).flatMap((notice) => (notice.kind === "otp-unlock" && notice.url !== undefined ? [notice.url] : []));
+}
+
+function codesMailed(served: ServedWorker, email: string): number {
+  return notices(served, email).filter((notice) => notice.kind === "otp").length;
+}
+
 test(
-  "locks emailed codes at their ceiling, mails the unlock link, and the link lets the owner sign in again",
+  "locks emailed codes on the first request at their ceiling, mails the unlock link in place of a code, and the link lets the owner sign in again",
   { tag: "@cross-engine" },
   async ({ page, served }) => {
     test.slow();
@@ -387,26 +395,21 @@ test(
     page.on("pageerror", (error) => errors.push(error.message));
     const email = `otp-lock-${Date.now()}@example.com`;
     const signout = page.locator("[data-ref='signout']");
-    const refused = page.getByText("That did not match. Ask for a new code and try again.");
-    const unlockLinks = (): string[] =>
-      notices(served, email).flatMap((notice) => (notice.kind === "otp-unlock" && notice.url !== undefined ? [notice.url] : []));
     const { totpUri, totpUsedAt } = await enrollNewAccount(page, served, email);
 
     await signout.click();
     await expect(page).toHaveURL(/\/auth\/signin$/);
     await requestCode(page, email);
-    const sent = await emailedCode(served, email, 2);
-    await seed(served, { email, otpFailedTotal: AUTH_OTP_GUESS_CEILING - AUTH_OTP_MAX_ATTEMPTS + 1, otpCooldownLapsed: true });
+    await emailedCode(served, email, 2);
+    await seed(served, { email, otpFailedTotal: AUTH_OTP_GUESS_CEILING, otpCooldownLapsed: true });
 
-    for (let guess = 0; guess < AUTH_OTP_MAX_ATTEMPTS; guess += 1) {
-      await guessCode(page, "Emailed code", wrongCode(sent));
-      await expect(refused).toBeVisible();
-    }
-    const url = await awaitNotice(served, email, () => unlockLinks()[0], "unlock link");
-    expect([new URL(url).pathname, new URL(url).searchParams.has("token")]).toEqual(["/auth/unlock", true]);
-    await guessCode(page, "Emailed code", sent);
-    await expect(refused).toBeVisible();
-    expect(unlockLinks()).toEqual([url]);
+    await requestCode(page, email);
+    const url = await awaitNotice(served, email, () => unlockLinks(served, email)[0], "unlock link");
+    expect({ path: new URL(url).pathname, token: new URL(url).searchParams.has("token"), codes: codesMailed(served, email) }).toEqual({
+      path: "/auth/unlock",
+      token: true,
+      codes: 2,
+    });
 
     await page.goto(`${new URL(url).pathname}${new URL(url).search}`);
     await page.getByRole("button", { name: "Unlock sign-in codes" }).click();
@@ -420,13 +423,42 @@ test(
         "locks-cleared",
       ),
     ).toEqual([{ type: "locks-cleared", factorKind: "email-otp" }]);
-    expect(securityNotices(served, email, "otp-locked")).toEqual([]);
 
+    // The locking request claimed the cooldown, and the unlock leaves it running.
+    await seed(served, { email, otpCooldownLapsed: true });
     await signIn(page, served, email, 3);
     await expect(page.getByText(TOTP_PROMPT)).toBeVisible();
     await confirmCode(page, "Authenticator app code", (await totpAfter(totpUri, totpUsedAt)).code);
     await expect(page).not.toHaveURL(/\/auth\//);
     await expect(signout).toHaveCount(1);
-    expect(errors).toEqual([]);
+    expect({ links: unlockLinks(served, email), errors }).toEqual({ links: [url], errors: [] });
+  },
+);
+
+test(
+  "signs in with an emailed code that was live when the count reached the ceiling, after a wrong one, mailing no unlock link",
+  { tag: "@cross-engine" },
+  async ({ page, served }) => {
+    test.slow();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const email = `otp-live-${Date.now()}@example.com`;
+    const signout = page.locator("[data-ref='signout']");
+    const { totpUri, totpUsedAt } = await enrollNewAccount(page, served, email);
+
+    await signout.click();
+    await expect(page).toHaveURL(/\/auth\/signin$/);
+    await requestCode(page, email);
+    const sent = await emailedCode(served, email, 2);
+    await seed(served, { email, otpFailedTotal: AUTH_OTP_GUESS_CEILING });
+
+    await guessCode(page, "Emailed code", wrongCode(sent));
+    await expect(page.getByText("That did not match. Ask for a new code and try again.")).toBeVisible();
+    await confirmCode(page, "Emailed code", sent);
+    await expect(page.getByText(TOTP_PROMPT)).toBeVisible();
+    await confirmCode(page, "Authenticator app code", (await totpAfter(totpUri, totpUsedAt)).code);
+    await expect(page).not.toHaveURL(/\/auth\//);
+    await expect(signout).toHaveCount(1);
+    expect({ links: unlockLinks(served, email), errors }).toEqual({ links: [], errors: [] });
   },
 );

@@ -2,7 +2,6 @@ import type { KeyRing } from "../../crypto/keyring/types";
 import type { Logger } from "../../logging/types";
 import type { Result } from "../../result/types";
 import type { AUTH_IDENTIFYING_FACTORS, AUTH_SECOND_FACTORS } from "../config";
-import type { AuthDeferral } from "../flows/types";
 import type { AuthNotifier } from "../types";
 import type { NonceStore } from "../types";
 import type { OtpStateStore } from "../types";
@@ -51,8 +50,6 @@ export interface EmailOtpOptions {
   address: (userId: string) => AuthStoreResult<string> | Promise<AuthStoreResult<string>>;
   /** The link an unlock mail carries, given the token that clears the account's emailed-code lock. */
   unlockUrl: (token: string) => string;
-  /** Where the unlock mail a lock-starting guess sends is handed, so that guess answers as fast as any refusal. */
-  defer: AuthDeferral;
   logger?: Logger;
   digits?: number;
   ttlMs?: number;

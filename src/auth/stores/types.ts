@@ -96,8 +96,8 @@ export interface OtpGuessRow {
   attempts: number;
   issued_at: number | null;
   expires_at: number | null;
-  locked_at: number | null;
   spent: number;
+  ceiling_reached: number | null;
 }
 
 /** The `auth_otp_budget` lock column. @internal */

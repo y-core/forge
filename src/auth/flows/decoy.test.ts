@@ -63,15 +63,15 @@ function recording(shape: Shape, keys: KeyRing = ring): { stores: AuthDecoyStore
   const calls: string[] = [];
 
   const state: OtpStateStore = {
-    issue: (userId, _state, _cooldownMs, binding, maxPending) => {
-      calls.push(`state.issue:${userId}:${binding.byteLength}:${maxPending}`);
+    issue: (userId, _state, _cooldownMs, binding, budget) => {
+      calls.push(`state.issue:${userId}:${binding.byteLength}:${budget.maxPending}`);
       return Promise.resolve(
         ok(shape.lockedAt === undefined ? { status: "issued" as const } : { status: "locked" as const, lockedAt: shape.lockedAt }),
       );
     },
     countAttempt: (userId, _at, _budget, binding) => {
       calls.push(`state.countAttempt:${userId}:${binding.byteLength}`);
-      return Promise.resolve(ok({ state: shape.counted(), lockStarted: false, lockedAt: shape.lockedAt ?? null }));
+      return Promise.resolve(ok({ state: shape.counted(), ceilingReached: false }));
     },
     read: (userId, _at, binding) => {
       calls.push(`state.read:${userId}:${binding.byteLength}`);
@@ -162,7 +162,6 @@ describe("issueAuthDecoy", () => {
       nonces: real.nonces,
       notifier: NOTIFIER,
       address: () => ok("ada@example.com"),
-      defer: () => undefined,
       unlockUrl: (token) => token,
     });
     await factor.createChallenge(REAL_USER_ID, AT, createFakeFactorCaller());
@@ -191,7 +190,6 @@ describe("issueAuthDecoy", () => {
       nonces: real.nonces,
       notifier: { send: (message) => (sent.push(message.kind), Promise.resolve(ok())) },
       address: () => ok("ada@example.com"),
-      defer: () => undefined,
       unlockUrl: (token) => token,
     });
     const answered = await factor.createChallenge(REAL_USER_ID, AT, createFakeFactorCaller());
@@ -211,7 +209,6 @@ describe("issueAuthDecoy", () => {
       nonces: real.nonces,
       notifier: NOTIFIER,
       address: () => ok("ada@example.com"),
-      defer: () => undefined,
       unlockUrl: (token) => token,
     });
     const decoyed = await cryptoOps(() => issueAuthDecoy(recording(LIVE).stores, AT));
@@ -233,7 +230,6 @@ describe("verifyAuthDecoy", () => {
       nonces: world.nonces,
       notifier: NOTIFIER,
       address: () => ok("ada@example.com"),
-      defer: () => undefined,
       unlockUrl: (token) => token,
     });
     const run = (): Promise<unknown> => factor.verifyChallenge(REAL_USER_ID, "000000", AT, createFakeFactorCaller());
@@ -249,7 +245,6 @@ describe("verifyAuthDecoy", () => {
       nonces: world.nonces,
       notifier: NOTIFIER,
       address: () => ok("ada@example.com"),
-      defer: () => undefined,
       unlockUrl: (token) => token,
     });
     const accepted = await factor.verifyChallenge(REAL_USER_ID, LIVE_CODE, AT, createFakeFactorCaller());
@@ -309,7 +304,6 @@ describe("the decoy against the SQL store", () => {
       nonces: over.nonces,
       notifier: NOTIFIER,
       address: () => ok("ada@example.com"),
-      defer: () => undefined,
       unlockUrl: (token) => token,
     });
   }
@@ -319,7 +313,7 @@ describe("the decoy against the SQL store", () => {
     await issueAuthDecoy(decoy.stores, AT);
     const real = overSql(() => []);
     await factorOver(real).createChallenge(REAL_USER_ID, AT, createFakeFactorCaller());
-    expect(decoy.statements()).toHaveLength(4);
+    expect(decoy.statements()).toHaveLength(6);
     expect(decoy.statements()).toEqual(real.statements());
   });
 
@@ -339,50 +333,26 @@ describe("the decoy against the SQL store", () => {
     await verifyAuthDecoy(decoy.stores, AT);
     const real = overSql(() => []);
     await factorOver(real).verifyChallenge(REAL_USER_ID, "000000", AT, createFakeFactorCaller());
-    expect(decoy.statements()).toHaveLength(5);
+    expect(decoy.statements()).toHaveLength(4);
     expect(decoy.statements()).toEqual(real.statements());
   });
 
-  it("verifies with the SQL a verification refused while locked spends, and one that starts the lock", async () => {
+  it("verifies with the SQL a verification refused at a spent window or the cap spends", async () => {
     const decoy = overSql(() => []);
     await verifyAuthDecoy(decoy.stores, AT);
-    const locked = overSql(
-      (sql) => (sql.includes("AS spent") ? [{ locked_at: AT - 1, spent: 0, token: null, attempts: 3 }] : []),
+    const refused = overSql(
+      (sql) =>
+        sql.includes("AS spent")
+          ? [{ spent: 0, token: "c2VhbGVk", attempts: 3, issued_at: AT, expires_at: AT + 1 }]
+          : sql.includes("JOIN auth_otp_budget")
+            ? [{ token: "c2VhbGVk", attempts: 3, issued_at: AT, expires_at: AT + 1 }]
+            : [],
       () => 0,
     );
-    const lockedAnswer = await factorOver(locked).verifyChallenge(REAL_USER_ID, "000000", AT, createFakeFactorCaller());
-    const starting = overSql(
-      (sql) => (sql.includes("AS spent") ? [{ locked_at: AT, spent: 0, token: null, attempts: 3 }] : []),
-      (sql) => (sql.includes("SET locked_at") ? 1 : 0),
-    );
-    const startingAnswer = await factorOver(starting).verifyChallenge(REAL_USER_ID, "000000", AT, createFakeFactorCaller());
-    expect({ lockedAnswer, startingAnswer, locked: locked.statements(), starting: starting.statements() }).toEqual({
-      lockedAnswer: { ok: false, error: "locked" },
-      startingAnswer: { ok: false, error: "lock-started" },
-      locked: decoy.statements(),
-      starting: decoy.statements(),
+    const answered = await factorOver(refused).verifyChallenge(REAL_USER_ID, "000000", AT, createFakeFactorCaller());
+    expect({ answered, statements: refused.statements() }).toEqual({
+      answered: { ok: false, error: "too-many-attempts" },
+      statements: decoy.statements(),
     });
-  });
-
-  it("hands the lock-starting guess's unlock mail to the deferral, unsent when the refusal answers", async () => {
-    const starting = overSql(
-      (sql) => (sql.includes("AS spent") ? [{ locked_at: AT, spent: 0, token: null, attempts: 3 }] : []),
-      (sql) => (sql.includes("SET locked_at") ? 1 : 0),
-    );
-    const deferred: Promise<unknown>[] = [];
-    const sent: string[] = [];
-    const factor = createEmailOtpFactor({
-      keys: ring,
-      state: starting.stores.state,
-      nonces: starting.nonces,
-      notifier: { send: (message) => (sent.push(message.kind), Promise.resolve(ok())) },
-      address: () => ok("ada@example.com"),
-      defer: (work) => void deferred.push(work),
-      unlockUrl: (token) => token,
-    });
-    await factor.verifyChallenge(REAL_USER_ID, "000000", AT, createFakeFactorCaller());
-    const onAnswer = [...sent];
-    await Promise.all(deferred);
-    expect({ handed: deferred.length, onAnswer, after: sent }).toEqual({ handed: 1, onAnswer: [], after: ["otp-unlock"] });
   });
 });

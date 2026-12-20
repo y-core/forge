@@ -173,7 +173,7 @@ function decoyStores(calls: string[] = []): { state: OtpStateStore } {
       issue: () => Promise.resolve(ok({ status: "issued" as const })),
       countAttempt: (userId) => {
         calls.push(`countAttempt:${userId}`);
-        return Promise.resolve(ok({ state: null, lockStarted: false, lockedAt: null }));
+        return Promise.resolve(ok({ state: null, ceilingReached: false }));
       },
       read: (userId) => {
         calls.push(`read:${userId}`);

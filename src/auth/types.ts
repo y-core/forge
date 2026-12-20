@@ -474,7 +474,7 @@ export interface AuthNotifier {
   send(message: AuthMessage, signal: AbortSignal): Promise<AuthStoreResult<void>>;
 }
 
-/** One identity's outstanding email code and the guesses spent against it. @public */
+/** One browser's outstanding email code and its guesses in its window. @public */
 export interface OtpState {
   readonly token: string;
   readonly attempts: number;
@@ -488,37 +488,38 @@ export type AuthOtpIssue =
   | { readonly status: "refused" }
   | { readonly status: "locked"; readonly lockedAt: number };
 
-/** What one emailed-code guess may cost: the per-window budget, and the count across windows that locks the account's codes. @public */
+/** What one emailed-code guess may cost: each browser's per-window budget, the account's count that stops new codes, and the pending cap that with it bounds the guesses past that count. @public */
 export interface AuthOtpGuessBudget {
   readonly maxAttempts: number;
   readonly windowMs: number;
   readonly ceiling: number;
+  readonly maxPending: number;
 }
 
-/** What spending an emailed-code guess answered: the code it was spent against, or `null` when refused, whether this guess began the lock, and the lock's stamp. @public */
+/** What spending an emailed-code guess answered: the code it was spent against, or `null` when refused. @public */
 export interface AuthOtpGuessSpent {
   readonly state: OtpState | null;
-  readonly lockStarted: boolean;
-  readonly lockedAt: number | null;
+  /** Whether a refused live code met the account's count at `budget.ceiling`, where no window reopens before an unlock; `false` on an admitted guess or no live code. */
+  readonly ceilingReached: boolean;
 }
 
 /** The live email code for one identity — the conditional writes the factor rests on. @public */
 export interface OtpStateStore {
-  /** Writes the code bound to the `binding` digest unless the identity was issued one under any binding within `cooldownMs`, `maxPending` other bindings hold live codes, or its codes are locked; `locked` is the claim landing on a locked account. */
+  /** Writes the code bound to the `binding` digest unless the identity was issued one under any binding within `cooldownMs`, `budget.maxPending` other bindings hold live codes, or its count reached `budget.ceiling`; `locked` is the claim landing on such an account, the first of which stamps the lock and records `otp-locked` from `origin` once, in the same batch. */
   issue(
     userId: string,
     state: OtpState,
     cooldownMs: number,
     binding: Uint8Array<ArrayBuffer>,
-    maxPending: number,
+    budget: AuthOtpGuessBudget,
+    origin: AuthWriteOrigin,
   ): Promise<AuthStoreResult<AuthOtpIssue>>;
-  /** Spends one guess against the identity's window and its count across windows, opening a new window where `budget.windowMs` has passed, and returns the code it was spent against; an unlocked account refused at `budget.ceiling` is locked and `otp-locked` recorded from `origin` once, in the same batch. */
+  /** Spends one guess against the `binding` browser's own window and the account's count across windows, opening a new window where `budget.windowMs` has passed while the count is below `budget.ceiling`, and returns the code it was spent against; the count stops at `budget.ceiling` plus `budget.maxPending + 1` windows. */
   countAttempt(
     userId: string,
     at: number,
     budget: AuthOtpGuessBudget,
     binding: Uint8Array<ArrayBuffer>,
-    origin: AuthWriteOrigin,
   ): Promise<AuthStoreResult<AuthOtpGuessSpent>>;
   /** The live code bound to `binding` without spending a guess — how a refused attempt is told from an expired one. */
   read(userId: string, at: number, binding: Uint8Array<ArrayBuffer>): Promise<AuthStoreResult<OtpState | null>>;

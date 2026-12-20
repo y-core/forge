@@ -840,7 +840,7 @@ function flowMount(
 
   const otpState: OtpStateStore = {
     issue: () => Promise.resolve(ok({ status: "issued" as const })),
-    countAttempt: () => Promise.resolve(ok({ state: null, lockStarted: false, lockedAt: null })),
+    countAttempt: () => Promise.resolve(ok({ state: null, ceilingReached: false })),
     read: () => Promise.resolve(ok(null)),
     discard: () => Promise.resolve(ok()),
     clear: () => Promise.resolve(ok(null)),
@@ -2668,7 +2668,7 @@ describe("an emailed-code lock and its unlock link, driven through the mount ove
   async function atCeiling(userId: string): Promise<void> {
     await sqlite.d1.binding
       .prepare(
-        "INSERT INTO auth_otp_budget (user_id, last_issued_at, attempts, window_started_at, failed_total) VALUES (?, 0, 3, 0, ?) " +
+        "INSERT INTO auth_otp_budget (user_id, last_issued_at, failed_total) VALUES (?, 0, ?) " +
           "ON CONFLICT (user_id) DO UPDATE SET failed_total = excluded.failed_total",
       )
       .bind(convertUuidToBytes(userId), AUTH_OTP_GUESS_CEILING)
@@ -2685,16 +2685,14 @@ describe("an emailed-code lock and its unlock link, driven through the mount ove
 
   async function lockThroughThePage(scene: ReturnType<typeof lockScene>, userId: string) {
     await atCeiling(userId);
-    const holder = scene.browser();
-    const asked = await holder.form("/auth/signin", { email: addressOf(userId) });
-    await scene.settle();
-    const code = mailsTo(scene.sent, userId).findLast((message) => message.kind === "otp");
-    const wrong = code?.kind === "otp" && code.code === "000000" ? "111111" : "000000";
-    const refused = await holder.form(asked.headers.get("location") ?? "", { code: wrong });
-    const answer = { status: refused.status, html: await refused.text() };
+    const asked = await scene.browser().form("/auth/signin", { email: addressOf(userId) });
     await scene.settle();
     const link = mailsTo(scene.sent, userId).findLast((message) => message.kind === "otp-unlock");
-    return { answer, url: link?.kind === "otp-unlock" ? link.url : "", expiresAt: link?.kind === "otp-unlock" ? link.expiresAt : 0 };
+    return {
+      asked: [asked.status, asked.headers.get("location")],
+      url: link?.kind === "otp-unlock" ? link.url : "",
+      expiresAt: link?.kind === "otp-unlock" ? link.expiresAt : 0,
+    };
   }
 
   function pathAndQuery(url: string): string {
@@ -2723,24 +2721,22 @@ describe("an emailed-code lock and its unlock link, driven through the mount ove
       .replace(/value="[^"]{20,}"/g, 'value="<token>"')
       .replace(/&quot;X-CSRF-Token&quot;:&quot;[^&]+&quot;/g, "<csrf>");
 
-  it("starts the lock on the thirty-first wrong code with the page an unknown address gets, and mails the holder an absolute unlock link", async () => {
+  it("starts the lock on the first sign-in request at the ceiling with the redirect an unknown address gets, and mails the holder an absolute unlock link and no code", async () => {
     const scene = lockScene();
-    const { answer, url, expiresAt } = await lockThroughThePage(scene, LOCKED_ID);
-    const stranger = scene.browser();
-    const strangerAsked = await stranger.form("/auth/signin", { email: "nobody@example.test" });
-    const strangerRefused = await stranger.form(strangerAsked.headers.get("location") ?? "", { code: "000000" });
+    const { asked, url, expiresAt } = await lockThroughThePage(scene, LOCKED_ID);
+    const strangerAsked = await scene.browser().form("/auth/signin", { email: "nobody@example.test" });
     expect({
-      status: answer.status,
-      notice: textOf(answer.html, "div", 'data-slot="alert-description"'),
-      same: masked(answer.html, addressOf(LOCKED_ID)) === masked(await strangerRefused.text(), "nobody@example.test"),
+      asked,
+      stranger: [strangerAsked.status, strangerAsked.headers.get("location")],
+      mailed: mailsTo(scene.sent, LOCKED_ID).map((message) => message.kind),
       lock: await lockOf(LOCKED_ID),
       url: [new URL(url).pathname, new URL(url).searchParams.has("token")],
       expiresAt,
       events: (await sqlite.d1.rows<{ type: string }>("SELECT type FROM auth_security_events WHERE type = 'otp-locked'")).length,
     }).toEqual({
-      status: 422,
-      notice: "That did not match. Ask for a new code and try again.",
-      same: true,
+      asked: [303, "/auth/verify"],
+      stranger: [303, "/auth/verify"],
+      mailed: ["otp-unlock"],
       lock: { failed_total: AUTH_OTP_GUESS_CEILING, locked_at: START },
       url: ["/auth/unlock", true],
       expiresAt: START + AUTH_OTP_UNLOCK_TTL_MS,
@@ -2779,7 +2775,7 @@ describe("an emailed-code lock and its unlock link, driven through the mount ove
         ["locked", "otp-unlock"],
         ["open", "otp"],
       ],
-      afterCooldown: ["otp", "otp-unlock", "otp-unlock", "otp-unlock"],
+      afterCooldown: ["otp-unlock", "otp-unlock", "otp-unlock"],
       codes: 1,
     });
   });

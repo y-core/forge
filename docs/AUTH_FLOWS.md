@@ -68,8 +68,9 @@ The credential is the primary factor's: the visitor is emailed a short-lived cod
 **The code is stored only sealed, in `auth_otp_state`, and bound to the browser that asked for it.** Each code is keyed by the account and the
 SHA-256 of a random value the requesting browser's session keeps, and holds the sealed token the code is checked against. A guess from any other
 browser matches no code and spends nothing. Asking from another browser gives that browser a code of its own and leaves the first browser's code
-working, so knowing an address is not enough to cancel the owner's pending code. The cooldown and the guess budget are the account's, not the
-browser's, and live in `auth_otp_budget` (§8).
+working, so knowing an address is not enough to cancel the owner's pending code. The guess window is the browser's and lives on its code's row, so
+another browser's wrong guesses spend none of its window; they refuse it only as §8 bounds, once the account's count reaches the ceiling. The
+cooldown and the count of wrong guesses are the account's and live in `auth_otp_budget` (§8).
 
 **An account whose address never answers is deleted.** Sign-up writes an account for any new address it is given, so `purgeAuthEphemera` deletes one
 still unverified `AUTH_UNVERIFIED_USER_TTL_MS` after it was created. It spares an administrator: the last-admin guard (§6) counts an unverified
@@ -136,9 +137,9 @@ an `AuthTokenReason`, an `AccessTokenReason` or an `AuthStoreError`, has no noti
 open, and it tells the user to choose another method (§9a). It says nothing about membership, because only a signed-in user reaches a step-up.
 
 **A step-up adds a second notice: that method is locked.** It covers the `locked` and `lock-started` reasons, answered once an authenticator app
-(§4) or the account's emailed codes (§8) have reached their guess ceiling. For an authenticator app it tells the user to choose another method, or
-to ask an administrator if they have none (§9). For emailed codes it tells them to open the unlock link mailed to them, or to ask for a code to
-have the link sent again. Verify re-renders at `422` with no `Retry-After`, because the lock does not lapse with time.
+(§4) has reached its guess ceiling, and tells the user to choose another method, or to ask an administrator if they have none (§9). Verify
+re-renders at `422` with no `Retry-After`, because the lock does not lapse with time. An emailed code never answers either reason: the lock on
+emailed codes stops new codes, not a guess at a live one (§8).
 
 **On the primary path, throttled and locked fold in too.** A known-but-throttled address answering "you are throttled" where an unknown one answers
 "that did not match" is the same membership answer, so `complete` reports `too-many-attempts`, `too-soon`, `locked` and `lock-started` as
@@ -152,7 +153,8 @@ an unknown address runs the same statements, so a lock tells an observer nothing
 **A throttle the visitor is told about answers `429`; one folded into "that did not match" answers what that notice answers.** The status is part of
 the membership answer as much as the copy is, so the primary path's folded throttle keeps the `422` an unrecognized code gets. The step-up's
 reported throttle answers `429` with the same re-rendered page and `Retry-After` set from the factor's `attemptWindowMs` ([`FORGE_ERRORS.md`][fe-3e]
-§3e): an emailed code's `guessWindowMs`, which a new code does not reopen, or an authenticator app's or recovery code's `lockoutMs`.
+§3e): an emailed code's `guessWindowMs`, which a resend to the same browser does not reopen, or an authenticator app's or recovery code's
+`lockoutMs`.
 
 **A step-up's resend reports what its request met; a sign-in's does not.** A signed-in visitor asking for another code is told they are throttled
 at `429`. `Retry-After` comes from the factor's `reissueAfterMs` for a cooldown (`too-soon`), and from its `attemptWindowMs` otherwise. Any other
@@ -555,30 +557,37 @@ public OIDC relying party or OAuth2 provider ([`AUTH_CENTRAL.md`][ac-8] §8).
 redirects there, ends on that provider's origin. The slice adding it lists that origin in its contribution's `MiddlewareContribution.formAction`,
 or Chromium and WebKit stop the submission at the first hop ([`SECURITY_HARDENING.md`][sh-2h] §2h).
 
-**Anyone who knows an address can spend its emailed-code guesses.** A code is bound to the browser that asked for it (§1), but the attempt budget
-belongs to the account: `AUTH_OTP_MAX_ATTEMPTS` guesses per `AUTH_OTP_GUESS_WINDOW_MS`, whichever browser guesses, and a new code does not reopen
-it. So an attacker can ask for a code for someone else's address, which binds it to the attacker's browser, and spend the
-account's guesses there. Until the window reopens, the owner's own code is refused, and sign-in tells them only that it did not match (§2b).
+**Each browser's code has its own guess window.** A code is bound to the browser that asked for it (§1), and so is its attempt budget:
+`AUTH_OTP_MAX_ATTEMPTS` guesses per `AUTH_OTP_GUESS_WINDOW_MS` from that browser's first guess, kept across a resend to the same browser and ended
+with its code. An attacker who asks for a code for someone else's address spends only the window of the code bound to the attacker's browser, and
+the owner's pending code keeps its own. A fresh browser gets a fresh window, so the windows bound no attacker; the account's count does.
 
-**Wrong codes also add up across windows, and the account's emailed codes lock at `AUTH_OTP_GUESS_CEILING`.** Each admitted guess adds one to
-`failed_total` in `auth_otp_budget`, across windows and new codes, so the ceiling takes at least `AUTH_OTP_GUESS_CEILING / AUTH_OTP_MAX_ATTEMPTS`
-windows. A guess matches a code of `AUTH_OTP_DIGITS` digits with a chance of one in 10 to that power, so an attacker's chance of success per lock
-cycle is at most the ceiling times that chance. Only a
-correct code, the unlock link, and the administrator's clear-lock or reset (§9e) clear the count; withdrawing a code whose mail failed does not. A
-correct code after at least the email factor's `maxAttempts` wrong ones also records `factor-guesses` (§7). The ceiling is a constant, not an
-option.
+**Wrong codes add up across every browser and window, and at `AUTH_OTP_GUESS_CEILING` the account is sent no new code.** Each admitted guess adds
+one to `failed_total` in `auth_otp_budget`, whichever browser guessed and across new codes. Only a correct code, the unlock link, and the
+administrator's clear-lock or reset (§9e) clear the count; withdrawing a code whose mail failed does not. A code already live when the count reaches
+the ceiling keeps what its current window has left, or its first window if it has not been guessed, but opens no new window once that one lapses.
+An account holds at most `AUTH_OTP_MAX_PENDING` live codes, and each spends at most one window past the ceiling. The store backs that with a
+hard cap one window higher, `AUTH_OTP_GUESS_CEILING + (AUTH_OTP_MAX_PENDING + 1) × maxAttempts` guesses, 48 under the defaults, which it
+enforces whatever the factor is configured with. A guess matches a code of `AUTH_OTP_DIGITS` digits with a chance of one
+in 10 to that power, so an attacker's chance of success per lock is at most that cap times that chance. A correct code after at least the email
+factor's `maxAttempts` wrong ones also records `factor-guesses` (§7). The ceiling is a constant, not an option.
 
-**The lock starts on the first guess refused at the ceiling**, as an authenticator app's does (§4), so an account exactly at the ceiling can still
-be mailed one code. That refusal stamps `locked_at`, writes one `otp-locked` event (§7) and mails the owner a single-use unlock link, valid for
-`AUTH_OTP_UNLOCK_TTL_MS` and bound to that lock. While the codes are locked, every guess is refused, a correct one too, and the lock does not lapse.
-A sign-in or step-up request mails the link again in place of a code, at most once per cooldown, and looks like any other request (§2b).
+**The lock starts on the first request at the ceiling**, so a guess never starts it, and a correct code that brings the count to the ceiling is
+never recorded as a lock. That sign-in or step-up request, whoever sends it, stamps `locked_at`, writes one `otp-locked` event (§7) and mails the
+owner a single-use unlock link, valid for `AUTH_OTP_UNLOCK_TTL_MS` and bound to that lock, in place of a code. While the codes are locked, no
+browser is sent a code, its own resend included, and the lock does not lapse. A request mails the link again in place of a code, at most once per
+cooldown, and looks like any other request (§2b). A code already live keeps what its window has left, and no other browser's code can renew its
+window to spend the owner's share of the cap, so the owner's code in flight still signs them in. Past the ceiling, a live code whose window is
+spent or lapsed is refused as `expired`, as no window reopens before an unlock: sign-in answers it as any wrong code, and a step-up with the
+did-not-match notice at `422`, so the visitor asks for a new code, and that request mails the unlock link. Below the ceiling, a full window is
+refused as `too-many-attempts`: sign-in answers it as any wrong code, and a step-up with `429` and a `Retry-After` of the guess window.
 
 **The unlock link opens a page, and only its button unlocks.** `defineAuthRoutes`' `unlock` page reads the link and spends nothing, because a mail
 scanner opens a link before its owner does (§5). A link with no token or one the flow refuses shows no button and answers `422`, as its `POST`
 would. Its `POST` to `unlockSubmit` spends the link, clears `failed_total` and `locked_at`, writes one `locks-cleared` event and tells the owner
 where it cleared a lock, and sends the visitor to sign-in to ask for a code. It signs nobody in. A link from an earlier lock clears nothing. The
-link carries its token as the `token` query parameter, never in the path, because a request log records the path. The unlock does not reopen a spent
-guess window, so an owner who unlocks within one window of the last guess can meet that throttle once.
+link carries its token as the `token` query parameter, never in the path, because a request log records the path. The unlock leaves each browser's
+guess window as it is, so a browser that spent its window can meet that throttle once more on its live code.
 
 **A passkey step-up or a spent recovery code measures the authenticator app's wrong codes against the default budget.** Each clears the app's
 count (§4), and records `factor-guesses` (§7) where the count reached `AUTH_TOTP_MAX_ATTEMPTS` (`src/auth/config.ts`), the factor's default
@@ -586,9 +595,9 @@ count (§4), and records `factor-guesses` (§7) where the count reached `AUTH_TO
 `maxAttempts`, a code the factor accepts is measured against that value, and these two paths against the default.
 
 **The ceiling trades an unbounded guessing attack for a lock an attacker can force.** Anyone who knows an address can lock its codes with
-`AUTH_OTP_GUESS_CEILING` wrong guesses, each behind its own Turnstile solve, and can lock them again after every unlock. The owner is mailed each
-time and is one click from recovery. An attacker's chance of success is therefore bounded by how often the owner unlocks, not by how long the attack
-runs.
+`AUTH_OTP_GUESS_CEILING` wrong guesses, each behind its own Turnstile solve, and can lock them again after every unlock. Each lock admits at most 48
+guesses under the defaults, the ceiling and the cap above. The owner is mailed each time and is one click from recovery. An attacker's chance of
+success is therefore bounded by how often the owner unlocks, not by how long the attack runs.
 
 **One account's codes share one cooldown and one cap, whichever browser asks.** A request inside the cooldown (`AUTH_OTP_COOLDOWN_MS` by default)
 of the account's last code is refused from every browser, so no number of sessions sends more mail than one. A request from a new browser is also
@@ -730,8 +739,9 @@ emailed codes (§8), in one batch.** The control is on the account's admin facto
 
 **The clear-lock control lifts a lock and keeps everything else.** It sits on the same page and posts to `defineAdminRoutes`' `users.clearLocks`,
 in `admin.users` behind `require-fresh-step-up` as the reset is. In one batch it clears `failed_total` and `locked_at` on a locked authenticator
-app and on locked emailed codes, writes one `locks-cleared` event naming the administrator, and tells the account holder. It writes nothing where
-nothing is locked, and leaves a count that has not locked as it is. A user who lost the factor itself, rather than had it locked, still needs the
+app, and on emailed codes that are locked or whose `failed_total` reached `AUTH_OTP_GUESS_CEILING`, writes one `locks-cleared` event naming the
+administrator, and tells the account holder. It writes nothing where nothing is locked or at the ceiling, and leaves a count below the ceiling as
+it is. A user who lost the factor itself, rather than had it locked, still needs the
 reset. This is also the way back for a user holding a second factor without confirmed recovery codes (§9c).
 
 **This is the one path below the second-factor minimum (§3c), and the one that lets an account in on less than it needed before.** It is for a user

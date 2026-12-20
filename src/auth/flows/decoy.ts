@@ -15,7 +15,12 @@ const DECOY_COOLDOWN_MS = 0;
 
 const DECOY_BINDING = "0".repeat(43);
 
-const DECOY_BUDGET: AuthOtpGuessBudget = { maxAttempts: 1, windowMs: AUTH_OTP_GUESS_WINDOW_MS, ceiling: AUTH_OTP_GUESS_CEILING };
+const DECOY_BUDGET: AuthOtpGuessBudget = {
+  maxAttempts: 1,
+  windowMs: AUTH_OTP_GUESS_WINDOW_MS,
+  ceiling: AUTH_OTP_GUESS_CEILING,
+  maxPending: AUTH_OTP_MAX_PENDING,
+};
 
 const DECOY_ORIGIN: AuthWriteOrigin = { sessionTokenHash: null };
 
@@ -34,7 +39,8 @@ export async function issueAuthDecoy(stores: AuthDecoyStores, at: number): Promi
     { token, attempts: 0, issuedAt: at, expiresAt: at + DECOY_TTL_MS },
     DECOY_COOLDOWN_MS,
     binding,
-    AUTH_OTP_MAX_PENDING,
+    DECOY_BUDGET,
+    DECOY_ORIGIN,
   );
   // No `auth_users` row holds the decoy id, so the foreign key refusing the write is the branch working.
   return written.ok || written.error.code === "reference" ? "decoyed" : "unavailable";
@@ -47,7 +53,7 @@ export async function verifyAuthDecoy(stores: AuthDecoyStores, at: number): Prom
   const token = await sealAuthStandInToken(stores.keys, "verify");
   // The outcomes are deliberately not read: neither statement against an absent row loses anything,
   // and branching on what they said is the oracle this function exists to close.
-  await stores.state.countAttempt(DECOY_USER_ID, at, DECOY_BUDGET, binding, DECOY_ORIGIN);
+  await stores.state.countAttempt(DECOY_USER_ID, at, DECOY_BUDGET, binding);
   await stores.state.read(DECOY_USER_ID, at, binding);
   await decodeAuthToken(stores.keys, "verify", token, { now: at });
 }
