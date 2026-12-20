@@ -2648,6 +2648,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   (`git show v0.8.4:src/tooling/lint/rules/sql-text.ts`, line 26).
 - **`isWorkerdOnlyRun` from `@y-core/forge/tooling/playwright` reads every project a `--project` names**, so `--project workerd chromium`
   keeps the `webServer` the Chromium project needs. It read only the first (`git show v0.8.4:src/tooling/playwright/config.ts`, line 60).
+- **A spec that imports `wrangler` after its remote browser connected no longer closes that browser.** Loaded after the connection, `node:domain`
+  makes the tunnel's first request throw on Playwright's socks channel, so `serveWorker` in a later spec of the same worker closed the browser
+  on any run that exposes a network. `@y-core/forge/tooling/playwright` now loads `node:domain` when the config imports it, before any browser
+  connects (`src/tooling/playwright/README.md` "Connecting to the Playwright servers").
 - **`createCookieSessionStorage` from `@y-core/forge/session` logs nothing on `regenerateId(true)`.** The barrel re-exported the upstream
   storage, which `console.warn`s the old session id on every `auth` sign-in, step-up and approval
   (`git show v0.8.4:src/session/mod.ts`, line 3); it now publishes the storage `createAnonymousSession({ storage: "cookie" })` already used.

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, jest } from "bun:test";
 
 import { createFakeBackupBucket } from "../../../storage/backup/backup.fixture";
 import { listD1Backups } from "../../../storage/backup/list";
@@ -177,6 +177,23 @@ describe("restBackupBucket() — delete", () => {
 describe("restBackupBucket() — bounded waits", () => {
   const FAST = { requestMs: 20, idleMs: 20 };
 
+  afterEach(() => void jest.useRealTimers());
+
+  const chunked = (count: number, whileWaiting: () => void = () => {}) => {
+    let sent = 0;
+    return new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          await Promise.resolve();
+          whileWaiting();
+          if (sent++ === count) return controller.close();
+          controller.enqueue(new TextEncoder().encode("ab"));
+        },
+      },
+      { highWaterMark: 0 },
+    );
+  };
+
   const hanging = (_input: unknown, init?: RequestInit) =>
     new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true }));
 
@@ -204,24 +221,20 @@ describe("restBackupBucket() — bounded waits", () => {
   });
 
   it("completes an upload that outlasts the request timeout while every chunk arrives inside it", async () => {
+    jest.useFakeTimers();
     const io = createFakeDbIo();
     let received = 0;
     io.fetch = async (_input, init) => {
       const body = init?.body;
       if (!(body instanceof ReadableStream)) throw new Error("the upload was not streamed");
       const reader = (body as ReadableStream<Uint8Array>).getReader();
-      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) received += chunk.value.byteLength;
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+        received += chunk.value.byteLength;
+        jest.advanceTimersByTime(15);
+      }
       return new Response(null, { status: 200 });
     };
-    let sent = 0;
-    const slow = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        if (sent++ === 6) return controller.close();
-        controller.enqueue(new TextEncoder().encode("ab"));
-      },
-    });
-    await restBackupBucket(io, REMOTE_AUTH, "b", FAST).put("k.sql", slow, { contentLength: 12 });
+    await restBackupBucket(io, REMOTE_AUTH, "b", FAST).put("k.sql", chunked(6), { contentLength: 12 });
     expect(received).toBe(12);
   });
 
@@ -235,34 +248,40 @@ describe("restBackupBucket() — bounded waits", () => {
   });
 
   it("lets a slow body through while every chunk arrives inside the idle timeout", async () => {
+    jest.useFakeTimers();
     const io = createFakeDbIo();
-    let sent = 0;
-    const slow = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-        if (sent++ === 5) return controller.close();
-        controller.enqueue(new TextEncoder().encode("ab"));
-      },
-    });
-    io.restRules.push({ match: () => true, reply: () => new Response(slow) });
-    const object = await restBackupBucket(io, REMOTE_AUTH, "b", { requestMs: 20, idleMs: 40 }).get("k.sql");
+    io.restRules.push({ match: () => true, reply: () => new Response(chunked(5, () => jest.advanceTimersByTime(15))) });
+    const object = await restBackupBucket(io, REMOTE_AUTH, "b", FAST).get("k.sql");
     expect(await object?.text()).toBe("ab".repeat(5));
   });
 
   it("times only the source, so a body its reader takes late still arrives whole", async () => {
+    jest.useFakeTimers();
     const io = createFakeDbIo();
-    let sent = 0;
-    const prompt = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        if (sent++ === 2) return controller.close();
-        controller.enqueue(new TextEncoder().encode("ab"));
-      },
-    });
-    io.restRules.push({ match: () => true, reply: () => new Response(prompt) });
+    io.restRules.push({ match: () => true, reply: () => new Response(chunked(2)) });
     const object = await restBackupBucket(io, REMOTE_AUTH, "b", FAST).get("k.sql");
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    jest.advanceTimersByTime(60);
     expect(await object?.text()).toBe("abab");
+  });
+
+  it("stops timing once a chunk arrives, so a reader that takes the next chunk late still gets the whole body", async () => {
+    jest.useFakeTimers();
+    const io = createFakeDbIo();
+    io.restRules.push({ match: () => true, reply: () => new Response(chunked(3)) });
+    const object = await restBackupBucket(io, REMOTE_AUTH, "b", FAST).get("k.sql");
+    const reader = (object?.body ?? new ReadableStream()).getReader();
+    const first = await reader.read();
+    jest.advanceTimersByTime(60);
+    const rest = await new Response(
+      new ReadableStream({
+        pull: async (controller) => {
+          const next = await reader.read();
+          if (next.done) controller.close();
+          else controller.enqueue(next.value);
+        },
+      }),
+    ).text();
+    expect(new TextDecoder().decode(first.value) + rest).toBe("ababab");
   });
 
   it("passes a cancel through to a body nothing has read yet", async () => {

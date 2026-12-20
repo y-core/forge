@@ -1,13 +1,13 @@
 import { expect, test } from "@playwright/test";
 
-import { serveWorker } from "../../testing/harness";
-
 const config = new URL("../../../tests/fixtures/auth-d1/wrangler.jsonc", import.meta.url).pathname;
 const entry = new URL("../../../tests/fixtures/harness-entry/worker.ts", import.meta.url).pathname;
 
 test.use({ ignoreHTTPSErrors: true });
 
 test("the remote browser reaches two local Workers, each on its own *.localhost host", async ({ page }) => {
+  // Imported after the browser connects, as a later spec in the same worker imports wrangler.
+  const { serveWorker } = await import("../../testing/harness");
   const app = await serveWorker({ config, entry, protocol: "https", vars: { MODE: "app" } });
   try {
     const auth = await serveWorker({ config, entry, protocol: "https", vars: { MODE: "auth" } });

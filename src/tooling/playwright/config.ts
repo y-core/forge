@@ -5,6 +5,7 @@ import { devices } from "@playwright/test";
 
 import { composeDevProfile, describeDevSettingsProblem, readDevSettings } from "../cf/dev/settings";
 import { shellQuote } from "../cli/proc";
+import { preloadNodeDomain } from "./node-domain";
 import type { BrowserProject, CompatConnect, ProjectFields, ProjectUse, TestServer } from "./types";
 
 export { enableLocalOrigins } from "./local-origins";
@@ -23,6 +24,10 @@ export type {
   ProjectUse,
   TestServer,
 } from "./types";
+
+// Playwright loads the config in every worker before its browser connects. Loaded later, as wrangler loads it, node:domain's patched emit
+// reads `domain` off Playwright's socks channel Proxy, gets a method stub, throws, and the tunnel's first request closes the browser.
+preloadNodeDomain();
 
 /** The project names `createBrowserStep`, `createCrossEngineStep` and `createWorkerdStep` pass to `--project`. @public */
 export const PROJECTS = { chromium: "chromium", firefox: "firefox", webkit: "webkit", workerd: "workerd" } as const;

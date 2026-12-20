@@ -54,6 +54,11 @@ export default defineConfig({
 project's `connectOptions` replaces Playwright's own connection whole, so the compat connection restates the exposed network and the headers the
 primary one carries. An app whose specs share one dev server passes `workers: 1` itself instead of `maxClients`.
 
+**Importing this subpath loads `node:domain`.** Playwright loads the config in every worker before any browser connects. When `wrangler` loads
+`node:domain` later, as `serveWorker` does, the tunnel's first request closes the browser. Any remote browser that exposes a network through
+`connectOptions` or `PW_TEST_CONNECT_EXPOSE_NETWORK` has that tunnel. If your remote browser exposes a network and your config imports nothing
+else from this subpath, import it anyway: `import "@y-core/forge/tooling/playwright";`.
+
 ---
 
 ## Choosing which browsers run

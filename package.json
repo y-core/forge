@@ -83,6 +83,8 @@
     "./src/auth/client/mod.ts",
     "./src/auth/client/scopes.ts",
     "./src/render/jsx/register.ts",
+    "./src/tooling/playwright/config.node.mjs",
+    "./src/tooling/playwright/config.ts",
     "./src/ui/chrome/client.ts",
     "./src/ui/client/htmx.ts",
     "./src/ui/core/client.ts"

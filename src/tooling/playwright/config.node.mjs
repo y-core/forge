@@ -228,6 +228,12 @@ function shellQuote(value) {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
+// src/tooling/playwright/node-domain.ts
+import { createRequire } from "node:module";
+function preloadNodeDomain(load = createRequire(import.meta.url)) {
+  load("node:domain");
+}
+
 // src/tooling/playwright/local-origins.ts
 import process2 from "node:process";
 
@@ -358,6 +364,7 @@ function enableLocalOrigins(env, origins = [], options = {}) {
 }
 
 // src/tooling/playwright/config.ts
+preloadNodeDomain();
 var PROJECTS = { chromium: "chromium", firefox: "firefox", webkit: "webkit", workerd: "workerd" };
 function createChromiumProject(use = {}, fields = {}) {
   return { name: PROJECTS.chromium, ...fields, use: { ...devices["Desktop Chrome"], channel: "chromium", ...use } };
