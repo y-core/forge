@@ -157,14 +157,14 @@ test.describe("Navbar — slots inside a menu", { tag: "@cross-engine" }, () => 
     const rows = await page.evaluate(() =>
       [...document.querySelectorAll("#navbar-menu-top-0 [data-slot~='navbar-slot']")].map((el) => {
         const box = el.getBoundingClientRect();
-        return { x: Math.round(box.x), y: Math.round(box.y), height: Math.round(box.height) };
+        return { x: Math.round(box.x), top: Math.round(box.top), bottom: Math.round(box.bottom) };
       }),
     );
 
     expect(rows).toHaveLength(2);
-    const [first, second] = rows as [{ x: number; y: number; height: number }, { x: number; y: number; height: number }];
-    expect(first.height).toBeGreaterThan(0);
-    expect({ sameColumn: second.x === first.x, below: second.y >= first.y + first.height }).toEqual({ sameColumn: true, below: true });
+    const [first, second] = rows as [{ x: number; top: number; bottom: number }, { x: number; top: number; bottom: number }];
+    expect(first.bottom).toBeGreaterThan(first.top);
+    expect({ sameColumn: second.x === first.x, below: second.top >= first.bottom }).toEqual({ sameColumn: true, below: true });
   });
 });
 
