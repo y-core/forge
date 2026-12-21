@@ -317,6 +317,48 @@ test("signs in through /authorize and the callback with a code and PKCE, landing
   expect([res.status, await res.json()]).toEqual([200, { userId, role: "member" }]);
 });
 
+async function staleSigninForm(): Promise<{ browser: ReturnType<typeof fleetBrowser>; form: { action: string; csrf: string }; asked: string }> {
+  const browser = fleetBrowser(fleet, HOSTS);
+  const { res, visited } = await browser.follow(`${NOTES}/notes`);
+  const page = new URL(visited.at(-1) ?? "");
+  expect([at(page.href), res.status]).toEqual([`${ISSUER}/auth/signin`, 200]);
+  return { browser, form: formAt(await res.text(), "/auth/signin"), asked: page.searchParams.get("next") ?? "" };
+}
+
+test("a sign-in page left open while another tab signed in continues /authorize to the app", async () => {
+  const userId = await account({ notes: "member" });
+  const { browser, form, asked } = await staleSigninForm();
+  const [name, value] = (await issuerSessionCookie(issuerEnv, ISSUER, userId, Date.now() - 1_000)).split("=") as [string, string];
+  browser.jar(new URL(ISSUER).host).set(name, value);
+
+  const posted = await browser.post(new URL(form.action, ISSUER).href, { email: "ada@example.com", _csrf: form.csrf });
+  const back = new URL(posted.headers.get("location") ?? "", ISSUER);
+  const { res, visited } = await browser.follow(back.href);
+
+  expect([posted.status, back.pathname, [...back.searchParams.keys()], back.searchParams.get("next"), new URL(asked, ISSUER).pathname]).toEqual([
+    303,
+    "/auth/signin",
+    ["next"],
+    asked,
+    "/authorize",
+  ]);
+  expect([visited.map(at), res.status, await res.json()]).toEqual([
+    [`${ISSUER}/auth/signin`, `${ISSUER}/authorize`, `${NOTES}/auth/callback`, `${NOTES}/notes`],
+    200,
+    { userId, role: "member" },
+  ]);
+});
+
+test("refuses at 403 a sign-in page left open while its session was replaced by a fresh anonymous one", async () => {
+  const { browser, form } = await staleSigninForm();
+  browser.jar(new URL(ISSUER).host).clear();
+  await (await browser.send(`${ISSUER}/auth/signin`)).body?.cancel();
+
+  const posted = await browser.post(new URL(form.action, ISSUER).href, { email: "ada@example.com", _csrf: form.csrf });
+
+  expect([posted.status, posted.headers.get("location"), await posted.text()]).toEqual([403, null, "Forbidden"]);
+});
+
 test("answers a callback whose code the auth host cannot redeem with the app's own 503 page, uncached and naming no reason", async () => {
   const userId = await account({ books: "member" });
   const browser = await atIssuer(userId);

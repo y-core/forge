@@ -1,8 +1,11 @@
 import { matchesGlob, posix } from "node:path";
 
+import { err, ok } from "../../../result/result";
+import type { ValidationResult } from "../../../result/types";
+import { v } from "../../../validation/mod";
 import { createFailure } from "../finding";
 import type { Finding } from "../types";
-import type { EntryPoint, EntryPointKind, PlaywrightEntryConfig, ReachableFilesInput, SpecifierSite } from "./types";
+import type { EntryPoint, EntryPointKind, PlaywrightEntryConfig, PlaywrightProbeAnswer, ReachableFilesInput, SpecifierSite } from "./types";
 
 const PLAYWRIGHT_TEST_MATCH = /\.(?:spec|test)\.[cm]?[jt]sx?$/;
 
@@ -12,6 +15,8 @@ const SCRIPT_SEPARATORS = /[\s;&|()]+/;
 
 const MARKER_REMEDY =
   "import it from a reached module or delete it; a file loaded by a path the step cannot read carries `/* dead-code-allow: unreachable-file — <what loads it> */` on its first line";
+
+const FAILURE_PREFIX = /^(?:\w*Error|error):\s*/;
 
 type Patterns = PlaywrightEntryConfig["testMatch"];
 
@@ -169,4 +174,42 @@ export function validateReachableFiles(input: ReachableFilesInput): Finding[] {
     return createFailure(`\`${file}\` is reached from no entry point`, { file, detail: [...chain, MARKER_REMEDY] });
   });
   return [...stale, ...unreachable];
+}
+
+/** The shape of a Playwright probe request. @internal */
+export const PlaywrightProbeRequestSchema = v.object({ root: v.string(), configFile: v.string(), files: v.array(v.string()) });
+
+const PlaywrightProbeAnswerSchema = v.variant("ok", [
+  v.object({ ok: v.literal(true), data: v.array(v.object({ file: v.string(), kind: v.literal("playwright"), declaredIn: v.string() })) }),
+  v.object({ ok: v.literal(false), error: v.string() }),
+]);
+
+function parseJsonLine(line: string): unknown {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The answer on the last non-empty line of a probe's stdout. @internal */
+export function parsePlaywrightProbeAnswer(stdout: string): ValidationResult<PlaywrightProbeAnswer> {
+  const last = stdout
+    .trim()
+    .split("\n")
+    .filter((line) => line.trim() !== "")
+    .at(-1);
+  const parsed = last === undefined ? undefined : v.safeParse(PlaywrightProbeAnswerSchema, parseJsonLine(last));
+  return parsed?.success === true ? ok(parsed.output) : err(["the probe printed no answer"]);
+}
+
+/** Why a probe that printed no answer failed, read off its stderr. @internal */
+export function findProbeFailureReason(stderr: string, code: number, exited: boolean): string {
+  const lines = stderr
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  if (!exited) return `the probe did not finish — ${lines.at(-1) ?? "no output"}`;
+  const failure = lines.find((line) => FAILURE_PREFIX.test(line));
+  return failure?.replace(FAILURE_PREFIX, "") ?? lines[0] ?? `the probe exited ${code} with no answer`;
 }

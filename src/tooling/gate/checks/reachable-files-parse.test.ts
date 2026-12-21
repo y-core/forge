@@ -1,12 +1,15 @@
 import { describe, expect, it } from "bun:test";
 
+import { err, ok } from "../../../result/result";
 import {
   findManifestEntries,
   findModuleUrlFile,
   findPlaywrightEntries,
+  findProbeFailureReason,
   findReachableFiles,
   findScriptEntries,
   findTsconfigEntries,
+  parsePlaywrightProbeAnswer,
   validateReachableFiles,
 } from "./reachable-files-parse";
 import type { EntryPoint } from "./types";
@@ -279,5 +282,55 @@ describe("validateReachableFiles() — the policy", () => {
       },
       { file: "z.ts", line: undefined, message: "`z.ts` is reached from no entry point", detail: [REMEDY] },
     ]);
+  });
+});
+
+describe("parsePlaywrightProbeAnswer() — the probe's last stdout line", () => {
+  const ENTRY: EntryPoint = { file: "src/x.spec.ts", kind: "playwright", declaredIn: "playwright.config.ts" };
+
+  it("reads an `ok: true` answer after the config's own output", () => {
+    const stdout = `loading config\n{"note":1}\n${JSON.stringify(ok([ENTRY]))}\n\n`;
+    expect(parsePlaywrightProbeAnswer(stdout)).toEqual(ok(ok([ENTRY])));
+  });
+
+  it("reads an `ok: false` answer", () => {
+    expect(parsePlaywrightProbeAnswer('{"ok":false,"error":"boom"}\n')).toEqual(ok(err("boom")));
+  });
+
+  const NO_ANSWER = err(["the probe printed no answer"]);
+
+  it.each([
+    ["an empty stdout", ""],
+    ["a last line that is not JSON", '{"ok":false,"error":"boom"}\ndone\n'],
+    ["a last line of the wrong shape", JSON.stringify(ok([{ ...ENTRY, kind: "test-source" }]))],
+  ])("refuses %s", (_name, stdout) => {
+    expect(parsePlaywrightProbeAnswer(stdout)).toEqual(NO_ANSWER);
+  });
+});
+
+describe("findProbeFailureReason() — why a probe printed no answer", () => {
+  it("names the last stderr line of a probe that did not finish", () => {
+    expect(findProbeFailureReason("starting\nspawnSync bun ETIMEDOUT\n", 1, false)).toBe("the probe did not finish — spawnSync bun ETIMEDOUT");
+  });
+
+  it("names no output for a probe that did not finish and wrote nothing", () => {
+    expect(findProbeFailureReason("", 1, false)).toBe("the probe did not finish — no output");
+  });
+
+  it("reads the message off a Bun-style crash", () => {
+    const stderr = '1 | throw new Error("boom");\n    ^\nerror: boom\n      at /tmp/x/playwright.config.ts:1:7\n\nBun v1.5.0 (Linux x64)\n';
+    expect(findProbeFailureReason(stderr, 1, true)).toBe("boom");
+  });
+
+  it("reads the message off a typed error line", () => {
+    expect(findProbeFailureReason("TypeError: x\n", 1, true)).toBe("x");
+  });
+
+  it("answers the first line of plain stderr", () => {
+    expect(findProbeFailureReason("  boom  \nmore\n", 2, true)).toBe("boom");
+  });
+
+  it("names the exit code when stderr is empty", () => {
+    expect(findProbeFailureReason("\n", 3, true)).toBe("the probe exited 3 with no answer");
   });
 });

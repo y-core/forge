@@ -1,6 +1,7 @@
 import process from "node:process";
 
 import { installLoopbackLookup } from "./loopback";
+import { isPlaywrightProbe, PROBE_WS_ENDPOINT } from "./probe";
 import { claimRunRegistry, makeRegistryDir } from "./registry";
 import { parseHeaders, readPlaywrightServers, readWsEndpoint } from "./servers";
 import type { LocalOrigin, LocalOriginNetwork, LocalOriginsOptions, LocalWebServer, PlaywrightEnv } from "./types";
@@ -50,6 +51,11 @@ function withRunRegistry(origins: readonly LocalOrigin[], servers: LocalWebServe
   return servers.map((server) => ({ ...server, env: { ...server.env, WRANGLER_REGISTRY_PATH: path } }));
 }
 
+function enableProbeOrigins(origins: readonly LocalOrigin[]): LocalOriginNetwork {
+  const connect = { wsEndpoint: PROBE_WS_ENDPOINT, exposeNetwork: LOOPBACK_PATTERN };
+  return { connectOptions: { ...connect }, compat: { ...connect }, webServer: buildLocalWebServers(origins) };
+}
+
 /** `enableLocalOrigins` with the loopback lookup it installs and the registry it claims passed in. @internal */
 export function enableLocalOriginsWith(
   env: PlaywrightEnv,
@@ -57,6 +63,7 @@ export function enableLocalOriginsWith(
   options: LocalOriginsOptions,
   effects: { readonly install: () => void; readonly claimRegistry: () => string },
 ): LocalOriginNetwork {
+  if (isPlaywrightProbe(env)) return enableProbeOrigins(origins);
   const { compat } = readPlaywrightServers(env);
   const headers = env["PW_TEST_CONNECT_HEADERS"];
   const connectOptions = {

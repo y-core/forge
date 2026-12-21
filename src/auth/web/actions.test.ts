@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
 
 import type { Middleware, RequestHandler } from "@remix-run/fetch-router";
+import { createSession } from "@remix-run/session";
+import type { Session } from "@remix-run/session";
 import { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
 
 import { Forge } from "../../app/forge-app";
@@ -8,6 +10,7 @@ import { refuseHookCtx } from "../../context/refusal";
 import { getAppContext } from "../../context/types";
 import type { AppContext, Refusal, RefuseHook } from "../../context/types";
 import { importKeyRing } from "../../crypto/keyring/ring";
+import { base64urlEncode } from "../../crypto/primitives/base64";
 import { bytesToHex } from "../../crypto/primitives/bytes";
 import { sha256 } from "../../crypto/primitives/digest";
 import { hotpCode } from "../../crypto/primitives/hotp";
@@ -1894,6 +1897,122 @@ describe("createAuthCsrfRecovery", () => {
     expect({ atLogin: { status: atLogin.status, location: atLogin.headers.get("location"), ran: login.ran }, atAuth: authAnswer }).toEqual({
       atLogin: { status: 303, location: "/login/signout", ran: [] },
       atAuth: undefined,
+    });
+  });
+
+  describe("a sign-in POST refused as subject-mismatch while the session holds a signed-in token", () => {
+    const SIGNED_IN = createSession<Record<string, unknown>>("sid-signed-in", [
+      { [AUTH_SESSION_TOKEN_KEY]: base64urlEncode(new Uint8Array(32)) },
+      {},
+    ]);
+    const SIGNED_OUT = createSession<Record<string, unknown>>("sid-signed-out", [{}, {}]);
+    const STALE: Refusal = { guard: "csrf", status: 403, reason: "subject-mismatch" };
+
+    function contextAt(url: string, session: Session | undefined, init: RequestInit = { method: "POST" }) {
+      const context = createTestContext(new Request(`http://localhost${url}`, init));
+      if (session !== undefined) sessionCtx.set(context, session);
+      return context;
+    }
+
+    async function recovered(hook: RefuseHook, url: string, session: Session | null = SIGNED_IN, init?: RequestInit) {
+      const res = await hook(contextAt(url, session ?? undefined, init), STALE);
+      return res === undefined ? undefined : answerOf(res);
+    }
+
+    it("sends it back to the sign-in page carrying the return-to it was posted with", async () => {
+      expect(await recovered(createAuthCsrfRecovery(AUTH), "/auth/signin?next=%2Fauthorize%3Fclient_id%3Dx")).toEqual({
+        status: 303,
+        location: "/auth/signin?next=%2Fauthorize%3Fclient_id%3Dx",
+        hxRedirect: null,
+        body: "",
+      });
+    });
+
+    it("answers it under htmx with a 204 carrying HX-Redirect to the sign-in page", async () => {
+      const init = { method: "POST", headers: HX_REQUEST };
+      expect(await recovered(createAuthCsrfRecovery(AUTH), "/auth/signin?next=%2Fapp", SIGNED_IN, init)).toEqual({
+        status: 204,
+        location: null,
+        hxRedirect: "/auth/signin?next=%2Fapp",
+        body: "",
+      });
+    });
+
+    it("sends it to the bare sign-in page when it carried no return-to", async () => {
+      expect((await recovered(createAuthCsrfRecovery(AUTH), "/auth/signin"))?.location).toBe("/auth/signin");
+    });
+
+    it("drops a return-to that leaves the origin, sending it to the bare sign-in page", async () => {
+      const hook = createAuthCsrfRecovery(AUTH);
+      const unsafe = ["https://evil.example/", "//evil.example", "/\\evil.example"];
+      const locations = await Promise.all(
+        unsafe.map(async (next) => (await recovered(hook, `/auth/signin?${new URLSearchParams({ next }).toString()}`))?.location),
+      );
+      expect(locations).toEqual(unsafe.map(() => "/auth/signin"));
+    });
+
+    it("carries the return-to under the web options' returnParam and ignores `next`", async () => {
+      const hook = createAuthCsrfRecovery(AUTH, { returnParam: "return_to" });
+      expect({
+        named: (await recovered(hook, "/auth/signin?return_to=%2Fapp"))?.location,
+        next: (await recovered(hook, "/auth/signin?next=%2Fapp"))?.location,
+      }).toEqual({ named: "/auth/signin?return_to=%2Fapp", next: "/auth/signin" });
+    });
+
+    it("declines every other CSRF refusal of a signed-in sign-in POST, leaving it at 403", async () => {
+      const hook = createAuthCsrfRecovery(AUTH);
+      const reasons: Record<Exclude<CsrfFailure, "subject-mismatch">, true> = {
+        expired: true,
+        "future-timestamp": true,
+        "invalid-format": true,
+        "invalid-signature": true,
+        "missing-token": true,
+        "path-mismatch": true,
+        "unknown-key": true,
+      };
+      const refusals: Refusal[] = [
+        ...(Object.keys(reasons) as CsrfFailure[]).map((reason): Refusal => ({ guard: "csrf", status: 403, reason })),
+        { guard: "csrf", status: 403, reason: "unbound-subject" },
+        { guard: "csrf", status: 403, reason: "no-policy" },
+        { guard: "csrf", status: 413, reason: "too-large" },
+        { guard: "csrf", status: 400, reason: "unreadable-body" },
+        { guard: "origin", status: 403, reason: "missing" },
+        { guard: "origin", status: 403, reason: "disallowed" },
+        { guard: "origin", status: 403, reason: "cross-site" },
+        { guard: "origin", status: 403, reason: "same-site" },
+        { guard: "rate-limit", status: 429 },
+        { guard: "rate-limit", status: 503, reason: "binding-failed" },
+        { guard: "admin", status: 403 },
+        { guard: "auth", status: 503, reason: "unavailable" },
+        { guard: "step-up", status: 403, reason: "stale", returnTo: "/app" },
+      ];
+
+      const answers = await Promise.all(refusals.map(async (refused) => hook(contextAt("/auth/signin?next=%2Fapp", SIGNED_IN), refused)));
+      expect(answers).toEqual(refusals.map(() => undefined));
+    });
+
+    it("declines it when the session holds no signed-in token, and when there is no session", async () => {
+      const hook = createAuthCsrfRecovery(AUTH);
+      expect({
+        signedOut: await recovered(hook, "/auth/signin?next=%2Fapp", SIGNED_OUT),
+        sessionless: await recovered(hook, "/auth/signin?next=%2Fapp", null),
+      }).toEqual({ signedOut: undefined, sessionless: undefined });
+    });
+
+    it("declines a DELETE to the sign-in path and a POST to the sign-up path", async () => {
+      const hook = createAuthCsrfRecovery(AUTH);
+      expect({
+        deleted: await recovered(hook, "/auth/signin?next=%2Fapp", SIGNED_IN, { method: "DELETE" }),
+        signup: await recovered(hook, "/auth/signup?next=%2Fapp"),
+      }).toEqual({ deleted: undefined, signup: undefined });
+    });
+
+    it("follows the auth routes to a /login mount point and no longer recognizes /auth/signin", async () => {
+      const hook = createAuthCsrfRecovery(createAuthPaths(defineAuthRoutes("/login")));
+      expect({
+        atLogin: (await recovered(hook, "/login/signin?next=%2Fapp"))?.location,
+        atAuth: await recovered(hook, "/auth/signin?next=%2Fapp"),
+      }).toEqual({ atLogin: "/login/signin?next=%2Fapp", atAuth: undefined });
     });
   });
 });

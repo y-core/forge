@@ -550,11 +550,11 @@ export function createFakeAuthCredentialStore(credentials: readonly AuthCredenti
   };
 }
 
-/** An administrative store over `users`, with every write reporting `changed`. @internal */
+/** An administrative store over `users`, each page cut to `page.limit`, with every write reporting `changed`. @internal */
 export function createFakeAdminUserStore(users: readonly AuthUser[], overrides: Partial<AdminUserStore> = {}): AdminUserStore {
   return {
-    list: async () => ok(users),
-    search: async (query) => ok(users.filter((user) => user.email.startsWith(query))),
+    list: async (page = {}) => ok(users.slice(0, page.limit)),
+    search: async (query, page = {}) => ok(users.filter((user) => user.email.startsWith(query)).slice(0, page.limit)),
     // Case-insensitively, as the real store is: it keys on a UUID's bytes, so an uppercased id
     // reaches the same row — and a fixture that missed it would hide the guard that must catch it.
     findById: async (id) => ok(users.find((user) => user.id.toLowerCase() === id.toLowerCase()) ?? null),

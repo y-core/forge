@@ -378,12 +378,18 @@ type AuthViewResolver<Name extends AuthViewName> = <Bindings>(
   state: AuthPageState,
 ) => Promise<Result<AuthViewProps[Name], Response>>;
 
+function signedInSigninTarget<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): string {
+  const asked = authAskedReturn(c, options);
+  return asked === null || new URL(asked, c.url).pathname === options.paths.auth.signin() ? authSettledPath(options) : asked;
+}
+
 async function resolveSignin<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
-  _viewer: AuthIdentity | null,
+  viewer: AuthIdentity | null,
   state: AuthPageState,
 ): Promise<Result<AuthViewProps["signin"], Response>> {
+  if (viewer !== null && c.method === "GET") return err(createAuthRedirect(c, signedInSigninTarget(c, options)));
   const { auth } = options.paths;
   const submitPath = auth.signinSubmit();
   const turnstile = await authTurnstileWidget(c, options, "signin");
@@ -1059,15 +1065,16 @@ async function resolveAdminUsers<Bindings>(
   const query = parsed.output.q ?? "";
   const after = parsed.output.after;
 
-  const page = after === undefined ? { limit: ADMIN_PAGE_SIZE } : { limit: ADMIN_PAGE_SIZE, after };
+  const page = after === undefined ? { limit: ADMIN_PAGE_SIZE + 1 } : { limit: ADMIN_PAGE_SIZE + 1, after };
   const listed = query === "" ? await services.admin.list(page) : await services.admin.search(query, page);
   if (!listed.ok) return err(unavailable());
 
-  const last = listed.data[listed.data.length - 1];
+  const users = listed.data.slice(0, ADMIN_PAGE_SIZE);
+  const last = users[users.length - 1];
   return ok({
-    users: listed.data,
+    users,
     query,
-    nextCursor: listed.data.length === ADMIN_PAGE_SIZE && last !== undefined ? (query === "" ? last.id : last.emailKey) : null,
+    nextCursor: listed.data.length > ADMIN_PAGE_SIZE && last !== undefined ? (query === "" ? last.id : last.emailKey) : null,
     paths: admin,
     icon: options.icon,
   });
@@ -1153,10 +1160,10 @@ const AUTH_VIEW_RESOLVERS: { readonly [Name in AuthViewName]: AuthViewResolver<N
 
 /** The guards each page's data assumes have already run. @public */
 export const AUTH_VIEW_GUARDS = {
-  signin: [],
-  signup: [],
-  signoutConfirm: [],
-  unlock: [],
+  signin: ["resolve-auth"],
+  signup: ["resolve-auth"],
+  signoutConfirm: ["resolve-auth"],
+  unlock: ["resolve-auth"],
   verify: ["resolve-auth"],
   enrollPasskey: ["require-auth", "require-pending-enrollment"],
   enrollTotp: ["require-auth", "require-pending-enrollment"],

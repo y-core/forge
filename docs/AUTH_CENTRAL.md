@@ -160,6 +160,8 @@ which lives 60 seconds (§2).
 | A callback is replayed after it landed | Its entry was consumed, so it is refused as `state-mismatch`, or `unknown-state` once none is left, before the code is spent |
 | A forged callback names a `state` no entry holds | Refused before the code is spent (§2), and every pending sign-in stays in place |
 | A sign-in outlives the one-hour cookie | Its callback is refused as `unknown-state`; "Sign in again" starts afresh |
+| A sign-in page is submitted after another tab signed in | The CSRF policy refuses it as `subject-mismatch`, and `createAuthGuards` answers with a `303` back to the sign-in page carrying its `next`, which forwards on through `/authorize` to the app ([`AUTH_MOUNTING.md`][am-1] §1). Nothing starts a sign-in |
+| A signed-in visitor opens the sign-in page | It forwards to its `next`, the pending `/authorize`, or to `settledPath` when it names none, rather than showing the form again ([`AUTH_MOUNTING.md`][am-2] §2) |
 
 ### 2b. A client admits invitees or anyone signed in
 
@@ -571,6 +573,7 @@ in the tombstone feed (§7). The account's earlier grant events stay, and render
 [af-2c]: ./AUTH_FLOWS.md#2c-where-a-resolution-sends-the-visitor
 [af-7]: ./AUTH_FLOWS.md#7-sessions-and-security-events
 [af-9d]: ./AUTH_FLOWS.md#9d-a-code-lands-on-the-repair-page
+[am-1]: ./AUTH_MOUNTING.md#1-the-mount-in-order
 [am-2]: ./AUTH_MOUNTING.md#2-the-route-groups-and-their-guards
 [am-3a]: ./AUTH_MOUNTING.md#3a-what-a-store-of-your-own-shall-do
 [am-5]: ./AUTH_MOUNTING.md#5-what-mounting-costs-you

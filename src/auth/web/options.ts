@@ -68,7 +68,8 @@ export function authSettledPath<Bindings>(options: AuthWebOptions<Bindings>): st
   return options.settledPath ?? options.paths.account.passkeys();
 }
 
-function authReturnParam<Bindings>(options: AuthWebOptions<Bindings>): string {
+/** The query parameter a return-to path rides under, `next` unless `returnParam` names another. @internal */
+export function authReturnParam<Bindings>(options: Pick<AuthWebOptions<Bindings>, "returnParam">): string {
   return options.returnParam ?? "next";
 }
 

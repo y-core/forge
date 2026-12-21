@@ -1,10 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { posix, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { findWranglerConfig, WRANGLER_CONFIG_NAMES } from "../../cf/config/locate";
 import { decodeWranglerSource } from "../../cf/config/parse";
 import { stripJsonc } from "../../cli/jsonc";
+import { captureStreams } from "../../cli/proc";
+import { PLAYWRIGHT_PROBE_VAR } from "../../playwright/probe";
 import { createCheckResult, createEmptyScanResult, createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { resolveModuleResolution } from "./module-resolution";
@@ -13,14 +15,15 @@ import { readPackageSelf } from "./package-imports";
 import {
   findManifestEntries,
   findModuleUrlFile,
-  findPlaywrightEntries,
+  findProbeFailureReason,
   findReachableFiles,
   findScriptEntries,
   findTsconfigEntries,
+  parsePlaywrightProbeAnswer,
   validateReachableFiles,
 } from "./reachable-files-parse";
 import { createSuppressionReader, isTestSource, listFiles, resolveSources, unresolvedSourceEntries } from "./source-scan";
-import type { EntryPoint, ModuleResolution, PlaywrightEntryConfig, ReachableFilesCheckOptions } from "./types";
+import type { EntryPoint, ModuleResolution, PlaywrightProbeRequest, ReachableFilesCheckOptions } from "./types";
 
 const MODULE_FILE = /\.[cm]?[jt]sx?$/;
 
@@ -29,6 +32,12 @@ const isDeadCodeAllowed = createSuppressionReader("dead-code-allow");
 const MARKER_RULE = "unreachable-file";
 
 const DEFAULT_PLAYWRIGHT_CONFIGS = ["playwright.config.ts"];
+
+const playwrightProbeBin = fileURLToPath(new URL("playwright-probe-bin.ts", import.meta.url));
+
+const PLAYWRIGHT_PROBE_TIMEOUT_MS = 60_000;
+
+const PLAYWRIGHT_PROBE_MAX_BUFFER = 64 * 1024 * 1024;
 
 const TSCONFIG = /^tsconfig.*\.json$/;
 
@@ -118,21 +127,23 @@ function resolveAppRootEntries(
   return entries;
 }
 
-async function resolvePlaywrightEntries(
-  config: ReachableFilesCheckOptions,
-  files: ReadonlySet<string>,
-  findings: Finding[],
-): Promise<EntryPoint[]> {
+function resolvePlaywrightEntries(config: ReachableFilesCheckOptions, files: ReadonlySet<string>, findings: Finding[]): EntryPoint[] {
   const entries: EntryPoint[] = [];
+  const root = resolve(config.root);
   for (const file of config.playwrightConfigs ?? DEFAULT_PLAYWRIGHT_CONFIGS) {
-    const abs = resolve(config.root, file);
-    if (!existsSync(abs)) continue;
-    try {
-      const loaded = (await import(pathToFileURL(abs).href)) as { default?: PlaywrightEntryConfig };
-      entries.push(...findPlaywrightEntries(resolve(config.root), file, loaded.default ?? {}, files));
-    } catch (error) {
-      findings.push(unreadable(file, errorMessage(error)));
-    }
+    if (!existsSync(resolve(root, file))) continue;
+    const request: PlaywrightProbeRequest = { root, configFile: file, files: [...files] };
+    const run = captureStreams(process.execPath, [playwrightProbeBin], {
+      cwd: root,
+      env: { ...process.env, [PLAYWRIGHT_PROBE_VAR]: "1" },
+      input: JSON.stringify(request),
+      timeoutMs: PLAYWRIGHT_PROBE_TIMEOUT_MS,
+      maxBuffer: PLAYWRIGHT_PROBE_MAX_BUFFER,
+    });
+    const answer = parsePlaywrightProbeAnswer(run.stdout);
+    if (!answer.ok) findings.push(unreadable(file, findProbeFailureReason(run.stderr, run.code, run.exited)));
+    else if (answer.data.ok) entries.push(...answer.data.data);
+    else findings.push(unreadable(file, answer.data.error));
   }
   return entries;
 }
@@ -166,7 +177,7 @@ export async function resolveEntryPoints(
 
   for (const file of files) if (isTestSource(file)) entries.push({ file, kind: "test-source", declaredIn: file });
 
-  entries.push(...(await resolvePlaywrightEntries(config, files, findings)));
+  entries.push(...resolvePlaywrightEntries(config, files, findings));
 
   const nested = declarations.filter((file) => isTsconfig(posix.basename(file)));
   const tsconfigs = [...new Set([...listFiles(resolve(root), isTsconfig), ...nested])].sort();

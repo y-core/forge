@@ -253,6 +253,14 @@ function installLoopbackLookup(host = dns) {
   Object.defineProperty(promises, installedMarker, { value: true });
 }
 
+// src/tooling/playwright/probe.ts
+var PLAYWRIGHT_PROBE_VAR = "FORGE_PLAYWRIGHT_PROBE";
+var PROBE_WS_ENDPOINT = "ws://playwright-probe.invalid/";
+var PROBE_SERVERS = { maxClients: 1, compat: { wsEndpoint: PROBE_WS_ENDPOINT } };
+function isPlaywrightProbe(env) {
+  return env[PLAYWRIGHT_PROBE_VAR] === "1";
+}
+
 // src/tooling/playwright/registry.ts
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -290,6 +298,7 @@ function readWsEndpoint(env) {
   return wsEndpoint;
 }
 function readPlaywrightServers(env) {
+  if (isPlaywrightProbe(env)) return PROBE_SERVERS;
   readWsEndpoint(env);
   const maxClients = Number(env["PLAYWRIGHT_SERVER_MAX_CLIENTS"]);
   if (!Number.isInteger(maxClients) || maxClients < 1) {
@@ -343,7 +352,12 @@ function withRunRegistry(origins, servers, claim) {
   const path = claim();
   return servers.map((server) => ({ ...server, env: { ...server.env, WRANGLER_REGISTRY_PATH: path } }));
 }
+function enableProbeOrigins(origins) {
+  const connect = { wsEndpoint: PROBE_WS_ENDPOINT, exposeNetwork: LOOPBACK_PATTERN };
+  return { connectOptions: { ...connect }, compat: { ...connect }, webServer: buildLocalWebServers(origins) };
+}
 function enableLocalOriginsWith(env, origins, options, effects) {
+  if (isPlaywrightProbe(env)) return enableProbeOrigins(origins);
   const { compat } = readPlaywrightServers(env);
   const headers = env["PW_TEST_CONNECT_HEADERS"];
   const connectOptions = {

@@ -443,7 +443,8 @@ loader imports whole, and `listEntries` for files a tool reads from a list of it
 an entry point reaches the file, so delete it then.
 
 **If the step cannot read a declaration, it fails.** A wrangler TOML config is one such declaration, because the step reads only JSON and JSONC.
-So is a Playwright config that throws when it is imported.
+The step loads each Playwright config in a separate `bun` process with `FORGE_PLAYWRIGHT_PROBE=1` set, so a config built from forge's helpers
+loads without the Playwright servers' variables. A config that still throws is reported with its error.
 
 [`FORGE_STRUCTURE.md`][fs-11d] §11d rules on the entry points and the marker.
 

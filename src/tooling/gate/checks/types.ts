@@ -1,3 +1,4 @@
+import type { Result } from "../../../result/types";
 import type { FeatureManifest } from "../../curate/types";
 import type { ModernCssRuleId } from "../../lint/types";
 import type { ModernCssReportedId } from "../../lint/types";
@@ -757,6 +758,16 @@ export interface PlaywrightEntryConfig {
   globalTeardown?: string | readonly string[];
   projects?: readonly { testDir?: string; testMatch?: PlaywrightPatterns; testIgnore?: PlaywrightPatterns }[];
 }
+
+/** What `validate-reachable-files` sends the Playwright probe on stdin. @internal */
+export interface PlaywrightProbeRequest {
+  root: string;
+  configFile: string;
+  files: string[];
+}
+
+/** The probe's one stdout line: the config's entries, or why it could not be loaded. @internal */
+export type PlaywrightProbeAnswer = Result<EntryPoint[], string>;
 
 /** What `checkReachableFiles` judges and the entry points it walks from. @public */
 export interface ReachableFilesCheckOptions {

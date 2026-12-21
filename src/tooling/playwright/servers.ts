@@ -1,3 +1,4 @@
+import { isPlaywrightProbe, PROBE_SERVERS } from "./probe";
 import type { CompatConnect, PlaywrightEnv, PlaywrightServers } from "./types";
 
 function parseJson(raw: string): unknown {
@@ -26,6 +27,7 @@ export function readWsEndpoint(env: PlaywrightEnv): string {
 
 /** Reads the primary and compat Playwright servers off `env`, throwing on a setting Playwright could not connect with. @public */
 export function readPlaywrightServers(env: PlaywrightEnv): PlaywrightServers {
+  if (isPlaywrightProbe(env)) return PROBE_SERVERS;
   readWsEndpoint(env);
   const maxClients = Number(env["PLAYWRIGHT_SERVER_MAX_CLIENTS"]);
   if (!Number.isInteger(maxClients) || maxClients < 1) {

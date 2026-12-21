@@ -158,9 +158,12 @@ describe("EmailChangeView and its Turnstile challenge", () => {
 
   it("places the widget inside the form, immediately before the submit button", async () => {
     const form = elementOf(await emailChange({ turnstile: WIDGET }), "form", 'action="/account/email-change"');
-    const widget = elementOf(form, "div", 'data-scope="turnstile"');
+    const [, afterWidget] = form.split(elementOf(form, "div", 'data-scope="turnstile"'));
     const submit = elementOf(form, "button", 'type="submit"');
-    expect(form.indexOf(widget) + widget.length).toBe(form.indexOf(submit));
+    expect({ follows: afterWidget?.slice(0, submit.length), label: textOf(submit, "button", 'type="submit"') }).toEqual({
+      follows: submit,
+      label: "Send confirmation link",
+    });
   });
 
   it("renders no widget without the prop, and neither form nor widget once the confirmation has gone out", async () => {

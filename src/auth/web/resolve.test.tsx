@@ -69,7 +69,7 @@ import {
   loadTotpReplace,
   loadVerify,
 } from "./loaders";
-import { authServices } from "./options";
+import { authServices, authSettledPath } from "./options";
 import { AUTH_NOTICE_SESSION_KEY, AUTH_RESENT_PARAM } from "./paths";
 import { AUTH_VIEWS } from "./render";
 import {
@@ -748,12 +748,14 @@ describe("resolveAuthView refusals", () => {
     expect(await refusalOf(loadAdminUserEdit, empty, admin)).toEqual(absent);
   });
 
-  it("links a full search page onward by the last email key shown, and a full listing by the last id", async () => {
-    const full = Array.from({ length: 25 }, (_, index) => {
+  const adminRoster = (count: number) =>
+    Array.from({ length: count }, (_, index) => {
       const key = `ada${String(index).padStart(2, "0")}@example.com`;
       return createFakeAuthUser({ id: `0190c7a4-0000-7000-8000-0000000000${String(index).padStart(2, "0")}`, email: key, emailKey: key });
     });
-    const options = optionsWith({ admin: createFakeAdminUserStore(full) });
+
+  it("links a search page with more after it onward by the last email key shown, and such a listing by the last id", async () => {
+    const options = optionsWith({ admin: createFakeAdminUserStore(adminRoster(26)) });
     const searched = await (await loaderApp(loadAdminUsers, options, admin).request("/page?q=ada")).text();
     const listed = await (await loaderApp(loadAdminUsers, options, admin).request("/page")).text();
     expect([attrOf(searched, 'data-ref="admin-user-next"', "href"), attrOf(listed, 'data-ref="admin-user-next"', "href")]).toEqual([
@@ -761,6 +763,20 @@ describe("resolveAuthView refusals", () => {
       "/admin/users?after=0190c7a4-0000-7000-8000-000000000024",
     ]);
   });
+
+  for (const [count, next] of [
+    [25, []],
+    [26, [{ href: "/admin/users?after=0190c7a4-0000-7000-8000-000000000024" }]],
+  ] as const) {
+    it(`shows at most 25 of ${count} users, linking Next only when one lies past the page`, async () => {
+      const options = optionsWith({ admin: createFakeAdminUserStore(adminRoster(count)) });
+      const html = await (await loaderApp(loadAdminUsers, options, admin).request("/page")).text();
+      const links = elementsOf(html, "a", 'data-ref="admin-user-next"').map((link) => ({
+        href: attrsOf(link, 'data-ref="admin-user-next"')["href"],
+      }));
+      expect({ rows: elementsOf(html, "tr", 'data-ref="admin-user-row"').length, next: links }).toEqual({ rows: 25, next: [...next] });
+    });
+  }
 
   it("accepts an email key as the cursor of a search", async () => {
     const options = optionsWith({ admin: createFakeAdminUserStore(roster) });
@@ -887,6 +903,53 @@ describe("the activity page's keyset cursor", () => {
     };
     await loaderApp(loadAccountActivity, optionsWith({ events: spying }), member).request(`/page?after=${eventId(0)}`);
     expect(asked).toEqual([{ limit: 26, after: eventId(0) }]);
+  });
+});
+
+describe("the sign-in page for a visitor already signed in", () => {
+  const options = createFakeAuthWebOptions();
+
+  async function signinAnswer(path: string, identity: AuthIdentity | null = member) {
+    const res = await loaderApp(loadSignin, options, identity).request(path);
+    return { status: res.status, location: res.headers.get("location") };
+  }
+
+  it("forwards a GET to the return-to it asked for", async () => {
+    expect(await signinAnswer("/page?next=%2Fapp")).toEqual({ status: 303, location: "/app" });
+  });
+
+  it("forwards a GET asking for no return-to, an unsafe one, or the sign-in page itself to where a completed sign-in lands", async () => {
+    const asked = ["/page", "/page?next=https%3A%2F%2Fevil.example", "/page?next=%2Fauth%2Fsignin%3Fnext%3D%252Fx"];
+    const answers = await Promise.all(asked.map((path) => signinAnswer(path)));
+    expect(answers).toEqual(asked.map(() => ({ status: 303, location: authSettledPath(options) })));
+  });
+
+  it("re-renders the form on a POST carrying a refused submission, forwarding nowhere", async () => {
+    const app = new Forge();
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+    app.use("*", (context, next) => {
+      csrfMinterCtx.set(context, (path) => Promise.resolve(`csrf-for:${path}`));
+      return admitAuthIdentity(context, member, next);
+    });
+    mapHandler(app, "POST", "/page", (context) =>
+      loadSignin(getAppContext(context), options, { email: "ada@example.com", fieldError: "Try again." }),
+    );
+
+    const res = await app.request("/page?next=%2Fapp", { method: "POST" });
+    const body = await res.text();
+    expect({ status: res.status, location: res.headers.get("location"), csrf: attrOf(body, 'data-slot="form-csrf"', "value") }).toEqual({
+      status: 200,
+      location: null,
+      csrf: "csrf-for:/auth/signin",
+    });
+  });
+
+  it("renders the form to an anonymous GET carrying a return-to", async () => {
+    const res = await loaderApp(loadSignin, options, null).request("/page?next=%2Fapp");
+    expect({ status: res.status, csrf: attrOf(await res.text(), 'data-slot="form-csrf"', "value") }).toEqual({
+      status: 200,
+      csrf: "csrf-for:/auth/signin",
+    });
   });
 });
 
@@ -1026,11 +1089,15 @@ describe("resolveAuthView holds a host to the guards the page's data assumes", (
 
   it("needs no claim for a page whose route runs no guards", async () => {
     const app = guardedApp(async (c) => {
-      const view = await resolveAuthView(c, createFakeAuthWebOptions(), { name: "signin" });
+      const view = await resolveAuthView(
+        c,
+        optionsWith({ emailChange: createFakeAuthEmailChangeFlow({ inspect: async () => ok({ stage: "approve", address: "new@example.com" }) }) }),
+        { name: "accountEmailChangeConfirm" },
+      );
       return view.ok ? new Response(String(await renderToString(view.data.node))) : view.error;
     }, null);
 
-    expect((await app.request("/page")).status).toBe(200);
+    expect((await app.request("/page?token=T")).status).toBe(200);
   });
 });
 
@@ -1125,7 +1192,11 @@ function contextOf(): Promise<Parameters<typeof getAppContext>[0]> {
 describe("resolveAuthView hands a host the props, the node and the status", () => {
   it("returns the same props forge's own loader renders from, and a node built off them", async () => {
     const app = guardedApp(async (c) => {
-      const view = await resolveAuthView(c, createFakeAuthWebOptions(), { name: "signin", state: { email: "ada@example.com", status: 422 } });
+      const view = await resolveAuthView(c, createFakeAuthWebOptions(), {
+        name: "signin",
+        state: { email: "ada@example.com", status: 422 },
+        guarded: AUTH_VIEW_GUARDS.signin,
+      });
       if (!view.ok) return view.error;
       return Response.json({
         name: view.data.name,
@@ -1147,7 +1218,7 @@ describe("resolveAuthView hands a host the props, the node and the status", () =
   it("tells sign-up a second factor follows only where one is mandatory", async () => {
     const adds = async (factors: AuthRequestServices["factors"]): Promise<boolean | null> => {
       const app = guardedApp(async (c) => {
-        const view = await resolveAuthView(c, optionsWith({ factors }), { name: "signup" });
+        const view = await resolveAuthView(c, optionsWith({ factors }), { name: "signup", guarded: AUTH_VIEW_GUARDS.signup });
         return view.ok ? Response.json(view.data.props.addsSecondFactor) : view.error;
       }, null);
       return (await (await app.request("/page")).json()) as boolean | null;
@@ -1182,7 +1253,7 @@ describe("resolveAuthView hands a host the props, the node and the status", () =
     const Own: FC<SigninViewProps> = ({ submitPath }) => <section data-view='consumer'>{submitPath}</section>;
     const options = createFakeAuthWebOptions({ views: { signin: Own } });
     const app = guardedApp(async (c) => {
-      const view = await resolveAuthView(c, options, { name: "signin" });
+      const view = await resolveAuthView(c, options, { name: "signin", guarded: AUTH_VIEW_GUARDS.signin });
       return view.ok ? new Response(String(await renderToString(view.data.node))) : view.error;
     }, null);
 
@@ -1193,7 +1264,7 @@ describe("resolveAuthView hands a host the props, the node and the status", () =
 describe("AuthViewChrome", () => {
   async function chromed(chrome: { class?: string; level?: 2 }): Promise<string> {
     const app = guardedApp(async (c) => {
-      const view = await resolveAuthView(c, createFakeAuthWebOptions(), { name: "signin" });
+      const view = await resolveAuthView(c, createFakeAuthWebOptions(), { name: "signin", guarded: AUTH_VIEW_GUARDS.signin });
       if (!view.ok) return view.error;
       return new Response(String(await renderToString(<SigninView {...view.data.props} {...chrome} />)));
     }, null);

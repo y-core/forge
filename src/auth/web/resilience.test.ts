@@ -50,6 +50,7 @@ import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./rout
 import type { AuthWebOptions } from "./types";
 import {
   attrOf,
+  elementOf,
   elementsOf,
   createFakeAdminUserStore,
   createFakeAuthCredentialStore,
@@ -524,8 +525,9 @@ function visitor(h: Harness) {
 
   async function remove(page: string, path: string): Promise<Response> {
     const html = await (await send(page)).text();
-    const block = html.split("<form").find((part) => part.includes(`hx-post="${path}"`)) ?? "";
-    const headers = JSON.parse((/hx-headers="([^"]*)"/.exec(block)?.[1] ?? "{}").replaceAll("&quot;", '"')) as Record<string, string>;
+    const posting = `hx-post="${path}"`;
+    const hxHeaders = attrOf(elementOf(html, "form", posting), posting, "hx-headers");
+    const headers = JSON.parse((hxHeaders || "{}").replaceAll("&quot;", '"')) as Record<string, string>;
     return send(path, { method: "POST", headers: { ...headers, origin: ORIGIN }, body: new URLSearchParams() });
   }
 

@@ -1,8 +1,9 @@
 import { describe, expect, it, spyOn } from "bun:test";
 
 import { RequestContext } from "@remix-run/fetch-router";
-import { get, Route, route } from "@remix-run/fetch-router/routes";
+import { get, post, Route, route } from "@remix-run/fetch-router/routes";
 import type { RouteMap } from "@remix-run/fetch-router/routes";
+import { createSession } from "@remix-run/session";
 import { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
 
 import { Forge } from "../../app/forge-app";
@@ -14,6 +15,7 @@ import type { AppContext, Refusal, RefuseHook } from "../../context/types";
 import { getAppContext } from "../../context/types";
 import { importKeyRing } from "../../crypto/keyring/ring";
 import type { KeyRing } from "../../crypto/keyring/types";
+import { base64urlEncode } from "../../crypto/primitives/base64";
 import { bytesToHex } from "../../crypto/primitives/bytes";
 import { requestLog } from "../../logging/request-logger";
 import { ok } from "../../result/result";
@@ -2369,9 +2371,9 @@ describe("createAuthGuards", () => {
     expect(groups.flatMap((group) => group.paths)).toContain("/admin/users/:id");
   });
 
-  it("mounts the guard-less sign-in group for its origin check, carrying only the guarded marker", () => {
+  it("mounts the sign-in group for its origin check, carrying `resolve-auth` and the guarded marker", () => {
     const signin = createAuthGuards(chain).guards.find((group) => group.paths.includes("/auth/signin"));
-    expect({ guards: signin?.guards?.length, origin: signin?.origin !== undefined }).toEqual({ guards: 1, origin: true });
+    expect({ guards: signin?.guards?.length, origin: signin?.origin !== undefined }).toEqual({ guards: 2, origin: true });
   });
 
   it("registers a nested group's own leaves only, so a shared guard never runs twice", () => {
@@ -2398,7 +2400,7 @@ describe("createAuthGuards", () => {
 
   it("throws when a builder a guarded group names was never called, rather than mounting its routes unguarded", () => {
     expect(() => createAuthGuards(unlimited({ ...chain, routes: { admin: adminMap } }))).toThrow(
-      "createAuthGuards: group `auth.verify` declares 1 guards but `routes` holds no `auth.verify` map",
+      "createAuthGuards: group `auth` declares 1 guards but `routes` holds no `auth` map",
     );
   });
 
@@ -2577,9 +2579,9 @@ describe("createAuthGuards", () => {
 
   it("collects a guard-less mutating group once an allowlist is configured, carrying origin protection and only the guarded marker", () => {
     const { guards: groups } = createAuthGuards(chain);
-    const signin = groups.find((group) => group.paths.includes("/auth/signin"));
-    expect(signin?.origin).toBe(origin);
-    expect(signin?.guards).toHaveLength(1);
+    const confirm = groups.find((group) => group.paths.includes("/account/email-change/confirm"));
+    expect(confirm?.origin).toBe(origin);
+    expect(confirm?.guards).toHaveLength(1);
     expect(groups.find((group) => group.paths.includes("/auth/signup"))?.origin).toBe(origin);
   });
 
@@ -3698,6 +3700,88 @@ describe("createAuthGuards — the HTML groups' refusal hook", () => {
       unhooked: "no hook",
       hooked: { status: 403, location: null, hxRedirect: null, body: "app answered csrf" },
       seen: ["POST /auth/signout csrf"],
+    });
+  });
+
+  describe("the stale sign-in recovery", () => {
+    const STALE: Refusal = { guard: "csrf", status: 403, reason: "subject-mismatch" };
+    const SIGNED_IN_TOKEN = base64urlEncode(new Uint8Array(32));
+
+    function signinHook(web: { readonly returnParam?: string }, onRefuse?: RefuseHook) {
+      const groups = createAuthGuards({
+        routes: { auth: authMap, account: accountMap, admin: adminMap },
+        auth: guardOptions(createFakeSessions([createFakeAuthUser()])),
+        enrollment: { factors: satisfied, ...enrollment },
+        web,
+        origin: { allowedOrigins: ["http://localhost"] },
+        rateLimit: FAKE_UNLIMITED_GROUPS,
+        ...(onRefuse === undefined ? {} : { onRefuse }),
+      }).guards;
+      return hookOf(groups, "/auth/signout");
+    }
+
+    function customAuthHook(auth: RouteMap) {
+      const groups = createAuthGuards({
+        routes: { auth },
+        auth: guardOptions(createFakeSessions([createFakeAuthUser()])),
+        enrollment: { factors: satisfied, ...enrollment },
+        web: {},
+        origin: { allowedOrigins: ["http://localhost"] },
+        rateLimit: { auth: false },
+        groups: [{ path: ["auth"], guards: ["resolve-auth"], medium: "html" }],
+      }).guards;
+      return hookOf(groups, "/auth/signout");
+    }
+
+    async function askHolding(hook: RefuseHook | undefined, path: string, refusal: Refusal, token: string | null = SIGNED_IN_TOKEN) {
+      if (hook === undefined) return "no hook";
+      const context = createTestContext(new Request(`http://localhost${path}`, { method: "POST" }));
+      sessionCtx.set(context, createSession<Record<string, unknown>>("sid-1", [token === null ? {} : { [AUTH_SESSION_TOKEN_KEY]: token }, {}]));
+      const res = await hook(context, refusal);
+      if (res === undefined) return "declined";
+      return { status: res.status, location: res.headers.get("location"), body: await res.text() };
+    }
+
+    it("sends a subject-mismatch sign-in POST from a token-holding session back to the sign-in page with its return-to", async () => {
+      expect(await askHolding(signinHook({}), "/auth/signin?next=%2Fapp", STALE)).toEqual({
+        status: 303,
+        location: "/auth/signin?next=%2Fapp",
+        body: "",
+      });
+    });
+
+    it("carries the return-to under the web options' returnParam", async () => {
+      const hook = signinHook({ returnParam: "return_to" });
+      expect({
+        named: await askHolding(hook, "/auth/signin?return_to=%2Fapp", STALE),
+        next: await askHolding(hook, "/auth/signin?next=%2Fapp", STALE),
+      }).toEqual({
+        named: { status: 303, location: "/auth/signin?return_to=%2Fapp", body: "" },
+        next: { status: 303, location: "/auth/signin", body: "" },
+      });
+    });
+
+    it("composes no sign-in recovery for a custom auth map without `signinSubmit`, while the sign-out recovery still works", async () => {
+      const custom = route("/auth", { signin: get("/signin"), signoutConfirm: get("/signout"), signout: post("/signout") });
+      const hook = customAuthHook(custom);
+      expect({
+        signin: await askHolding(hook, "/auth/signin?next=%2Fapp", STALE),
+        signout: await askHolding(hook, "/auth/signout", STALE),
+      }).toEqual({ signin: "declined", signout: { status: 303, location: "/auth/signout", body: "" } });
+    });
+
+    it("leaves the refusals it declines to the consumer's onRefuse", async () => {
+      const { seen, hook } = recordingHook();
+      const auth = signinHook({}, hook);
+      expect({
+        signedOut: await askHolding(auth, "/auth/signin?next=%2Fapp", STALE, null),
+        expired: await askHolding(auth, "/auth/signin?next=%2Fapp", EXPIRED),
+        seen,
+      }).toEqual({
+        signedOut: { status: 403, location: null, body: "app answered csrf" },
+        expired: { status: 403, location: null, body: "app answered csrf" },
+        seen: ["POST /auth/signin csrf", "POST /auth/signin csrf"],
+      });
     });
   });
 });

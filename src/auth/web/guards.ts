@@ -25,6 +25,7 @@ import type { AuthFactorResolution } from "../factors/types";
 import { resolveAuthLimit } from "../limits";
 import type { AuthAccessToken, AuthFactorKind } from "../types";
 import { authCtx, hasAuthSessionToken, NO_SESSION, resolveApprovalMark, resolveAuthIdentity } from "./identity";
+import { authReturnParam } from "./options";
 import { APPROVAL_RETURN_PARAM, authEnrollTarget } from "./paths";
 import { createAuthRedirect } from "./redirect";
 import { AUTH_ROUTE_GROUPS } from "./routes";
@@ -221,16 +222,48 @@ export function signoutCsrfRecovery<Bindings = Record<string, unknown>>(signoutP
       : undefined;
 }
 
-function withSignoutRecovery<Bindings>(
+/** The refusal hook that sends a sign-in `POST` refused as `subject-mismatch`, from a session holding a signed-in token, to the sign-in page with its sanitized return-to, and declines every other refusal. @internal */
+export function signinCsrfRecovery<Bindings = Record<string, unknown>>(
+  submitPath: string,
+  signinPath: string,
+  returnParam: string,
+): RefuseHook<Bindings> {
+  return (c, refusal) => {
+    if (
+      refusal.guard !== "csrf" ||
+      refusal.status !== 403 ||
+      refusal.reason !== "subject-mismatch" ||
+      c.method.toUpperCase() !== "POST" ||
+      c.url.pathname !== submitPath
+    ) {
+      return undefined;
+    }
+    const session = sessionCtx.getOptional(c);
+    if (session === undefined || !hasAuthSessionToken(session)) return undefined;
+    return createAuthRedirect(c, withReturn(c, signinPath, returnParam, forwardedReturnPath(c, returnParam)));
+  };
+}
+
+function withAuthCsrfRecovery<Bindings>(
   auth: RouteMap | undefined,
   routes: readonly Route[],
+  returnParam: string,
   onRefuse: RefuseHook<Bindings> | undefined,
 ): RefuseHook<Bindings> | undefined {
   const signout = auth?.["signout"];
   const confirm = auth?.["signoutConfirm"];
-  if (!(signout instanceof Route) || !(confirm instanceof Route) || !routes.includes(signout)) return onRefuse;
-  const recover = signoutCsrfRecovery<Bindings>(signout.href(), confirm.href());
-  return composeRefuseHooks(recover, onRefuse);
+  const signinSubmit = auth?.["signinSubmit"];
+  const signin = auth?.["signin"];
+  const signoutRecovery =
+    signout instanceof Route && confirm instanceof Route && routes.includes(signout)
+      ? signoutCsrfRecovery<Bindings>(signout.href(), confirm.href())
+      : undefined;
+  const signinRecovery =
+    signinSubmit instanceof Route && signin instanceof Route && routes.includes(signinSubmit)
+      ? signinCsrfRecovery<Bindings>(signinSubmit.href(), signin.href(), returnParam)
+      : undefined;
+  if (signoutRecovery === undefined && signinRecovery === undefined) return onRefuse;
+  return composeRefuseHooks(signoutRecovery, signinRecovery, onRefuse);
 }
 
 /** The administrator code `approval` reads for this request, or `undefined` when none is configured. @internal */
@@ -778,7 +811,8 @@ export function createAuthGuards<Bindings = Record<string, unknown>>(
 
     const paths = [...new Set(routes.map((leaf) => leaf.pattern.source))];
     const guards = [...group.guards.map((name) => createAuthGuardMiddleware(name, options, group)), markAuthGuarded];
-    const onRefuse = group.medium === "json" ? answerAsProblem : withSignoutRecovery(options.routes.auth, routes, options.onRefuse);
+    const onRefuse =
+      group.medium === "json" ? answerAsProblem : withAuthCsrfRecovery(options.routes.auth, routes, authReturnParam(options.web), options.onRefuse);
     const shape = group.medium === "html" ? { shape: createAuthFormShape() } : {};
     groups.push({ paths, ...shape, ...(origin && { origin }), ...(rateLimit && { rateLimit }), guards, ...(onRefuse && { onRefuse }) });
   }

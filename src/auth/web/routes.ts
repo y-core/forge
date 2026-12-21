@@ -4,7 +4,7 @@ import type { AuthRouteGroup } from "./types";
 
 /** Every group the builders below produce. @public */
 export const AUTH_ROUTE_GROUPS: readonly AuthRouteGroup[] = [
-  { path: ["auth"], guards: [], medium: "html" },
+  { path: ["auth"], guards: ["resolve-auth"], medium: "html" },
   { path: ["auth", "verify"], guards: ["resolve-auth"], medium: "html", clearsStepUp: true },
   { path: ["auth", "verify", "ceremony"], guards: ["require-auth"], medium: "json", clearsStepUp: true },
   { path: ["auth", "enroll"], guards: ["require-auth", "require-pending-enrollment"], medium: "html" },

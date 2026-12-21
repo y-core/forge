@@ -74,11 +74,20 @@ the mount: `["/public/*"]` registers, and `["/members/*"]` over a mount at `/mem
 **`createAuthGuards` sends a CSRF-refused sign-out to its confirm page itself, with no hook passed.** A sign-out posted from a page open past
 the token's life lands on the `GET` sign-out confirm page, or gets a `204` with `HX-Redirect` under htmx, not a bare 403 that leaves the session
 alive. Both paths are read off `routes.auth`, so they move with the mount point. It answers even where an app's own group also covers the path,
-since a contribution's groups register after the root's and the last-registered one answers. Every other refusal on the HTML groups goes to the
-`onRefuse` passed to `createAuthGuards`; one that hook declines by returning `undefined`, or any refusal when none is passed, goes on to the
-chain's `onRefuse`, then to forge's default ([`FORGE_ERRORS.md`][fe-3e] §3e). So the hook answers only what it owns, such as the admin page's
-`admin` refusal, and the rest of the app keeps the chain's. The JSON groups, `ceremony` and `passkeyCeremony`, answer with `refuseAsProblem`
-whatever the app passes.
+since a contribution's groups register after the root's and the last-registered one answers.
+
+**It sends a stale sign-in form back to the sign-in page the same way.** A sign-in form left open in one tab while another tab signed in posts
+a token minted for the session id the sign-in replaced, so the policy refuses it as `subject-mismatch`. The hook answers that refusal alone, and
+only when the method is `POST`, the path is the sign-in submit path and the session holds a signed-in token. It answers with a `303`, or an htmx
+`204` with `HX-Redirect`, to the sign-in page carrying the posted return-to after `sanitizeRedirectPath`. That `GET` forwards a signed-in visitor
+on (§2), so the stale tab lands where it was going. The hook runs before any guard, so it sees the session and not the identity: whether the token
+still resolves is left to the `GET`, and a revoked one gets a fresh form. Every other CSRF reason, a refusal from a session holding no token, and
+every non-CSRF refusal still gets the 403. The refused request never reaches the handler, so nothing starts a sign-in.
+
+**A refusal neither recovery answers goes to your hooks.** On the HTML groups it goes to the `onRefuse` passed to `createAuthGuards`; one that
+hook declines by returning `undefined`, or any refusal when none is passed, goes on to the chain's `onRefuse`, then to forge's default
+([`FORGE_ERRORS.md`][fe-3e] §3e). So the hook answers only what it owns, such as the admin page's `admin` refusal, and the rest of the app keeps
+the chain's. The JSON groups, `ceremony` and `passkeyCeremony`, answer with `refuseAsProblem` whatever the app passes.
 
 **Every store handed to `createAuthGuards` is a resolver, not a value.** On a Worker a store needs `c.env`, which exists only per request. The
 factor registry is the same: the test's `factorRegistryFor` builds a `createFactorRegistry` over this request's factor store.
@@ -171,8 +180,9 @@ into the maps `defineAuthRoutes`, `defineAccountRoutes` and `defineAdminRoutes` 
 branch of `defineAuthRoutes` — so the routes a group answers are the ones its builder declares under that key. This section rules on why the groups
 are shaped as they are.
 
-**A nested group exists only where its guards or its medium differ from its parent's** — that is what turns "these routes answer JSON" and "these
-are deliberately not admin-gated" into structure rather than a comment.
+**A nested group exists only where its guards, its step-up exemption or its medium differ from its parent's** — that is what turns "these
+routes answer JSON" and "these are deliberately not admin-gated" into structure rather than a comment. `auth.verify` runs the same
+`resolve-auth` as `auth` and is kept apart by its `clearsStepUp`, and because `verify` is a map of its own, which needs a group (below).
 
 **Every map holding a route needs a group of its own, and every admin one `require-admin`.** A group's stack covers only its own map's direct
 leaves (§4), so a route a consumer adds straight into the `admin` map, or under a nested map no group names, would mount with no guard at all.
@@ -193,6 +203,15 @@ rather than `require-auth`. The page serves two ceremonies that look the same �
 and only the identity tells them apart; `resolve-auth` establishes it when the session carries one and admits an anonymous request unchanged.
 Without it every request there reads as a sign-in, `markAuthStepUp` never runs, and a deployment offering a second
 factor loops between the enrollment guard and the page meant to satisfy it.
+
+**`auth` carries `resolve-auth` too, so the sign-in page can see a visitor who is already signed in.** A signed-in `GET` of the sign-in page
+is forwarded to the return-to it asked for, or to `settledPath` when it asked for none, for one that is not same-origin, or for the sign-in page
+itself, rather than showing the form again. A `POST` that re-renders the form after a refused submission is never forwarded. The guard covers
+the whole map, sign-up, sign-out and unlock included, because a group covers a map and `signin` is one of its leaves; only the sign-in page acts
+on the identity. To switch accounts, sign out first. An anonymous visitor costs nothing, since `resolve-auth` reads no store for a session
+holding no token. A token holder costs one session-store read on every `auth` page, and gets a 503 there while that store is down, as on every
+other page that resolves the identity ([`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h). A `groups` table of your own adds `resolve-auth` to its
+`auth` group for the forward; without it the sign-in page renders the form to everyone.
 
 **`auth.verify.ceremony` runs every passkey step-up, including the second half of a sign-in** — no passkey ceremony establishes a session, so none
 clears the mark a step-up writes. **`auth.enroll` carries a page per second factor**, because `enrollmentPaths` sends an owed enrollment
@@ -438,6 +457,11 @@ off that admitted identity and refuses as `requireAdmin` does ([`ROUTING_AND_MID
 own route serves a page on a stale step-up too, the admin user list included, and a form's POST meets the guard at its own route; the account
 passkey and authenticator-app pages judge staleness themselves. `require-pending-enrollment` and `require-enrollment` would cost a factor-registry
 round trip per render. For all four `guarded` is the whole check, so a host that claims them without mounting them lies about its own route.
+
+**The sign-in, sign-up, sign-out confirm and unlock views are guarded by `resolve-auth`**, as the `auth` group they render under is (§2), so an
+embed of any of them passes `guarded: AUTH_VIEW_GUARDS.<name>`. The sign-in view reads the identity `resolveAuth` set: a signed-in `GET` resolves
+to the forward `view.error` carries rather than to props. A route that runs no `resolveAuth` leaves no identity there, and the view renders the
+form.
 
 **Your route needs the same CSRF configuration the path the form posts to is verified with.** The token a rendered auth form carries is minted for
 the action path — `defineAuthRoutes`' `signinSubmit` for the sign-in view — and CSRF binds a token to its subject as well as its path. So a route

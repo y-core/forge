@@ -1,5 +1,6 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 import { worktreeFixture } from "../../cli/worktree.fixture";
 import type { CheckResult } from "../types";
@@ -265,6 +266,14 @@ describe("checkReachableFiles() — a declaration it cannot read", () => {
     ]);
   });
 
+  it("reports a Playwright config whose load crashes the probe, with its stderr", async () => {
+    const findings = await sole({ "playwright.config.ts": 'process.stderr.write("config crashed\\n");\nprocess.exit(2);\n' });
+
+    expect(findings).toEqual([
+      { file: "playwright.config.ts", message: "`playwright.config.ts` could not be read for its entry points — config crashed" },
+    ]);
+  });
+
   it("reports `listEntries` throwing, with what it threw", async () => {
     const findings = await sole(
       {},
@@ -284,6 +293,54 @@ describe("checkReachableFiles() — a declaration it cannot read", () => {
     const findings = await sole({ "tsconfig.json": "{", "src/orphan.ts": "export {};\n" });
 
     expect(findings.map(({ file }) => file)).toEqual(["tsconfig.json"]);
+  });
+});
+
+describe("checkReachableFiles() — a Playwright config loaded without the Playwright servers' variables", () => {
+  const PLAYWRIGHT_VARS = [
+    "PW_TEST_CONNECT_WS_ENDPOINT",
+    "PLAYWRIGHT_SERVER_MAX_CLIENTS",
+    "PLAYWRIGHT_COMPAT_WS_ENDPOINT",
+    "PW_TEST_CONNECT_EXPOSE_NETWORK",
+    "PW_TEST_CONNECT_HEADERS",
+  ];
+  const saved = new Map<string, string | undefined>();
+
+  beforeAll(() => {
+    for (const name of PLAYWRIGHT_VARS) {
+      saved.set(name, process.env[name]);
+      delete process.env[name];
+    }
+  });
+
+  afterAll(() => {
+    for (const [name, value] of saved) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  const helper = (file: string): string => JSON.stringify(fileURLToPath(new URL(`../../playwright/${file}`, import.meta.url)));
+
+  it("reaches the spec of a config built from forge's helpers", async () => {
+    const config = [
+      `import { readPlaywrightServers } from ${helper("servers.ts")};`,
+      `import { enableLocalOrigins } from ${helper("local-origins.ts")};`,
+      "readPlaywrightServers(process.env);",
+      'enableLocalOrigins(process.env, [{ origin: "https://app.localhost:8790", command: "serve" }], { registry: true });',
+      "export default { projects: [{ testMatch: /\\.workerd\\.ts$/ }] };",
+      "",
+    ].join("\n");
+
+    expect(await unreached({ "src/x.workerd.ts": "export {};\n", "playwright.config.ts": config })).toEqual([]);
+  });
+
+  it("leaves the gate process untouched by what the config sets while loading", async () => {
+    const config = 'process.env.FORGE_REACH_PROBE_LEAK = "1";\nexport default { projects: [{ testMatch: /\\.workerd\\.ts$/ }] };\n';
+
+    const findings = await unreached({ "src/x.workerd.ts": "export {};\n", "playwright.config.ts": config });
+
+    expect([findings, process.env["FORGE_REACH_PROBE_LEAK"]]).toEqual([[], undefined]);
   });
 });
 

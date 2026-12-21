@@ -18,7 +18,31 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Breaking Changes
+
+- **`AUTH_VIEW_GUARDS` names `["resolve-auth"]` for `signin`, `signup`, `signoutConfirm` and `unlock`**, which named none. A
+  `resolveAuthView` embed of one of the four now throws without `guarded: AUTH_VIEW_GUARDS.<name>`; forge's own loaders already pass it
+  ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §6).
+- **The `auth` group in `AUTH_ROUTE_GROUPS` runs `resolve-auth`**, so the sign-in page sees a visitor who is already signed in (Fixed). A
+  token holder's `/auth/*` page now reads the session store once, and answers 503 while that store is down. A `groups` table of your own adds
+  `resolve-auth` to its `auth` group to get the forward ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §2).
+
+### Fixed
+
+- **The admin users list no longer ends on a "Next" link to an empty page.** It linked onward whenever a page held exactly 25 users, so a
+  list or search whose length was a multiple of 25 offered a last page with nothing on it. It now reads one user past the page and links
+  Next only when that user exists, as the account activity page already does.
+- **`validate-reachable-files` no longer reports every Playwright spec unreachable where the Playwright servers' variables are unset.** It
+  loads each `playwright.config.ts` in a child `bun` with `FORGE_PLAYWRIGHT_PROBE=1` set. Under that flag, `readPlaywrightServers` and
+  `enableLocalOrigins` return placeholder connections instead of throwing, install no loopback lookup and claim no run registry. The gate
+  process no longer imports the config at all. A config that still fails to load is reported as before, with its error.
+- **A sign-in form left open in a second tab no longer answers a bare 403 once the first tab signs in.** Signing in replaces the session id
+  the form's CSRF token was minted for, so its `POST` failed as `subject-mismatch`. `createAuthGuards`, and `createAuthCsrfRecovery`, which
+  takes the `AuthWebOptions` as an optional second argument, now send that `POST` back to the sign-in page with its return-to, but only while
+  the session holds a signed-in token. Every other refusal of a sign-in still answers 403 ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §1).
+- **The sign-in page no longer shows its form again to a visitor who is already signed in.** A signed-in `GET` forwards to the return-to it
+  asked for, or to `settledPath` when that is absent, unsafe or the sign-in page itself. A relying app's pending `/authorize` therefore
+  continues to the app ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2a).
 
 ---
 

@@ -83,7 +83,7 @@ import type {
 import { AUTH_FORM_MAX_BYTES } from "./actions";
 import { registerApproval } from "./approval";
 import { createAuthGuards, requireAuth, resolveAuth } from "./guards";
-import { authCtx } from "./identity";
+import { AUTH_PENDING_SIGNIN_SESSION_KEY, authCtx, hasAuthSessionToken } from "./identity";
 import { listAuthEnrollmentPaths, createAuthPaths } from "./paths";
 import { registerAccount, registerAdmin, registerAuth } from "./register";
 import { defineAccountRoutes, defineAdminRoutes, defineAuthRoutes } from "./routes";
@@ -816,7 +816,13 @@ function flowMount(
     readonly csrfNow?: () => number;
     readonly journey?: AuthWebOptions["journey"];
   } = {},
-): { readonly app: Forge<MountEnv>; readonly settle: () => Promise<void>; readonly advance: (ms: number) => void } {
+): {
+  readonly app: Forge<MountEnv>;
+  readonly settle: () => Promise<void>;
+  readonly advance: (ms: number) => void;
+  readonly challenges: () => number;
+  readonly sessions: ReturnType<typeof createFakeAuthSessionStore>;
+} {
   const users = memoryUsers();
   const sessions = createFakeAuthSessionStore(users.rows);
   const enrollments = memoryFactors();
@@ -832,7 +838,15 @@ function flowMount(
     ...(optionalApp ? (["totp-app"] as const) : []),
   ];
   const seconds = kinds.map((kind) => driveableFactor(kind, enrollments, credentials) as AuthSecondFactorService);
-  const primary = driveableFactor("email-otp", enrollments) as AuthIdentifyingFactorService;
+  const driven = driveableFactor("email-otp", enrollments) as AuthIdentifyingFactorService;
+  let challenged = 0;
+  const primary: AuthIdentifyingFactorService = {
+    ...driven,
+    createChallenge: (...args) => {
+      challenged += 1;
+      return driven.createChallenge(...args);
+    },
+  };
   const factors = createFactorRegistry(
     enrollments,
     seconds.length === 0 ? { primary } : { primary, second: createFakeSecondFactorOffering(seconds, stepUp === null ? [] : [stepUp]) },
@@ -917,6 +931,8 @@ function flowMount(
     advance: (ms) => {
       clock += ms;
     },
+    challenges: () => challenged,
+    sessions,
   };
 }
 
@@ -1659,6 +1675,237 @@ describe("a sign-out whose token aged past the policy's day, driven through the 
       { status: 403, body: "Forbidden" },
       { status: 403, body: "Forbidden" },
     ]);
+  });
+});
+
+describe("a sign-in form left open while another tab signed in, driven through the mount", () => {
+  const MINUTE = 60_000;
+  const DAY = 24 * 60 * MINUTE;
+  const RETURNING = "/auth/signin?next=%2Fapp%2Fdashboard";
+  const SETTLED = paths.account.passkeys();
+
+  function answerOf(res: Response): readonly [number, string | null] {
+    return [res.status, res.headers.get("location")];
+  }
+
+  function probed(mounted: ReturnType<typeof flowMount>) {
+    mapHandler(mounted.app, "GET", "/probe", (c) => {
+      const session = sessionCtx.get(c);
+      return Response.json({ pending: session.get(AUTH_PENDING_SIGNIN_SESSION_KEY) ?? null, signedIn: hasAuthSessionToken(session) });
+    });
+    mapHandler(mounted.app, "GET", "/mint", async (c) => new Response(await issueCsrfToken(c, "/auth/signin")));
+    return mounted;
+  }
+
+  async function mintedFor(ada: ReturnType<typeof visitor>) {
+    return { action: RETURNING, token: await (await ada.get("/mint")).text() };
+  }
+
+  async function signedUpThenOut(mounted: ReturnType<typeof flowMount>) {
+    const ada = visitor(mounted, env());
+    await ada.form("/auth/signup", { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    await ada.form("/auth/signout", {});
+    return ada;
+  }
+
+  async function signedInAda(mounted = probed(flowMount(null))) {
+    const ada = await signedUpThenOut(mounted);
+    await ada.form("/auth/signin", { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    return ada;
+  }
+
+  async function probeOf(ada: ReturnType<typeof visitor>) {
+    return (await (await ada.get("/probe")).json()) as { pending: unknown; signedIn: boolean };
+  }
+
+  it("sends the stale form's POST back to the sign-in page, which forwards to where it was going, starting no sign-in", async () => {
+    const mounted = probed(flowMount(null));
+    const ada = await signedUpThenOut(mounted);
+    const stale = await ada.formOf(RETURNING);
+    await ada.form(RETURNING, { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    const before = { probe: await probeOf(ada), challenges: mounted.challenges() };
+
+    const posted = answerOf(await ada.post(stale.action, { email: "ada@example.com", _csrf: stale.token }));
+    const after = { probe: await probeOf(ada), challenges: mounted.challenges() };
+    const followed = answerOf(await ada.get(posted[1] ?? ""));
+    const landed = answerOf(await ada.get(followed[1] ?? ""));
+
+    expect({ action: stale.action, posted, followed, landed, unchanged: after, before }).toEqual({
+      action: RETURNING,
+      posted: [303, RETURNING],
+      followed: [303, "/app/dashboard"],
+      landed: [200, null],
+      unchanged: before,
+      before: { probe: { pending: null, signedIn: true }, challenges: before.challenges },
+    });
+  });
+
+  it("answers a token minted by another visitor, posted by signed-in Ada, the same way, leaving her session as it was", async () => {
+    const mounted = probed(flowMount(null));
+    const ada = await signedInAda(mounted);
+    const other = visitor(mounted, env());
+    const foreign = await other.formOf(RETURNING);
+    const before = { probe: await probeOf(ada), challenges: mounted.challenges() };
+
+    const posted = answerOf(await ada.post(foreign.action, { email: "eve@example.com", _csrf: foreign.token }));
+
+    expect({
+      posted,
+      after: { probe: await probeOf(ada), challenges: mounted.challenges() },
+      dashboard: answerOf(await ada.get("/app/dashboard")),
+    }).toEqual({ posted: [303, RETURNING], after: before, dashboard: [200, null] });
+  });
+
+  it("still refuses a cross-site sign-in POST from a signed-in visitor at the origin check", async () => {
+    const ada = await signedInAda();
+    const { action, token } = await mintedFor(ada);
+
+    const foreignOrigin = await ada.post(action, { email: "ada@example.com", _csrf: token }, { origin: "https://evil.example" });
+    const crossSite = await ada.post(action, { email: "ada@example.com", _csrf: token }, { "sec-fetch-site": "cross-site" });
+
+    expect([
+      { status: foreignOrigin.status, body: await foreignOrigin.text() },
+      { status: crossSite.status, body: await crossSite.text() },
+    ]).toEqual([
+      { status: 403, body: "Forbidden" },
+      { status: 403, body: "Forbidden" },
+    ]);
+  });
+
+  it("still refuses a signed-in visitor's sign-in POST with a missing, expired or tampered token at 403", async () => {
+    const start = 1_750_000_000_000;
+    let at = start;
+    const ada = await signedInAda(probed(flowMount(null, { csrfNow: () => at })));
+    const { action, token } = await mintedFor(ada);
+    const [payload = "", signature = ""] = token.split(".");
+    const flipped = signature[0] === "A" ? "B" : "A";
+    const tampered = `${payload}.${flipped}${signature.slice(1)}`;
+
+    const missing = await ada.post(action, { email: "ada@example.com" });
+    const forged = await ada.post(action, { email: "ada@example.com", _csrf: tampered });
+    at = start + DAY + MINUTE;
+    const expired = await ada.post(action, { email: "ada@example.com", _csrf: token });
+
+    expect(await Promise.all([missing, forged, expired].map(async (res) => ({ status: res.status, body: await res.text() })))).toEqual([
+      { status: 403, body: "Forbidden" },
+      { status: 403, body: "Forbidden" },
+      { status: 403, body: "Forbidden" },
+    ]);
+  });
+
+  it("forwards a signed-in GET of the sign-in page asking for no return-to, an unsafe one, or itself to the settled page", async () => {
+    const ada = await signedInAda();
+    const asked = ["/auth/signin", "/auth/signin?next=https%3A%2F%2Fevil.example", "/auth/signin?next=%2Fauth%2Fsignin%3Fnext%3D%252Fapp"];
+
+    const answers: (readonly [number, string | null])[] = [];
+    for (const path of asked) answers.push(answerOf(await ada.get(path)));
+
+    expect(answers).toEqual(asked.map(() => [303, SETTLED]));
+  });
+
+  it("renders the form to a GET whose session row was revoked", async () => {
+    const mounted = probed(flowMount(null));
+    const ada = await signedInAda(mounted);
+    mounted.sessions.rows.clear();
+
+    const res = await ada.get(RETURNING);
+
+    expect({ status: res.status, title: /<title>([^<]*)<\/title>/.exec(await res.text())?.[1] }).toEqual({ status: 200, title: "Sign in" });
+  });
+
+  it("renders the sign-up form to a signed-in visitor", async () => {
+    const ada = await signedInAda();
+
+    const res = await ada.get("/auth/signup");
+
+    expect({ status: res.status, title: /<title>([^<]*)<\/title>/.exec(await res.text())?.[1] }).toEqual({
+      status: 200,
+      title: "Create your account",
+    });
+  });
+
+  it("answers 503 on the sign-in page to a token holder while the session store is down", async () => {
+    const { bindings } = hybridEnv();
+    const stores = switchableSessionStores();
+    const ada = browser(hybridMount("cookie", hybridServicesOver(stores.factory)), bindings);
+    await ada.signIn("ada@example.com");
+    stores.outage.down = true;
+
+    const res = await ada.get("/auth/signin");
+
+    expect({ status: res.status, body: await res.text(), asked: stores.outage.asked }).toEqual({
+      status: 503,
+      body: "Service Unavailable",
+      asked: ["resolve"],
+    });
+  });
+
+  it("refuses at the origin check a cross-site sign-in POST carrying another session's token, which a same-origin POST would recover", async () => {
+    const mounted = probed(flowMount(null));
+    const ada = await signedInAda(mounted);
+    const foreign = await visitor(mounted, env()).formOf(RETURNING);
+    const before = mounted.challenges();
+
+    const answers: { status: number; location: string | null; body: string }[] = [];
+    for (const headers of [{ origin: "https://evil.example" }, { "sec-fetch-site": "cross-site" }, {}]) {
+      const res = await ada.post(foreign.action, { email: "ada@example.com", _csrf: foreign.token }, headers);
+      answers.push({ status: res.status, location: res.headers.get("location"), body: await res.text() });
+    }
+
+    expect({ answers, started: mounted.challenges() - before, probe: await probeOf(ada) }).toEqual({
+      answers: [
+        { status: 403, location: null, body: "Forbidden" },
+        { status: 403, location: null, body: "Forbidden" },
+        { status: 303, location: RETURNING, body: "" },
+      ],
+      started: 0,
+      probe: { pending: null, signedIn: true },
+    });
+  });
+
+  it("still refuses at 403 another session's token minted for the sign-up path, or aged past the policy's day, posted to sign-in", async () => {
+    const start = 1_750_000_000_000;
+    let at = start;
+    const mounted = probed(flowMount(null, { csrfNow: () => at }));
+    const ada = await signedInAda(mounted);
+    const other = visitor(mounted, env());
+    const signup = await other.formOf("/auth/signup");
+    const signin = await other.formOf(RETURNING);
+    const before = mounted.challenges();
+
+    const misrouted = await ada.post(RETURNING, { email: "ada@example.com", _csrf: signup.token });
+    at = start + DAY + MINUTE;
+    const expired = await ada.post(signin.action, { email: "ada@example.com", _csrf: signin.token });
+
+    expect({
+      answers: await Promise.all(
+        [misrouted, expired].map(async (res) => ({ status: res.status, location: res.headers.get("location"), body: await res.text() })),
+      ),
+      started: mounted.challenges() - before,
+    }).toEqual({
+      answers: [
+        { status: 403, location: null, body: "Forbidden" },
+        { status: 403, location: null, body: "Forbidden" },
+      ],
+      started: 0,
+    });
+  });
+
+  it("still refuses at 403 a signed-in visitor's sign-up POST carrying another session's token", async () => {
+    const mounted = probed(flowMount(null));
+    const ada = await signedInAda(mounted);
+    const foreign = await visitor(mounted, env()).formOf("/auth/signup");
+
+    const res = await ada.post(foreign.action, { email: "eve@example.com", _csrf: foreign.token });
+
+    expect({ status: res.status, location: res.headers.get("location"), body: await res.text() }).toEqual({
+      status: 403,
+      location: null,
+      body: "Forbidden",
+    });
   });
 });
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { enableLocalOriginsWith } from "./local-origins";
+import { PROBE_WS_ENDPOINT } from "./probe";
 import type { LocalOrigin, LocalOriginNetwork, LocalOriginsOptions, PlaywrightEnv } from "./types";
 
 const ENDPOINT = "ws://playwright.test:3000/";
@@ -244,5 +245,51 @@ describe("enableLocalOriginsWith — an origin it refuses", () => {
   it("claims nothing with `registry` for an origin it refuses as not local", () => {
     const origin = "https://app.example.test:8790";
     expect(refusal(PRIMARY, [{ origin, command: "x" }], { registry: true })).toEqual({ message: notLocal(origin), installs: 0, claims: 0 });
+  });
+});
+
+describe("enableLocalOriginsWith — under FORGE_PLAYWRIGHT_PROBE", () => {
+  const PROBE = { FORGE_PLAYWRIGHT_PROBE: "1" };
+
+  it("answers placeholder connections and the origin's server, installing and claiming nothing even with `registry`", () => {
+    const connect = { wsEndpoint: PROBE_WS_ENDPOINT, exposeNetwork: "<loopback>" };
+    expect(enable(PROBE, [{ origin: "https://app.localhost:8790", command: "a" }], { registry: true })).toEqual({
+      network: { connectOptions: connect, compat: connect, webServer: [{ command: "a", port: 8790 }] },
+      installs: 0,
+      claims: 0,
+    });
+  });
+
+  it("answers the placeholder connections over the servers the env names", () => {
+    const connect = { wsEndpoint: PROBE_WS_ENDPOINT, exposeNetwork: "<loopback>" };
+    const env = { ...PRIMARY, ...PROBE, PLAYWRIGHT_COMPAT_WS_ENDPOINT: COMPAT, PW_TEST_CONNECT_EXPOSE_NETWORK: "*.test" };
+    expect(enable(env)).toEqual({ network: { connectOptions: connect, compat: connect, webServer: [] }, installs: 0, claims: 0 });
+  });
+
+  it("still throws on an origin that is not local", () => {
+    const origin = "http://app.localhost:8790";
+    expect(refusal(PROBE, [{ origin, command: "x" }], { registry: true })).toEqual({ message: notLocal(origin), installs: 0, claims: 0 });
+  });
+
+  it("reads the env, installs the lookup and claims the registry as usual with FORGE_PLAYWRIGHT_PROBE set to 0", () => {
+    const { network, installs, claims } = enable(
+      { ...PRIMARY, FORGE_PLAYWRIGHT_PROBE: "0" },
+      [{ origin: "https://app.localhost:8790", command: "a" }],
+      { registry: true },
+    );
+    expect([network.connectOptions.wsEndpoint, network.webServer, installs, claims]).toEqual([
+      ENDPOINT,
+      [{ command: "a", port: 8790, env: { WRANGLER_REGISTRY_PATH: REGISTRY } }],
+      1,
+      1,
+    ]);
+  });
+
+  it("throws readPlaywrightServers' message with FORGE_PLAYWRIGHT_PROBE set to 0 and PW_TEST_CONNECT_WS_ENDPOINT unset, installing nothing", () => {
+    expect(refusal({ FORGE_PLAYWRIGHT_PROBE: "0", PLAYWRIGHT_SERVER_MAX_CLIENTS: "6" }, [], { registry: true })).toEqual({
+      message: "PW_TEST_CONNECT_WS_ENDPOINT is unset; set it to the Playwright container's ws:// URL",
+      installs: 0,
+      claims: 0,
+    });
   });
 });

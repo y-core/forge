@@ -30,7 +30,7 @@ function groupAt(path: readonly string[]): AuthRouteGroup | undefined {
 }
 
 function sameStack(a: AuthRouteGroup, b: AuthRouteGroup): boolean {
-  return a.guards.join(",") === b.guards.join(",");
+  return a.guards.join(",") === b.guards.join(",") && (a.clearsStepUp === true) === (b.clearsStepUp === true);
 }
 
 describe("AUTH_ROUTE_GROUPS", () => {
@@ -42,7 +42,11 @@ describe("AUTH_ROUTE_GROUPS", () => {
     expect(declared).toEqual(built);
   });
 
-  it("nests a group only where its middleware stack or its response medium differs from its parent's", () => {
+  it("runs `resolve-auth` alone on `auth`, so the sign-in page can see a visitor who is already signed in", () => {
+    expect(groupAt(["auth"])?.guards).toEqual(["resolve-auth"]);
+  });
+
+  it("nests a group only where its middleware stack, its step-up exemption or its response medium differs from its parent's", () => {
     for (const group of AUTH_ROUTE_GROUPS) {
       if (group.path.length < 2) continue;
       const parent = groupAt(group.path.slice(0, -1));

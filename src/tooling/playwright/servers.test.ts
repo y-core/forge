@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { PROBE_SERVERS } from "./probe";
 import { parseHeaders, readPlaywrightServers, readWsEndpoint } from "./servers";
 
 const ENDPOINT = "ws://playwright.test:3000/";
@@ -81,6 +82,31 @@ describe("readPlaywrightServers", () => {
       "PW_TEST_CONNECT_HEADERS must be a JSON object of header names to string values",
       undefined,
     ]);
+  });
+});
+
+describe("readPlaywrightServers — under FORGE_PLAYWRIGHT_PROBE", () => {
+  const PROBE = { FORGE_PLAYWRIGHT_PROBE: "1" };
+
+  it("answers the probe's servers with the env otherwise empty", () => {
+    expect(readPlaywrightServers(PROBE)).toEqual(PROBE_SERVERS);
+  });
+
+  it("answers the probe's servers over a primary and a compat server the env names", () => {
+    expect(readPlaywrightServers({ ...PRIMARY, ...PROBE, PLAYWRIGHT_COMPAT_WS_ENDPOINT: COMPAT })).toEqual(PROBE_SERVERS);
+  });
+
+  it("does not throw on malformed PW_TEST_CONNECT_HEADERS", () => {
+    expect(readPlaywrightServers({ ...PROBE, PLAYWRIGHT_COMPAT_WS_ENDPOINT: COMPAT, PW_TEST_CONNECT_HEADERS: "not json" })).toEqual(PROBE_SERVERS);
+  });
+
+  it("reads the env as usual with FORGE_PLAYWRIGHT_PROBE set to 0", () => {
+    expect(() => readPlaywrightServers({ FORGE_PLAYWRIGHT_PROBE: "0", PLAYWRIGHT_SERVER_MAX_CLIENTS: "6" })).toThrow(
+      "PW_TEST_CONNECT_WS_ENDPOINT is unset; set it to the Playwright container's ws:// URL",
+    );
+    expect(() => readPlaywrightServers({ ...PRIMARY, FORGE_PLAYWRIGHT_PROBE: "0", PLAYWRIGHT_SERVER_MAX_CLIENTS: "" })).toThrow(
+      "PLAYWRIGHT_SERVER_MAX_CLIENTS must be the Playwright container's --max-clients, a positive integer",
+    );
   });
 });
 
