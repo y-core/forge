@@ -18,6 +18,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
+_Nothing yet._
+
+---
+
+## [0.8.5] — 2026-12-21
+
 ### Breaking Changes
 
 - **`DbIo.rename(from, to)` answers `false` when `from` is absent**, and `true` once renamed; v0.8.4's answered `void` and threw
@@ -4848,6 +4854,7 @@ symptom of each, and lists which items each consuming app takes.
 - **`forge release` refuses to cut a version over an untagged one** already written or committed, as `version-mismatch`, and names the version
   to finish first.
 
+[0.8.5]: https://github.com/y-core/forge/compare/v0.8.4...v0.8.5
 [0.8.4]: https://github.com/y-core/forge/compare/v0.8.3...v0.8.4
 [0.8.3]: https://github.com/y-core/forge/compare/v0.8.2...v0.8.3
 [0.8.2]: https://github.com/y-core/forge/compare/v0.8.1...v0.8.2
