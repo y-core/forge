@@ -161,7 +161,9 @@ which lives 60 seconds (§2).
 | A forged callback names a `state` no entry holds | Refused before the code is spent (§2), and every pending sign-in stays in place |
 | A sign-in outlives the one-hour cookie | Its callback is refused as `unknown-state`; "Sign in again" starts afresh |
 | A sign-in page is submitted after another tab signed in | The CSRF policy refuses it as `subject-mismatch`, and `createAuthGuards` answers with a `303` back to the sign-in page carrying its `next`, which forwards on through `/authorize` to the app ([`AUTH_MOUNTING.md`][am-1] §1). Nothing starts a sign-in |
-| A signed-in visitor opens the sign-in page | It forwards to its `next`, the pending `/authorize`, or to `settledPath` when it names none, rather than showing the form again ([`AUTH_MOUNTING.md`][am-2] §2) |
+| A sign-up page is submitted after another tab signed in | Refused as `subject-mismatch` the same way, and answered with a `303` back to the sign-up page carrying its `next`, which forwards on through `/authorize?prompt=create` to the app ([`AUTH_MOUNTING.md`][am-1] §1). Nothing creates an account or sends a code |
+| A sign-in page is submitted after another tab signed out, or after the session lapsed and an anonymous one replaced it | Refused as `subject-mismatch` the same way, and answered with a `303` back to the sign-in page carrying its `next`, which renders a fresh form with a fresh token ([`AUTH_MOUNTING.md`][am-1] §1). Nothing starts a sign-in |
+| A signed-in visitor opens the sign-in or sign-up page | It forwards to its `next`, the pending `/authorize`, or to `settledPath` when it names none or names either of those pages, rather than showing the form again ([`AUTH_MOUNTING.md`][am-2] §2) |
 
 ### 2b. A client admits invitees or anyone signed in
 

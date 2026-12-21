@@ -3770,7 +3770,7 @@ describe("createAuthGuards — the HTML groups' refusal hook", () => {
       }).toEqual({ signin: "declined", signout: { status: 303, location: "/auth/signout", body: "" } });
     });
 
-    it("leaves the refusals it declines to the consumer's onRefuse", async () => {
+    it("recovers a signed-out session's subject-mismatch itself and leaves the refusals it declines to the consumer's onRefuse", async () => {
       const { seen, hook } = recordingHook();
       const auth = signinHook({}, hook);
       expect({
@@ -3778,9 +3778,51 @@ describe("createAuthGuards — the HTML groups' refusal hook", () => {
         expired: await askHolding(auth, "/auth/signin?next=%2Fapp", EXPIRED),
         seen,
       }).toEqual({
-        signedOut: { status: 403, location: null, body: "app answered csrf" },
+        signedOut: { status: 303, location: "/auth/signin?next=%2Fapp", body: "" },
         expired: { status: 403, location: null, body: "app answered csrf" },
-        seen: ["POST /auth/signin csrf", "POST /auth/signin csrf"],
+        seen: ["POST /auth/signin csrf"],
+      });
+    });
+
+    it("sends a subject-mismatch sign-up POST back to the sign-up page with its return-to, signed in or not, and leaves an expired one to onRefuse", async () => {
+      const { seen, hook } = recordingHook();
+      const auth = signinHook({}, hook);
+      expect({
+        signedIn: await askHolding(auth, "/auth/signup?next=%2Fapp", STALE),
+        signedOut: await askHolding(auth, "/auth/signup?next=%2Fapp", STALE, null),
+        expired: await askHolding(auth, "/auth/signup?next=%2Fapp", EXPIRED, null),
+        seen,
+      }).toEqual({
+        signedIn: { status: 303, location: "/auth/signup?next=%2Fapp", body: "" },
+        signedOut: { status: 303, location: "/auth/signup?next=%2Fapp", body: "" },
+        expired: { status: 403, location: null, body: "app answered csrf" },
+        seen: ["POST /auth/signup csrf"],
+      });
+    });
+
+    it("composes no sign-up recovery for a custom auth map without `signupSubmit`, while the sign-out recovery still works", async () => {
+      const custom = route("/auth", { signup: get("/signup"), signoutConfirm: get("/signout"), signout: post("/signout") });
+      const hook = customAuthHook(custom);
+      expect({
+        signup: await askHolding(hook, "/auth/signup?next=%2Fapp", STALE),
+        signout: await askHolding(hook, "/auth/signout", STALE),
+      }).toEqual({ signup: "declined", signout: { status: 303, location: "/auth/signout", body: "" } });
+    });
+
+    it("composes the sign-up recovery for a custom auth map holding only the sign-up routes", async () => {
+      const groups = createAuthGuards({
+        routes: { auth: route("/auth", { signup: get("/signup"), signupSubmit: post("/signup") }) },
+        auth: guardOptions(createFakeSessions([createFakeAuthUser()])),
+        enrollment: { factors: satisfied, ...enrollment },
+        web: {},
+        origin: { allowedOrigins: ["http://localhost"] },
+        rateLimit: { auth: false },
+        groups: [{ path: ["auth"], guards: ["resolve-auth"], medium: "html" }],
+      }).guards;
+      expect(await askHolding(hookOf(groups, "/auth/signup"), "/auth/signup?next=%2Fapp", STALE, null)).toEqual({
+        status: 303,
+        location: "/auth/signup?next=%2Fapp",
+        body: "",
       });
     });
   });

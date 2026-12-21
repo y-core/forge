@@ -23,9 +23,15 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`AUTH_VIEW_GUARDS` names `["resolve-auth"]` for `signin`, `signup`, `signoutConfirm` and `unlock`**, which named none. A
   `resolveAuthView` embed of one of the four now throws without `guarded: AUTH_VIEW_GUARDS.<name>`; forge's own loaders already pass it
   ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §6).
-- **The `auth` group in `AUTH_ROUTE_GROUPS` runs `resolve-auth`**, so the sign-in page sees a visitor who is already signed in (Fixed). A
+- **The `auth` group in `AUTH_ROUTE_GROUPS` runs `resolve-auth`**, so the sign-in and sign-up pages see a visitor who is already signed in (Fixed). A
   token holder's `/auth/*` page now reads the session store once, and answers 503 while that store is down. A `groups` table of your own adds
   `resolve-auth` to its `auth` group to get the forward ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §2).
+
+### Added
+
+- **`isPlaywrightProbe(env)` is exported from `@y-core/forge/tooling/playwright`.** It answers whether `FORGE_PLAYWRIGHT_PROBE` is `1`, as
+  `validate-reachable-files` sets it while it reads a config's projects. A `playwright.config.ts` that throws on its own missing variable
+  skips that check under the flag instead of being reported unreadable ([`src/tooling/playwright/README.md`](src/tooling/playwright/README.md)).
 
 ### Fixed
 
@@ -36,13 +42,16 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   loads each `playwright.config.ts` in a child `bun` with `FORGE_PLAYWRIGHT_PROBE=1` set. Under that flag, `readPlaywrightServers` and
   `enableLocalOrigins` return placeholder connections instead of throwing, install no loopback lookup and claim no run registry. The gate
   process no longer imports the config at all. A config that still fails to load is reported as before, with its error.
-- **A sign-in form left open in a second tab no longer answers a bare 403 once the first tab signs in.** Signing in replaces the session id
-  the form's CSRF token was minted for, so its `POST` failed as `subject-mismatch`. `createAuthGuards`, and `createAuthCsrfRecovery`, which
-  takes the `AuthWebOptions` as an optional second argument, now send that `POST` back to the sign-in page with its return-to, but only while
-  the session holds a signed-in token. Every other refusal of a sign-in still answers 403 ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §1).
-- **The sign-in page no longer shows its form again to a visitor who is already signed in.** A signed-in `GET` forwards to the return-to it
-  asked for, or to `settledPath` when that is absent, unsafe or the sign-in page itself. A relying app's pending `/authorize` therefore
-  continues to the app ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2a).
+- **A stale sign-in or sign-up form no longer answers a bare 403.** A form left open in a second tab while the first signs in, signs out
+  or lets the session lapse posts a CSRF token minted for a session id since replaced, so its `POST` failed as `subject-mismatch`.
+  `createAuthGuards`, and `createAuthCsrfRecovery`, which takes the `AuthWebOptions` as an optional second argument, now send a
+  `subject-mismatch` sign-in or sign-up `POST` back to that form's own page with its return-to, whatever the session holds. That page
+  forwards a signed-in visitor on and renders a fresh form to anyone else. Every other refusal still answers 403, and so does a cross-site
+  `POST` under `createAuthGuards`, whose origin check refuses it first ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §1).
+- **The sign-in and sign-up pages no longer show their form to a visitor who is already signed in.** A signed-in `GET` of either forwards
+  to the return-to it asked for, or to `settledPath` when that is absent, unsafe, or the sign-in or sign-up page. A relying app's pending
+  `/authorize`, `prompt=create` included, therefore continues to the app ([`AUTH_CENTRAL.md`](docs/AUTH_CENTRAL.md) §2a,
+  [`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §2).
 
 ---
 

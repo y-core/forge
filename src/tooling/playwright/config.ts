@@ -9,6 +9,7 @@ import { preloadNodeDomain } from "./node-domain";
 import type { BrowserProject, CompatConnect, ProjectFields, ProjectUse, TestServer } from "./types";
 
 export { enableLocalOrigins } from "./local-origins";
+export { isPlaywrightProbe } from "./probe";
 export { readPlaywrightServers } from "./servers";
 
 export type {

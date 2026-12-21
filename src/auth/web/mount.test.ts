@@ -1682,6 +1682,7 @@ describe("a sign-in form left open while another tab signed in, driven through t
   const MINUTE = 60_000;
   const DAY = 24 * 60 * MINUTE;
   const RETURNING = "/auth/signin?next=%2Fapp%2Fdashboard";
+  const SIGNING_UP = "/auth/signup?next=%2Fapp%2Fdashboard";
   const SETTLED = paths.account.passkeys();
 
   function answerOf(res: Response): readonly [number, string | null] {
@@ -1816,15 +1817,12 @@ describe("a sign-in form left open while another tab signed in, driven through t
     expect({ status: res.status, title: /<title>([^<]*)<\/title>/.exec(await res.text())?.[1] }).toEqual({ status: 200, title: "Sign in" });
   });
 
-  it("renders the sign-up form to a signed-in visitor", async () => {
+  it("forwards a signed-in visitor's GET of the sign-up page to the settled page", async () => {
     const ada = await signedInAda();
 
     const res = await ada.get("/auth/signup");
 
-    expect({ status: res.status, title: /<title>([^<]*)<\/title>/.exec(await res.text())?.[1] }).toEqual({
-      status: 200,
-      title: "Create your account",
-    });
+    expect(answerOf(res)).toEqual([303, SETTLED]);
   });
 
   it("answers 503 on the sign-in page to a token holder while the session store is down", async () => {
@@ -1894,17 +1892,94 @@ describe("a sign-in form left open while another tab signed in, driven through t
     });
   });
 
-  it("still refuses at 403 a signed-in visitor's sign-up POST carrying another session's token", async () => {
+  it("sends a signed-in visitor's sign-up POST carrying another session's token back to the sign-up page, which forwards", async () => {
     const mounted = probed(flowMount(null));
     const ada = await signedInAda(mounted);
-    const foreign = await visitor(mounted, env()).formOf("/auth/signup");
+    const foreign = await visitor(mounted, env()).formOf(SIGNING_UP);
+    const before = mounted.challenges();
 
-    const res = await ada.post(foreign.action, { email: "eve@example.com", _csrf: foreign.token });
+    const posted = answerOf(await ada.post(foreign.action, { email: "eve@example.com", _csrf: foreign.token }));
+    const followed = answerOf(await ada.get(posted[1] ?? ""));
 
-    expect({ status: res.status, location: res.headers.get("location"), body: await res.text() }).toEqual({
-      status: 403,
-      location: null,
-      body: "Forbidden",
+    expect({ posted, followed, started: mounted.challenges() - before }).toEqual({
+      posted: [303, SIGNING_UP],
+      followed: [303, "/app/dashboard"],
+      started: 0,
+    });
+  });
+
+  it("sends a sign-up form left open while another tab signed in back to the sign-up page, which forwards, creating no account and sending no code", async () => {
+    const mounted = probed(flowMount(null));
+    const ada = await signedUpThenOut(mounted);
+    const stale = await ada.formOf(SIGNING_UP);
+    await ada.form(RETURNING, { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    const before = { probe: await probeOf(ada), challenges: mounted.challenges() };
+
+    const posted = answerOf(await ada.post(stale.action, { email: "eve@example.com", _csrf: stale.token }));
+    const after = { probe: await probeOf(ada), challenges: mounted.challenges() };
+    const followed = answerOf(await ada.get(posted[1] ?? ""));
+    const landed = answerOf(await ada.get(followed[1] ?? ""));
+    const eve = visitor(mounted, env());
+    const eveSignup = answerOf(await eve.form("/auth/signup", { email: "eve@example.com" }));
+
+    expect({ action: stale.action, posted, followed, landed, unchanged: after, before, eveSignup }).toEqual({
+      action: SIGNING_UP,
+      posted: [303, SIGNING_UP],
+      followed: [303, "/app/dashboard"],
+      landed: [200, null],
+      unchanged: before,
+      before: { probe: { pending: null, signedIn: true }, challenges: before.challenges },
+      eveSignup: [303, "/auth/verify"],
+    });
+  });
+
+  it("sends a sign-in form left open while another tab signed in and out back to the sign-in page, whose fresh form then signs in", async () => {
+    const mounted = probed(flowMount(null));
+    const ada = await signedUpThenOut(mounted);
+    const stale = await ada.formOf(RETURNING);
+    await ada.form(RETURNING, { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    await ada.form("/auth/signout", {});
+    const before = mounted.challenges();
+
+    const posted = answerOf(await ada.post(stale.action, { email: "ada@example.com", _csrf: stale.token }));
+    const started = mounted.challenges() - before;
+    const page = await ada.get(posted[1] ?? "");
+    const rendered = { status: page.status, title: /<title>([^<]*)<\/title>/.exec(await page.text())?.[1] };
+    const resubmitted = answerOf(await ada.form(RETURNING, { email: "ada@example.com" }));
+    const verified = answerOf(await ada.form(resubmitted[1] ?? "", { code: CODE }));
+
+    expect({ posted, started, rendered, resubmitted, verified, probe: await probeOf(ada) }).toEqual({
+      posted: [303, RETURNING],
+      started: 0,
+      rendered: { status: 200, title: "Sign in" },
+      resubmitted: [303, "/auth/verify?next=%2Fapp%2Fdashboard"],
+      verified: [303, "/app/dashboard"],
+      probe: { pending: null, signedIn: true },
+    });
+  });
+
+  it("refuses at the origin check a cross-site sign-up POST from a form left open while another tab signed in", async () => {
+    const mounted = probed(flowMount(null));
+    const ada = await signedUpThenOut(mounted);
+    const stale = await ada.formOf(SIGNING_UP);
+    await ada.form(RETURNING, { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    const before = mounted.challenges();
+
+    const answers: { status: number; location: string | null; body: string }[] = [];
+    for (const headers of [{ origin: "https://evil.example" }, { "sec-fetch-site": "cross-site" }]) {
+      const res = await ada.post(stale.action, { email: "eve@example.com", _csrf: stale.token }, headers);
+      answers.push({ status: res.status, location: res.headers.get("location"), body: await res.text() });
+    }
+
+    expect({ answers, started: mounted.challenges() - before }).toEqual({
+      answers: [
+        { status: 403, location: null, body: "Forbidden" },
+        { status: 403, location: null, body: "Forbidden" },
+      ],
+      started: 0,
     });
   });
 });
@@ -1932,7 +2007,7 @@ describe("a sign-out, driven through the mount", () => {
     const cart = async (query = ""): Promise<CartView> => (await (await ada.get(`/cart${query}`)).json()) as CartView;
     const before = await cart("?add=3+books");
     const dashboard = (await ada.get("/app/dashboard")).status;
-    return { ada, cart, before, dashboard };
+    return { ada, cart, before, dashboard, challenges: mounted.challenges };
   }
 
   async function signinWith(ada: ReturnType<typeof visitor>, token: string) {
@@ -1977,14 +2052,23 @@ describe("a sign-out, driven through the mount", () => {
     ["by default", undefined],
     ["with keepVisitorData", { keepVisitorData: true } as const],
   ] as const) {
-    it(`refuses a session-bound token minted before the sign-out once it has run, ${mode}, while one minted after it passes`, async () => {
-      const { ada, cart, before } = await signedInWithCart(signOut);
+    it(`sends a session-bound token minted before the sign-out back to the sign-in page once it has run, ${mode}, while one minted after it passes`, async () => {
+      const { ada, cart, before, challenges } = await signedInWithCart(signOut);
 
       await ada.form("/auth/signout", {});
+      const challenged = challenges();
       const stale = await signinWith(ada, before.token);
+      const started = challenges() - challenged;
+      const page = await ada.get(stale.location ?? "");
+      const rendered = { status: page.status, title: /<title>([^<]*)<\/title>/.exec(await page.text())?.[1] };
       const fresh = await signinWith(ada, (await cart()).token);
 
-      expect({ stale, fresh }).toEqual({ stale: { status: 403, location: null }, fresh: { status: 303, location: "/auth/verify" } });
+      expect({ stale, started, rendered, fresh }).toEqual({
+        stale: { status: 303, location: "/auth/signin" },
+        started: 0,
+        rendered: { status: 200, title: "Sign in" },
+        fresh: { status: 303, location: "/auth/verify" },
+      });
     });
   }
 });

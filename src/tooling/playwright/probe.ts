@@ -7,7 +7,7 @@ export const PROBE_WS_ENDPOINT = "ws://playwright-probe.invalid/";
 /** What `readPlaywrightServers` answers under the probe: one client and a compat server, so every project is declared. @internal */
 export const PROBE_SERVERS = { maxClients: 1, compat: { wsEndpoint: PROBE_WS_ENDPOINT } };
 
-/** Whether `env` sets `FORGE_PLAYWRIGHT_PROBE` to `1`. @internal */
+/** Whether `env` sets `FORGE_PLAYWRIGHT_PROBE` to `1`, as the gate does while it reads a config's projects, so a config can skip its own required variables. @public */
 export function isPlaywrightProbe(env: Readonly<Record<string, string | undefined>>): boolean {
   return env[PLAYWRIGHT_PROBE_VAR] === "1";
 }

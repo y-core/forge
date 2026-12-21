@@ -76,13 +76,15 @@ the token's life lands on the `GET` sign-out confirm page, or gets a `204` with 
 alive. Both paths are read off `routes.auth`, so they move with the mount point. It answers even where an app's own group also covers the path,
 since a contribution's groups register after the root's and the last-registered one answers.
 
-**It sends a stale sign-in form back to the sign-in page the same way.** A sign-in form left open in one tab while another tab signed in posts
-a token minted for the session id the sign-in replaced, so the policy refuses it as `subject-mismatch`. The hook answers that refusal alone, and
-only when the method is `POST`, the path is the sign-in submit path and the session holds a signed-in token. It answers with a `303`, or an htmx
-`204` with `HX-Redirect`, to the sign-in page carrying the posted return-to after `sanitizeRedirectPath`. That `GET` forwards a signed-in visitor
-on (§2), so the stale tab lands where it was going. The hook runs before any guard, so it sees the session and not the identity: whether the token
-still resolves is left to the `GET`, and a revoked one gets a fresh form. Every other CSRF reason, a refusal from a session holding no token, and
-every non-CSRF refusal still gets the 403. The refused request never reaches the handler, so nothing starts a sign-in.
+**It sends a stale sign-in or sign-up form back to its own page the same way.** A form left open in one tab while another tab signed in,
+signed out, or let the session lapse posts a token minted for a session id since replaced, so the policy refuses it as `subject-mismatch`. The
+hook answers that refusal alone, whatever the session now holds, and only when the method is `POST` and the path is the sign-in or the sign-up
+submit path. It answers with a `303`, or an htmx `204` with `HX-Redirect`, to that form's own page carrying the posted return-to after
+`sanitizeRedirectPath`. That `GET` decides: it forwards a signed-in visitor on (§2), so the stale tab lands where it was going, and renders a
+fresh form with a fresh token to anyone else. The hook runs before any guard, so it sees the session and not the identity: whether a token still
+resolves is left to the `GET`, and a revoked one gets a fresh form. Every other CSRF reason and every non-CSRF refusal still gets the 403, and a
+cross-site `POST` is refused earlier, at the origin check. The refused request never reaches the handler, so nothing signs in, creates an
+account or sends a code.
 
 **A refusal neither recovery answers goes to your hooks.** On the HTML groups it goes to the `onRefuse` passed to `createAuthGuards`; one that
 hook declines by returning `undefined`, or any refusal when none is passed, goes on to the chain's `onRefuse`, then to forge's default
@@ -204,14 +206,14 @@ and only the identity tells them apart; `resolve-auth` establishes it when the s
 Without it every request there reads as a sign-in, `markAuthStepUp` never runs, and a deployment offering a second
 factor loops between the enrollment guard and the page meant to satisfy it.
 
-**`auth` carries `resolve-auth` too, so the sign-in page can see a visitor who is already signed in.** A signed-in `GET` of the sign-in page
-is forwarded to the return-to it asked for, or to `settledPath` when it asked for none, for one that is not same-origin, or for the sign-in page
-itself, rather than showing the form again. A `POST` that re-renders the form after a refused submission is never forwarded. The guard covers
-the whole map, sign-up, sign-out and unlock included, because a group covers a map and `signin` is one of its leaves; only the sign-in page acts
-on the identity. To switch accounts, sign out first. An anonymous visitor costs nothing, since `resolve-auth` reads no store for a session
+**`auth` carries `resolve-auth` too, so the sign-in and sign-up pages can see a visitor who is already signed in.** A signed-in `GET` of either
+page is forwarded to the return-to it asked for, or to `settledPath` when it asked for none, for one that is not same-origin, or for the sign-in or
+sign-up page, rather than showing the form again. A `POST` that re-renders the form after a refused submission is never forwarded. The guard
+covers the whole map, sign-out and unlock included, because a group covers a map and `signin` is one of its leaves; only the sign-in and sign-up
+pages act on the identity. To switch accounts, sign out first. An anonymous visitor costs nothing, since `resolve-auth` reads no store for a session
 holding no token. A token holder costs one session-store read on every `auth` page, and gets a 503 there while that store is down, as on every
 other page that resolves the identity ([`ROUTING_AND_MIDDLEWARE.md`][ram-3h] §3h). A `groups` table of your own adds `resolve-auth` to its
-`auth` group for the forward; without it the sign-in page renders the form to everyone.
+`auth` group for the forward; without it the sign-in and sign-up pages render their forms to everyone.
 
 **`auth.verify.ceremony` runs every passkey step-up, including the second half of a sign-in** — no passkey ceremony establishes a session, so none
 clears the mark a step-up writes. **`auth.enroll` carries a page per second factor**, because `enrollmentPaths` sends an owed enrollment
@@ -459,9 +461,9 @@ passkey and authenticator-app pages judge staleness themselves. `require-pending
 round trip per render. For all four `guarded` is the whole check, so a host that claims them without mounting them lies about its own route.
 
 **The sign-in, sign-up, sign-out confirm and unlock views are guarded by `resolve-auth`**, as the `auth` group they render under is (§2), so an
-embed of any of them passes `guarded: AUTH_VIEW_GUARDS.<name>`. The sign-in view reads the identity `resolveAuth` set: a signed-in `GET` resolves
-to the forward `view.error` carries rather than to props. A route that runs no `resolveAuth` leaves no identity there, and the view renders the
-form.
+embed of any of them passes `guarded: AUTH_VIEW_GUARDS.<name>`. The sign-in and sign-up views read the identity `resolveAuth` set: a signed-in
+`GET` resolves to the forward `view.error` carries rather than to props. A route that runs no `resolveAuth` leaves no identity there, and the
+view renders the form.
 
 **Your route needs the same CSRF configuration the path the form posts to is verified with.** The token a rendered auth form carries is minted for
 the action path — `defineAuthRoutes`' `signinSubmit` for the sign-in view — and CSRF binds a token to its subject as well as its path. So a route

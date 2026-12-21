@@ -57,6 +57,17 @@ primary one carries. An app whose specs share one dev server passes `workers: 1`
 **With `FORGE_PLAYWRIGHT_PROBE` set to `1`, `readPlaywrightServers` and `enableLocalOrigins` never throw for a missing variable.** Both return
 placeholder connections and a compat server. `enableLocalOrigins` installs no lookup and claims no registry, though it still checks its origins.
 The gate sets the flag while it reads the config's projects, so any other variable your config requires must also be optional under it.
+`isPlaywrightProbe(env)` reads the flag, so a config can skip its own required variable while the gate reads it:
+
+```ts
+import process from "node:process";
+
+import { isPlaywrightProbe } from "@y-core/forge/tooling/playwright";
+
+const probe = isPlaywrightProbe(process.env);
+const apiToken = probe ? "" : process.env.API_TOKEN;
+if (apiToken === undefined) throw new Error("API_TOKEN is required");
+```
 
 **Importing this subpath loads `node:domain`.** Playwright loads the config in every worker before any browser connects. When `wrangler` loads
 `node:domain` later, as `serveWorker` does, the tunnel's first request closes the browser. Any remote browser that exposes a network through

@@ -430,6 +430,7 @@ export {
   createCrossEngineProjects,
   createWorkerdProject,
   enableLocalOrigins,
+  isPlaywrightProbe,
   isProjectOnlyRun,
   isWorkerdOnlyRun,
   readPlaywrightServers,

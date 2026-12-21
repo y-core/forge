@@ -335,6 +335,17 @@ describe("checkReachableFiles() — a Playwright config loaded without the Playw
     expect(await unreached({ "src/x.workerd.ts": "export {};\n", "playwright.config.ts": config })).toEqual([]);
   });
 
+  it("reaches the spec of a config that requires its own variable unless `isPlaywrightProbe` reads the flag", async () => {
+    const config = [
+      `import { isPlaywrightProbe } from ${helper("config.ts")};`,
+      'if (!isPlaywrightProbe(process.env) && process.env.FORGE_REACH_APP_TOKEN === undefined) throw new Error("FORGE_REACH_APP_TOKEN is required");',
+      "export default { projects: [{ testMatch: /\\.workerd\\.ts$/ }] };",
+      "",
+    ].join("\n");
+
+    expect(await unreached({ "src/x.workerd.ts": "export {};\n", "playwright.config.ts": config })).toEqual([]);
+  });
+
   it("leaves the gate process untouched by what the config sets while loading", async () => {
     const config = 'process.env.FORGE_REACH_PROBE_LEAK = "1";\nexport default { projects: [{ testMatch: /\\.workerd\\.ts$/ }] };\n';
 

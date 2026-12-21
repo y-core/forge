@@ -20,7 +20,7 @@ import type { AuthSigninNotice, AuthSigninReason } from "../flows/types";
 import type { AdminUserOutcome, AuthFactorKind, AuthStoreResult, AuthUser } from "../types";
 import { AUTH_COPY } from "./content";
 import { authDeviceLabel } from "./device";
-import { AUTH_STEP_UP_STALE, approvalCtx, signinCsrfRecovery, signoutCsrfRecovery } from "./guards";
+import { AUTH_STEP_UP_STALE, approvalCtx, entryCsrfRecovery, signoutCsrfRecovery } from "./guards";
 import {
   AUTH_SITE_DATA_OWED_SESSION_KEY,
   authFactorCaller,
@@ -566,14 +566,15 @@ export function createSignoutActions<Bindings>(options: AuthWebOptions<Bindings>
   };
 }
 
-/** The refusal hook that sends a CSRF-refused sign-out to its confirm page and a stale sign-in from a signed-in session back to the sign-in page, and declines every other refusal. @public */
+/** The refusal hook that sends a CSRF-refused sign-out to its confirm page, and a sign-in or sign-up refused as `subject-mismatch` back to its own form with its return-to, and declines every other refusal. @public */
 export function createAuthCsrfRecovery<Bindings = Record<string, unknown>>(
   paths: AuthEntryPaths,
   web: Pick<AuthWebOptions<Bindings>, "returnParam"> = {},
 ): RefuseHook<Bindings> {
   return composeRefuseHooks(
     signoutCsrfRecovery<Bindings>(paths.signout(), paths.signoutConfirm()),
-    signinCsrfRecovery<Bindings>(paths.signinSubmit(), paths.signin(), authReturnParam(web)),
+    entryCsrfRecovery<Bindings>(paths.signinSubmit(), paths.signin(), authReturnParam(web)),
+    entryCsrfRecovery<Bindings>(paths.signupSubmit(), paths.signup(), authReturnParam(web)),
   );
 }
 

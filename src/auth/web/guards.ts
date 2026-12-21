@@ -222,26 +222,31 @@ export function signoutCsrfRecovery<Bindings = Record<string, unknown>>(signoutP
       : undefined;
 }
 
-/** The refusal hook that sends a sign-in `POST` refused as `subject-mismatch`, from a session holding a signed-in token, to the sign-in page with its sanitized return-to, and declines every other refusal. @internal */
-export function signinCsrfRecovery<Bindings = Record<string, unknown>>(
+/** The refusal hook that sends a `POST` to `submitPath` refused as `subject-mismatch` to its form's page, `formPath`, with its sanitized return-to, and declines every other refusal. @internal */
+export function entryCsrfRecovery<Bindings = Record<string, unknown>>(
   submitPath: string,
-  signinPath: string,
+  formPath: string,
   returnParam: string,
 ): RefuseHook<Bindings> {
-  return (c, refusal) => {
-    if (
-      refusal.guard !== "csrf" ||
-      refusal.status !== 403 ||
-      refusal.reason !== "subject-mismatch" ||
-      c.method.toUpperCase() !== "POST" ||
-      c.url.pathname !== submitPath
-    ) {
-      return undefined;
-    }
-    const session = sessionCtx.getOptional(c);
-    if (session === undefined || !hasAuthSessionToken(session)) return undefined;
-    return createAuthRedirect(c, withReturn(c, signinPath, returnParam, forwardedReturnPath(c, returnParam)));
-  };
+  return (c, refusal) =>
+    refusal.guard === "csrf" &&
+    refusal.status === 403 &&
+    refusal.reason === "subject-mismatch" &&
+    c.method.toUpperCase() === "POST" &&
+    c.url.pathname === submitPath
+      ? createAuthRedirect(c, withReturn(c, formPath, returnParam, forwardedReturnPath(c, returnParam)))
+      : undefined;
+}
+
+function mountedEntryRecovery<Bindings>(
+  submit: unknown,
+  form: unknown,
+  routes: readonly Route[],
+  returnParam: string,
+): RefuseHook<Bindings> | undefined {
+  return submit instanceof Route && form instanceof Route && routes.includes(submit)
+    ? entryCsrfRecovery<Bindings>(submit.href(), form.href(), returnParam)
+    : undefined;
 }
 
 function withAuthCsrfRecovery<Bindings>(
@@ -252,18 +257,14 @@ function withAuthCsrfRecovery<Bindings>(
 ): RefuseHook<Bindings> | undefined {
   const signout = auth?.["signout"];
   const confirm = auth?.["signoutConfirm"];
-  const signinSubmit = auth?.["signinSubmit"];
-  const signin = auth?.["signin"];
   const signoutRecovery =
     signout instanceof Route && confirm instanceof Route && routes.includes(signout)
       ? signoutCsrfRecovery<Bindings>(signout.href(), confirm.href())
       : undefined;
-  const signinRecovery =
-    signinSubmit instanceof Route && signin instanceof Route && routes.includes(signinSubmit)
-      ? signinCsrfRecovery<Bindings>(signinSubmit.href(), signin.href(), returnParam)
-      : undefined;
-  if (signoutRecovery === undefined && signinRecovery === undefined) return onRefuse;
-  return composeRefuseHooks(signoutRecovery, signinRecovery, onRefuse);
+  const signinRecovery = mountedEntryRecovery<Bindings>(auth?.["signinSubmit"], auth?.["signin"], routes, returnParam);
+  const signupRecovery = mountedEntryRecovery<Bindings>(auth?.["signupSubmit"], auth?.["signup"], routes, returnParam);
+  if (signoutRecovery === undefined && signinRecovery === undefined && signupRecovery === undefined) return onRefuse;
+  return composeRefuseHooks(signoutRecovery, signinRecovery, signupRecovery, onRefuse);
 }
 
 /** The administrator code `approval` reads for this request, or `undefined` when none is configured. @internal */

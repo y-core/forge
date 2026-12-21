@@ -349,14 +349,51 @@ test("a sign-in page left open while another tab signed in continues /authorize 
   ]);
 });
 
-test("refuses at 403 a sign-in page left open while its session was replaced by a fresh anonymous one", async () => {
-  const { browser, form } = await staleSigninForm();
+test("sends a sign-in page left open while its session was replaced by a fresh anonymous one back to a fresh form", async () => {
+  const { browser, form, asked } = await staleSigninForm();
   browser.jar(new URL(ISSUER).host).clear();
   await (await browser.send(`${ISSUER}/auth/signin`)).body?.cancel();
 
   const posted = await browser.post(new URL(form.action, ISSUER).href, { email: "ada@example.com", _csrf: form.csrf });
+  const back = new URL(posted.headers.get("location") ?? "", ISSUER);
+  const page = await browser.send(back.href);
+  const fresh = formAt(await page.text(), "/auth/signin");
 
-  expect([posted.status, posted.headers.get("location"), await posted.text()]).toEqual([403, null, "Forbidden"]);
+  expect([posted.status, back.pathname, back.searchParams.get("next"), page.status, fresh.csrf !== "" && fresh.csrf !== form.csrf]).toEqual([
+    303,
+    "/auth/signin",
+    asked,
+    200,
+    true,
+  ]);
+});
+
+test("a sign-up page left open while another tab signed in continues /authorize?prompt=create to the app", async () => {
+  const userId = await account({ notes: "member" });
+  const browser = fleetBrowser(fleet, HOSTS);
+  const opened = await browser.follow(`${NOTES}/auth/signup?next=%2Fnotes`);
+  const page = new URL(opened.visited.at(-1) ?? "");
+  expect([at(page.href), opened.res.status]).toEqual([`${ISSUER}/auth/signup`, 200]);
+  const form = formAt(await opened.res.text(), "/auth/signup");
+  const asked = page.searchParams.get("next") ?? "";
+  const [name, value] = (await issuerSessionCookie(issuerEnv, ISSUER, userId, Date.now() - 1_000)).split("=") as [string, string];
+  browser.jar(new URL(ISSUER).host).set(name, value);
+
+  const posted = await browser.post(new URL(form.action, ISSUER).href, { email: "eve@example.com", _csrf: form.csrf });
+  const back = new URL(posted.headers.get("location") ?? "", ISSUER);
+  const { res, visited } = await browser.follow(back.href);
+
+  expect([posted.status, back.pathname, back.searchParams.get("next"), new URL(asked, ISSUER).searchParams.get("prompt")]).toEqual([
+    303,
+    "/auth/signup",
+    asked,
+    "create",
+  ]);
+  expect([visited.map(at), res.status, await res.json()]).toEqual([
+    [`${ISSUER}/auth/signup`, `${ISSUER}/authorize`, `${NOTES}/auth/callback`, `${NOTES}/notes`],
+    200,
+    { userId, role: "member" },
+  ]);
 });
 
 test("answers a callback whose code the auth host cannot redeem with the app's own 503 page, uncached and naming no reason", async () => {

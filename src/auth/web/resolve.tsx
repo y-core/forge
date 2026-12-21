@@ -378,9 +378,12 @@ type AuthViewResolver<Name extends AuthViewName> = <Bindings>(
   state: AuthPageState,
 ) => Promise<Result<AuthViewProps[Name], Response>>;
 
-function signedInSigninTarget<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): string {
+function signedInEntryTarget<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>): string {
   const asked = authAskedReturn(c, options);
-  return asked === null || new URL(asked, c.url).pathname === options.paths.auth.signin() ? authSettledPath(options) : asked;
+  if (asked === null) return authSettledPath(options);
+  const { auth } = options.paths;
+  const page = new URL(asked, c.url).pathname;
+  return page === auth.signin() || page === auth.signup() ? authSettledPath(options) : asked;
 }
 
 async function resolveSignin<Bindings>(
@@ -389,7 +392,7 @@ async function resolveSignin<Bindings>(
   viewer: AuthIdentity | null,
   state: AuthPageState,
 ): Promise<Result<AuthViewProps["signin"], Response>> {
-  if (viewer !== null && c.method === "GET") return err(createAuthRedirect(c, signedInSigninTarget(c, options)));
+  if (viewer !== null && c.method === "GET") return err(createAuthRedirect(c, signedInEntryTarget(c, options)));
   const { auth } = options.paths;
   const submitPath = auth.signinSubmit();
   const turnstile = await authTurnstileWidget(c, options, "signin");
@@ -417,9 +420,10 @@ function signupAddsSecondFactor(services: AuthRequestSurface): boolean {
 async function resolveSignup<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
-  _viewer: AuthIdentity | null,
+  viewer: AuthIdentity | null,
   state: AuthPageState,
 ): Promise<Result<AuthViewProps["signup"], Response>> {
+  if (viewer !== null && c.method === "GET") return err(createAuthRedirect(c, signedInEntryTarget(c, options)));
   const services = await authServices(c, options);
   const { auth } = options.paths;
   const submitPath = auth.signupSubmit();

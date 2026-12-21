@@ -1361,26 +1361,27 @@ protection as every other auth `POST`.
 
 ---
 
-## Signing out after the CSRF token expires, or signing in from a stale tab
+## Signing out after the CSRF token expires, or signing in or up from a stale tab
 
 A sign-out form carries a CSRF token minted when the page rendered, and the app's CSRF policy refuses a token older than its `maxAgeMs`,
 `CSRF_MAX_AGE_MS_DEFAULT` by default. Without recovery, a sign-out pressed on a page left open that long answers `403` and the session stays signed
 in. **Under `createAuthGuards` you add nothing**: it sends the refused sign-out to the confirm page, `auth.signoutConfirm()`, whose fresh token
 signs out. How it recovers, and where every other refusal on its groups goes, is [`AUTH_MOUNTING.md`][am-1] §1.
 
-A sign-in form left open in a second tab fails the same way once the first tab signs in: signing in replaces the session id its token was minted
-for, so the policy refuses it as `subject-mismatch`. **Under `createAuthGuards` you add nothing here either**: while the session holds a signed-in
-token, it sends that `POST` back to the sign-in page with its return-to, and the sign-in page forwards a signed-in visitor on to it. Every other
-refusal of a sign-in still answers `403`.
+A sign-in or sign-up form left open in a second tab fails the same way once the first tab signs in or out, or the session lapses: each replaces
+the session id its token was minted for, so the policy refuses it as `subject-mismatch`. **Under `createAuthGuards` you add nothing here either**:
+whatever the session now holds, it sends that `POST` back to the form's own page with its return-to. That page forwards a signed-in visitor on to
+the return-to, and renders a fresh form to anyone else. Every other refusal of a sign-in or sign-up still answers `403`.
 
 **A refused token never ends the session.** Only the confirm page's own `POST` does, so a cross-site sign-out attempt lands the visitor on a page
 that changes nothing.
 
 To answer the other refusals your own way, see [Answering a refusal yourself][form-readme-refusal].
 
-**Where a sign-out or sign-in route sits outside `createAuthGuards`, put the same recovery in a hook with `createAuthCsrfRecovery`.** It answers
-a CSRF-refused sign-out `POST` and a stale sign-in `POST` from a signed-in session, and declines everything else, so chain your own answer after
-it. Pass your `AuthWebOptions` as the second argument, so it carries the return-to under the same `returnParam`:
+**Where a sign-out, sign-in or sign-up route sits outside `createAuthGuards`, put the same recovery in a hook with `createAuthCsrfRecovery`.** It
+answers a CSRF-refused sign-out `POST` and a stale sign-in or sign-up `POST`, and declines everything else, so chain your own answer after it.
+It does not check the origin: give that route an origin policy, as `createAuthGuards` does, so a cross-site `POST` is refused before the hook runs.
+Pass your `AuthWebOptions` as the second argument, so it carries the return-to under the same `returnParam`:
 
 ```ts
 import { createAuthCsrfRecovery } from "@y-core/forge/auth/web";

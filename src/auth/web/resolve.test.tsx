@@ -924,6 +924,10 @@ describe("the sign-in page for a visitor already signed in", () => {
     expect(answers).toEqual(asked.map(() => ({ status: 303, location: authSettledPath(options) })));
   });
 
+  it("forwards a GET asking for the sign-up page to where a completed sign-in lands", async () => {
+    expect(await signinAnswer("/page?next=%2Fauth%2Fsignup%3Fnext%3D%252Fx")).toEqual({ status: 303, location: authSettledPath(options) });
+  });
+
   it("re-renders the form on a POST carrying a refused submission, forwarding nowhere", async () => {
     const app = new Forge();
     app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
@@ -949,6 +953,58 @@ describe("the sign-in page for a visitor already signed in", () => {
     expect({ status: res.status, csrf: attrOf(await res.text(), 'data-slot="form-csrf"', "value") }).toEqual({
       status: 200,
       csrf: "csrf-for:/auth/signin",
+    });
+  });
+});
+
+describe("the sign-up page for a visitor already signed in", () => {
+  const options = createFakeAuthWebOptions();
+
+  async function signupAnswer(path: string, identity: AuthIdentity | null = member) {
+    const res = await loaderApp(loadSignup, options, identity).request(path);
+    return { status: res.status, location: res.headers.get("location") };
+  }
+
+  it("forwards a GET to the return-to it asked for", async () => {
+    expect(await signupAnswer("/page?next=%2Fapp")).toEqual({ status: 303, location: "/app" });
+  });
+
+  it("forwards a GET asking for no return-to, an unsafe one, the sign-in page or the sign-up page to where a completed sign-in lands", async () => {
+    const asked = [
+      "/page",
+      "/page?next=https%3A%2F%2Fevil.example",
+      "/page?next=%2Fauth%2Fsignin%3Fnext%3D%252Fx",
+      "/page?next=%2Fauth%2Fsignup%3Fnext%3D%252Fx",
+    ];
+    const answers = await Promise.all(asked.map((path) => signupAnswer(path)));
+    expect(answers).toEqual(asked.map(() => ({ status: 303, location: authSettledPath(options) })));
+  });
+
+  it("re-renders the form on a POST carrying a refused submission, forwarding nowhere", async () => {
+    const app = new Forge();
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+    app.use("*", (context, next) => {
+      csrfMinterCtx.set(context, (path) => Promise.resolve(`csrf-for:${path}`));
+      return admitAuthIdentity(context, member, next);
+    });
+    mapHandler(app, "POST", "/page", (context) =>
+      loadSignup(getAppContext(context), options, { email: "ada@example.com", fieldError: "Try again." }),
+    );
+
+    const res = await app.request("/page?next=%2Fapp", { method: "POST" });
+    const body = await res.text();
+    expect({ status: res.status, location: res.headers.get("location"), csrf: attrOf(body, 'data-slot="form-csrf"', "value") }).toEqual({
+      status: 200,
+      location: null,
+      csrf: "csrf-for:/auth/signup",
+    });
+  });
+
+  it("renders the form to an anonymous GET carrying a return-to", async () => {
+    const res = await loaderApp(loadSignup, options, null).request("/page?next=%2Fapp");
+    expect({ status: res.status, csrf: attrOf(await res.text(), 'data-slot="form-csrf"', "value") }).toEqual({
+      status: 200,
+      csrf: "csrf-for:/auth/signup",
     });
   });
 });

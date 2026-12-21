@@ -2,8 +2,9 @@ import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import process from "node:process";
+import { pathToFileURL } from "node:url";
 
 import { composeDevProfile, readDevSettings } from "../cf/dev/settings";
 import { createBrowserStep, createCrossEngineStep, createWorkerdStep } from "../gate/builders";
@@ -14,10 +15,12 @@ import {
   readPlaywrightServers,
   readTestServer,
   isProjectOnlyRun,
+  isPlaywrightProbe,
   isWorkerdOnlyRun,
   createWorkerdProject,
 } from "./config";
 import { enableLocalOrigins as enableOrigins } from "./local-origins";
+import { isPlaywrightProbe as isProbe } from "./probe";
 import { readPlaywrightServers as readServers } from "./servers";
 
 const roots: string[] = [];
@@ -46,6 +49,15 @@ const COMPAT = "ws://compat.test:3000/";
 describe("the barrel", () => {
   it("re-exports readPlaywrightServers and enableLocalOrigins from their modules", () => {
     expect([readPlaywrightServers === readServers, enableLocalOrigins === enableOrigins]).toEqual([true, true]);
+  });
+
+  it("re-exports isPlaywrightProbe from its module", () => {
+    expect(isPlaywrightProbe).toBe(isProbe);
+  });
+
+  it("exports isPlaywrightProbe from the built config.node.mjs", async () => {
+    const bundle: { isPlaywrightProbe?: typeof isProbe } = await import(pathToFileURL(resolve(import.meta.dir, "config.node.mjs")).href);
+    expect([bundle.isPlaywrightProbe?.({ FORGE_PLAYWRIGHT_PROBE: "1" }), bundle.isPlaywrightProbe?.({})]).toEqual([true, false]);
   });
 });
 
