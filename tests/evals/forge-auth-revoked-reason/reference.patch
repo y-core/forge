@@ -18,17 +18,16 @@ diff --git a/src/auth/README.md b/src/auth/README.md
 index 18eee6d9..e5ad3e58 100644
 --- a/src/auth/README.md
 +++ b/src/auth/README.md
-@@ -629,8 +629,8 @@ const issued = await tokensFor(c).issue({ userId, label: "Laptop CLI", scopes: [
+@@ -159,7 +159,8 @@ const issued = await tokensFor(c).issue({ userId, label: "Laptop CLI", scopes: [
  
- A refusal is an `AccessTokenIssueReason`, or the store's `AuthStoreError`. An `expiresAt` shall fall in `(now, now + maxLifetimeMs]`.
+ - **`prefix` is what a secret scanner keys on**, so make it unique to your app.
+ - **Pass `maxLifetimeMs: null`** to admit a token that never expires.
+-- **Back a settings page with `list(userId)` and `revoke(id, userId, at)`.** Keep per-token permissions in your own table, keyed by `id`.
++- **Back a settings page with `list(userId)` and `revoke(id, userId, at, reason)`.** Keep per-token permissions in your own table, keyed by `id`.
++  `reason` is up to 200 characters, or `null`, and reads back as the token's `revokedReason`.
  
--`list(userId)` answers the user's tokens for a settings page, and `revoke(id, userId, at)` carries the owner, so a token id belonging to somebody
--else revokes nothing.
-+`list(userId)` answers the user's tokens for a settings page, and `revoke(id, userId, at, reason)` carries the owner, so a token id belonging to
-+somebody else revokes nothing. `reason` is up to 200 characters, or `null`, and reads back as the token's `revokedReason`.
- 
- **Guard the API routes with `requireBearer`, and read the token off `accessTokenCtx`:**
- 
+ A scanner matches the prefix and 46 base32 characters; the last 7 are the base32 of the big-endian CRC-32 of the rest. Guarding the API is
+ [`src/auth/web/README.md`][web-bearer], and what revokes a token is [`AUTH_FLOWS.md`][af] §10.
 diff --git a/src/auth/schema.sql b/src/auth/schema.sql
 index 71a860e0..62811ec2 100644
 --- a/src/auth/schema.sql

@@ -10,7 +10,7 @@ import type { CliContext, Command, SpawnSync } from "../../cli/types";
 import { compareRounds } from "./compare";
 import { readRound, roundPath } from "./results";
 import { checkTask, claudeVersion, runRound } from "./run";
-import { readHead } from "./scaffold";
+import { snapshotEvalsDir, takeSnapshot } from "./snapshot";
 import { loadTask } from "./spec";
 import type { EvalEnv, EvalSession, EvalTask } from "./types";
 
@@ -42,13 +42,13 @@ export function listTaskIds(evalsDir: string): string[] {
     .sort();
 }
 
-function selectTasks(env: EvalEnv, ids: readonly string[]): EvalTask[] {
-  const known = listTaskIds(env.evalsDir);
+function selectTasks(evalsDir: string, ids: readonly string[]): EvalTask[] {
+  const known = listTaskIds(evalsDir);
   const chosen = ids.length === 0 ? known : [...ids];
   const unknown = chosen.filter((id) => !known.includes(id));
-  if (unknown.length > 0) throw new CliError("invalid-args", `no eval task ${unknown.join(", ")} under ${env.evalsDir}`);
-  if (chosen.length === 0) throw new CliError("invalid-args", `no eval tasks under ${env.evalsDir}`);
-  return chosen.map((id) => loadTask(join(env.evalsDir, id)));
+  if (unknown.length > 0) throw new CliError("invalid-args", `no eval task ${unknown.join(", ")} under ${evalsDir}`);
+  if (chosen.length === 0) throw new CliError("invalid-args", `no eval tasks under ${evalsDir}`);
+  return chosen.map((id) => loadTask(join(evalsDir, id)));
 }
 
 function parseCount(flag: string, value: string): number {
@@ -80,6 +80,13 @@ function assertSameClaude(env: EvalEnv, written: readonly string[]): void {
   }
 }
 
+function sourceDir(env: EvalEnv, source: string | undefined): string {
+  if (source === undefined) return env.checkout;
+  const dir = resolve(source);
+  if (!existsSync(dir)) throw new CliError("invalid-args", `--source ${source} does not exist`);
+  return dir;
+}
+
 function quit(ctx: CliContext | undefined, code: number): void {
   if (code !== 0) (ctx?.io.exit ?? process.exit)(code);
 }
@@ -99,12 +106,17 @@ export function createEvalCommand(env: EvalEnv = defaultEvalEnv()): Command {
         reps: { type: "string", default: "1", description: "Author runs per task, each with its own calibration review" },
         interactive: { type: "boolean", description: "Run each session interactively in a PTY rather than headless with -p" },
         "code-mode": { type: "string", description: "With --interactive: on or off; defaults to off" },
+        source: { type: "string", description: "Measure this directory rather than the checkout; it need not be a git repository" },
       },
       args: { kind: "none" },
       run(_args, flags) {
         const session = parseSession(flags.interactive, flags["code-mode"]);
-        const tasks = selectTasks(env, flags.task);
-        const written = runRound({ ...env, session }, flags.round, tasks, parseReps(flags.reps));
+        const reps = parseReps(flags.reps);
+        const source = sourceDir(env, flags.source);
+        const snapshot = takeSnapshot(env, source);
+        env.log(`snapshot ${snapshot.id} of ${source}`);
+        const tasks = selectTasks(snapshotEvalsDir(snapshot), flags.task);
+        const written = runRound({ ...env, session }, flags.round, tasks, reps, snapshot);
         for (const path of written) env.log(`wrote ${path}`);
         assertSameClaude(env, written);
       },
@@ -116,13 +128,17 @@ export function createEvalCommand(env: EvalEnv = defaultEvalEnv()): Command {
     createCommand({
       name: "check",
       description: "Prove each task's spec — base, reference, traps, plants and rules — without spending a session",
-      flags: { task: { type: "string", multiple: true, description: "Check only this task; repeat for more. Defaults to every task" } },
+      flags: {
+        task: { type: "string", multiple: true, description: "Check only this task; repeat for more. Defaults to every task" },
+        source: { type: "string", description: "Check against this directory rather than the checkout; it need not be a git repository" },
+      },
       args: { kind: "none" },
       run(_args, flags, ctx) {
-        const head = readHead(env.checkout, env.spawn);
+        const snapshot = takeSnapshot(env, sourceDir(env, flags.source));
+        const tasks = selectTasks(snapshotEvalsDir(snapshot), flags.task);
         let failed = false;
-        for (const task of selectTasks(env, flags.task)) {
-          const problems = checkTask(env, task, head);
+        for (const task of tasks) {
+          const problems = checkTask(env, task, snapshot);
           env.log(problems.length === 0 ? `${task.id}: ok` : `${task.id}:\n${problems.map((problem) => `  ${problem}`).join("\n")}`);
           failed ||= problems.length > 0;
         }

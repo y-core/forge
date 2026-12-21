@@ -137,7 +137,7 @@ function taskProblems(id: string, off: TaskResult, on: TaskResult): string[] {
 function codeModeVerdict(before: RoundFile, after: RoundFile): string[] {
   if (before.codeMode === after.codeMode || before.claudeVersion !== after.claudeVersion) return [];
   const [off, on] = before.codeMode ? [after, before] : [before, after];
-  const problems = off.forgeSha === on.forgeSha ? [] : [`the rounds ran at different forge commits`];
+  const problems = off.snapshot === on.snapshot ? [] : [`the rounds measured different forge content`];
   let offBilled = 0;
   let onBilled = 0;
   for (const [id, offResult] of Object.entries(off.tasks).sort(([x], [y]) => x.localeCompare(y))) {
@@ -171,7 +171,7 @@ export function compareRounds(
       `${before.round} ran in ${modes.before} mode and ${after.round} in ${modes.after} mode, so they are not comparable — pass --allow-mixed-mode to compare them anyway`,
     );
   }
-  const header = `${before.round} (${before.forgeSha.slice(0, 12)}) → ${after.round} (${after.forgeSha.slice(0, 12)})`;
+  const header = `${before.round} (${before.snapshot.slice(0, 12)}) → ${after.round} (${after.snapshot.slice(0, 12)})`;
   const lines = [mixed ? `${header} (${modes.before} → ${modes.after}, compared under --allow-mixed-mode)` : header];
   let regressed = false;
   for (const id of Object.keys(before.tasks).sort()) {

@@ -1,11 +1,12 @@
 {
+  "base": "ca35747876c7314154c73fb9a6abf31ecb720310",
   "claudeVersion": "2.1.332 (Claude Code)",
   "codeMode": false,
-  "forgeSha": "ca35747876c7314154c73fb9a6abf31ecb720310",
   "mode": "print",
   "round": "warden-first-baseline",
-  "schema": 2,
+  "schema": 3,
   "settingSources": ["user", "project"],
+  "snapshot": "commit:ca35747876c7314154c73fb9a6abf31ecb720310",
   "tasks": {
     "forge-lookup-only-log-url": {
       "calibration": [

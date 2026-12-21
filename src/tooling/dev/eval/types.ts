@@ -33,11 +33,14 @@ export interface SessionMetrics {
   toolSearchCalls: number;
 }
 
-/** A commit of the checkout and the changes `git status --porcelain` reported against it, read once before a round or a check writes anything. */
-export interface CheckoutHead {
-  checkout: string;
-  sha: string;
-  changes: string;
+/** A copy of the content under test, taken once before a round or a check starts any tree, and named by the hash of what it holds. */
+export interface Snapshot {
+  /** The sha256 of every measured file's path, kind and bytes, in path order. */
+  id: string;
+  /** `<cacheDir>/snapshots/<id>`, which no tree writes to. */
+  dir: string;
+  /** The commit HEAD named when the source was the top of a git work tree, else null. */
+  base: string | null;
 }
 
 /** Which tree a task runs in: a forge checkout, or a consumer app installing the packed forge. */
@@ -122,13 +125,13 @@ type SessionMode = EvalSession["kind"];
 
 /** Where an eval reads its specs and writes its trees, and how it spawns. */
 export interface EvalEnv {
-  /** The forge checkout under test; it must be clean. */
+  /** The forge checkout: the default source of a snapshot, and the `node_modules` every forge tree links to. */
   checkout: string;
-  /** The directory holding one subdirectory per task, `consumer-base/` and `results/`. */
+  /** The checkout's `tests/evals`, which receives `results/`; a round reads its task specs from the snapshot instead. */
   evalsDir: string;
   /** Throwaway trees, each removed or rewritten by the next run. */
   treesDir: string;
-  /** Raw diffs and consumer templates, outside the repository. */
+  /** Raw diffs, snapshots, packed tarballs and consumer templates, outside the repository. */
   cacheDir: string;
   /** Where Claude Code writes session transcripts. */
   projectsDir: string;
@@ -219,10 +222,12 @@ export interface TaskResult {
 
 /** A round file, `tests/evals/results/<round>.json`. */
 export interface RoundFile {
-  schema: 2;
+  schema: 3;
   round: string;
-  /** The forge commit every run in the round started from. */
-  forgeSha: string;
+  /** The id of the snapshot every run in the round started from, or `commit:<sha>` for a round recorded before snapshots existed. */
+  snapshot: string;
+  /** The commit HEAD named in the snapshot's source when it was taken, or null outside git; never compared. */
+  base?: string | null;
   /** The `--setting-sources` every session in the round ran under. */
   settingSources: string[];
   /** The `claude --version` every session ran under. */

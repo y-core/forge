@@ -2,15 +2,15 @@ diff --git a/src/logging/README.md b/src/logging/README.md
 index b76936b8..db1a13b6 100644
 --- a/src/logging/README.md
 +++ b/src/logging/README.md
-@@ -178,6 +178,22 @@ and its level comes from it, so 404s and 422s do not page anyone; the mapping is
+@@ -82,6 +82,22 @@ The summary is `request.completed`, at a level set by the status, or `request.fa
+ To log requests without the ids in their URLs, pass `redact: defineLogRedaction({ also: ["path"] })` and read `routePattern`, which is `null` on a
+ 404 or 405.
  
- `prefix` defaults to `"request"` if you do not set one, and `minLevel` may be a level or a per-request function of the context.
- 
-+### Flagging slow requests
++## Flagging slow requests
 +
 +`slowRequestLog({ thresholdMs })` writes one `request.slow` record at `warn` through the request logger when a request takes `thresholdMs`
-+milliseconds or longer. It carries `method`, `url` and `duration` in milliseconds. Register it after `createRequestLogger`; with no request logger set it
-+writes nothing.
++milliseconds or longer. It carries `method`, `url` and `duration` in milliseconds. Register it after `createRequestLogger`; with no request logger
++set it writes nothing.
 +
 +```ts
 +import { createConsoleChannel, createRequestLogger, slowRequestLog } from "@y-core/forge/logging";
@@ -20,11 +20,11 @@ index b76936b8..db1a13b6 100644
 +```
 +
 +`url` is logged as the request's `URL`, so every channel records its origin and path and drops the query and fragment
-+([`STRUCTURED_LOGGING.md`][sl-2h] §2h).
++([`STRUCTURED_LOGGING.md`](../../docs/STRUCTURED_LOGGING.md#2h-one-value-one-meaning-across-sinks) §2h).
 +
- **A 500 persists as two correlated records.** The summary shows `status: 500` and no error detail; the app's error boundary publishes the detail
- separately on the same per-request logger, as an `error` record with the message `Unhandled error` carrying the serialized error under
- `data.thrown`. Nothing deduplicates the pair — `message === "Unhandled error"` tells them apart.
+ ## Logging a caught error
+ 
+ `serializeError(err)` turns any thrown value into a JSON-safe `{ type, detail, stack? }` and never throws:
 diff --git a/src/logging/mod.ts b/src/logging/mod.ts
 index 13adf005..1ee72620 100644
 --- a/src/logging/mod.ts

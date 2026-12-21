@@ -48,12 +48,20 @@ export function taskResult(overrides: Partial<TaskResult> = {}): TaskResult {
   };
 }
 
-/** The header of a headless round recorded at one forge commit under one claude version. */
+/** The header of a headless round recorded on one snapshot under one claude version. */
 export function roundHeader(round: string): RoundHeader {
-  return { round, forgeSha: "a".repeat(40), settingSources: ["user", "project"], claudeVersion: "2.1.400", mode: "print", codeMode: false };
+  return {
+    round,
+    snapshot: "a".repeat(64),
+    base: "c".repeat(40),
+    settingSources: ["user", "project"],
+    claudeVersion: "2.1.400",
+    mode: "print",
+    codeMode: false,
+  };
 }
 
 /** A headless round holding one task, `t`, unless `tasks` says otherwise. */
 export function roundFile(round: string, tasks: Record<string, TaskResult> = { t: taskResult() }): RoundFile {
-  return { schema: 2, ...roundHeader(round), tasks };
+  return { schema: 3, ...roundHeader(round), tasks };
 }

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it, mock } from "bun:test";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -8,7 +8,9 @@ import type { CliIO } from "../../cli/types";
 import { createEvalCommand, defaultEvalEnv, listTaskIds } from "./commands";
 import { serializeRound } from "./results";
 import { roundFile, runRecord, taskResult } from "./round.fixture";
+import { specHash } from "./spec";
 import { removeAll, SAMPLE_FILES, sampleSpec, writeTaskDir } from "./task.fixture";
+import type { RoundFile } from "./types";
 import { answerChecksCleanly, callsTo, createFakeWorld, sessionRequests } from "./world.fixture";
 
 const roots: string[] = [];
@@ -59,10 +61,11 @@ function writeRounds(w: ReturnType<typeof createFakeWorld>, before: string, afte
   writeFileSync(join(w.env.evalsDir, "results", "b.json"), after, "utf-8");
 }
 
-function addTask(w: ReturnType<typeof createFakeWorld>, id: string): void {
+function addTask(w: ReturnType<typeof createFakeWorld>, id: string, evalsDir = w.env.evalsDir): string {
   const { root, dir } = writeTaskDir(sampleSpec(id), SAMPLE_FILES);
   roots.push(root);
-  cpSync(dir, join(w.env.evalsDir, id), { recursive: true });
+  cpSync(dir, join(evalsDir, id), { recursive: true });
+  return join(evalsDir, id);
 }
 
 describe("eval compare", () => {
@@ -114,17 +117,37 @@ describe("eval check", () => {
     expect(w.spawn.mock.calls.some(([command]) => command === "claude")).toBe(false);
   });
 
-  it("refuses to build a consumer template from a dirty checkout, and caches none under the sha", async () => {
+  it("checks a consumer task against a checkout with uncommitted changes, packing the snapshot", async () => {
     const w = world();
     const { root, dir } = writeTaskDir({ ...sampleSpec("consumer-task"), tree: "consumer" }, SAMPLE_FILES);
     roots.push(root);
     cpSync(dir, join(w.env.evalsDir, "consumer-task"), { recursive: true });
-    w.answers.dirty = " M src/http/mod.ts\n";
+    mkdirSync(join(w.env.checkout, "tests", "fixtures", "workers-consumer"), { recursive: true });
+    writeFileSync(join(w.env.checkout, "tests", "fixtures", "workers-consumer", "worker.ts"), "export {};\n", "utf-8");
+    mkdirSync(join(w.env.evalsDir, "consumer-base"), { recursive: true });
+    writeFileSync(join(w.env.evalsDir, "consumer-base", "package.json"), "{}\n", "utf-8");
+    mkdirSync(join(w.env.checkout, "src"), { recursive: true });
+    writeFileSync(join(w.env.checkout, "src", "uncommitted.ts"), "export {};\n", "utf-8");
+    answerChecksCleanly(w);
     const streams = io();
-    expect(await exitCode(execute(createEvalCommand(w.env), ["check", "--task", "consumer-task"], streams))).toBe(1);
-    expect(streams.err.join("\n")).toContain("uncommitted changes");
-    expect(existsSync(w.env.cacheDir) ? readdirSync(w.env.cacheDir).filter((name) => name.startsWith("consumer-")) : []).toEqual([]);
-    expect(callsTo(w.spawn, "bun").some((args) => args[0] === "pm")).toBe(false);
+    expect(await exitCode(execute(createEvalCommand(w.env), ["check", "--task", "consumer-task"], streams))).toBe(0);
+    const [snapshot] = readdirSync(join(w.env.cacheDir, "snapshots"));
+    expect(readdirSync(w.env.cacheDir).filter((name) => name.startsWith("consumer-"))).toEqual([`consumer-${snapshot}`]);
+  });
+
+  it("checks against the --source directory with its own task specs, and refuses one that does not exist", async () => {
+    const w = world();
+    answerChecksCleanly(w);
+    const other = join(w.root, "released");
+    mkdirSync(other);
+    writeFileSync(join(other, "marker.ts"), "export {};\n", "utf-8");
+    addTask(w, "sample-task", join(other, "tests", "evals"));
+    expect(await exitCode(execute(createEvalCommand(w.env), ["check", "--task", "sample-task", "--source", other], io()))).toBe(0);
+    const [snapshot = ""] = readdirSync(join(w.env.cacheDir, "snapshots"));
+    expect(readdirSync(join(w.env.cacheDir, "snapshots", snapshot)).sort()).toEqual(["marker.ts", "tests"]);
+    const streams = io();
+    expect(await exitCode(execute(createEvalCommand(w.env), ["check", "--source", join(w.root, "absent")], streams))).toBe(1);
+    expect(streams.err.join("\n")).toContain("does not exist");
   });
 
   it("refuses a task that does not exist", async () => {
@@ -133,16 +156,49 @@ describe("eval check", () => {
     expect(await exitCode(execute(createEvalCommand(w.env), ["check", "--task", "nope"], streams))).toBe(1);
     expect(streams.err.join("\n")).toContain("no eval task nope");
   });
+
+  it("refuses a task the checkout holds but the --source directory does not", async () => {
+    const w = world();
+    addTask(w, "sample-task");
+    const other = join(w.root, "released");
+    mkdirSync(other);
+    const streams = io();
+    expect(await exitCode(execute(createEvalCommand(w.env), ["check", "--task", "sample-task", "--source", other], streams))).toBe(1);
+    expect(streams.err.join("\n")).toContain("no eval task sample-task");
+  });
 });
 
 describe("eval run", () => {
-  it("refuses a dirty checkout without spending a session", async () => {
+  it("runs on a checkout with uncommitted changes and records the snapshot of the --source directory", async () => {
     const w = world();
-    addTask(w, "sample-task");
-    w.answers.dirty = " M package.json\n";
-    const streams = io();
-    expect(await exitCode(execute(createEvalCommand(w.env), ["run", "--round", "r1"], streams))).toBe(1);
-    expect(w.spawn.mock.calls.some(([command]) => command === "claude")).toBe(false);
+    writeFileSync(join(w.env.checkout, "package.json"), "{}\n", "utf-8");
+    const other = join(w.root, "released");
+    mkdirSync(other);
+    writeFileSync(join(other, "package.json"), '{ "version": "0.8.6" }\n', "utf-8");
+    addTask(w, "source-only", join(other, "tests", "evals"));
+    expect(await exitCode(execute(createEvalCommand(w.env), ["run", "--round", "r1", "--source", other], io()))).toBe(0);
+    const round = JSON.parse(readFileSync(join(w.env.evalsDir, "results", "r1.json"), "utf-8")) as RoundFile;
+    expect(readFileSync(join(w.env.cacheDir, "snapshots", round.snapshot, "package.json"), "utf-8")).toContain("0.8.6");
+    expect(round.base).toBeNull();
+    expect(Object.keys(round.tasks)).toEqual(["source-only"]);
+  });
+
+  it("runs the task specs the snapshot holds, not the checkout's later edits, and records the snapshot task's spec hash", async () => {
+    const w = world();
+    const checkoutTask = addTask(w, "sample-task");
+    const other = join(w.root, "released");
+    mkdirSync(other);
+    const sourceTask = addTask(w, "sample-task", join(other, "tests", "evals"));
+    writeFileSync(join(sourceTask, "prompt.md"), "the source's prompt\n", "utf-8");
+    writeFileSync(join(checkoutTask, "prompt.md"), "the checkout's edited prompt\n", "utf-8");
+    expect(await exitCode(execute(createEvalCommand(w.env), ["run", "--round", "r1", "--source", other], io()))).toBe(0);
+    const round = JSON.parse(readFileSync(join(w.env.evalsDir, "results", "r1.json"), "utf-8")) as RoundFile;
+    const snapshotTask = join(w.env.cacheDir, "snapshots", round.snapshot, "tests", "evals", "sample-task");
+    expect(round.tasks["sample-task"]?.specHash).toBe(specHash({ dir: snapshotTask }));
+    expect(round.tasks["sample-task"]?.specHash).not.toBe(specHash({ dir: checkoutTask }));
+    const [author] = callsTo(w.spawn, "claude").filter((args) => args[0] !== "--version");
+    expect(author?.join(" ")).toContain("the source's prompt");
+    expect(author?.join(" ")).not.toContain("the checkout's edited prompt");
   });
 
   it("refuses a rep count that is not a whole number", async () => {

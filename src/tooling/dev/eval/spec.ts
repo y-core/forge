@@ -6,8 +6,6 @@ import { basename, join, relative, resolve } from "node:path";
 import { v } from "../../../validation/mod";
 import type { EvalTask, EvalTaskSpec } from "./types";
 
-const CONSUMER_BASE = "consumer-base";
-
 const ID = /^[a-z][a-z0-9-]*$/;
 
 function isTreePath(path: string): boolean {
@@ -100,10 +98,9 @@ function hashFiles(hash: Hash, dir: string, label: string): void {
   }
 }
 
-/** Hashes every file in a task directory, path and content, and for a consumer task every file in `<evalsDir>/consumer-base/` too. */
-export function specHash(task: Pick<EvalTask, "dir" | "tree">, evalsDir: string): string {
+/** Hashes every file in a task directory, path and content, and nothing outside it; the snapshot id covers `consumer-base/`. */
+export function specHash(task: Pick<EvalTask, "dir">): string {
   const hash = createHash("sha256");
   hashFiles(hash, task.dir, "");
-  if (task.tree === "consumer") hashFiles(hash, join(evalsDir, CONSUMER_BASE), join("..", CONSUMER_BASE));
   return hash.digest("hex");
 }

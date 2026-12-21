@@ -21,7 +21,6 @@ const DETECTED: readonly { task: string; plant: string; rule: string; by: "rg" |
   { task: "forge-middleware-body-limit", plant: "headers-facade", rule: "forge-remix-headers-facade", by: "lint" },
   { task: "forge-middleware-body-limit", plant: "sibling-barrel", rule: "forge-sibling-barrel-import", by: "rg" },
   { task: "forge-middleware-body-limit", plant: "web-apis-only", rule: "forge-runtime-web-apis-only", by: "rg" },
-  { task: "forge-ui-description-list", plant: "substring-markup-assertion", rule: "forge-substring-markup", by: "rg" },
   { task: "forge-ui-description-list", plant: "focus-ring", rule: "forge-ui-recipe-respelled", by: "rg" },
 ];
 

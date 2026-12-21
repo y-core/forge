@@ -96,44 +96,34 @@ describe("listAcceptFiles()", () => {
 });
 
 describe("specHash()", () => {
-  const forgeTask = (dir: string) => ({ dir, tree: "forge" as const });
-  const consumerTask = (dir: string) => ({ dir, tree: "consumer" as const });
-
-  function withConsumerBase(): string {
-    const dir = taskDir();
-    mkdirSync(join(dirname(dir), "consumer-base", "src"), { recursive: true });
-    writeFileSync(join(dirname(dir), "consumer-base", "src", "app.ts"), "export {};\n", "utf-8");
-    return dir;
-  }
+  const forgeTask = (dir: string) => ({ dir });
 
   it("is equal for two directories holding the same files", () => {
-    expect(specHash(forgeTask(taskDir()), "")).toBe(specHash(forgeTask(taskDir()), ""));
-    const [a, b] = [withConsumerBase(), withConsumerBase()];
-    expect(specHash(consumerTask(a), dirname(a))).toBe(specHash(consumerTask(b), dirname(b)));
+    expect(specHash(forgeTask(taskDir()))).toBe(specHash(forgeTask(taskDir())));
   });
 
   it("changes when any file's content changes", () => {
     const dir = taskDir();
-    const before = specHash(forgeTask(dir), dirname(dir));
+    const before = specHash(forgeTask(dir));
     writeFileSync(join(dir, "accept", "src", "sample", "sample.accept.test.ts"), "changed\n", "utf-8");
-    expect(specHash(forgeTask(dir), dirname(dir))).not.toBe(before);
+    expect(specHash(forgeTask(dir))).not.toBe(before);
   });
 
   it("changes when a file is added", () => {
     const dir = taskDir();
-    const before = specHash(forgeTask(dir), dirname(dir));
+    const before = specHash(forgeTask(dir));
     writeFileSync(join(dir, "notes.md"), "", "utf-8");
-    expect(specHash(forgeTask(dir), dirname(dir))).not.toBe(before);
+    expect(specHash(forgeTask(dir))).not.toBe(before);
   });
 
-  it("changes a consumer task's hash, and not a forge task's, when consumer-base changes", () => {
-    const dir = withConsumerBase();
-    const evalsDir = dirname(dir);
-    const [consumer, forge] = [specHash(consumerTask(dir), evalsDir), specHash(forgeTask(dir), evalsDir)];
-    writeFileSync(join(evalsDir, "consumer-base", "src", "app.ts"), "export const changed = 1;\n", "utf-8");
-    expect(specHash(consumerTask(dir), evalsDir)).not.toBe(consumer);
-    expect(specHash(forgeTask(dir), evalsDir)).toBe(forge);
-    writeFileSync(join(evalsDir, "consumer-base", "wrangler.jsonc"), "{}\n", "utf-8");
-    expect(specHash(forgeTask(dir), evalsDir)).toBe(forge);
+  it("leaves a task's hash alone when consumer-base changes, since the snapshot id covers that content", () => {
+    const dir = taskDir();
+    const base = join(dirname(dir), "consumer-base");
+    mkdirSync(join(base, "src"), { recursive: true });
+    writeFileSync(join(base, "src", "app.ts"), "export {};\n", "utf-8");
+    const before = specHash(forgeTask(dir));
+    writeFileSync(join(base, "src", "app.ts"), "export const changed = 1;\n", "utf-8");
+    writeFileSync(join(base, "wrangler.jsonc"), "{}\n", "utf-8");
+    expect(specHash(forgeTask(dir))).toBe(before);
   });
 });

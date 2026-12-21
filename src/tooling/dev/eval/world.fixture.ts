@@ -1,11 +1,11 @@
 import { mock } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join } from "node:path";
 
 import type { SpawnOptions, SpawnOutcome } from "../../cli/types";
 import { seedTrust } from "./session";
-import type { EvalEnv, SessionRequest, SessionResult } from "./types";
+import type { EvalEnv, SessionRequest, SessionResult, Snapshot } from "./types";
 
 const FIRING_DIFF = [
   "diff --git a/src/sample/mod.ts b/src/sample/mod.ts",
@@ -18,7 +18,6 @@ const FIRING_DIFF = [
 ].join("\n");
 
 interface WorldAnswers {
-  dirty: string;
   diff: () => string;
   review: string;
   claude: (args: string[]) => SpawnOutcome | undefined;
@@ -27,7 +26,8 @@ interface WorldAnswers {
   transcript: (sessionId: string, args: string[]) => string;
   failing: (command: string, args: string[]) => boolean;
   output: (command: string, args: string[]) => string;
-  worktree: Record<string, string>;
+  // What `git for-each-ref refs/tags` prints in the checkout; with none, `git cat-file -e` finds no base either.
+  tags: string;
 }
 
 function argAfter(args: readonly string[], flag: string): string {
@@ -58,11 +58,6 @@ function reply(sessionId: string, text: string): string {
   );
 }
 
-function seedWorktree(at: string, files: Record<string, string>): void {
-  mkdirSync(at, { recursive: true });
-  for (const [path, text] of Object.entries(files)) writeFileSync(join(at, path), text, "utf-8");
-}
-
 /** A temporary checkout, evals, trees, cache and projects directory, and a spawner that plays git, bun, rg and claude in them. */
 export function createFakeWorld() {
   const root = mkdtempSync(join(tmpdir(), "forge-eval-world-"));
@@ -78,7 +73,6 @@ export function createFakeWorld() {
   mkdirSync(join(env.checkout, "node_modules"), { recursive: true });
   mkdirSync(env.evalsDir, { recursive: true });
   const answers: WorldAnswers = {
-    dirty: "",
     diff: () => FIRING_DIFF,
     review: "```json\n[]\n```",
     claude: () => undefined,
@@ -87,7 +81,7 @@ export function createFakeWorld() {
     transcript,
     failing: () => false,
     output: () => "",
-    worktree: {},
+    tags: "",
   };
   let commits = 0;
   let head = "0".repeat(40);
@@ -122,7 +116,20 @@ export function createFakeWorld() {
     }
     if (command !== "git") return { status: 0, stdout: "" };
     const [verb, ...rest] = args.filter((arg, index) => args[index - 1] !== "-c" && arg !== "-c");
-    if (verb === "status") return { status: 0, stdout: answers.dirty };
+    // Only the checkout is a work tree's top: any other source is outside git, as an extracted release is.
+    if (verb === "rev-parse" && rest[0] === "--show-toplevel") {
+      return options.cwd === env.checkout
+        ? { status: 0, stdout: `${env.checkout}\n` }
+        : { status: 128, stdout: "", stderr: "not a git repository" };
+    }
+    if (verb === "rev-parse" && rest.includes("--git-common-dir")) {
+      return options.cwd === env.checkout
+        ? { status: 0, stdout: `${join(env.checkout, ".git")}\n` }
+        : { status: 128, stdout: "", stderr: "not a git repository" };
+    }
+    if (verb === "for-each-ref") return { status: 0, stdout: answers.tags };
+    if (verb === "cat-file") return { status: answers.tags === "" ? 1 : 0, stdout: "" };
+    if (verb === "update-ref" && rest[0] === "HEAD") head = rest[1] ?? head;
     if (verb === "rev-parse") return { status: 0, stdout: `${head}\n` };
     if (verb === "commit") {
       commits += 1;
@@ -132,8 +139,6 @@ export function createFakeWorld() {
     }
     if (verb === "reset") head = rest.at(-1) ?? head;
     if (verb === "diff") return { status: 0, stdout: answers.diff() };
-    if (verb === "worktree" && rest[0] === "add") seedWorktree(argAfter(args, "--detach"), answers.worktree);
-    if (verb === "worktree" && rest[0] === "remove") rmSync(argAfter(args, "--force"), { recursive: true, force: true });
     return { status: 0, stdout: "" };
   });
 
@@ -173,25 +178,14 @@ export function callsTo(spawn: ReturnType<typeof createFakeWorld>["spawn"], comm
   return spawn.mock.calls.filter(([cmd]) => cmd === command).map(([, args]) => args);
 }
 
-function checkoutFiles(checkout: string): Map<string, string> {
-  const entries = readdirSync(checkout, { recursive: true, withFileTypes: true });
-  const files = entries.filter((entry) => entry.isFile() && !relative(checkout, entry.parentPath).startsWith("node_modules"));
-  return new Map(
-    files.map((entry) => [relative(checkout, join(entry.parentPath, entry.name)), readFileSync(join(entry.parentPath, entry.name), "utf-8")]),
-  );
-}
-
-/** Commits the checkout as it stands. */
-export function statusFromDisk(world: ReturnType<typeof createFakeWorld>): void {
-  const committed = checkoutFiles(world.env.checkout);
-  Object.defineProperty(world.answers, "dirty", {
-    get: () => {
-      const now = checkoutFiles(world.env.checkout);
-      const added = [...now.keys()].filter((path) => !committed.has(path)).map((path) => `?? ${path}`);
-      const changed = [...committed].filter(([path, text]) => now.get(path) !== text).map(([path]) => ` M ${path}`);
-      return [...changed, ...added].map((line) => `${line}\n`).join("");
-    },
-  });
+/** A snapshot holding `files` — relative path to text — under `root`, as `takeSnapshot` would leave it, with no git commit behind it. */
+export function snapshotWith(root: string, files: Record<string, string> = {}): Snapshot {
+  const dir = mkdtempSync(join(root, "snapshot-"));
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true });
+    writeFileSync(join(dir, path), text, "utf-8");
+  }
+  return { id: "f".repeat(64), dir, base: null };
 }
 
 /** What `bun run verify:unit --json` prints when the gate fails: bun's command line, the failures array, then bun's exit notice. */

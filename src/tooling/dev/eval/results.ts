@@ -47,9 +47,10 @@ const SessionMetricsSchema = v.strictObject({
 const VerdictsSchema = v.record(v.string(), v.picklist(["caught", "through", "unreviewed", "clean"]));
 
 const RoundFileSchema = v.strictObject({
-  schema: v.literal(2),
+  schema: v.literal(3),
   round: v.string(),
-  forgeSha: v.string(),
+  snapshot: v.string(),
+  base: v.exactOptional(v.nullable(v.string())),
   settingSources: v.array(v.string()),
   claudeVersion: v.string(),
   mode: v.picklist(["print", "interactive"]),
@@ -92,7 +93,7 @@ export function readRound(path: string): RoundFile {
   if (!existsSync(path)) throw new Error(`no round file at ${path}`);
   const json: unknown = JSON.parse(readFileSync(path, "utf-8"));
   const schema = typeof json === "object" && json !== null && "schema" in json ? json.schema : undefined;
-  if (schema !== 2) throw new Error(`${path} is schema ${String(schema)}, and this harness reads schema 2`);
+  if (schema !== 3) throw new Error(`${path} is schema ${String(schema)}, and this harness reads schema 3`);
   const parsed = v.safeParse(RoundFileSchema, json);
   if (!parsed.success) {
     const detail = parsed.issues.map((issue) => `${v.getDotPath(issue) ?? "(root)"}: ${issue.message}`).join("; ");
@@ -101,7 +102,7 @@ export function readRound(path: string): RoundFile {
   return parsed.output;
 }
 
-const HEADER_FIELDS = ["forgeSha", "settingSources", "claudeVersion", "mode", "codeMode"] as const;
+const HEADER_FIELDS = ["snapshot", "settingSources", "claudeVersion", "mode", "codeMode"] as const;
 
 function headerValue(header: RoundHeader, field: (typeof HEADER_FIELDS)[number]): string {
   const value = header[field];
@@ -120,7 +121,7 @@ export function writeTaskResult(env: EvalEnv, header: RoundHeader, taskId: strin
   const path = roundPath(env, header.round);
   const existing = existsSync(path) ? readRound(path) : undefined;
   if (existing !== undefined) assertSameHeader(path, existing, header);
-  const file: RoundFile = { schema: 2, ...header, tasks: { ...existing?.tasks, [taskId]: result } };
+  const file: RoundFile = { schema: 3, ...header, tasks: { ...existing?.tasks, [taskId]: result } };
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, serializeRound(file), "utf-8");
   step("bun", ["fmt", "--no-script", path], env.checkout, env.spawn);

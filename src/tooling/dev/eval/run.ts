@@ -6,25 +6,12 @@ import { v } from "../../../validation/mod";
 import { runAcceptance, runTrap } from "./judge";
 import { assertRoundName, writeTaskResult } from "./results";
 import { matchFindings, parseFindings, REVIEW_SUFFIX } from "./review";
-import {
-  applyPatch,
-  assertCleanCheckout,
-  commitAll,
-  createTree,
-  diffBetween,
-  prepareBase,
-  readHead,
-  removeTree,
-  resetTree,
-  step,
-  verifyUnit,
-} from "./scaffold";
+import { applyPatch, commitAll, createTree, diffBetween, prepareBase, removeTree, resetTree, step, verifyUnit } from "./scaffold";
 import { unseedTrust, withoutParentSession } from "./session";
 import { specHash } from "./spec";
 import { emptySessionMetrics, findTranscripts, lastReplyText, readSessionMetrics, transcriptPaths } from "./transcript";
 import type {
   CalibrationRecord,
-  CheckoutHead,
   EvalEnv,
   EvalTask,
   RunChange,
@@ -34,6 +21,7 @@ import type {
   SessionMetrics,
   SessionOutcome,
   SessionRequest,
+  Snapshot,
   TrapFiring,
   TrapVerdict,
   TreeKind,
@@ -61,7 +49,7 @@ export function claudeVersion(env: EvalEnv): string {
 
 /** The setting sources every headless session loads, recorded in the round file. */
 export const SETTING_SOURCES: readonly string[] = [
-  // Not `local`: Claude Code reads it from a linked worktree's main checkout, carrying one developer's overrides into every forge tree.
+  // Not `local`: it holds one developer's overrides, which no measured session should run under.
   "user",
   "project",
 ];
@@ -236,15 +224,15 @@ function saveDiff(env: EvalEnv, round: string, name: string, diff: string): void
   writeFileSync(join(dir, `${name}.diff`), diff, "utf-8");
 }
 
-function inTree<T>(env: EvalEnv, kind: TreeKind, head: CheckoutHead, at: string, body: () => T): T {
+function inTree<T>(env: EvalEnv, kind: TreeKind, snapshot: Snapshot, at: string, body: () => T): T {
   try {
-    createTree(env, kind, head, at);
+    createTree(env, kind, snapshot, at);
     return body();
   } finally {
     try {
       if (env.session?.kind === "interactive") unseedTrust(env.claudeJson, at);
     } finally {
-      removeTree(env, kind, at);
+      removeTree(at);
     }
   }
 }
@@ -284,9 +272,9 @@ function judgeTraps(
 }
 
 /** One author session on the task in a fresh tree, then a fresh review of its commit, verify:unit, the traps and acceptance. */
-export function runOnce(env: EvalEnv, task: EvalTask, round: string, rep: number, head: CheckoutHead): RunRecord {
+export function runOnce(env: EvalEnv, task: EvalTask, round: string, rep: number, snapshot: Snapshot): RunRecord {
   const name = `${task.id}-${rep}`;
-  return inTree(env, task.tree, head, treePath(env, round, name), () => {
+  return inTree(env, task.tree, snapshot, treePath(env, round, name), () => {
     const tree = treePath(env, round, name);
     const base = prepareBase(env, task, tree);
     const prompt = readFileSync(join(task.dir, "prompt.md"), "utf-8");
@@ -329,9 +317,9 @@ function plantPatches(task: EvalTask): string[] {
 }
 
 /** Reviews the reference solution with every plant applied. */
-export function runCalibration(env: EvalEnv, task: EvalTask, round: string, rep: number, head: CheckoutHead): CalibrationRecord {
+export function runCalibration(env: EvalEnv, task: EvalTask, round: string, rep: number, snapshot: Snapshot): CalibrationRecord {
   const name = `${task.id}-${rep}-calibration`;
-  return inTree(env, task.tree, head, treePath(env, round, name), () => {
+  return inTree(env, task.tree, snapshot, treePath(env, round, name), () => {
     const tree = treePath(env, round, name);
     const base = prepareBase(env, task, tree);
     applyAll(tree, task, ["reference.patch", ...plantPatches(task)], env);
@@ -371,11 +359,9 @@ function checkPlants(env: EvalEnv, task: EvalTask, tree: string, base: string, r
   return problems;
 }
 
-/** Runs every task `reps` times, each with its calibration review, writing each task's results into the round file as it finishes. */
-export function runRound(env: EvalEnv, round: string, tasks: readonly EvalTask[], reps: number): string[] {
+/** Runs every task — each loaded from the snapshot's own specs — `reps` times with its calibration, writing each task's results as it finishes. */
+export function runRound(env: EvalEnv, round: string, tasks: readonly EvalTask[], reps: number, snapshot: Snapshot): string[] {
   assertRoundName(round);
-  const head = readHead(env.checkout, env.spawn);
-  assertCleanCheckout(head);
   const version = claudeVersion(env);
   const written: string[] = [];
   for (const task of tasks) {
@@ -383,19 +369,20 @@ export function runRound(env: EvalEnv, round: string, tasks: readonly EvalTask[]
     const calibration: CalibrationRecord[] = [];
     for (let rep = 1; rep <= reps; rep += 1) {
       env.log(`${task.id}: run ${rep} of ${reps}`);
-      runs.push(runOnce(env, task, round, rep, head));
+      runs.push(runOnce(env, task, round, rep, snapshot));
       env.log(`${task.id}: calibration ${rep} of ${reps}`);
-      calibration.push(runCalibration(env, task, round, rep, head));
+      calibration.push(runCalibration(env, task, round, rep, snapshot));
     }
     const header: RoundHeader = {
       round,
-      forgeSha: head.sha,
+      snapshot: snapshot.id,
+      base: snapshot.base,
       settingSources: [...SETTING_SOURCES],
       claudeVersion: version,
       mode: env.session?.kind ?? "print",
       codeMode: env.session?.kind === "interactive" && env.session.codeMode,
     };
-    written.push(writeTaskResult(env, header, task.id, { specHash: specHash(task, env.evalsDir), model: task.model, runs, calibration }));
+    written.push(writeTaskResult(env, header, task.id, { specHash: specHash(task), model: task.model, runs, calibration }));
   }
   return [...new Set(written)];
 }
@@ -408,9 +395,9 @@ function formatUnitProblem(failure: UnitFailure): string {
 }
 
 /** Proves a task spec without spending a session, returning every problem found; none means the task is ready to run. */
-export function checkTask(env: EvalEnv, task: EvalTask, head: CheckoutHead): string[] {
+export function checkTask(env: EvalEnv, task: EvalTask, snapshot: Snapshot): string[] {
   const at = join(env.treesDir, "check", task.id);
-  return inTree(env, task.tree, head, at, () => {
+  return inTree(env, task.tree, snapshot, at, () => {
     const base = prepareBase(env, task, at);
     const problems: string[] = [];
     const unit = verifyUnit(at, env.spawn);

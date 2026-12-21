@@ -5,18 +5,19 @@ import { createCheckResult, createFailure } from "../../gate/finding";
 import type { CheckResult, CheckStep, StepOptions } from "../../gate/types";
 import { defaultEvalEnv, listTaskIds } from "./commands";
 import { checkTask } from "./run";
-import { readHead } from "./scaffold";
+import { snapshotEvalsDir, takeSnapshot } from "./snapshot";
 import { listAcceptFiles, loadTask } from "./spec";
 import type { EvalEnv } from "./types";
 
 function checkEvalTasks(env: EvalEnv): CheckResult {
-  const ids = listTaskIds(env.evalsDir);
-  if (ids.length === 0) return createCheckResult([createFailure(`no eval tasks under ${env.evalsDir}`)], "");
-  const head = readHead(env.checkout, env.spawn);
+  const snapshot = takeSnapshot(env);
+  const evalsDir = snapshotEvalsDir(snapshot);
+  const ids = listTaskIds(evalsDir);
+  if (ids.length === 0) return createCheckResult([createFailure(`no eval tasks under ${evalsDir}`)], "");
   const findings = ids.flatMap((id) => {
     const file = `tests/evals/${id}/task.json`;
     try {
-      return checkTask(env, loadTask(join(env.evalsDir, id)), head).map((problem) => createFailure(`${id}: ${problem}`, { file }));
+      return checkTask(env, loadTask(join(evalsDir, id)), snapshot).map((problem) => createFailure(`${id}: ${problem}`, { file }));
     } catch (error) {
       return [createFailure(`${id}: ${error instanceof Error ? error.message : String(error)}`, { file })];
     }

@@ -17,14 +17,14 @@ diff --git a/docs/FORGE_ERRORS.md b/docs/FORGE_ERRORS.md
 index 88a53320..fe401ae0 100644
 --- a/docs/FORGE_ERRORS.md
 +++ b/docs/FORGE_ERRORS.md
-@@ -170,6 +170,7 @@ forge's own answers stay plain text (§3d), every refusal is logged as `security
- | `rate-limit` | `503` | `reason`: `binding-absent`, `key-failed` or `binding-failed` | `Service Unavailable` |
- | `admin` | `403` | nothing more | `Forbidden` |
- | `auth` | `503` | `reason: "unavailable"`: the session or factor store could not be read. A `json` medium answers `{ "error": "Service Unavailable" }` and asks no hook | `Service Unavailable` |
-+| `body-limit` | `413` | `reason: "too-large"` | `Payload Too Large` |
+@@ -89,6 +89,7 @@ Without forge's client runtime, htmx discards a guard's plain text
+ | `admin` | `403` | none | `Forbidden`; problem+json in a `json` group | `security.admin.refused` |
+ | `auth` | `503` | `unavailable`: a session or factor store could not be read | `Service Unavailable`; a `json` group answers JSON and asks no hook | `security.auth.refused`; none for a `json` group |
+ | `step-up` | `403` | `stale`, with `returnTo` | a `303` to the step-up page; `403` JSON in a `json` group | none |
++| `body-limit` | `413` | `too-large` | `Payload Too Large` | `security.body-limit.refused` |
  
- <!-- rule:forge-refusal-reason-not-sent --> **A reason names the check that failed, which is what a client probing the guard wants to learn.** No
- default writes it into a body or a header, and a hook that echoes it breaks [`ERROR_HANDLING.md`][eh-3b] §3b.
+ A missing session slot is not a refusal: it throws, and the error boundary answers `500` (§5b). A `step-up` refusal asks only `requireFreshStepUp`'s
+ own `onRefuse`, so a chain hook never replaces its redirect.
 diff --git a/src/context/types.ts b/src/context/types.ts
 index 7482f3d0..a77a34e0 100644
 --- a/src/context/types.ts
@@ -41,9 +41,9 @@ diff --git a/src/security/README.md b/src/security/README.md
 index 43f1a5e4..c23f64ac 100644
 --- a/src/security/README.md
 +++ b/src/security/README.md
-@@ -632,6 +632,21 @@ rate limit, are [§5c][sh-5c]'s.
+@@ -312,6 +312,19 @@ The key decides what is throttled ([`SECURITY_HARDENING.md`][sh-4d] §4d):
  
- ---
+ Pass `key` or `keySuffix`, not both. A `key` that throws, such as `sessionCtx.get` before the session middleware, answers `503`.
  
 +## Capping a request body
 +
@@ -56,13 +56,11 @@ index 43f1a5e4..c23f64ac 100644
 +A `Content-Length` over `maxBytes` is refused `413` before the body is read. A body with no `Content-Length`, or one that lies, is counted as it
 +streams and refused the moment it passes the cap; a body within it is handed on whole, so the handler reads it as usual. The refusal is
 +`{ guard: "body-limit", status: 413, reason: "too-large" }`, answered by `onRefuse`, else the chain's hook, else `Payload Too Large`
-+([`FORGE_ERRORS.md`][eh-3e] §3e).
-+
-+---
++([`FORGE_ERRORS.md`][fe-3e] §3e).
 +
  ## Correlating requests in logs
  
- ```ts
+ `createRequestIdMiddleware` stores an id under `requestIdCtx` and sends it as `x-request-id`. Behind Cloudflare, adopt `CF-Ray`:
 diff --git a/src/security/body-limit.test.ts b/src/security/body-limit.test.ts
 new file mode 100644
 index 00000000..8ef36f64

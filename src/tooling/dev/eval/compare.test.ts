@@ -206,9 +206,9 @@ describe("compareRounds() Code Mode verdict", () => {
     expect(verdictOf(arm("off", false, runsAt(1000)), arm("on", true, on))[0]).toStartWith("Code Mode GO:");
   });
 
-  it("says NO-GO when the rounds ran at different forge commits", () => {
-    const lines = verdictOf(arm("off", false, runsAt(1000)), arm("on", true, runsAt(500), { forgeSha: "b".repeat(40) }));
-    expect(lines).toEqual(["Code Mode NO-GO: billed-token saving 27.5% (off off → on on)", "  the rounds ran at different forge commits"]);
+  it("says NO-GO when the rounds measured different forge content", () => {
+    const lines = verdictOf(arm("off", false, runsAt(1000)), arm("on", true, runsAt(500), { snapshot: "b".repeat(64) }));
+    expect(lines).toEqual(["Code Mode NO-GO: billed-token saving 27.5% (off off → on on)", "  the rounds measured different forge content"]);
   });
 
   it("prints no verdict when Code Mode is the same in both rounds, or the claude versions differ", () => {

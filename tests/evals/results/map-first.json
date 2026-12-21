@@ -1,11 +1,12 @@
 {
+  "base": "d422d6e431ffe001b3b593072278408eb252c631",
   "claudeVersion": "2.1.332 (Claude Code)",
   "codeMode": false,
-  "forgeSha": "d422d6e431ffe001b3b593072278408eb252c631",
   "mode": "print",
   "round": "map-first",
-  "schema": 2,
+  "schema": 3,
   "settingSources": ["user", "project"],
+  "snapshot": "commit:d422d6e431ffe001b3b593072278408eb252c631",
   "tasks": {
     "consumer-contact-form": {
       "calibration": [

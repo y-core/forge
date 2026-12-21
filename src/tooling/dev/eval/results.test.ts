@@ -39,7 +39,7 @@ describe("serializeRound()", () => {
   it("sorts keys at every depth and keeps array order", () => {
     const text = serializeRound(roundFile("r1", { b: taskResult(), a: taskResult() }));
     expect(text.indexOf('"a"')).toBeLessThan(text.indexOf('"b"'));
-    expect(text.indexOf('"forgeSha"')).toBeLessThan(text.indexOf('"round"'));
+    expect(text.indexOf('"round"')).toBeLessThan(text.indexOf('"snapshot"'));
     const parsed = JSON.parse(text) as RoundFile;
     expect(parsed.tasks.a?.runs.map((run) => run.rep)).toEqual([1, 2, 3]);
   });
@@ -61,10 +61,17 @@ describe("writeTaskResult()", () => {
     expect(Object.keys(readRound(path).tasks)).toEqual(["t", "u"]);
   });
 
-  it("refuses to add to a round recorded at another forge commit", () => {
+  it("refuses to add to a round recorded on another snapshot", () => {
     const w = world();
     writeTaskResult(w.env, fixedRecorded, "t", taskResult());
-    expect(() => writeTaskResult(w.env, { ...fixedRecorded, forgeSha: "b".repeat(40) }, "u", taskResult())).toThrow(/name a new round/);
+    expect(() => writeTaskResult(w.env, { ...fixedRecorded, snapshot: "b".repeat(64) }, "u", taskResult())).toThrow(/name a new round/);
+  });
+
+  it("adds to a round whose base commit differs, since the base is never compared", () => {
+    const w = world();
+    writeTaskResult(w.env, fixedRecorded, "t", taskResult());
+    const path = writeTaskResult(w.env, { ...fixedRecorded, base: null }, "u", taskResult());
+    expect(Object.keys(readRound(path).tasks)).toEqual(["t", "u"]);
   });
 
   it("records the setting sources, and refuses to add to a round recorded under others", () => {
@@ -111,7 +118,7 @@ describe("readRound() and roundPath()", () => {
     const w = world();
     const path = roundPath(w.env, "old");
     mkdirSync(join(w.env.evalsDir, "results"), { recursive: true });
-    writeFileSync(path, JSON.stringify({ ...roundFile("old"), schema: 3 }), "utf-8");
+    writeFileSync(path, JSON.stringify({ ...roundFile("old"), schema: 4 }), "utf-8");
     expect(() => readRound(path)).toThrow(/schema 3/);
   });
 
@@ -124,7 +131,18 @@ describe("readRound() and roundPath()", () => {
     const runs = task.runs.map(({ invalid: _invalid, ...run }) => run);
     const calibration = task.calibration.map(({ invalid: _invalid, ...record }) => record);
     writeFileSync(path, JSON.stringify({ ...round, schema: 1, tasks: { t: { ...task, runs, calibration } } }), "utf-8");
-    expect(() => readRound(path)).toThrow(`${path} is schema 1, and this harness reads schema 2`);
+    expect(() => readRound(path)).toThrow(`${path} is schema 1, and this harness reads schema 3`);
+  });
+
+  it("loads a schema-3 round with no base, and one whose base is null", () => {
+    const w = world();
+    const path = roundPath(w.env, "new");
+    mkdirSync(join(w.env.evalsDir, "results"), { recursive: true });
+    const { base: _base, ...round } = roundFile("new");
+    writeFileSync(path, JSON.stringify(round), "utf-8");
+    expect(readRound(path)).toEqual(round);
+    writeFileSync(path, JSON.stringify({ ...round, base: null }), "utf-8");
+    expect(readRound(path).base).toBeNull();
   });
 
   it.each(["claudeVersion", "mode", "codeMode", "settingSources"] as const)("refuses a round file with no %s, naming the field", (field) => {
