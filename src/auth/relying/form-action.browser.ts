@@ -74,11 +74,7 @@ test("sends the app's global sign-out form to the auth host's confirm page", { t
 test(
   "ends the parent session through a global sign-out, from the app to the auth host's confirm page and back to the app",
   { tag: "@cross-engine" },
-  async ({ browserName, context, fleet }) => {
-    test.skip(
-      browserName === "webkit",
-      "Playwright 1.65's WebKit closes the context when a POST's 303 sends the page back to another site that sent COOP same-origin (https://github.com/microsoft/playwright/issues/44254)",
-    );
+  async ({ context, fleet }) => {
     const csp = collectFormActionRefusals(context);
     await signedInAtIssuer(context, fleet);
     const page = await context.newPage();

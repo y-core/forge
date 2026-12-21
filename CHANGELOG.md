@@ -26,6 +26,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **The `auth` group in `AUTH_ROUTE_GROUPS` runs `resolve-auth`**, so the sign-in and sign-up pages see a visitor who is already signed in (Fixed). A
   token holder's `/auth/*` page now reads the session store once, and answers 503 while that store is down. A `groups` table of your own adds
   `resolve-auth` to its `auth` group to get the forward ([`AUTH_MOUNTING.md`](docs/AUTH_MOUNTING.md) §2).
+- **Forge pins `@playwright/test` at `1.66.1`, and its optional peer range is `>=1.66.0`**, which were `1.65.1` and `>=1.65.0`, to match a
+  Playwright 1.66 browser server: a 1.65 client cannot connect to it, so `test:browser` failed. `validate-config-files` fails an application
+  whose pin differs from forge's. The global sign-out and htmx step-up `@cross-engine` specs run on WebKit again, since 1.66 no longer closes
+  the context on a cross-site 303. **Migration:** in `package.json`, set `"@playwright/test": "1.66.1"`, run `bun install`, and run the
+  browser server on Playwright 1.66.
 
 ### Added
 

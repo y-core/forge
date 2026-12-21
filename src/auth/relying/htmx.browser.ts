@@ -104,11 +104,7 @@ test(
 test(
   "navigates an htmx action owing a step-up to the auth host's verify page, and once stepped up back to the page that sent it",
   { tag: "@cross-engine" },
-  async ({ browserName, context, fleet, swaps }) => {
-    test.skip(
-      browserName === "webkit",
-      "Playwright 1.65's WebKit closes the context when a POST's 303 sends the page back to another site that sent COOP same-origin (https://github.com/microsoft/playwright/issues/44254)",
-    );
+  async ({ context, fleet, swaps }) => {
     await standInTurnstile(context, fleet, ISSUER_FORM_PAGES);
     const totpUri = await signedInWithKnownTotp(context, fleet, Date.now() - AUTH_FRESH_STEP_UP_MS - 60_000);
     const page = await context.newPage();
