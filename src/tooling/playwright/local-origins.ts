@@ -2,7 +2,7 @@ import process from "node:process";
 
 import { installLoopbackLookup } from "./loopback";
 import { isPlaywrightProbe, PROBE_WS_ENDPOINT } from "./probe";
-import { claimRunRegistry, makeRegistryDir } from "./registry";
+import { claimRunRegistry, createRegistryDir } from "./registry";
 import { parseHeaders, readPlaywrightServers, readWsEndpoint } from "./servers";
 import type { LocalOrigin, LocalOriginNetwork, LocalOriginsOptions, LocalWebServer, PlaywrightEnv } from "./types";
 
@@ -85,6 +85,6 @@ export function enableLocalOrigins(
 ): LocalOriginNetwork {
   return enableLocalOriginsWith(env, origins, options, {
     install: installLoopbackLookup,
-    claimRegistry: () => claimRunRegistry(process.env, makeRegistryDir, (remove) => process.once("exit", remove)),
+    claimRegistry: () => claimRunRegistry(process.env, createRegistryDir, (remove) => process.once("exit", remove)),
   });
 }

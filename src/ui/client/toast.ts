@@ -34,6 +34,7 @@ export function scheduleToastDismissal(root: HTMLElement, ms: number): () => voi
 
   const run = () => {
     startedAt = win.performance.now();
+    // warden-allow forge-client-timer-cleared — the disposer clears `timer`
     timer = win.setTimeout(() => dismissToast(root), remaining);
   };
   const pause = (reason: PauseReason) => {

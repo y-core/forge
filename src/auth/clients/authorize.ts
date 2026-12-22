@@ -9,7 +9,7 @@ const STATE_MAX = 512;
 const MAX_AGE_SHAPE = /^\d{1,10}$/;
 
 // `v.object` drops a parameter it does not name, as RFC 6749 §3.1 has a server ignore one it does not
-// recognize; so a `nonce` is never read, since no ID token exists to carry it (`AUTH_CENTRAL.md` §2).
+// recognize; so a `nonce` is never read, since no ID token exists to carry it (`AUTH_CENTRAL.md` §8).
 /** The `/authorize` query, read with `S256` as its only challenge method and `max_age` as whole seconds. */
 export function createAuthorizeQuerySchema() {
   return v.pipe(

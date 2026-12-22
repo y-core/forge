@@ -176,7 +176,7 @@ export function validateReachableFiles(input: ReachableFilesInput): Finding[] {
   return [...stale, ...unreachable];
 }
 
-/** The shape of a Playwright probe request. @internal */
+/** @internal */
 export const PlaywrightProbeRequestSchema = v.object({ root: v.string(), configFile: v.string(), files: v.array(v.string()) });
 
 const PlaywrightProbeAnswerSchema = v.variant("ok", [

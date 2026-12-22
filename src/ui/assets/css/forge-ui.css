@@ -361,6 +361,7 @@
   }
 
   [data-slot~="tooltip-trigger"] {
+    /* warden-allow forge-ui-one-anchor-name — the tooltip trigger slot is the one element named `--forge-tooltip` */
     anchor-name: --forge-tooltip;
   }
 

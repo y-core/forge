@@ -59,6 +59,31 @@ test("starts two harnesses in one test, each answering on a port of its own, and
   expect(ownWorkerd()).toEqual([]);
 });
 
+test("serves a copy of the config from a temp directory of its own, with relative paths made absolute, and close deletes it", async () => {
+  const own = mkdtempSync(join(tmpdir(), "forge-harness-scratch-"));
+  const previous = process.env.TMPDIR;
+  process.env.TMPDIR = own;
+  const copies = () => readdirSync(own).filter((entry) => entry.startsWith("forge-harness-"));
+  try {
+    const { harness } = await serveWorker({ config: configUrl });
+    let served: { copies: string[]; main: unknown };
+    try {
+      const [copy = ""] = copies();
+      served = { copies: copies(), main: (JSON.parse(readFileSync(join(own, copy, "wrangler.json"), "utf-8")) as { main?: unknown }).main };
+    } finally {
+      await harness.close();
+    }
+
+    expect({ served, closed: copies() }).toEqual({
+      served: { copies: [expect.stringMatching(/^forge-harness-/)], main: join(configUrl, "..", "worker.ts") },
+      closed: [],
+    });
+  } finally {
+    process.env.TMPDIR = previous;
+    rmSync(own, { recursive: true, force: true });
+  }
+});
+
 test("hands a secret holding a double quote, a backslash and a literal \\n to the Worker byte for byte", async () => {
   const tricky = 'say "hi", back\\slash, literal \\n';
   const { harness } = await serveWorker({ config: configUrl, secrets: { TRICKY: tricky } });

@@ -6,7 +6,7 @@ import {
   countHeadingWords,
   validateLinkIds,
   validateLinkText,
-  validateOpening,
+  validateNoOpeningMap,
   type ReadmeKind,
   validateReadmeShape,
   validateSectionTitleLength,
@@ -186,34 +186,21 @@ describe("linkIdFindings()", () => {
   });
 });
 
-describe("openingFindings()", () => {
-  const opening = (...quote: string[]) => ["---", "title: A", "---", "", "# A", "", ...quote, "", "## 0. Quick Reference"];
-  const advice = "open with a purpose, then `Reader:`, then any `Defers to:`";
+describe("validateNoOpeningMap()", () => {
+  const found = (...lines: string[]) =>
+    validateNoOpeningMap("docs/A.md", ["---", "title: A", "---", "", "# A", "", ...lines]).map(({ rule, line }) => `${rule} ${line}`);
 
-  it("passes a purpose, then `Reader:`, then `Defers to:`", () => {
-    expect(validateOpening("docs/A.md", opening("> What this decides.", ">", "> Reader: a developer.", ">", "> Defers to: nothing."))).toEqual([]);
+  it("passes an H1 followed by the first numbered section", () => {
+    expect(found("## 1. The one rule", "", "> A quote inside a section, about something else.")).toEqual([]);
   });
 
-  it("passes an opening that defers to nothing", () => {
-    expect(validateOpening("docs/A.md", opening("> What this decides.", ">", "> Reader: a developer."))).toEqual([]);
+  it("fails a `## 0.` section map", () => {
+    expect(found("## 0. Quick Reference", "", "- §1 One", "", "## 1. One")).toEqual(["agent-guide-quick-reference 7"]);
   });
 
-  it("passes the labels in bold", () => {
-    expect(validateOpening("docs/A.md", opening("> What this decides.", ">", "> **Reader:** a developer."))).toEqual([]);
-  });
-
-  it.each([
-    [[], "no blockquote follows the H1"],
-    [["> What this decides.", "> Defers to: nothing."], "the opening blockquote has no `Reader:` line"],
-    [["> What this decides. Reader: a developer."], "the opening blockquote has no `Reader:` line"],
-    [["> What this decides.", "> Defers to: nothing.", "> Reader: a developer."], "the opening blockquote puts `Defers to:` before `Reader:`"],
-    [["> Reader: a developer.", "> Defers to: nothing."], "the opening blockquote states no purpose before `Reader:`"],
-  ])("reports %j", (quote, problem) => {
-    expect(messages(validateOpening("docs/A.md", opening(...quote)))).toEqual([`${problem} — ${advice}`]);
-  });
-
-  it("reports a document with no H1", () => {
-    expect(validateOpening("docs/A.md", ["## 0. Quick Reference"]).map((finding) => finding.rule)).toEqual(["agent-guide-opening-blockquote"]);
+  it("fails a blockquote right after the H1, and a labeled line anywhere", () => {
+    expect(found("> What this decides.", "", "## 1. One")).toEqual(["agent-guide-opening-blockquote 7"]);
+    expect(found("## 1. One", "", "> **Defers to:** `B.md`.")).toEqual(["agent-guide-opening-blockquote 9"]);
   });
 });
 

@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 
 import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
 import { compileDetector, detectorReaches, compileGlobMatcher, buildRgArgv, matchRulePatterns } from "./check";
+import type { CheckOptions } from "./check";
 import { loadRegister } from "./load";
 import type { RegisteredRule, RgDetector } from "./types";
 
@@ -162,7 +163,131 @@ describe("matchRulePatterns", () => {
         ],
         scanned: 2,
         skipped: ["src/blob.bin"],
+        allowProblems: [],
       },
+    });
+  });
+
+  describe("warden-allow markers", () => {
+    const found = (files: Record<string, string>, ids?: readonly string[]) => {
+      const result = matchRulePatterns({ root: fixture(files), rules: [RAW_ENV, NEVER], ...(ids === undefined ? {} : { ids }) });
+      if (!result.ok) throw new Error(result.error);
+      return {
+        hits: result.data.findings.map((finding) => `${finding.rule} ${finding.file}:${finding.line}`),
+        problems: result.data.allowProblems.map((problem) => `${problem.kind} ${problem.rule} ${problem.file}:${problem.line}`),
+      };
+    };
+
+    it("drops a warn hit a reasoned marker covers on its own line, or alone on the line above, but not the line below a trailing one", () => {
+      const source = [
+        "const a = c.env.A; // warden-allow raw-env — a binding the schema cannot hold",
+        "const b = c.env.B;",
+        "  // warden-allow raw-env — read once at boot",
+        "const d = c.env.D;",
+        "const e = c.env.E;",
+      ].join("\n");
+
+      expect(found({ "src/a.ts": source })).toEqual({ hits: ["raw-env src/a.ts:2", "raw-env src/a.ts:5"], problems: [] });
+    });
+
+    it("takes `--` or `-` for the em dash, and the markdown, block and JSX comment forms", () => {
+      const files = {
+        "src/a.ts":
+          "c.env.A; // warden-allow raw-env -- a reason\nc.env.B; // warden-allow raw-env - a reason\nc.env.C; /* warden-allow raw-env — a reason */\n",
+        "src/b.tsx": "{/* warden-allow raw-env — a reason */}\n<p>{c.env.D}</p>\n",
+        "src/c.md": "<!-- warden-allow raw-env — a reason -->\nc.env.E\n",
+      };
+
+      expect(found(files)).toEqual({ hits: [], problems: [] });
+    });
+
+    it("reads no marker in a markdown fence or code span, and still reads a comment marker outside code", () => {
+      const files = {
+        "docs/fence.md": "Write it like this:\n\n```ts\nconst x = 1; // warden-allow raw-env — shows the marker\n```\n",
+        "docs/span.md": "Write `// warden-allow raw-env — shows the marker` on the line.\n",
+        "src/d.md": "<!-- warden-allow raw-env — a reason -->\nc.env.F\n",
+      };
+
+      expect(found(files)).toEqual({ hits: [], problems: [] });
+      expect(found({ "src/e.md": "<!-- warden-allow raw-env — nothing below -->\nclean\n" })).toEqual({
+        hits: [],
+        problems: ["orphan raw-env src/e.md:1"],
+      });
+    });
+
+    it("fails a marker stating no reason, and keeps the hit it would have covered", () => {
+      const source = "c.env.A; // warden-allow raw-env\nc.env.B; // warden-allow raw-env —\nc.env.C; // warden-allow raw-env because\n";
+
+      expect(found({ "src/a.ts": source })).toEqual({
+        hits: ["raw-env src/a.ts:1", "raw-env src/a.ts:2", "raw-env src/a.ts:3"],
+        problems: ["no-reason raw-env src/a.ts:1", "no-reason raw-env src/a.ts:2", "no-reason raw-env src/a.ts:3"],
+      });
+    });
+
+    it("fails a marker covering no warn hit of its rule — none there, a fail-level hit, or a rule the register does not hold", () => {
+      const source = [
+        "// warden-allow raw-env — nothing below",
+        "clean",
+        "// warden-allow never-ok — fail-level",
+        "ok",
+        "// warden-allow raw-envy — a typo",
+        "c.env.A",
+      ].join("\n");
+
+      expect(found({ "src/a.ts": source })).toEqual({
+        hits: ["raw-env src/a.ts:6", "never-ok src/a.ts:4"],
+        problems: ["orphan raw-env src/a.ts:1", "orphan never-ok src/a.ts:3", "orphan raw-envy src/a.ts:5"],
+      });
+    });
+
+    it("reads no pattern into a marker's own rule id or reason", () => {
+      expect(found({ "src/a.ts": "clean // warden-allow raw-env — reads c.env.A\n" })).toEqual({
+        hits: [],
+        problems: ["orphan raw-env src/a.ts:1"],
+      });
+    });
+
+    it("still tests the code after a closed marker, so a fail hit there is reported", () => {
+      const source = "/* warden-allow raw-env — a reason */ok\n<!-- warden-allow raw-env — a reason -->c.env.A\n";
+
+      expect(found({ "src/a.ts": source })).toEqual({ hits: ["never-ok src/a.ts:1"], problems: ["orphan raw-env src/a.ts:1"] });
+    });
+
+    it("fails, in a run no id or level narrows, a marker naming a rule with no rg detector, and one in a file no detector reaches", () => {
+      const LINT_ONLY: RegisteredRule = {
+        ...rule("lint-only", { pattern: "x", paths: ["src/"], level: "warn" }),
+        detectors: [{ kind: "lint", key: "x/lint-only" }],
+      };
+      const root = fixture({
+        "src/a.ts": "// warden-allow lint-only — the lint rule's own case\nx\n",
+        "docs/b.md": "<!-- warden-allow raw-env — out of reach -->\nc.env.A\n",
+      });
+      const problems = (options: Partial<CheckOptions>) => {
+        const result = matchRulePatterns({ root, rules: [RAW_ENV, NEVER, LINT_ONLY], ...options });
+        return result.ok ? result.data.allowProblems.map((problem) => `${problem.kind} ${problem.rule} ${problem.file}:${problem.line}`) : [];
+      };
+
+      expect(problems({}).sort()).toEqual(["orphan lint-only src/a.ts:1", "orphan raw-env docs/b.md:1"]);
+      expect([problems({ ids: ["raw-env"] }), problems({ level: "warn" })]).toEqual([[], []]);
+    });
+
+    it("judges no marker in a file every rg detector excludes, and still judges one only some exclude", () => {
+      const excluding = (id: string, paths: string[], exclude: string[]) => rule(id, { pattern: "never", paths, exclude, level: "fail" });
+      const root = fixture({ "src/plants.ts": "// warden-allow raw-env — a planted line\n" });
+      const problems = (rules: RegisteredRule[]) => {
+        const result = matchRulePatterns({ root, rules });
+        return result.ok ? result.data.allowProblems.map((problem) => `${problem.kind} ${problem.file}`) : [result.error];
+      };
+
+      expect(problems([excluding("a", ["src/"], ["src/plants.ts"]), excluding("b", ["lib/"], ["src/**"])])).toEqual([]);
+      expect(problems([excluding("a", ["src/"], ["src/plants.ts"]), excluding("b", ["lib/"], [])])).toEqual(["orphan src/plants.ts"]);
+    });
+
+    it("leaves a marker for a registered rule this run does not match unjudged", () => {
+      expect(found({ "src/a.ts": "ok\n// warden-allow raw-env — nothing below\n" }, ["never-ok"])).toEqual({
+        hits: ["never-ok src/a.ts:1"],
+        problems: [],
+      });
     });
   });
 
@@ -405,7 +530,7 @@ const PLANTS = [
   '<section class="bg-(--color-blue-50) py-16">',
   '<div style="color: rgb(12, 34, 56)">',
   "export type FieldResult = { ok: true; data: string } | { ok: false; errors: string[] };",
-  "  constructor(options: ClientOptions) {",
+  "export class ClientOptions {",
   'import { Select as CoreSelect } from "../core/select";',
   "export default function respond() {}",
   'logger.error("request failed", { requestId, stack: error.stack });',
@@ -446,6 +571,9 @@ const PLANTS = [
   '  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);',
   '  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);',
   'import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";',
+  "export async function verifyJws(token: string, key: CryptoKey): Promise<boolean> {",
+  "  return ok({ id_token: signed, access_token: token });",
+  '  const href = parseOtpauthTotpUri(form.get("uri") ?? "");',
 ].join("\n");
 
 function materialise(glob: string): string {
@@ -473,7 +601,8 @@ function parityTree(detectors: readonly RgDetector[]): Record<string, string> {
     for (const path of detector.paths) (NAMES_ONE_FILE.test(path) ? plantFile : plantDir)(path);
     for (const glob of [...(detector.include ?? []), ...(detector.exclude ?? [])]) {
       const path = materialise(glob);
-      const placed = path.includes("/") ? path : `${detector.paths[0]?.replace(/^\.$/, "") ?? ""}/${path}`.replace(/^\//, "");
+      const base = detector.paths[0]?.replace(/^\.$/, "") ?? "";
+      const placed = path.includes("/") ? path : `${NAMES_ONE_FILE.test(base) ? "" : base}/${path}`.replace(/^\//, "");
       files[placed.endsWith("/x") ? `${placed}.ts` : placed] = PLANTS;
     }
   }
@@ -538,6 +667,255 @@ describe("parity with rg", () => {
     }
     expect(mismatches).toEqual([]);
     expect(compared).toBeGreaterThan(0);
+  }
+});
+
+describe("narrowed detectors", () => {
+  const register = loadRegister({ root: repoPath, kind: "libs", trees: ["shared", "libs", "apps"] });
+  const registered = register.ok ? register.data : [];
+  const rgDetectorsOf = (id: string): RgDetector[] =>
+    registered.find((entry) => entry.id === id)?.detectors.filter((detector): detector is RgDetector => detector.kind === "rg") ?? [];
+  const reports = (id: string, [file, line]: readonly [string, string]): boolean =>
+    rgDetectorsOf(id).some((detector) => {
+      const pattern = compileDetector(detector);
+      return pattern.ok && detectorReaches(detector, file) && pattern.data.test(line);
+    });
+
+  const HELD_ELSEWHERE: readonly (readonly [string, string])[] = [
+    ["forge-substring-markup", "lint"],
+    ["forge-valibot-facade", "lint"],
+    ["namespace-design-no-sibling-barrel", "lint"],
+  ];
+
+  it("holds the repository's warn-level excludes out of warn-level detectors only, so a fail-level one still reads a fixture app", () => {
+    const fail = registered.flatMap((entry) =>
+      entry.detectors.filter((detector): detector is RgDetector => detector.kind === "rg" && detector.level === "fail"),
+    );
+    const warn = rgDetectorsOf("forge-ui-one-radius")[0];
+
+    expect(fail.filter((detector) => (detector.exclude ?? []).some((glob) => glob === "tests/fixtures/**" || glob === "*.node.mjs"))).toEqual([]);
+    expect(
+      rgDetectorsOf("forge-db-schema-by-specifier").some((detector) => detectorReaches(detector, "tests/fixtures/db-schema/config/db.config.ts")),
+    ).toBe(true);
+    expect(warn !== undefined && detectorReaches(warn, "tests/fixtures/workers-consumer/src/index.ts")).toBe(false);
+  });
+
+  for (const [id, kind] of HELD_ELSEWHERE) {
+    it(`holds ${id} by its ${kind} detector alone, with no line pattern`, () => {
+      const detectors = registered.find((entry) => entry.id === id)?.detectors ?? [];
+      expect(detectors.map((detector) => detector.kind)).not.toContain("rg");
+      expect(detectors.map((detector) => detector.kind)).toContain(kind);
+    });
+  }
+
+  const CASES: readonly { id: string; hits: readonly (readonly [string, string])[]; misses: readonly (readonly [string, string])[] }[] = [
+    {
+      id: "libs-testing-concrete-import",
+      hits: [
+        ["src/session/store.test.ts", 'import { createSession } from "./mod";'],
+        ["src/session/store.test.ts", '} from "../mod";'],
+      ],
+      misses: [
+        ["src/session/mod.test.ts", 'import { createSession } from "./mod";'],
+        ["src/session/store.test.ts", "  const source = 'import { createSession } from \"./mod\";';"],
+        ["src/ui/conformance.test.tsx", 'import { Button } from "./core/mod";'],
+      ],
+    },
+    {
+      id: "forge-client-timer-cleared",
+      hits: [["src/ui/client/toast.ts", "    timer = win.setTimeout(() => dismissToast(root), remaining);"]],
+      misses: [
+        ["src/ui/client/lazy.browser.ts", "    await new Promise((resolve) => setTimeout(resolve, 300));"],
+        ["src/ui/client/lazy.test.ts", "  return new Promise<void>((resolve) => setTimeout(resolve, 0));"],
+        ["src/ui/client/dom.fixture.ts", "  setTimeout(fn: () => void, ms = 0): number {"],
+      ],
+    },
+    {
+      id: "forge-refusal-reason-not-sent",
+      hits: [
+        ["src/app/api.ts", "  onRefuse: (_c, refusal) => createJsonResponse({ reason: refusal.reason }, refusal.status),"],
+        ["src/app/api.ts", "  return new Response(`refused: ${refusal.reason}`, { status: 403 });"],
+      ],
+      misses: [
+        ["src/auth/web/guards.ts", '    refusal.reason !== "no-policy" &&'],
+        ["src/testing/auth-client.ts", "  return refusals[refusal.reason];"],
+      ],
+    },
+    {
+      id: "forge-no-guard-form-spread",
+      hits: [["src/ui/core/button.tsx", '<button {...(label !== undefined ? { "aria-label": label } : {})} />']],
+      misses: [
+        ["src/ui/core/carousel.tsx", '      {...(label !== undefined ? { role: "region", "aria-label": label } : {})}'],
+        ["src/ui/contracts/vocabulary.ts", '    ...(presentation.tone === undefined ? {} : { "data-tone": presentation.tone }),'],
+      ],
+    },
+    {
+      id: "forge-test-suffix-one-list",
+      hits: [
+        ["src/tooling/gate/checks/modern-css.ts", 'const skip = (name: string) => name.endsWith(".test.ts");'],
+        ["src/tooling/gate/checks/modern-css.ts", "const skip = (name: string) => /\\.(test|browser)\\.tsx?$/.test(name);"],
+      ],
+      misses: [
+        [
+          "src/tooling/gate/checks/packaging.ts",
+          '    "negate a suffix class such as `!**/*.fixture.ts`, and give the file a home one already covers",',
+        ],
+        ["src/tooling/gate/checks/types.ts", "  /** Directories walked for `*.browser.ts` specs, relative to `root`. */"],
+      ],
+    },
+    {
+      id: "forge-jsx-over-html-tag",
+      hits: [["src/app/not-found.ts", '    const doc = html`<html lang="en">']],
+      misses: [["src/app/error-page.ts", '    const doc = html`<html lang="en">']],
+    },
+    {
+      id: "forge-crypto-asymmetric-post-quantum",
+      hits: [["src/security/webhook.ts", '  return crypto.subtle.sign("Ed25519", key, body);']],
+      misses: [["src/security/web-bot-auth/key.ts", '  return await crypto.subtle.verify({ name: "Ed25519" }, key, signature, base);']],
+    },
+    {
+      id: "forge-design-rule-in-corpus",
+      hits: [["docs/UI_SSR_COMPONENTS.md", "<!-- rule:forge-ui-misplaced --> Prose."]],
+      misses: [
+        ["docs/NAMESPACES.md", "<!-- rule:forge-ui-core-no-dom --> `ui/core` renders on the Worker."],
+        ["docs/UI_CLASS_COMPOSITION.md", "<!-- rule:forge-ui-color-no-dark-utility --> The corpus lets an app's own hue carry a twin."],
+      ],
+    },
+    {
+      id: "code-rules-fake-capture",
+      hits: [
+        ["src/session/store.test.ts", "    expect(put).toHaveBeenCalledTimes(1);"],
+        ["src/session/store.test.ts", "    expect(put).toHaveBeenCalled();"],
+        ["src/tooling/release/release.test.ts", "    expect(runGate.mock.calls.length).toBe(1);"],
+        ["src/session/store.test.ts", "expect(put.mock.calls.length).toEqual(1);"],
+        ["src/session/store.test.ts", "    expect(put.mock.calls.length).toStrictEqual(1);"],
+        ["src/session/store.test.ts", "    expect(put).toHaveBeenCalledOnce();"],
+      ],
+      misses: [
+        ["src/session/store.test.ts", "    expect(put).not.toHaveBeenCalled();"],
+        ["src/session/store.test.ts", "    expect(put).toHaveBeenCalledTimes(0);"],
+        ["src/session/store.test.ts", "    expect([put.mock.calls.length, put.mock.calls[0]?.[0]]).toEqual([1, key]);"],
+      ],
+    },
+    {
+      id: "code-rules-module-state",
+      hits: [["src/render/pdf/icc.ts", "let decoded: Uint8Array<ArrayBuffer> | undefined;"]],
+      misses: [
+        ["src/ui/client/signal.ts", "let flushing = false;"],
+        ["src/auth/client/passkey.ts", "let prfHandler: PasskeyPrfHandler | null = null;"],
+        ["src/auth/web/web.fixture.ts", "let realFetch: typeof globalThis.fetch | undefined;"],
+        ["src/testing/d1/open.ts", "let bound = false;"],
+        ["src/testing/harness.ts", "let harnessGeneration = 0;"],
+      ],
+    },
+    {
+      id: "code-rules-config-class-factory",
+      hits: [["src/storage/client.ts", "export class ClientOptions {"]],
+      misses: [
+        ["src/storage/errors.ts", "export class StorageError extends Error {"],
+        ["src/storage/errors.ts", "  constructor(kind: StorageErrorKind, message: string) {"],
+      ],
+    },
+    {
+      id: "code-rules-import-alias",
+      hits: [["src/ui/controls/select.tsx", 'import { Select as CoreSelect } from "../core/select";']],
+      misses: [
+        ["src/tooling/gate/checks/paths.test.ts", "  const source = 'import { Select as CoreSelect } from \"./select\";';"],
+        ["src/tooling/lint/plugin.node.mjs", 'import { Select as CoreSelect } from "./select";'],
+      ],
+    },
+    {
+      id: "plain-language-us-spelling-code",
+      hits: [
+        ["src/http/headers.ts", "// The header is normalised before the match."],
+        ["src/tooling/root/bin.ts", 'const command = "warden catalogue";'],
+      ],
+      misses: [["warden/src/checks/docs-style.test.ts", '  ["The value is normalised before the match.", ["normalised"]],']],
+    },
+    {
+      id: "code-rules-named-exports",
+      hits: [["src/http/respond.ts", "export default function respond(body: string): Response {"]],
+      misses: [
+        ["tests/workerd/harness-consumer.workerd.ts", "export default { fetch: (request, env, ctx) => app.fetch(request, env, ctx) };"],
+        ["tests/workerd/tmp.setup.ts", "export default function setupWorkerdTmp(): () => void {"],
+        ["src/tooling/lint/plugin.ts", "export default lintPlugin;"],
+      ],
+    },
+    {
+      id: "library-architecture-web-apis-only",
+      hits: [["src/storage/kv/store.ts", 'import { readFileSync } from "node:fs";']],
+      misses: [
+        ["src/testing/d1/open.ts", 'import { tmpdir } from "node:os";'],
+        ["src/testing/harness.ts", "  process.env[name] = value;"],
+        ["src/testing/snapshot.ts", 'import { dirname } from "node:path";'],
+        ["src/ui/assets/build/cursors.ts", 'import { readFileSync } from "node:fs";'],
+      ],
+    },
+    {
+      id: "libs-error-handling-result-literal",
+      hits: [
+        ["src/storage/kv/store.ts", "  return { ok: true, data };"],
+        ["src/storage/kv/store.ts", '  return { ok: false, error: "missing" };'],
+        ["src/storage/kv/store.ts", "  return { ok: true as const, data };"],
+      ],
+      misses: [
+        ["src/storage/db/client.ts", "  return { ok: true, data: answer.data, meta };"],
+        ["src/auth/clients/back-channel.ts", "/** A call's result: `{ ok: true, data }`, or `{ ok: false, error }`. @internal */"],
+        ["src/app/health.ts", '  return Response.json({ ok: true }, { headers: { "cache-control": "no-store" } });'],
+      ],
+    },
+    {
+      id: "namespace-design-behaviour-suffix",
+      hits: [["src/ui/widget.ts", "export function createWidget(config: WidgetConfig) {}"]],
+      misses: [["src/tooling/gate/checks/dev-bundle.ts", "  findings.push(createFailure(`did not bundle: ${message}`, { file: workerConfig }));"]],
+    },
+    {
+      id: "libs-boundaries-split-contract",
+      hits: [
+        ["src/ui/core/client.ts", "const readout = root.querySelector(\"[data-slot~='slider-output']\");"],
+        ["src/ui/core/client.ts", 'const el = root.closest("[data-menu-root]");'],
+      ],
+      misses: [["src/ui/client/toast.ts", "const body = toast.querySelector(`[data-slot~='${TOAST_SLOTS.body}']`) ?? toast;"]],
+    },
+    {
+      id: "libs-boundaries-required-false",
+      hits: [["src/security/csrf.ts", "const csrf = createCsrf({ required: false });"]],
+      misses: [["src/storage/kv/bindings.ts", "  opts: KVBindingOptions<Bindings, T, NS> & { required: false },"]],
+    },
+    {
+      id: "libs-boundaries-log-fields",
+      hits: [["src/app/sink.ts", "logger.error(`failed for ${id}`);"]],
+      misses: [["src/tooling/cf/gen/cf-env-command.ts", "  log.info(`wrote ${entries.length} entries to ${outPath}`);"]],
+    },
+    {
+      id: "agent-workflow-no-brace-expansion",
+      hits: [["docs/BUILD_TOOLING.md", "rg -n TODO src/file.{ts,tsx}"]],
+      misses: [
+        ["docs/INPUT_VALIDATION.md", "`[A-Za-z0-9_-]{1,32}` when the route is defined"],
+        ["docs/SCHEMA_COMPOSITION.md", '-- forge:compose {"desired":{"a.sql":"<sha256>","b.sql":"<sha256>"}}'],
+      ],
+    },
+    {
+      id: "libs-testing-colocated",
+      hits: [["tests/unit/app.test.ts", 'describe("the home page", () => {']],
+      misses: [["src/app/app.test.ts", 'describe("the home page", () => {']],
+    },
+    {
+      id: "library-architecture-waituntil-covers-work",
+      hits: [["src/logging/sink.ts", "    void flush(batch).catch(() => undefined);"]],
+      misses: [
+        ["src/ui/client/dom.ts", "  else void Promise.allSettled(running.map((animation) => animation.finished)).then(settle);"],
+        ["src/testing/d1/open.ts", "  void Promise.allSettled([...live].map((dispose) => dispose())).then(() => process.exit(1));"],
+      ],
+    },
+  ];
+
+  for (const { id, hits, misses } of CASES) {
+    it(`${id}: still reports its defect and passes the case it was narrowed off`, () => {
+      expect(register.ok).toBe(true);
+      expect(hits.filter((example) => !reports(id, example))).toEqual([]);
+      expect(misses.filter((example) => reports(id, example))).toEqual([]);
+    });
   }
 });
 

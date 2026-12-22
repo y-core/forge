@@ -22,7 +22,7 @@ describe("hashString()", () => {
 
 describe("isOwnOutput()", () => {
   it("owns the plain output and its 8-hex hashed form only", () => {
-    const names = ["app.css", "app.0a1b2c3d.css", "app.print.css", "app.print.0a1b2c3d.css", "app.0A1B2C3D.css", "app.0a1b2c3.css", "app.css.map"];
-    expect(names.filter((name) => isOwnOutput(name, "app", ".css"))).toEqual(["app.css", "app.0a1b2c3d.css"]);
+    const names = ["app.css", "app.0a1b2c3d.css", "app.print.css", "app.print.0a1b2c3d.css", "app.0A1B2C3D.css", "app.0a1b2c3.css", "app.css.map"]; // warden-allow forge-assets-test-logical-name — the hashed names are the input `isOwnOutput` classifies
+    expect(names.filter((name) => isOwnOutput(name, "app", ".css"))).toEqual(["app.css", "app.0a1b2c3d.css"]); // warden-allow forge-assets-test-logical-name — the hashed names are the input `isOwnOutput` classifies
   });
 });

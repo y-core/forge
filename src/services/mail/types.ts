@@ -139,7 +139,7 @@ export interface CloudflareEmailMessage {
   }[];
 }
 
-/** Options for `createCloudflareEmailTransport`. @public */
+/** @public */
 export interface CloudflareEmailTransportOptions {
   /** Receives one `mail.send.failed` record per failure. Defaults to `createLogger("services/mail")`. */
   readonly logger?: Logger;

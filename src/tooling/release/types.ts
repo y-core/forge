@@ -61,7 +61,6 @@ export const ReleaseConfigSchema = v.strictObject({
   gateCommand: v.exactOptional(v.pipe(v.array(v.string()), v.minLength(1))),
 });
 
-/** Configuration for {@link createReleaseCommand}. */
 export interface ReleaseCommandConfig {
   cwd: string;
   tagPrefix?: string;
@@ -124,7 +123,6 @@ export interface ReleaseDeps {
   writeGateRecord: (cwd: string, tag: string, record: GateRecord) => void;
 }
 
-/** Options for {@link resolveVersion}. */
 export interface ResolveVersionOptions {
   explicit?: string;
   cwd: string;

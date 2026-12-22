@@ -16,6 +16,7 @@ declare global {
     forgePopoverAnchor: typeof import("./popover-anchor");
     forgeHtmx: typeof import("./htmx");
     anchorViolations: Violation[];
+    anchorToggles: string[];
   }
 }
 
@@ -150,6 +151,22 @@ test.describe("openPopoverAt", { tag: "@cross-engine" }, () => {
     await openAt(page, 40, 60);
 
     expect(await page.evaluate(() => document.querySelector("#ctx")?.matches(":popover-open"))).toBe(true);
+    expect(await box(page)).toMatchObject({ left: 40, top: 60 });
+  });
+
+  test("a second call moves an already-open popup without closing it in between", async ({ page }) => {
+    await mount(page, await markup(), FORGE_CSS);
+    await sizeIt(page);
+    await openAt(page, 200, 150);
+    await page.evaluate(() => {
+      window.anchorToggles = [];
+      document.querySelector("#ctx")?.addEventListener("toggle", (event) => window.anchorToggles.push((event as ToggleEvent).newState));
+    });
+
+    await openAt(page, 40, 60);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+
+    expect(await page.evaluate(() => window.anchorToggles)).toEqual([]);
     expect(await box(page)).toMatchObject({ left: 40, top: 60 });
   });
 

@@ -23,7 +23,7 @@ function redactMembership(reason: AuthSigninReason): AuthSigninReason {
   return tells ? "unrecognized" : reason;
 }
 
-/** Builds the signin flow. @public */
+/** @public */
 export function createSigninFlow(options: AuthSigninOptions): AuthSigninFlow {
   const decoy: AuthDecoyStores = { keys: options.keys, state: options.state };
   const logger = options.logger ?? createLogger("auth/flows");

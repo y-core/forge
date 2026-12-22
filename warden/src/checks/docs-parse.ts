@@ -10,35 +10,47 @@ export interface SubpathCitation {
   subpath: string;
 }
 
-const IMPORT_POSITION = /\b(?:from|import)\s*\(?\s*["']/;
-
-const QUICK_REFERENCE_HEADING = /^## 0\. /;
-const QUICK_REFERENCE_ENTRY = /^\s*[-*]\s*§([0-9][A-Za-z0-9]*)\s+(.*)$/;
-const QUICK_REFERENCE_CONTINUATION = /^ {2,}(?![-*]\s)(\S.*)$/;
-
-/** The `## 0. Quick Reference` block as a map from section number to the entry describing it, wrapped lines joined. @public */
-export function parseQuickReference(lines: readonly string[]): Map<string, string> {
-  const entries = new Map<string, string>();
-  const start = lines.findIndex((line) => QUICK_REFERENCE_HEADING.test(line));
-  if (start === -1) return entries;
-
-  let key: string | null = null;
-  for (let i = start + 1; i < lines.length; i++) {
-    const line = lines[i] ?? "";
-    if (line.startsWith("## ")) break;
-    const match = line.match(QUICK_REFERENCE_ENTRY);
-    const continuation = key === null ? null : line.match(QUICK_REFERENCE_CONTINUATION);
-    if (match) {
-      key = match[1] ?? "";
-      entries.set(key, (match[2] ?? "").trim());
-    } else if (key !== null && continuation) {
-      entries.set(key, `${entries.get(key) ?? ""} ${(continuation[1] ?? "").trim()}`);
-    } else {
-      key = null;
-    }
-  }
-  return entries;
+interface Deferral {
+  /** The repository-relative path as written, quotes stripped. */
+  path: string;
+  /** 1-indexed line the entry sits on. */
+  line: number;
 }
+
+const DEFERS_KEY = /^defers:[ \t]*(.*)$/;
+const LIST_ENTRY = /^[ \t]+-[ \t]+(.+?)[ \t]*$/;
+const unquote = (value: string): string => value.trim().replace(/^["']|["']$/g, "");
+
+/** The frontmatter `defers:` list, as a block or a flow sequence; `undefined` where the key is absent, a `problem` where it is not a list. @internal */
+export function parseDeferrals(source: string): { entries: Deferral[]; problem?: string; line: number } | undefined {
+  if (!source.startsWith("---\n")) return undefined;
+  const lines = source.split("\n");
+  const close = lines.indexOf("---", 1);
+  const end = close === -1 ? lines.length : close;
+  const start = lines.findIndex((text, index) => index > 0 && index < end && DEFERS_KEY.test(text));
+  if (start === -1) return undefined;
+
+  const inline = (DEFERS_KEY.exec(lines[start] ?? "")?.[1] ?? "").trim();
+  if (inline.startsWith("[") && inline.endsWith("]")) {
+    const items = inline
+      .slice(1, -1)
+      .split(",")
+      .map(unquote)
+      .filter((item) => item !== "");
+    return { entries: items.map((path) => ({ path, line: start + 1 })), line: start + 1 };
+  }
+  if (inline !== "") return { entries: [], problem: "`defers:` is a scalar — write it as a list, one `- path` per line", line: start + 1 };
+
+  const entries: Deferral[] = [];
+  for (let i = start + 1; i < end; i++) {
+    const item = LIST_ENTRY.exec(lines[i] ?? "")?.[1];
+    if (item === undefined) break;
+    entries.push({ path: unquote(item), line: i + 1 });
+  }
+  return { entries, line: start + 1 };
+}
+
+const IMPORT_POSITION = /\b(?:from|import)\s*\(?\s*["']/;
 
 /** Finds every `packageName/…` reference in `source`, scanning prose as well when `strict`. */
 export function findSubpathCitations(source: string, packageName: string, opts: { strict: boolean }): SubpathCitation[] {

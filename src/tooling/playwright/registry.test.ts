@@ -3,7 +3,7 @@ import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { claimRunRegistry, makeRegistryDir } from "./registry";
+import { claimRunRegistry, createRegistryDir } from "./registry";
 
 const made: string[] = [];
 
@@ -33,7 +33,7 @@ function claimWith(env: Record<string, string | undefined>, make: () => string):
 }
 
 function realDir(): string {
-  const dir = makeRegistryDir();
+  const dir = createRegistryDir();
   made.push(dir);
   return dir;
 }

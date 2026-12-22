@@ -107,6 +107,7 @@ const EVERY_STRING = [
 ];
 
 const BRITISH =
+  // warden-allow plain-language-us-spelling-code — the British spellings the rendered copy is checked against
   /colo(?:u)r|favour|behaviour|honour|centre\b|licence|cancell|recognis|organis|authoris|customis|realis[ei]|finalis|catalogue|enrol\b|enrolment/i;
 
 describe("AUTH_COPY", () => {

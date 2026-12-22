@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { createFailure } from "../../../src/tooling/gate/finding";
 import type { Finding } from "../../../src/tooling/gate/types";
-import { checkDesign, checkDocFences } from "./design";
+import { checkDesign, checkDocFences, checkFenceOwners } from "./design";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -122,14 +122,61 @@ describe("checkDesign() — tsx fences compile against the exports", () => {
   });
 
   it("contains a parse failure to its own fence, so the next fence's type error is still reported", () => {
-    const broken = fence("tsx", 'import { Badge } from "@y-core/forge/ui/core";', "<Badge>One</Badge>", "<Badge>Two</Badge>;");
+    const broken = fence("tsx", "const pair = (", "  <b>One</b>", "  <b>Two</b>", ");");
     const typed = fence("tsx", 'import { Badge } from "@y-core/forge/ui/core";', "<Badge tone='default'>New</Badge>;");
     const findings = fenceFindings({ "design/mixed.md": [broken, "", typed].join("\n") });
 
     expect(findings.map(({ line, message }) => ({ line, kind: /\(TS(\d+)\)$/.exec(message)?.[1] }))).toEqual([
       { line: 3, kind: "2657" },
-      { line: 9, kind: "2322" },
+      { line: 10, kind: "2322" },
     ]);
+  });
+
+  describe("a top-level JSX expression with no closing `;`", () => {
+    const RUN_ON =
+      "`tsx` fence runs a top-level JSX expression into the next one, so the compiler reads both as one — end the top-level JSX expression with `;`";
+
+    it("names the missing `;` at the unterminated expression, and passes the pair once each ends in `;`", () => {
+      const badges = (end: string) =>
+        fence("tsx", 'import { Badge } from "@y-core/forge/ui/core";', `<Badge>One</Badge>${end}`, "<Badge>Two</Badge>;");
+
+      expect({
+        unterminated: fenceFindings({ "design/run-on.md": badges("") }).map(({ line, message }) => [line, message]),
+        terminated: fenceFindings({ "design/run-on.md": badges(";") }),
+      }).toEqual({ unterminated: [[3, RUN_ON]], terminated: [] });
+    });
+
+    it("names the missing `;` in a fence indented inside a list item", () => {
+      const source = ["- Step one:", "", "  ```tsx", "  <b>One</b>", "  <b>Two</b>;", "  ```"].join("\n");
+
+      expect(fenceFindings({ "design/list.md": source }).map(({ line, message }) => [line, message])).toEqual([[4, RUN_ON]]);
+    });
+
+    it("keeps the compiler's message for sibling elements nested in an expression, where `;` is not the fix", () => {
+      const source = fence("tsx", "const pair = (", "  <b>One</b>", "  <b>Two</b>", ");");
+
+      expect(fenceFindings({ "design/siblings.md": source }).map(({ line, message }) => [line, message])).toEqual([
+        [3, "`tsx` fence does not compile: JSX expressions must have one parent element. (TS2657)"],
+      ]);
+    });
+  });
+
+  it("fails the check when the compiler reports a diagnostic outside any fence, which means it compiled something else", () => {
+    const dir = root();
+    writeFileSync(join(dir, "src", "broken.ts"), "export const count: number = 'one';\n", "utf-8");
+    writeFileSync(join(dir, "design", "count.md"), fence("tsx", 'import { count } from "@y-core/forge/broken";', "count;"), "utf-8");
+    const result = checkDesign({
+      root: dir,
+      packageName: "@y-core/forge",
+      exports: { "./broken": "./src/broken.ts" },
+      designDir: "design",
+      cssDir: "css",
+      tsconfig: consumerTsconfig,
+    });
+    const refusal = result.findings.find(({ file }) => file === consumerTsconfig);
+
+    expect(result.ok).toBe(false);
+    expect(refusal?.message).toStartWith("no `tsx` fence was compiled — bun check reported a diagnostic outside the fences: ");
   });
 
   it("fails an unclosed brace at its fence's last line, though tsc raises it past the body, and still reports the next fence", () => {
@@ -379,5 +426,25 @@ describe("checkDocFences() — README `ts` fences compile against the exports", 
 
   it("reports scanning nothing when `fencedDocs` names no markdown", () => {
     expect(checkDocFences({ root: dir, packageName: "@y-core/forge", exports: {}, fencedDocs: [] }).ok).toBe(false);
+  });
+});
+
+const FENCE_FIX = "drop it from one list";
+
+describe("checkFenceOwners() — each README has exactly one fence check", () => {
+  it("passes a file exactly one owner lists", () => {
+    expect(checkFenceOwners(["src/a/README.md"], [["src/a/README.md"], ["src/b/README.md"]], FENCE_FIX)).toStrictEqual([]);
+  });
+
+  it("fails a file two owners list", () => {
+    expect(checkFenceOwners(["src/a/README.md"], [["src/a/README.md"], ["src/a/README.md"]], FENCE_FIX)).toStrictEqual([
+      { level: "fail", message: `needs exactly one fence check — ${FENCE_FIX}`, file: "src/a/README.md" },
+    ]);
+  });
+
+  it("fails a file no owner lists", () => {
+    expect(checkFenceOwners(["src/c/README.md"], [["src/a/README.md"]], FENCE_FIX)).toStrictEqual([
+      { level: "fail", message: `needs exactly one fence check — ${FENCE_FIX}`, file: "src/c/README.md" },
+    ]);
   });
 });

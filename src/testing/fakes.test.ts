@@ -226,6 +226,19 @@ describe("createFakeR2", () => {
     expect(obj.bodyUsed).toBe(true);
   });
 
+  it("derives the etag from the stored bytes alone, and quotes it as httpEtag", async () => {
+    const bucket = createFakeR2({ seeded: "same bytes" });
+    const same = await bucket.put("put", "same bytes");
+    const other = await bucket.put("other", "other bytes");
+    const seeded = await bucket.head("seeded");
+
+    expect({ seeded: seeded?.etag, otherMatches: other.etag === same.etag, httpEtag: same.httpEtag }).toEqual({
+      seeded: same.etag,
+      otherMatches: false,
+      httpEtag: `"${same.etag}"`,
+    });
+  });
+
   it("returns null from get and head for a missing key", async () => {
     const bucket = createFakeR2();
     expect(await bucket.get("missing")).toBeNull();

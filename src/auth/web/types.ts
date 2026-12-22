@@ -555,7 +555,7 @@ export interface AuthRouteGroup {
 // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to navbar rendering
 export type AuthNavContext = RequestContext<any, any>;
 
-/** Options for `renderAuthNav`. @public */
+/** @public */
 export interface AuthNavOptions {
   /** Where the sign-out form posts, from `createAuthPaths(...).auth.signout()`; on a request no CSRF policy covers, the link to the confirm page at the same path. */
   readonly signoutPath: string;

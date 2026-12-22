@@ -1567,7 +1567,7 @@ describe("createReleaseCommand() — the gate record", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls.length).toBe(1);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
   });
 
   it("does not take HEAD^ as a written release's base", () => {
@@ -1578,7 +1578,7 @@ describe("createReleaseCommand() — the gate record", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls.length).toBe(1);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
   });
 
   it("runs the gate again on a written release when a file no longer hashes as recorded", () => {
@@ -1589,7 +1589,7 @@ describe("createReleaseCommand() — the gate record", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls.length).toBe(1);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
   });
 
   it("runs the gate again when the record names another gate command", () => {
@@ -1608,7 +1608,7 @@ describe("createReleaseCommand() — the gate record", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls.length).toBe(1);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
   });
 
   it("skips the gate on a committed release whose record matches HEAD^ and HEAD's blobs", () => {
@@ -1626,7 +1626,7 @@ describe("createReleaseCommand() — the gate record", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls.length).toBe(1);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
   });
 
   it("reopens a committed release whose [V] body was edited after the host commit, and gates the new bytes", () => {
@@ -1647,7 +1647,7 @@ describe("createReleaseCommand() — the gate record", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls.length).toBe(1);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
   });
 
   it("never consults a record on a fresh release", () => {
@@ -2328,7 +2328,7 @@ describe("createReleaseCommand() — the gate's place around the write", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls.length).toBe(1);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
   });
 
   it("re-gates a resume whose bytes are unchanged on a new HEAD", () => {
@@ -2336,7 +2336,7 @@ describe("createReleaseCommand() — the gate's place around the write", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls.length).toBe(1);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
   });
 
   it("skips the gate on the rerun after a re-cut, now that HEAD and the bytes are the ones it passed", () => {

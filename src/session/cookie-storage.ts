@@ -1,4 +1,5 @@
 import type { Session, SessionStorage } from "@remix-run/session";
+// warden-allow code-rules-import-alias — this module exports its own `createCookieSessionStorage` wrapping the upstream one
 import { createCookieSessionStorage as createUpstreamCookieSessionStorage } from "@remix-run/session/cookie-storage";
 
 function stripDeleteId(session: Session): Session {

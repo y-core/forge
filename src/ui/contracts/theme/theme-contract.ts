@@ -22,7 +22,7 @@ function resolveDial(dials: DialValues, field: string): number {
   return dial.fallback;
 }
 
-/** The dials as a query string. @public */
+/** @public */
 export function formatDialQuery(dials: DialValues): string {
   return DIALS.map((dial) => `${dial.param}=${resolveDial(dials, dial.field)}`).join("&");
 }

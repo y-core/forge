@@ -21,7 +21,8 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\{[^{}\s]+,[^{}\s]+\}|\{\d+\.\.\d+\}`,
+        pattern: String.raw`\{(?!\d+,\d*\})[^{}\s":]+,[^{}\s":]+\}|\{\d+\.\.\d+\}`,
+        pcre: true,
         paths: ["warden/claude/", "docs/", "CLAUDE.md", "AGENTS.md"],
         level: "warn",
         triage:
@@ -35,6 +36,8 @@ export const rules = defineRules([
             ["docs/BUILD_TOOLING.md", "rg -n TODO src/file.ts src/file.tsx"],
             ["docs/BUILD_TOOLING.md", "const { a, b } = value;"],
             ["src/tooling/root/bin.ts", "rg -n TODO src/file.{ts,tsx}"],
+            ["docs/BUILD_TOOLING.md", "`[A-Za-z0-9_-]{1,32}` when the route is defined"],
+            ["docs/BUILD_TOOLING.md", '{"desired":{"a.sql":"<sha256>","b.sql":"<sha256>"}}'],
           ],
         },
       },

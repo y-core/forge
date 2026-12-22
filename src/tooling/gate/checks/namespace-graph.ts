@@ -131,10 +131,11 @@ export function checkNamespaceGraph(config: NamespaceGraphCheckOptions): CheckRe
   const { imports, published, aliases } = resolution.data;
   const observed = buildGraph(sources, namespaces, imports, published, aliases, sourceDir);
 
-  const findings: Finding[] = [
+  const graphFindings = [
     ...diffGraph(observed, config.graph, namespaces),
     ...diffEdgeModules(sources, config.graph, namespaces, imports, published, aliases, sourceDir),
-  ].map(graphFindingToFailure);
+  ];
+  const findings: Finding[] = graphFindings.map(graphFindingToFailure);
 
   findings.push(...validateNoValueCycles(config.graph.edges));
 
@@ -149,5 +150,9 @@ export function checkNamespaceGraph(config: NamespaceGraphCheckOptions): CheckRe
 
   const edgeCount = namespaces.reduce((total, namespace) => total + Object.keys(config.graph.edges[namespace] ?? {}).length, 0);
 
-  return createCheckResult(findings, `${namespaces.length} namespaces, ${edgeCount} declared edges — every import matches the declaration.`);
+  const verdict =
+    graphFindings.length === 0
+      ? "every import matches the declaration"
+      : `the imports and the declaration disagree ${graphFindings.length === 1 ? "once" : `${graphFindings.length} times`}`;
+  return createCheckResult(findings, `${namespaces.length} namespaces, ${edgeCount} declared edges — ${verdict}.`);
 }

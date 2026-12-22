@@ -11,10 +11,10 @@ import type { Tone } from "../contracts/types";
 /** The appearances a callout takes. @public */
 export type PanelAppearance = Extract<Appearance, "solid" | "soft">;
 
-/** The appearances a badge takes. @public */
+/** @public */
 export type BadgeAppearance = Extract<Appearance, "solid" | "soft" | "outline">;
 
-/** Props for {@link Button}. @public */
+/** @public */
 export interface ButtonProps extends Omit<JSX.IntrinsicElements["button"], "children"> {
   tone?: Tone | undefined;
   appearance?: Appearance | undefined;
@@ -109,7 +109,7 @@ export type IndicatorPlacement = "top-start" | "top-end" | "bottom-start" | "bot
 /** How a link marks itself as one — always underlined, underlined on hover, or never. @public */
 export type LinkDecoration = "underline" | "hover" | "plain";
 
-/** Props for {@link Link}. @public */
+/** @public */
 export interface LinkProps extends Omit<JSX.IntrinsicElements["a"], "children"> {
   tone?: Tone | undefined;
   decoration?: LinkDecoration | undefined;
@@ -123,7 +123,7 @@ export type MeterState = "optimum" | "suboptimum" | "poor";
 /** How many digits a one-time code holds. @public */
 export type OtpLength = 4 | 5 | 6 | 7 | 8;
 
-/** Props for {@link QrCode}. @public */
+/** @public */
 export interface QrCodeProps extends Omit<JSX.IntrinsicElements["svg"], "children" | "viewBox" | "role" | "aria-label"> {
   /** The text the symbol encodes, as UTF-8 bytes in byte mode. */
   value: string;
@@ -150,7 +150,7 @@ export interface DialogRootOwnProps extends Omit<JSX.IntrinsicElements["dialog"]
 /** Whether one item may be pressed at a time, or several. @public */
 export type ToggleGroupType = "single" | "multiple";
 
-/** Props for {@link Turnstile}. @public */
+/** @public */
 export type TurnstileProps = Omit<JSX.IntrinsicElements["div"], "children" | "tabindex"> & {
   siteKey: string;
   size?: "compact" | "flexible" | "normal" | undefined;

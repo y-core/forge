@@ -6,9 +6,8 @@
   "jsPlugins": ["./src/tooling/lint/plugin.ts"],
   // Every `.mjs` under `src/` is a bundle `gen:bundles` writes and a drift row holds against its source;
   // linting or formatting one would be judging esbuild's output.
-  // `tests/evals/**` are agent worlds an eval run lints under its own config, and `workers-consumer/app/**` carries the
-  // consumer base config, which its own `.oxlintrc.json` extends.
-  "ignorePatterns": ["src/**/*.mjs", "tests/evals/**", "tests/fixtures/workers-consumer/app/**"],
+  // `workers-consumer/app/**` carries the consumer base config, which its own `.oxlintrc.json` extends.
+  "ignorePatterns": ["src/**/*.mjs", "tests/fixtures/workers-consumer/app/**"],
   // `suspicious` stays off — see docs/FORGE_REVIEW.md
   "categories": { "correctness": "error" },
   "rules": {
@@ -389,11 +388,9 @@
       "rules": { "forge/type-import-external": "off" }
     },
     {
-      // A file that is itself a published subpath is its own `types.ts`: `./testing/snapshot`,
-      // `./testing/harness`, `./testing/node`, `./testing/bun`, `./testing/turnstile` and `./testing/webauthn` are off the `./testing` barrel on purpose, and moving their
-      // shapes into the namespace's `types.ts` would put them on that barrel — the one place `TEST_RUNNERS.md` §7f says
-      // they do not belong.
+      // A published subpath is its own `types.ts`: it is off the `./testing` barrel per `TEST_RUNNERS.md` §7f.
       "files": [
+        "src/testing/auth-stores.ts",
         "src/testing/bun.d.ts",
         "src/testing/harness.ts",
         "src/testing/node.d.ts",

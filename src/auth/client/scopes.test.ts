@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { createFakeTree } from "../../ui/client/dom.fixture";
 import { resumeScope } from "../../ui/client/resume";
 import { SITE_DATA_CSRF_HEADER_ATTR, SITE_DATA_PATH_ATTR, SITE_DATA_SCOPE, SITE_DATA_TOKEN_ATTR } from "../site-data-contract";
+// warden-allow code-rules-import-alias — compares each re-export against its home, which share one name
 import { registerPasskeyPrfHandler as fromPasskey } from "./passkey";
 import { registerPasskeyPrfHandler } from "./scopes";
 

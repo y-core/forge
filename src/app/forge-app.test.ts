@@ -123,6 +123,30 @@ describe("Forge.use", () => {
     expect(order).toEqual(["outer", "inner", "handler"]);
   });
 
+  it("answers 500 when a middleware neither calls next nor returns a Response, and never reaches the handler", async () => {
+    const reached: string[] = [];
+    const records: Partial<LogRecord>[] = [];
+    const app = new Forge(capturingLogger(records));
+    app.use("*", async () => undefined as unknown as Response);
+    mapHandler(app, "GET", "/", () => {
+      reached.push("handler");
+      return new Response("ok");
+    });
+
+    const res = await app.request("/");
+    expect({
+      status: res.status,
+      body: await res.text(),
+      reached,
+      thrown: records.map((record) => [record.message, (record.data?.thrown as { detail?: string } | undefined)?.detail]),
+    }).toEqual({
+      status: 500,
+      body: renderErrorPage("An unexpected error occurred."),
+      reached: [],
+      thrown: [["Unhandled error", "Middleware must return a Response or call next()"]],
+    });
+  });
+
   it("runs a catch-all guard on every path", async () => {
     const hits: string[] = [];
     const app = new Forge();
@@ -196,14 +220,15 @@ describe("Forge.use", () => {
     mapHandler(app, "GET", "/c", () => new Response("ok"));
 
     // The router dispatches through `matchAll`, so every `match` call is a guard's.
-    const match = spyOn(Object.getPrototypeOf(createMultiMatcher()) as { match: () => unknown }, "match");
+    const match = spyOn(Object.getPrototypeOf(createMultiMatcher()) as { match: (url: URL | string) => unknown }, "match");
+    const matchedPaths = () => match.mock.calls.map(([url]) => new URL(url).pathname);
     try {
       await app.request("/a/x");
-      expect(match).toHaveBeenCalledTimes(2);
+      expect(matchedPaths()).toEqual(["/a/x", "/a/x"]);
       expect(order).toEqual(["a1", "a2", "a3", "b1", "b2"]);
 
       await app.request("/c");
-      expect(match).toHaveBeenCalledTimes(4);
+      expect(matchedPaths()).toEqual(["/a/x", "/a/x", "/c", "/c"]);
       expect(order).toHaveLength(5);
     } finally {
       match.mockRestore();

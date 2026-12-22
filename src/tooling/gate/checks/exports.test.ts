@@ -105,7 +105,7 @@ describe("isPublished()", () => {
   it("excludes a path a later negation covers, by directory or by glob", () => {
     const files = ["src/", "!src/tooling/dev/", "!**/*.test.ts"];
 
-    expect(isPublished("./src/tooling/dev/eval.ts", files)).toBe(false);
+    expect(isPublished("./src/tooling/dev/sync.ts", files)).toBe(false);
     expect(isPublished("src/a/b.test.ts", files)).toBe(false);
     expect(isPublished("src/a/b.ts", files)).toBe(true);
   });

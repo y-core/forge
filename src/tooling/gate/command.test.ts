@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, delimiter, dirname, join } from "node:path";
 
 import { parseArgs } from "../cli/parse";
 import type { CliContext } from "../cli/types";
@@ -144,6 +144,23 @@ describe("createGateCommand() — the tier reaches a check", () => {
   });
 });
 
+describe("createGateCommand() — the tool directory", () => {
+  it("puts the project's node_modules/.bin first on PATH when no binDir is given", async () => {
+    const root = fixtureRoot();
+    mkdirSync(join(root, "node_modules", ".bin"), { recursive: true });
+    const saved = process.env.PATH;
+    let first: string | undefined;
+    try {
+      await run([passing("lint")], { tier: "static" }, { cwd: root, receipt: false });
+      first = process.env.PATH?.split(delimiter)[0];
+    } finally {
+      process.env.PATH = saved;
+    }
+
+    expect(first).toBe(`${root}/node_modules/.bin`);
+  });
+});
+
 describe("createGateCommand() — resolving the tier", () => {
   const trivial: Step = { label: "alpha", run: () => createCheckResult([], "") };
   const flags = createGateCommand({ cwd: "/nowhere", tiers: { static: [trivial] } }).flags;
@@ -205,6 +222,26 @@ describe("createGateCommand() — resolving the tier", () => {
     expect((await run([trivial], { list: true })).logs).toEqual(["verify — 1 step\n  alpha"]);
     expect((await run([trivial], { tier: "runtime", list: true })).logs).toEqual(["verify — 1 step\n  alpha"]);
     expect((await run([trivial], { tier: "scheduled", list: true })).logs).toEqual(["verify --tier scheduled — 1 step\n  alpha"]);
+  });
+});
+
+describe("createGateCommand() — a check whose run throws", () => {
+  it("fails that step with the thrown message and exits 1, rather than unwinding the run", async () => {
+    const throwing: Step = {
+      label: "validate-thing",
+      run: () => {
+        throw new Error("cannot read the table");
+      },
+    };
+    const { logs, code } = await run([throwing, passing("after")], { tier: "static" }, { receipt: false });
+
+    expect({
+      logs: logs.map((line) => line.replace(/\(<?[\d.]+s\)|, <?[\d.]+s\)/g, (time) => (time.startsWith(",") ? ")" : "(t)"))),
+      code,
+    }).toEqual({
+      logs: ["✗ validate-thing (t)", "    cannot read the table", "✗ verify --tier static — failed at `validate-thing` (step 1 of 2)"],
+      code: 1,
+    });
   });
 });
 
@@ -1105,6 +1142,14 @@ describe("createGateCommand() — a runtime row whose `widen` traces paths its w
     await run(ladder([], [tracing((cwd) => (seen.push(cwd), ["src/ui/exposed.ts"]))]), {}, { cwd: root });
 
     expect({ seen, args: spawned(root) }).toEqual({ seen: [root], args: "whole" });
+  });
+
+  it("leaves the row out under --affected though its `widen` traces the change, never asking `widen`", async () => {
+    const root = editedClone("src/ui/exposed.ts");
+    const seen: string[] = [];
+    const { code } = await run(ladder([], [tracing((cwd) => (seen.push(cwd), ["src/ui/exposed.ts"]))]), { affected: true }, { cwd: root });
+
+    expect({ seen, args: spawned(root), code }).toEqual({ seen: [], args: undefined, code: undefined });
   });
 
   it("runs the row whole when an async `widen` traces a pending change", async () => {

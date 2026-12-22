@@ -13,6 +13,7 @@ import { captureStreams } from "../cli/proc";
 import type { SpawnSync } from "../cli/types";
 import { DEFAULT_FEATURE_MANIFEST, defineFeatures, loadFeatures } from "../curate/config";
 import {
+  createAppBarrelsStep,
   createAssetManifestStep,
   createAssetRootStep,
   createBrowserStep,
@@ -350,6 +351,7 @@ export function createCloudflareWorkerSteps(options: CloudflareWorkerStepOptions
     ...(options.browser === true || integration !== undefined ? ["playwright.config.ts"] : []),
   ];
   steps.push(createDeclaredImportsStep({ root, sources: declaredSources }));
+  steps.push(createAppBarrelsStep({ root, sources: [...sources, ...(options.configFiles === false ? [] : ["config/"])] }));
   if (options.configFiles !== false) steps.push(createConfigFileStep({ root, baseline: true }));
 
   const testRows =

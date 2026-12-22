@@ -57,3 +57,10 @@ Every new type, schema, or config field, with its full shape.
 ## Routes and guards
 Every new or changed route, its method and pattern, and its ordered middleware list.
 <!-- /slot -->
+
+<!-- slot:gate-obligations -->
+What the change newly comes under: a co-located test per new source file, an
+import of each new symbol from the file that declares it, never a barrel
+(`APP_ARCHITECTURE.md` §2e), and the test or register rule that holds each new
+fact. Name them; the task check is what closes them.
+<!-- /slot -->

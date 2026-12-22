@@ -11,6 +11,7 @@ export const MAILCHANNELS_API_URL = "https://api.mailchannels.net/tx/v1/send";
 const fetchGlobal: MailFetch = (input, init) => fetch(input, init);
 
 /** Builds the transport that posts each message to MailChannels as one request, mapping each outcome to a `MailFailure` without reading the body. @public */
+// warden-allow namespace-design-behaviour-suffix — `MailChannelsConfig` is validated data, not behavior knobs
 export function createMailChannelsTransport(config: MailChannelsConfig, options: MailChannelsTransportOptions = {}): MailTransport {
   const send = options.fetch ?? fetchGlobal;
   const logger = options.logger ?? createLogger("services/mail");

@@ -10,6 +10,7 @@ import { TURNSTILE_FIELD_DEFAULT } from "../../src/form/constants";
 import { createD1Client } from "../../src/storage/db/client";
 import type { D1Database } from "../../src/storage/db/types";
 import { fixtures } from "../fixtures/auth-central/app/secrets.fixtures";
+// warden-allow code-rules-import-alias — each secrets module exports `fixtures`
 import { fixtures as issuerFixtures } from "../fixtures/auth-central/issuer/secrets.fixtures";
 import { TURNSTILE_STAND_IN_PREFIX } from "../fixtures/turnstile-stand-in";
 import { issuerSessionCookie, seedAuthCentralFleet } from "./auth-central.fixture";

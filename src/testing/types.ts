@@ -44,7 +44,7 @@ export interface FakeAuthUser {
   readonly factors?: readonly FakeAuthFactor[];
 }
 
-/** Options for `createTestContext`. @public */
+/** @public */
 export interface TestContextOptions<Bindings = Record<string, unknown>, ConfigData = unknown> {
   /** Workers bindings exposed as `c.env`; defaults to `{}`. */
   env?: Bindings;
@@ -74,20 +74,20 @@ export interface CapturedLogs {
   records: readonly LogRecord[];
 }
 
-/** Options for `createFakeKV`. @public */
+/** @public */
 export interface FakeKVOptions {
   /** Millisecond clock the expiry of every write is resolved and judged against; defaults to `Date.now`. */
   now?: () => number;
 }
 
-/** Options for `createFakeRateLimit`. @public */
+/** @public */
 export interface FakeRateLimitOptions {
   limit: number;
   period: 10 | 60;
   now?: () => number;
 }
 
-/** Options for `createFakeCacheStorage`. @public */
+/** @public */
 export interface FakeCacheStorageOptions {
   /** Answers every request `addAll` makes; omitted, the network is unreachable and `addAll` rejects. */
   fetch?: (request: Request) => Promise<Response>;
@@ -95,7 +95,7 @@ export interface FakeCacheStorageOptions {
   baseUrl?: string;
 }
 
-/** Options for `createFakeD1`. @public */
+/** @public */
 export interface FakeD1Options {
   /** Consulted before every executed statement; returning an `Error` makes that operation reject. */
   failOn?: (sql: string, params: unknown[]) => Error | null;
@@ -120,7 +120,7 @@ export interface TotpCodes {
 /** What a `createFakeAuthBackChannel` method answers instead of serving the call: a refusal code, or `"hang"` for a call that never settles. @public */
 export type FakeAuthBackChannelFault = AuthBackChannelErrorCode | "hang";
 
-/** Options for `createFakeAuthBackChannel`. @public */
+/** @public */
 export interface FakeAuthBackChannelOptions {
   /** The client id every call must carry. */
   clientId: string;
@@ -192,6 +192,29 @@ export interface TestAuthClient {
 export interface TestPkcePair {
   readonly verifier: string;
   readonly challenge: string;
+}
+
+/** An Ed25519 private JWK and the keyid a Web Bot Auth label names it by. @public */
+export interface WebBotAuthSigningKey {
+  readonly privateJwk: JsonWebKey;
+  readonly keyid: string;
+}
+
+/** A Web Bot Auth signing key with the public JWK a `lookupKey` answers for it. @public */
+export interface WebBotAuthTestKey extends WebBotAuthSigningKey {
+  readonly publicJwk: JsonWebKey;
+}
+
+/** Options for `signWebBotAuth`: the label, its key, the agent it names and its validity window. @public */
+export interface SignWebBotAuthOptions {
+  readonly label: string;
+  readonly key: WebBotAuthSigningKey;
+  /** The Signature-Agent URL, sent as given. */
+  readonly agent: string;
+  /** Seconds since the epoch. */
+  readonly created: number;
+  /** Seconds since the epoch. */
+  readonly expires: number;
 }
 
 /** The part of a harness the generation probe reads: each served Worker's bindings, by served name. @internal */

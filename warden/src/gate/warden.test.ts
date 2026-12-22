@@ -146,12 +146,10 @@ describe("checkWarden()", () => {
     expect(result.findings.map((finding) => finding.message).join("\n")).not.toContain("warden catalogue --write");
   });
 
-  it("fails a section with no Quick Reference line", () => {
-    const missing =
-      '---\ntitle: Rules\ndescription: "Six rules."\n---\n\n## 0. Quick Reference\n\n- §1 One: the first\n\n## 1. One\n\nBody.\n\n## 2. Two\n\nBody.\n';
-    const messages = run(repo("warden-gate-gloss-", { catalogue: CATALOGUE, docA: missing })).findings.map((finding) => finding.message);
+  it("asks a section for no Quick Reference line", () => {
+    const unmapped = '---\ntitle: Rules\ndescription: "Six rules."\n---\n\n## 1. One\n\nBody.\n\n## 2. Two\n\nBody.\n';
 
-    expect(messages).toEqual(["`§2` has no Quick Reference line (`AGENT_GUIDE.md` §7)"]);
+    expect(run(repo("warden-gate-gloss-", { catalogue: CATALOGUE, docA: unmapped })).findings).toEqual([]);
   });
 
   it("fails a document of prose with no section, which no citation can name", () => {

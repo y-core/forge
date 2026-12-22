@@ -60,7 +60,7 @@ export interface KVListResult<M = unknown> {
   cursor?: string;
 }
 
-/** Options for `createKVStore`. @public */
+/** @public */
 export interface KVStoreOptions<T = unknown> {
   prefix?: string;
   codec?: KvCodec<T>;

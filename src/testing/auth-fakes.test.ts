@@ -734,6 +734,21 @@ describe("createFakeAuthD1 on a statement it does not model", () => {
   });
 });
 
+describe("createFakeAuthD1 with a rowsWritten of the caller's", () => {
+  const NONCE_INSERT = "INSERT INTO auth_nonces (key, expires_at) VALUES (?, ?) ON CONFLICT (key) DO NOTHING";
+
+  it("asks the caller's count first, and falls through to the modeled tables where it answers null", async () => {
+    const db = createFakeAuthD1([], { rowsWritten: (_sql, params) => (params[0] === "refused" ? 0 : null) });
+    const changes = async (key: string) => (await db.prepare(NONCE_INSERT).bind(key, 1).run()).meta.changes;
+
+    expect({ answered: await changes("refused"), modeled: await changes("n1"), modeledAgain: await changes("n1") }).toEqual({
+      answered: 0,
+      modeled: 1,
+      modeledAgain: 0,
+    });
+  });
+});
+
 describe("createFakeAuthD1 on a failed batch", () => {
   const NONCE_INSERT = "INSERT INTO auth_nonces (key, expires_at) VALUES (?, ?) ON CONFLICT (key) DO NOTHING";
   const failing = { failOn: (statement: string) => (statement === "SELECT boom" ? new Error("boom") : null) };

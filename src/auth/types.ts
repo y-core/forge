@@ -34,7 +34,7 @@ export interface AuthUserInput {
   readonly emailVerifiedAt?: number | null;
 }
 
-/** One page of a user listing. @public */
+/** @public */
 export interface AuthUserPage {
   readonly limit?: number;
   /** The last row of the page before: its id for a listing paged on the time-ordered key, its `emailKey` for `AdminUserStore.search`. */

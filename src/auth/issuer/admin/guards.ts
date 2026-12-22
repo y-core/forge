@@ -2,7 +2,7 @@ import { Route } from "@remix-run/fetch-router/routes";
 import type { RouteMap } from "@remix-run/fetch-router/routes";
 
 import type { MiddlewareGuardGroup } from "../../../app/types";
-import { createAuthFormShape, createAuthGuardMiddleware, listRouteSampleUrls } from "../../web/guards";
+import { createAuthFormShape, createAuthGuardMiddleware, listRouteForms } from "../../web/guards";
 import { AUTH_ROUTE_GROUPS } from "../../web/routes";
 import type { AuthRouteGroup } from "../../web/types";
 import type { AuthIssuerAdminGuardOptions } from "./types";
@@ -31,7 +31,7 @@ export function createAuthIssuerAdminGuards<Bindings = Record<string, unknown>>(
     origin: options.origin,
     rateLimit: options.rateLimit,
     guards,
-    csrfCovers: listRouteSampleUrls(options.routes),
+    csrfCovers: listRouteForms(options.routes),
     ...(options.onRefuse === undefined ? {} : { onRefuse: options.onRefuse }),
   };
   return { guards: [group], sessionMaxAgeAtLeastMs: options.auth.services.absoluteLifetimeMs };

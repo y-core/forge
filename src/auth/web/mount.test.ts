@@ -469,7 +469,7 @@ describe("the AUTH_MOUNTING.md §1 mount under a csrf exclude reaching into auth
     {
       name: "a param leaf of registerAccount",
       exclude: ["/account/passkeys/:id/edit"],
-      route: "/account/passkeys/id/edit",
+      route: "/account/passkeys/:id/edit",
       entry: "/account/passkeys/:id/edit",
     },
     {
@@ -481,7 +481,7 @@ describe("the AUTH_MOUNTING.md §1 mount under a csrf exclude reaching into auth
     {
       name: "a param leaf of registerAdmin",
       exclude: ["/admin/users/:id/factors/reset"],
-      route: "/admin/users/id/factors/reset",
+      route: "/admin/users/:id/factors/reset",
       entry: "/admin/users/:id/factors/reset",
     },
   ]) {
@@ -2816,10 +2816,12 @@ function hybridMount(
     clockGuards = false,
     logging,
     rateLimit = FAKE_UNLIMITED_GROUPS,
+    csrfExclude,
   }: {
     readonly clockGuards?: boolean;
     readonly logging?: RequestLoggerOptions<MountEnv>;
     readonly rateLimit?: AuthGuardChainOptions<MountEnv>["rateLimit"];
+    readonly csrfExclude?: readonly string[];
   } = {},
 ): Forge<MountEnv> {
   const guardClock = clockGuards && now !== undefined ? { now } : {};
@@ -2841,7 +2843,11 @@ function hybridMount(
       storage === "cookie"
         ? createAnonymousSession<MountEnv>({ ring, storage: "cookie" })
         : createAnonymousSession<MountEnv>({ ring, kv: (bindings) => bindings.KV }),
-    csrf: { ring: (bindings) => importKeyRing([bindings.CSRF_SECRET]), subject: "session" },
+    csrf: {
+      ring: (bindings) => importKeyRing([bindings.CSRF_SECRET]),
+      subject: "session",
+      ...(csrfExclude === undefined ? {} : { exclude: csrfExclude }),
+    },
     globals: [resolveAuth<MountEnv>({ services: hybridServices })],
     contributions: [
       createAuthGuards<MountEnv>({
@@ -3646,6 +3652,16 @@ describe("deactivating a signed-in account from the admin page", () => {
       copiedAfterReactivation: "anonymous",
       rootStill: "root@example.com",
     });
+  });
+});
+
+describe("a csrf exclude naming one value of a parameterized auth route", () => {
+  it("refuses at registration, naming the route and the entry", () => {
+    expect(() => hybridMount("cookie", undefined, undefined, { csrfExclude: [`/admin/users/${ADA_ID}/edit`] })).toThrow(
+      new RegExp(
+        `route \`/admin/users/:id/edit\` mints a CSRF token, but the csrf policy's exclude entry \`/admin/users/${ADA_ID}/edit\` skips it`,
+      ),
+    );
   });
 });
 

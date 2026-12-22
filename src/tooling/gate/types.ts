@@ -70,7 +70,7 @@ export interface ChangelogDocument {
 /** The outcome of reading a changelog: its structure, or every reason the document could not be read. @public */
 export type ChangelogParse = ValidationResult<ChangelogDocument>;
 
-/** Inputs to {@link promoteUnreleased}. @public */
+/** @public */
 export interface PromoteOptions {
   /** The version the section is being promoted to — bare semver, no leading `v`. */
   version: string;

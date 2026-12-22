@@ -21,7 +21,7 @@ describe("SCHEMA", () => {
     const db = new Database(":memory:");
     db.exec(SCHEMA);
     db.run("INSERT INTO source (corpus, tree, path) VALUES ('project', NULL, 'docs/A.md')");
-    const insert = () => db.run("INSERT INTO chunk (id, source_id, section, gloss) VALUES ('project:docs/A.md#1', 1, '1', '')");
+    const insert = () => db.run("INSERT INTO chunk (id, source_id, section) VALUES ('project:docs/A.md#1', 1, '1')");
 
     insert();
     expect(insert).toThrow("UNIQUE constraint failed: chunk.id");

@@ -229,6 +229,7 @@ export function createFactorStore(db: D1Client): FactorStore {
       const owner = uuidKey(userId);
       if (!key || !owner) return ok(false);
       const reseal = resealed === undefined ? sql`` : sql`, secret = ${resealed}`;
+      // warden-allow forge-auth-last-verified-stamp — `recordVerification`, one of the rule's two sanctioned writes
       const advance = sql`UPDATE auth_factors SET last_counter = ${counter}, failed_attempts = 0, failed_total = 0, locked_at = NULL, last_verified_at = ${at}, updated_at = ${at}${reseal}
             WHERE id = ${key} AND user_id = ${owner} AND secret = ${frame} AND (last_counter IS NULL OR last_counter < ${counter})`;
       if (guesses === null) {
@@ -257,6 +258,7 @@ export function createFactorStore(db: D1Client): FactorStore {
       const owner = uuidKey(userId);
       if (!key || !owner) return ok(false);
       const outcome = await db.batch([
+        // warden-allow forge-auth-last-verified-stamp — `replaceSecret`, one of the rule's two sanctioned writes
         sql`UPDATE auth_factors SET secret = ${secret}, last_counter = ${counter}, failed_attempts = 0, failed_total = 0, locked_at = NULL, last_verified_at = ${at}, updated_at = ${at}
             WHERE id = ${key} AND user_id = ${owner} AND kind = ${"totp-app"} AND confirmed_at IS NOT NULL`,
         authSecurityEventStatement(

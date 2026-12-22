@@ -105,7 +105,7 @@ interface AuthCodeRedemption {
   readonly tokenHash: Uint8Array<ArrayBuffer>;
 }
 
-/** The route map `defineAuthRelyingRoutes` builds. @public */
+/** @public */
 export type AuthRelyingRoutes = ReturnType<typeof defineAuthRelyingRoutes<string>>;
 
 /** How a global sign-out ends the parent: `true` through the auth host's `/signout` page, `"back-channel"` by a revoke over the binding, answered on the app's own page. @public */

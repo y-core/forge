@@ -1,4 +1,5 @@
 import type { Result } from "../../result/types";
+import type { QrEcc } from "../qr/types";
 
 /** How a run is set, in the terms that change how wide it measures. @internal */
 export interface TextStyle {
@@ -545,6 +546,17 @@ export interface ImageProps {
   alpha?: number | undefined;
   tag?: PdfTag | undefined;
 }
+
+interface QrCodeBaseProps {
+  /** The text the symbol encodes, as UTF-8 bytes in byte mode. */
+  value: string;
+  /** What a reader announces in place of the code; a QR code is never decoration. */
+  alt: string;
+  ecc?: QrEcc | undefined;
+}
+
+/** A QR Code sized either by its whole side, quiet zone included, or by the side of one module. @public */
+export type QrCodeProps = QrCodeBaseProps & ({ size: number; moduleSize?: never } | { moduleSize: number; size?: never });
 
 /** A rounded panel drawn behind its children, each corner free to take its own radius. @public */
 export interface PanelProps {

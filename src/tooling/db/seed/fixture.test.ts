@@ -93,6 +93,23 @@ describe("await composeSeedFixture()", () => {
     ]);
   });
 
+  it("proves the rows in its own fixture scratch side, leaving compose's baseline and desired caches as they were", async () => {
+    const { run, io } = context();
+    wire(io);
+    const caches = {
+      "/app/.forge/scratch/compose/baseline/wrangler.jsonc": "{}",
+      "/app/.forge/scratch/compose/desired/files/config_schema_sql.sql": "CREATE TABLE cached (id INTEGER) STRICT;",
+    };
+    for (const [file, text] of Object.entries(caches)) io.writeText(file, text);
+
+    await composeSeedFixture(run, OPTIONS);
+
+    expect({
+      homes: [...new Set(io.d1Calls.map((call) => `${call.home} ${call.persistTo}`))],
+      caches: Object.fromEntries(Object.keys(caches).map((file) => [file, io.readText(file)])),
+    }).toEqual({ homes: ["scratch:compose-fixture /app/.forge/scratch/compose/fixture/.wrangler/state/v3"], caches });
+  });
+
   it("composes the same rows to the same hash twice, since nothing in the text is stamped with the run", async () => {
     const first = context();
     wire(first.io);

@@ -2,7 +2,7 @@ import type { AppContext } from "../../../context/types";
 import type { Logger } from "../../../logging/types";
 import type { MailFailure, MailMessage, MailTransport } from "../types";
 
-/** Options for `createLoggingMailTransport`. @public */
+/** @public */
 export interface LoggingMailTransportOptions {
   /** Receives one `mail.deliver` record per message. Defaults to `createLogger("services/mail/dev")`. */
   readonly logger?: Logger;
@@ -25,7 +25,7 @@ export interface RecordingMailTransport extends MailTransport {
   reset(): void;
 }
 
-/** Options for `createDevMailbox`. @public */
+/** @public */
 export interface DevMailboxOptions {
   /** How many messages the mailbox keeps, newest first; an integer of at least 1. Defaults to 50. */
   readonly capacity?: number;

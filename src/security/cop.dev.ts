@@ -1,4 +1,5 @@
 import { isDevBuildArmed, whenArmed } from "../relax/armed";
+// warden-allow code-rules-import-alias — this relax module exports the same name it reads from its strict twin
 import { admitsMissingFetchMetadata as refuseMissingFetchMetadata } from "./cop.strict";
 import type { RelaxMissingFetchMetadata } from "./types";
 

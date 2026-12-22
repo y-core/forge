@@ -1,5 +1,6 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
+// warden-allow code-rules-import-alias — this module exports its own `RadioGroup` wrapping the core one
 import { RadioGroup as CoreRadioGroup } from "../core/radio-group";
 import { createBoundCompound, createBoundItem } from "./create-bound-control";
 

@@ -87,6 +87,23 @@ describe("the letterhead", () => {
     expect((cursor.pages[0]?.nodes ?? []).filter((node) => node.tag === "artwork")).toEqual([]);
   });
 
+  test("sets the name and tagline from the left margin where the letterhead carries no mark, and past the mark where it does", () => {
+    const wordingX = (letterhead: PdfLetterhead) => {
+      const cursor = createCursor(letterhead);
+      cursor.newPage();
+      return (cursor.pages[0]?.nodes ?? [])
+        .filter((node) => node.kind === "text" && node.tag === "letterhead" && (node.run === MARK.name || node.run === MARK.tagline))
+        .map((node) => (node.kind === "text" ? node.x : null));
+    };
+
+    const marked = wordingX({ ...MARK, mark: ARTWORK, markWidth: 50 });
+    expect({ unmarked: wordingX(MARK), markedPastMark: marked.every((x) => x !== null && x > MARGIN + 50) }).toEqual({
+      unmarked: [MARGIN, MARGIN],
+      markedPastMark: true,
+    });
+    expect(marked).toHaveLength(2);
+  });
+
   test("scales the mark out of its own coordinate space into the width it is drawn at", () => {
     const cursor = createCursor({ ...MARK, mark: ARTWORK, markWidth: 50 });
     cursor.newPage();

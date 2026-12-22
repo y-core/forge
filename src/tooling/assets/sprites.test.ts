@@ -217,7 +217,7 @@ describe("buildSprites()", () => {
     mkdirSync(spriteDir, { recursive: true });
     writeFileSync(join(srcDir, "arrow.svg"), `<svg viewBox="0 0 24 24"><path d="M0 0"/></svg>`);
     writeFileSync(join(spriteDir, "icons.svg"), "");
-    writeFileSync(join(spriteDir, "icons.0123abcd.svg"), "stale");
+    writeFileSync(join(spriteDir, "icons.0123abcd.svg"), "stale"); // warden-allow forge-assets-test-logical-name — a stale hashed output the test plants for the build to delete
     chmodSync(spriteDir, 0o555);
     try {
       const sprites = { icons: { target: "sprite/icons.svg", sources: [{ path: srcDir, files: ["arrow.svg"] }] } };

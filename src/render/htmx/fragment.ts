@@ -28,12 +28,14 @@ export function renderSuccess(message: string, options?: FragmentOptions): SafeH
   if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(attr)) {
     throw new Error(`Invalid successAttr: ${attr}`);
   }
+  // warden-allow forge-rawhtml-escaped — `cls` is escaped and `attr` is checked against an attribute-name pattern
   return markSafeHtml(`<div class="${cls}" ${attr}><p>${escapeHtml(message)}</p></div>`);
 }
 
 const VALIDATION_LEAD = "Please correct the following fields.";
 
 function failureBanner(cls: string, announced: string, body: string): SafeHtml {
+  // warden-allow forge-rawhtml-escaped — `cls` is escaped, the attribute is a module constant and `body` is built from escaped parts
   return markSafeHtml(`<div class="${cls}" ${ANNOUNCE_FAILURE_ATTR}="${escapeHtml(announced)}">${body}</div>`);
 }
 

@@ -115,7 +115,7 @@ export interface StateAttrsProps {
 /** The action a theme toggle names in `data-on-click`. @public */
 export type ThemeAction = "cycleTheme";
 
-/** One of {@link THEME_PREFS}. @public */
+/** @public */
 export type ThemePref = (typeof THEME_PREFS)[number];
 
 /** Why a held submit press was dropped. @public */
@@ -124,10 +124,10 @@ export type TurnstileAbandonReason = "timeout" | "interactive-timeout" | "error"
 /** `detail` of `TURNSTILE_ABANDONED_EVENT`; the event's target is the form the press was made on. @public */
 export type TurnstileAbandonedDetail = { reason: TurnstileAbandonReason; submitter: HTMLElement | null };
 
-/** One of {@link TONES}. @public */
+/** @public */
 export type Tone = (typeof TONES)[number];
 
-/** One of {@link APPEARANCES}. @public */
+/** @public */
 export type Appearance = (typeof APPEARANCES)[number];
 
 /** The control heights, read from `--control-h-*`. @public */

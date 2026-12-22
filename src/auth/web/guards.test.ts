@@ -1619,6 +1619,13 @@ describe("requireFreshStepUp", () => {
     expect([locationOf(res), seen]).toEqual([{ status: 303, location: "/auth/verify" }, []]);
   });
 
+  it("writes no security.step-up.refused line for a stale POST it redirects, under a published chain hook", async () => {
+    const capture = captureLogs();
+    const { hook } = recordingHook(() => new Response("generic refusal", { status: 403 }));
+    const res = await hookedApp(undefined, [logInto(capture), publishRefuseHook(hook)]).request("/account/passkeys", { method: "POST" });
+    expect([locationOf(res), capture.records]).toEqual([{ status: 303, location: "/auth/verify" }, []]);
+  });
+
   it("answers a json group's body without asking its onRefuse", async () => {
     const { hook, seen } = recordingHook(() => new Response("page", { status: 403 }));
     const res = await hookedApp(hook, [], "json").request("/account/passkeys", { method: "POST" });
@@ -2884,7 +2891,7 @@ describe("createAuthGuards", () => {
     expect(shapes.filter(([medium]) => medium === "html").every(([, count]) => count === 1)).toBe(true);
   });
 
-  it("stamps one URL per leaf of every route map under a non-default mount, nested and unguarded groups included, on every group it emits", () => {
+  it("stamps one pattern per leaf of every route map under a non-default mount, nested and unguarded groups included, on every group it emits", () => {
     const members = {
       auth: defineAuthRoutes("/members"),
       account: defineAccountRoutes("/members/account"),
@@ -2908,9 +2915,9 @@ describe("createAuthGuards", () => {
       "/passkeys/new",
       "/passkeys/register/begin",
       "/passkeys/register/finish",
-      "/passkeys/id",
-      "/passkeys/id/edit",
-      "/passkeys/id/remove",
+      "/passkeys/:id",
+      "/passkeys/:id/edit",
+      "/passkeys/:id/remove",
     ];
     const accountRest = [
       "/totp",
@@ -2927,12 +2934,12 @@ describe("createAuthGuards", () => {
     const sessions = ["/sessions", "/sessions/revoke", "/sessions/revoke-others", "/activity"];
     const admin = [
       "/users",
-      "/users/id",
-      "/users/id/edit",
-      "/users/id/factors",
-      "/users/id/factors/reset",
-      "/users/id/factors/unlock",
-      "/users/id/remove",
+      "/users/:id",
+      "/users/:id/edit",
+      "/users/:id/factors",
+      "/users/:id/factors/reset",
+      "/users/:id/factors/unlock",
+      "/users/:id/remove",
       "/elevate",
     ];
 
@@ -2970,19 +2977,19 @@ describe("createAuthGuards", () => {
 
     it("refuses an exclude matching a param leaf through the same param", () => {
       expect(() => register("/members", { passkey: get("/passkeys/:id") }, ["/members/passkeys/:id"])).toThrow(
-        excluded("/members/passkeys/id", "/members/passkeys/:id"),
+        excluded("/members/passkeys/:id", "/members/passkeys/:id"),
       );
     });
 
     it("refuses an exclude matching a leaf whose segment holds two params", () => {
       expect(() => register("/members", { file: get("/files/:id.:ext") }, ["/members/files/*"])).toThrow(
-        excluded("/members/files/id.ext", "/members/files/*"),
+        excluded("/members/files/:id.:ext", "/members/files/*"),
       );
     });
 
     it("refuses an exclude matching an optional segment's longer form", () => {
       expect(() => register("/members", { file: get("/files(/:name)") }, ["/members/files/:name"])).toThrow(
-        excluded("/members/files/name", "/members/files/:name"),
+        excluded("/members/files/:name", "/members/files/:name"),
       );
     });
 

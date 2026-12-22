@@ -4,7 +4,8 @@ import { isAbsolute, posix, relative, resolve, sep } from "node:path";
 
 import { err, ok } from "../../../src/result/result";
 import type { Result } from "../../../src/result/types";
-import type { RegisteredRule, RgDetector } from "./types";
+import { findAllowMarkers, listProseLines, stripAllowMarker } from "./markers";
+import type { AllowMarkerProblem, RegisteredRule, RgDetector } from "./types";
 
 /** One line a rule's pattern matched. @public */
 export interface CheckFinding {
@@ -34,6 +35,8 @@ export interface CheckReport {
   readonly scanned: number;
   /** Text files a detector reaches that hold a NUL byte, which `rg` reads as binary and so no pattern checks. */
   readonly skipped: readonly string[];
+  /** Allow markers stating no reason or covering no warn-level hit of their rule; the gate fails each. */
+  readonly allowProblems: readonly AllowMarkerProblem[];
 }
 
 /** What `check` matches, and over which files. @public */
@@ -54,6 +57,8 @@ export interface CheckOptions {
 const LOOKAROUND = /\(\?<?[=!]|\\[1-9]/;
 
 const MATCH_CAP = 200;
+
+const ALLOW_WORD = "warden-allow";
 
 /** The `rg` command a detector stands for. @public */
 export function buildRgArgv(detector: RgDetector): string[] {
@@ -218,7 +223,50 @@ function readText(path: string): string | "nul" | undefined {
   }
 }
 
-/** Matches every `rg` detector of `rules` over the tree, a file list or a diff, line by line as `rg -n` does, naming each text file it skips for a NUL byte. @public */
+/** Why `warden check` refuses an allow marker, and what to write instead. @internal */
+export function describeAllowProblem(problem: AllowMarkerProblem): string {
+  return problem.kind === "no-reason"
+    ? `the \`warden-allow ${problem.rule}\` marker states no reason — write \`warden-allow ${problem.rule} — <reason>\``
+    : `the \`warden-allow ${problem.rule}\` marker covers no warn-level hit of its rule on its line or, alone on a line, the line below — delete it`;
+}
+
+function applyAllowMarkers(
+  file: string,
+  lines: readonly string[],
+  hits: readonly CheckFinding[],
+  judgesMarker: (id: string) => boolean,
+): { kept: CheckFinding[]; problems: AllowMarkerProblem[] } {
+  const allowed = new Set<CheckFinding>();
+  const problems: AllowMarkerProblem[] = [];
+  // A markdown file's fences and code spans only show a marker, so they hold none.
+  const markerLines = file.endsWith(".md") ? listProseLines(lines.join("\n")) : lines;
+  for (const marker of findAllowMarkers(markerLines)) {
+    if (!judgesMarker(marker.rule)) continue;
+    const at = { rule: marker.rule, file, line: marker.line };
+    if (marker.reason === "") {
+      problems.push({ kind: "no-reason", ...at });
+      continue;
+    }
+    const covers = (hit: CheckFinding): boolean =>
+      hit.rule === marker.rule && hit.level === "warn" && (hit.line === marker.line || (marker.standalone && hit.line === marker.line + 1));
+    const covered = hits.filter(covers);
+    if (covered.length === 0) problems.push({ kind: "orphan", ...at });
+    for (const hit of covered) allowed.add(hit);
+  }
+  return { kept: hits.filter((hit) => !allowed.has(hit)), problems };
+}
+
+function isExcludedByAll(detectors: readonly RgDetector[], file: string): boolean {
+  return detectors.length > 0 && detectors.every((detector) => (detector.exclude ?? []).some((glob) => compileGlobMatcher(glob, "exclude")(file)));
+}
+
+function judgeUnreachedMarkers(root: string, file: string, detectors: readonly RgDetector[]): AllowMarkerProblem[] {
+  const text = readText(resolve(root, file));
+  if (text === undefined || text === "nul" || !text.includes(ALLOW_WORD) || isExcludedByAll(detectors, file)) return [];
+  return applyAllowMarkers(file, text.split("\n"), [], () => true).problems;
+}
+
+/** Matches every `rg` detector of `rules` over the tree, a file list or a diff, line by line as `rg -n` does, dropping each warn hit a reasoned `warden-allow` marker covers — judging, in a run no id or level narrows, every marker in every file — and naming each text file it skips for a NUL byte. @public */
 export function matchRulePatterns(options: CheckOptions): Result<CheckReport, string> {
   const { root } = options;
   const ids = options.ids === undefined ? undefined : new Set(options.ids);
@@ -250,23 +298,37 @@ export function matchRulePatterns(options: CheckOptions): Result<CheckReport, st
     candidates = listed.data;
   }
 
+  const registered = new Set(options.rules.map((rule) => rule.id));
+  const matched = new Set(detectors.map(({ rule }) => rule.id));
+  const judgesAll = ids === undefined && options.level === undefined;
+  const judgesMarker = (id: string): boolean => judgesAll || matched.has(id) || !registered.has(id);
+  const everyRgDetector = options.rules.flatMap((rule) => rule.detectors.filter((detector): detector is RgDetector => detector.kind === "rg"));
+
   const findings: CheckFinding[] = [];
   const skipped: string[] = [];
+  const allowProblems: AllowMarkerProblem[] = [];
   let scanned = 0;
   for (const file of candidates) {
     const reaching = detectors.filter(({ detector }) => detectorReaches(detector, file));
-    if (reaching.length === 0) continue;
+    if (reaching.length === 0) {
+      if (judgesAll) allowProblems.push(...judgeUnreachedMarkers(root, file, everyRgDetector));
+      continue;
+    }
     const text = readText(resolve(root, file));
     if (text === "nul") skipped.push(file);
     if (text === undefined || text === "nul") continue;
     scanned++;
     const lines = text.split("\n");
+    const hits: CheckFinding[] = [];
     for (const { rule, detector, pattern } of reaching) {
       lines.forEach((line, index) => {
-        if (pattern.test(line))
-          findings.push({ rule: rule.id, level: detector.level, file, line: index + 1, match: line.trim().slice(0, MATCH_CAP) });
+        if (pattern.test(stripAllowMarker(line)))
+          hits.push({ rule: rule.id, level: detector.level, file, line: index + 1, match: line.trim().slice(0, MATCH_CAP) });
       });
     }
+    const allowed = applyAllowMarkers(file, lines, hits, judgesMarker);
+    findings.push(...allowed.kept);
+    allowProblems.push(...allowed.problems);
   }
 
   const named = new Set(findings.map((finding) => finding.rule));
@@ -276,5 +338,5 @@ export function matchRulePatterns(options: CheckOptions): Result<CheckReport, st
       const triage = rule.detectors.find((detector): detector is RgDetector => detector.kind === "rg" && detector.triage !== undefined)?.triage;
       return { id: rule.id, statement: rule.statement, rationale: rule.rationale.chunk, ...(triage === undefined ? {} : { triage }) };
     });
-  return ok({ findings, rules, scanned, skipped });
+  return ok({ findings, rules, scanned, skipped, allowProblems });
 }

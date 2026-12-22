@@ -6,36 +6,15 @@ audience: consumer
 
 # `@y-core/forge/render`
 
-Pick a renderer by what your Worker produces: everything that turns data into a document lives under `render`, one renderer per subpath. **There
-is no top-level `render` barrel.** Import from the subpath for what you are producing:
+You pick a renderer by what your Worker produces. There is no top-level `render` import; import from the child's subpath.
 
-- [`@y-core/forge/render/jsx`][jsx-readme] — renders server-side HTML from JSX components: a whole page or a fragment
-- [`@y-core/forge/render/htmx`][htmx-readme] — the htmx half of a route: it reads `HX-*` request headers, emits `hx-*` attributes, and builds the
-  `HX-*` response directives and the status banners that a swap answers with
-- [`@y-core/forge/render/markdown`][markdown-readme] — parses CommonMark and GFM to a tree and renders the tree to HTML; it also ships the
-  constructs that an app picks from to [compose its own markdown dialect][markdown-dialect], and an editor for that markdown
-- [`@y-core/forge/render/qr`][qr-readme] — encodes text as a QR Code symbol's module matrix, which `ui/core`'s `QrCode` draws as SVG
-- [`@y-core/forge/render/pdf`][pdf-readme] — builds a PDF document from components in the same style, then measures, paginates and writes it in the
-  Worker
-
-Each renderer's README teaches its use. To send what a renderer produced, use [`@y-core/forge/http`][http-readme]: `createHtmlResponse`,
-`createFragmentResponse` and `createPdfResponse` take the result without knowing which renderer made it.
-
----
+- [`@y-core/forge/render/jsx`](./jsx/README.md) — server-side HTML from JSX, as a page or a fragment
+- [`@y-core/forge/render/htmx`](./htmx/README.md) — `HX-*` headers, `hx-*` attributes and status banners for htmx routes
+- [`@y-core/forge/render/markdown`](./markdown/README.md) — CommonMark and GFM to HTML, [dialects](./markdown/README.md#composing-a-dialect), editors
+- [`@y-core/forge/render/qr`](./qr/README.md) — a QR Code symbol's module matrix
+- [`@y-core/forge/render/pdf`](./pdf/README.md) — a PDF document, built from components and written in the Worker
 
 ## See also
 
-- [`docs/NAMESPACES.md`][n-5j] §5j — why every renderer is a child of this container, and the bare-component carve-out that `render/pdf`
-  takes
-- [`src/http/README.md`][http-readme] — the response builders that send what each renderer produces
-- [`src/html/README.md`][html-readme] — the escaping primitives every renderer writes through
-
-[html-readme]: ../html/README.md
-[htmx-readme]: ./htmx/README.md
-[http-readme]: ../http/README.md
-[jsx-readme]: ./jsx/README.md
-[markdown-dialect]: ./markdown/README.md#composing-a-dialect
-[markdown-readme]: ./markdown/README.md
-[n-5j]: ../../docs/NAMESPACES.md#5j-render--one-namespace-per-renderer
-[pdf-readme]: ./pdf/README.md
-[qr-readme]: ./qr/README.md
+- [`src/http/README.md`](../http/README.md) — the builders that send what a renderer produced
+- [`docs/NAMESPACES.md` §5j](../../docs/NAMESPACES.md#5j-render--one-namespace-per-renderer) — why each renderer is a child of this container

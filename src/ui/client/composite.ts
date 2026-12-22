@@ -146,6 +146,7 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
   function runTypeahead(items: HTMLElement[], key: string): boolean {
     win.clearTimeout(bufferTimer);
     buffer += key.toLowerCase();
+    // warden-allow forge-client-timer-cleared — the disposer clears `bufferTimer`
     bufferTimer = win.setTimeout(() => {
       buffer = "";
     }, typeaheadTimeout);

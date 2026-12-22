@@ -133,7 +133,7 @@ describe("createAuthRequestServices", () => {
 
     const { enrollments } = await resolve(request());
 
-    expect(stores).toHaveBeenCalledTimes(1);
+    expect(stores.mock.results.map(({ value }) => value === enrollments)).toEqual([true]);
     expect(registry.mock.calls[0]?.[0]).toBe(enrollments);
     expect(passkey.mock.calls[0]?.[0].factors).toBe(enrollments);
     expect(totp.mock.calls[0]?.[0].factors).toBe(enrollments);
@@ -153,14 +153,15 @@ describe("createAuthRequestServices", () => {
 
   it("asks for the D1 client once per request however often the services are asked for", async () => {
     const db = createFakeAuthD1([]);
-    const opened = mock(() => createD1Client(db as never));
+    const opened = mock((_c: AppContext) => createD1Client(db as never));
     const resolve = createAuthRequestServices(servicesOver(db, { db: opened }));
     const first = request();
+    const next = request();
 
     await Promise.all([resolve(first), resolve(first), resolve.sessions(first)]);
-    await resolve(request());
+    await resolve(next);
 
-    expect(opened).toHaveBeenCalledTimes(2);
+    expect(opened.mock.calls.map(([c]) => (c === first ? "first" : c === next ? "next" : "another"))).toEqual(["first", "next"]);
   });
 
   it("answers the guards the session store the services return", async () => {

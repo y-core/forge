@@ -12,6 +12,7 @@ import { Dock } from "./chrome/dock";
 import * as chrome from "./chrome/mod";
 import { Navbar } from "./chrome/navbar";
 import { ThemeToggle } from "./chrome/theme-toggle";
+// warden-allow code-rules-import-alias — `ui/core` exports a `Toolbar` too
 import { Toolbar as ChromeToolbar } from "./chrome/toolbar";
 import type { NavDefinition } from "./chrome/types";
 import { mount, withCompiledCss } from "./client/browser.fixture";

@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 
 import { deriveChangelogSectionDigest, parseChangelog, promoteUnreleased } from "../../../src/tooling/gate/changelog";
 import type { ChangelogDocument, VersionHeading } from "../../../src/tooling/gate/types";
-import { checkChangelog, validateChangelog } from "./changelog";
+import { checkChangelog, validateChangelog, validateUnreleasedBullets } from "./changelog";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -126,6 +126,31 @@ describe("validateChangelog() — link reference definitions", () => {
     const versions = [{ version: "1.0.0", date: "2026-01-01", line: 5, body: [] }];
 
     expect(validate(versions, [], "1.0.0")).toEqual(["`[1.0.0]` has no link reference definition — it renders as literal text"]);
+  });
+});
+
+describe("validateUnreleasedBullets()", () => {
+  const bullets = (...body: string[]) => {
+    const parsed = parseChangelog(VALID.replace("_Nothing yet._", body.join("\n")));
+    if (!parsed.ok) throw new Error(parsed.error.join("; "));
+    return validateUnreleasedBullets(parsed.data, "CHANGELOG.md").map(({ line, message }) => `${line} ${message}`);
+  };
+  const advice = "keep what changed and what a consumer does about it; the detail belongs in the docs or the README";
+
+  it("passes a bullet of three lines", () => {
+    expect(bullets("- One", "  two", "  three.")).toEqual([]);
+  });
+
+  it("fails a bullet of four lines at its first line", () => {
+    expect(bullets("- One", "  two", "  three", "  four.")).toEqual([`5 \`[Unreleased]\` bullet runs 4 lines (max 3) — ${advice}`]);
+  });
+
+  it("judges a nested bullet on its own, not as its parent's continuation", () => {
+    expect(bullets("- One", "  two", "  - nested", "    more", "    more.")).toEqual([]);
+  });
+
+  it("ends a bullet at a blank line and at an unindented line", () => {
+    expect(bullets("- One", "  two", "", "  three", "  four.", "", "- Five", "six")).toEqual([]);
   });
 });
 

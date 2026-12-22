@@ -15,6 +15,7 @@ import { computeWebhookSignature, createWebhookSigning, createWebhookSigningReso
 
 const realTimingSafeEqualBytes = timing.timingSafeEqualBytes;
 const timingSafeEqualSpy = mock((a: Uint8Array, b: Uint8Array) => realTimingSafeEqualBytes(a, b));
+// warden-allow libs-testing-no-security-mock — the spy delegates to the real comparison to record its calls
 await mock.module("../crypto/primitives/timing", () => ({ ...timing, timingSafeEqualBytes: timingSafeEqualSpy }));
 
 const NOW = 1_700_000_000_000;
@@ -40,6 +41,7 @@ function recordImports(overrides: (ImportOverride | undefined)[] = [], gate: Pro
     await gate;
     return overrides.shift()?.() ?? realImportKey(format, keyData, algorithm, extractable, usages);
   }
+  // warden-allow libs-testing-no-security-mock — the spy delegates to the real `importKey` to sequence it
   importKeySpy = spyOn(crypto.subtle, "importKey").mockImplementation(importKey as unknown as SubtleCrypto["importKey"]);
   return imported;
 }

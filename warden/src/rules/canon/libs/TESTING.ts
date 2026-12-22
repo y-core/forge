@@ -93,12 +93,23 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`from\s+["'](?:\.{1,2}/)+(?:[\w.-]+/)*mod(?:\.tsx?)?["']`,
+        pattern: String.raw`^(?:import\b[^;]*\b|\s*\}\s*)from\s+["'](?:\.{1,2}/)+(?:[\w.-]+/)*mod(?:\.tsx?)?["']`,
         paths: ["."],
         include: ["*.test.ts", "*.test.tsx"],
+        exclude: ["**/mod.test.ts", "**/mod.*.test.ts"],
         level: "warn",
         triage:
           "A barrel's own test, which exists to hold the published surface, imports the barrel legitimately; any other test doing so is the defect.",
+        examples: {
+          hits: [
+            ["src/session/store.test.ts", 'import { createSession } from "./mod";'],
+            ["src/session/store.test.ts", '} from "../mod";'],
+          ],
+          passes: [
+            ["src/session/mod.test.ts", 'import { createSession } from "./mod";'],
+            ["src/session/store.test.ts", "  const source = 'import { createSession } from \"./mod\";';"],
+          ],
+        },
       },
     ],
   },

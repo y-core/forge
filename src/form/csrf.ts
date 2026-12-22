@@ -68,7 +68,7 @@ export function parseCsrfToken(token: string): CsrfWireToken | null {
   return { payload, signature, kid, path, subject, timestamp };
 }
 
-/** Verifies a CSRF token. @public */
+/** @public */
 export async function verifyCsrfToken(ring: KeyRing, token: string, path: string, options: CsrfVerifyOptions = {}): Promise<CsrfResult> {
   const maxAgeMs = options.maxAgeMs ?? CSRF_MAX_AGE_MS_DEFAULT;
   const at = options.at ?? Date.now();

@@ -1,4 +1,5 @@
 import type { Middleware, RequestContext } from "@remix-run/fetch-router";
+import { createMatcher } from "@remix-run/route-pattern/match";
 
 import { createContextVar } from "../context/accessor";
 import { createBindingSetSchema, validateBindings } from "../context/env-validation";
@@ -229,14 +230,16 @@ function assertCsrfCovers<Bindings>(
         `applyMiddlewareChain: ${route} mints a CSRF token, but no csrf policy is set — pass applyMiddlewareChain's root csrf option.`,
       );
     }
-    const url = new URL(path, "http://forge.invalid");
+    const url = new URL(path.replaceAll(/[:*](\w+)/g, "$1").replaceAll("*", "_"), "http://forge.invalid");
+    const pattern = createMatcher(path);
     const paths = policy.paths ?? ["*"];
     if (!covers(paths, url)) {
       throw new Error(
         `applyMiddlewareChain: ${route} mints a CSRF token, but the csrf policy's paths \`${paths.join(", ")}\` leave it uncovered — add a pattern that matches it.`,
       );
     }
-    const excluded = policy.exclude?.find((entry) => covers([entry], url));
+    // An entry naming one value of a parameterized route skips that value's page only, so it reaches the route too.
+    const excluded = policy.exclude?.find((entry) => covers([entry], url) || pattern.match(new URL(entry, "http://forge.invalid")) !== null);
     if (excluded !== undefined) {
       throw new Error(
         `applyMiddlewareChain: ${route} mints a CSRF token, but the csrf policy's exclude entry \`${excluded}\` skips it — narrow the entry so it leaves the route covered.`,

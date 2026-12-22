@@ -50,7 +50,7 @@ function readPayload(payload: string): EmailChangeLink | undefined {
   return { stage, userId, heldKey, requestedAt, address };
 }
 
-/** Builds the email-change flow. @public */
+/** @public */
 export function createEmailChangeFlow(options: AuthEmailChangeOptions): AuthEmailChangeFlow {
   const ttlMs = resolveAuthLimit("createEmailChangeFlow", "ttlMs", options.ttlMs, {
     fallback: DEFAULT_TTL_MS,

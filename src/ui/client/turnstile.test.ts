@@ -754,9 +754,9 @@ describe("assignTurnstileScriptSrc", () => {
     expect(assignTurnstileScriptSrc(scriptSink(), policyWindow)).toBe(false);
     expect(assignTurnstileScriptSrc(scriptSink(), policyWindow)).toBe(false);
     expect(attempts).toBe(1);
-    expect(errors).toHaveBeenCalledTimes(1);
-    expect(String(errors.mock.calls[0]?.[0])).toContain(TURNSTILE_TRUSTED_TYPES_POLICY);
-    expect(String(errors.mock.calls[0]?.[0])).toContain("trusted-types");
+    expect(errors.mock.calls.map(([message]) => message)).toEqual([
+      `[turnstile] could not create the "${TURNSTILE_TRUSTED_TYPES_POLICY}" Trusted Types policy — list "${TURNSTILE_TRUSTED_TYPES_POLICY}" in the CSP's trusted-types directive; the widget will not load`,
+    ]);
   });
 
   it("reports false, naming the policy, when the sink write itself throws", () => {
@@ -771,7 +771,8 @@ describe("assignTurnstileScriptSrc", () => {
         ttWindow(() => ({ createScriptURL: () => trustedUrl })),
       ),
     ).toBe(false);
-    expect(errors).toHaveBeenCalledTimes(1);
-    expect(String(errors.mock.calls[0]?.[0])).toContain(TURNSTILE_TRUSTED_TYPES_POLICY);
+    expect(errors.mock.calls.map(([message]) => message)).toEqual([
+      `[turnstile] the browser refused the script URL through "${TURNSTILE_TRUSTED_TYPES_POLICY}" — list "${TURNSTILE_TRUSTED_TYPES_POLICY}" in the CSP's trusted-types directive; the widget will not load`,
+    ]);
   });
 });

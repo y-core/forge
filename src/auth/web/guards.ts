@@ -88,6 +88,7 @@ function replayableMethod(context: Parameters<Middleware>[0]): boolean {
 function returnToPath(context: Parameters<Middleware>[0]): string | null {
   // An htmx request's own URL is a fragment endpoint, not a page, so the return-to is the page it was
   // sent from; a mutation's URL has no GET handler to arrive back at.
+  // warden-allow forge-htmx-partial-by-request-type — picks the page an htmx request was sent from as the return path, not a page or a fragment
   if (!isHxRequest(context)) {
     return replayableMethod(context) ? sanitizeRedirectPath(`${context.url.pathname}${context.url.search}`, "/") : null;
   }
@@ -596,14 +597,10 @@ function optionalForms(source: string): string[] {
   return [...optionalForms(source.slice(open + 1, close)), ""].flatMap((inner) => tails.map((tail) => `${head}${inner}${tail}`));
 }
 
-function filled(form: string): string {
-  return form.replaceAll(/[:*](\w+)/g, "$1").replaceAll("*", "_");
-}
-
-/** A concrete URL for every form of every route `routeMap` holds, optional segments expanded and parameters filled, unrepeated. @internal */
-export function listRouteSampleUrls(routeMap: RouteMap): string[] {
+/** Every form of every route `routeMap` holds, optional segments expanded and parameters kept, unrepeated. @internal */
+export function listRouteForms(routeMap: RouteMap): string[] {
   const walk = (map: RouteMap): string[] =>
-    Object.values(map).flatMap((value) => (value instanceof Route ? optionalForms(value.pattern.source).map(filled) : walk(value)));
+    Object.values(map).flatMap((value) => (value instanceof Route ? optionalForms(value.pattern.source) : walk(value)));
   return [...new Set(walk(routeMap))];
 }
 
@@ -826,9 +823,7 @@ export function createAuthGuards<Bindings = Record<string, unknown>>(
   }
   assertGroupCoverage(table, options.routes);
   const csrfCovers = [
-    ...new Set(
-      Object.values(options.routes).flatMap((routeMap: RouteMap | undefined) => (routeMap === undefined ? [] : listRouteSampleUrls(routeMap))),
-    ),
+    ...new Set(Object.values(options.routes).flatMap((routeMap: RouteMap | undefined) => (routeMap === undefined ? [] : listRouteForms(routeMap)))),
   ];
   return { guards: groups.map((group) => ({ ...group, csrfCovers })), sessionMaxAgeAtLeastMs: options.auth.services.absoluteLifetimeMs };
 }

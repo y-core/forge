@@ -21,6 +21,7 @@ function readThemeCookie(header: string | null): ThemePref | null {
   return isThemePref(stored) ? stored : null;
 }
 
+// warden-allow libs-boundaries-typed-service-input — the query parser at the boundary
 function readParam(params: URLSearchParams): ThemePref | null {
   const asked = params.get(AUTH_THEME_PARAM);
   return isThemePref(asked) ? asked : null;

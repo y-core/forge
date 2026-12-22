@@ -132,6 +132,7 @@ describe("createCloudflareWorkerSteps() — shape", () => {
       "validate-dev-boundary",
       "validate-deploy-unarmed",
       "validate-declared-imports",
+      "validate-app-barrels",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -159,6 +160,7 @@ describe("createCloudflareWorkerSteps() — shape", () => {
       "validate-dev-boundary",
       "validate-deploy-unarmed",
       "validate-declared-imports",
+      "validate-app-barrels",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -251,6 +253,7 @@ describe("createCloudflareWorkerSteps() — the exposure row", () => {
       "validate-dev-boundary",
       "validate-deploy-unarmed",
       "validate-declared-imports",
+      "validate-app-barrels",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -260,13 +263,14 @@ describe("createCloudflareWorkerSteps() — the exposure row", () => {
   it("orders it after validate-asset-root when both halves are configured", () => {
     const labels = labelsOf(workerRows({ assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" }));
 
-    expect(labels.slice(-9)).toEqual([
+    expect(labels.slice(-10)).toEqual([
       "validate-asset-root",
       "validate-exposure",
       "validate-compatibility",
       "validate-dev-boundary",
       "validate-deploy-unarmed",
       "validate-declared-imports",
+      "validate-app-barrels",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -304,7 +308,7 @@ const DEV_MODULE_APP = {
 
 describe("createCloudflareWorkerSteps() — the dev-boundary row", () => {
   it("emits validate-dev-boundary on the static tier for an app that configures nothing", () => {
-    expect(entriesOf(appSteps().static).at(-4)).toBe("validate-dev-boundary");
+    expect(entriesOf(appSteps().static).at(-5)).toBe("validate-dev-boundary");
   });
 
   it("emits validate-deploy-unarmed directly after it, with no option that removes it", () => {
@@ -670,6 +674,7 @@ describe("createCloudflareWorkerSteps() — the test rows", () => {
       "validate-dev-boundary",
       "validate-deploy-unarmed",
       "validate-declared-imports",
+      "validate-app-barrels",
       "validate-config-files",
       "test:unit",
       "test:seam",
@@ -737,6 +742,7 @@ describe("createCloudflareWorkerSteps() — the opt-in check rows", () => {
       "validate-dev-boundary",
       "validate-deploy-unarmed",
       "validate-declared-imports",
+      "validate-app-barrels",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1006,6 +1012,7 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
       "validate-dev-boundary",
       "validate-deploy-unarmed",
       "validate-declared-imports",
+      "validate-app-barrels",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1035,6 +1042,7 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
       "validate-dev-boundary",
       "validate-deploy-unarmed",
       "validate-declared-imports",
+      "validate-app-barrels",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1064,6 +1072,7 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
       "validate-dev-boundary",
       "validate-deploy-unarmed",
       "validate-declared-imports",
+      "validate-app-barrels",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1082,6 +1091,23 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
     expect(await classOrderResult({ root, design: { stylesheet: "x.css", sources: ["src/", "tests/"] } })).toBe(false);
 
     rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("createCloudflareWorkerSteps() — design.sources against the table's own sources", () => {
+  it("keeps the design rows on src/ when the table's top-level sources also name tests/, never falling back to them", () => {
+    const steps = workerRows({ sources: ["src/", "tests/"], design: DESIGN });
+    const watched = Object.fromEntries(
+      steps
+        .filter((step) => ["lint", "validate-modern-css", "validate-class-order"].includes(step.label))
+        .map((step) => [step.label, step.watches]),
+    );
+
+    expect(watched).toEqual({
+      lint: ["src", "src/**", "tests", "tests/**", ".oxlintrc*", ".oxlintignore", ".gitignore"],
+      "validate-modern-css": ["src", "src/**"],
+      "validate-class-order": ["src", "src/**"],
+    });
   });
 });
 
@@ -1451,6 +1477,7 @@ describe("createCloudflareWorkerSteps() — the markdown row", () => {
       "validate-dev-boundary",
       "validate-deploy-unarmed",
       "validate-declared-imports",
+      "validate-app-barrels",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1493,6 +1520,7 @@ describe("createCloudflareWorkerSteps() — the warden step", () => {
       "validate-dev-boundary",
       "validate-deploy-unarmed",
       "validate-declared-imports",
+      "validate-app-barrels",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -2165,5 +2193,35 @@ export const secrets = defineSecrets({ APP_KEY: { kind: "root", domain: "app", g
     expect(result.findings.map((finding) => [finding.file, finding.line, finding.rule])).toEqual([
       ["src/worker.ts", 1, "forge-secrets-dev-boundary"],
     ]);
+  });
+});
+
+describe("createCloudflareWorkerSteps() — the app-barrels row", () => {
+  const app = (files: Record<string, string>): Record<string, string> => ({
+    "src/worker.ts": "export default {};\n",
+    "tests/worker.test.ts": "export {};\n",
+    "config/x.config.ts": "export const x = {};\n",
+    ...files,
+  });
+
+  async function appBarrels(files: Record<string, string>, options: CloudflareWorkerStepOptions = {}): Promise<CheckResult> {
+    const root = gateFixtureRoot(app(files), "forge-presets-");
+    try {
+      return await runRow(workerRows({ root, ...options }), "validate-app-barrels");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  it("walks the table's sources and `config/`, failing a barrel in each", async () => {
+    const result = await appBarrels({ "src/views/mod.ts": "export {};\n", "tests/index.ts": "export {};\n", "config/mod.ts": "export {};\n" });
+
+    expect(result.findings.map((finding) => finding.file)).toEqual(["config/mod.ts", "src/views/mod.ts", "tests/index.ts"]);
+  });
+
+  it("leaves `config/` unwalked under configFiles: false", async () => {
+    const result = await appBarrels({ "config/mod.ts": "export {};\n" }, { configFiles: false });
+
+    expect(result).toMatchObject({ ok: true, summary: "2 files under `src/`, `tests/` hold no `mod` or `index` module" });
   });
 });

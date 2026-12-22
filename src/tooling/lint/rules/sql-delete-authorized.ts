@@ -5,6 +5,7 @@ import { sqlStatements, sqlStatementVerb, sqlTemplateText, trackSqlTag } from ".
 const AUTHORIZATION = /^\s*row-removal-authorized-by:\s*\S/;
 
 /** A `sql` fragment any of whose statements is a `DELETE`, with no `// row-removal-authorized-by: <who or why>` on the line before it. */
+// warden-allow plain-language-us-spelling-code — the rule id is permanent (AGENT_GUIDE.md §8)
 export const sqlDeleteAuthorized = defineLintRule("forge-sql-delete-authorised", {
   meta: {
     type: "problem",

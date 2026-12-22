@@ -1,6 +1,6 @@
 import type { AnnouncePoliteness } from "../contracts/types";
 
-/** Options for {@link announce}. @public */
+/** @public */
 export interface AnnounceOptions {
   /** The stream a message coalesces within: a later message on it replaces one still settling; defaults to `"default"`. */
   channel?: string | undefined;
@@ -12,13 +12,13 @@ export interface AnnounceOptions {
   within?: Node | undefined;
 }
 
-/** Options for {@link bindText}. @public */
+/** @public */
 export interface BindTextOptions {
   /** Renders a signal's value as the text to write; defaults to `String`, with `null` and `undefined` written as empty text. */
   format?: (value: unknown) => string;
 }
 
-/** Options for {@link mountCarouselDots}. @public */
+/** @public */
 export interface CarouselDotsOptions {
   /** The `Carousel.Dots` nav whose anchors point at the slides. */
   root: Element;
@@ -26,7 +26,7 @@ export interface CarouselDotsOptions {
   dotSelector?: string;
 }
 
-/** Options for {@link mountRovingFocus}. @public */
+/** @public */
 export interface RovingFocusOptions {
   /** Selector for the composite's items, resolved **live** against `root` on every interaction. */
   items: string;
@@ -40,7 +40,7 @@ export interface RovingFocusOptions {
   typeaheadTimeout?: number;
 }
 
-/** Options for {@link mountNavDrawer}. @public */
+/** @public */
 export interface NavDrawerOptions {
   /** The disclosure to drive — a `<details>`. Takes precedence over {@link NavDrawerOptions.selector}. */
   element?: Element | null;
@@ -122,13 +122,12 @@ export interface LazyImportOptions<T> {
   onError?: (error: unknown) => void;
 }
 
-/** Options for {@link mountMenu}. */
 export interface MenuOptions {
   /** Wrap from the last item to the first; defaults to `true`. */
   loop?: boolean;
 }
 
-/** Options for {@link openPopoverAt}. @public */
+/** @public */
 export interface OpenPopoverAtOptions {
   /** Keep this many pixels between the popup and each viewport edge; defaults to `0`. */
   margin?: number;
@@ -159,7 +158,7 @@ export interface ScopeDefinition<A extends string = string> {
   on?: Record<A, (ctx: ResumeContext, event: Event) => void>;
 }
 
-/** Options for {@link mountScrollSpy}. @public */
+/** @public */
 export interface ScrollSpyOptions {
   /** The nav subtree holding the fragment links. */
   root: Element;
@@ -189,13 +188,11 @@ export interface OwnedRun<T> {
   dispose: () => void;
 }
 
-/** Options for {@link mountTabs}. */
 export interface TabsOptions {
   /** Whether a tab is selected when focus reaches it or only when it is activated; defaults to the root's `data-activation`. */
   activation?: "automatic" | "manual";
 }
 
-/** Options for {@link mountTooltip}. */
 export interface TooltipOptions {
   /** Defaults to `400`. */
   showDelayMs?: number;
@@ -203,7 +200,7 @@ export interface TooltipOptions {
   hideDelayMs?: number;
 }
 
-/** Options for {@link mountViewportCollapse}. @public */
+/** @public */
 export interface ViewportCollapseOptions {
   /** The disclosure to drive — a `<details>`. Takes precedence over {@link ViewportCollapseOptions.selector}. */
   element?: Element | null;

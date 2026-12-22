@@ -92,6 +92,7 @@ export function resolveConfig<T>(store: Config<T> | undefined, bindings: object)
 }
 
 /** Lazy config holder that resolves and caches parsed config per distinct `env`. @public */
+// warden-allow code-rules-config-class-factory — the constructor is private and `createConfig` builds every instance
 export class Config<ConfigData> {
   readonly #cache = new WeakMap<object, ConfigData>();
   readonly #resolve: (bindings: object) => ConfigData;

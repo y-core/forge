@@ -8,6 +8,7 @@ import { createSharedSecretCheck } from "./shared-secret";
 
 const realTimingSafeEqual = timing.timingSafeEqual;
 const timingSafeEqualSpy = mock((a: string, b: string) => realTimingSafeEqual(a, b));
+// warden-allow libs-testing-no-security-mock — the spy delegates to the real comparison to record its calls
 await mock.module("../crypto/primitives/timing", () => ({ ...timing, timingSafeEqual: timingSafeEqualSpy }));
 
 type Env = { HEALTH_SECRET?: string };

@@ -4,6 +4,7 @@ export { incrementSemVer, compareSemVer, formatSemVer, isGreaterThan, parseSemVe
 export type { BumpKind, SemVer } from "./types";
 export type { PlaywrightStepOptions, SourceStepOptions, StepOptions } from "./types";
 export {
+  createAppBarrelsStep,
   createAssetManifestStep,
   createAssetRootStep,
   createBarrelDisciplineStep,
@@ -168,6 +169,8 @@ export type { SecretsBoundaryCheckOptions, SecretsCheckOptions } from "./checks/
 export { checkSecretsBoundary } from "./checks/secrets-boundary";
 export { checkSecretsConfig } from "./checks/secrets-config";
 export { checkStraySecretFiles } from "./checks/stray-secret-files";
+export type { AppBarrelsCheckOptions } from "./checks/types";
+export { checkAppBarrels } from "./checks/app-barrels";
 export type { DeployUnarmedCheckOptions } from "./checks/types";
 export { checkDeployUnarmed } from "./checks/deploy-unarmed";
 export type { ExportsCheckOptions, ExportsMap, PackageImports, TsconfigPaths } from "./checks/types";

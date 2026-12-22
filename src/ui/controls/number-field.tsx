@@ -1,5 +1,6 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
+// warden-allow code-rules-import-alias — this module exports its own `NumberField` wrapping the core one
 import { NumberField as CoreNumberField } from "../core/number-field";
 import { createBoundCompound, createBoundControl } from "./create-bound-control";
 

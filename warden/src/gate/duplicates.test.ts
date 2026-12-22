@@ -10,8 +10,8 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-function doc(gloss: string, body: string): string {
-  return `---\ntitle: Rules\ndescription: "One."\n---\n\n## 0. Quick Reference\n\n- §1 One: ${gloss}\n\n## 1. One\n\n${body}\n`;
+function doc(body: string): string {
+  return `---\ntitle: Rules\ndescription: "One."\n---\n\n## 1. One\n\n${body}\n`;
 }
 
 function repo(prefix: string, files: readonly (readonly [string, string])[]): string {
@@ -24,6 +24,8 @@ function repo(prefix: string, files: readonly (readonly [string, string])[]): st
   }
   return root;
 }
+
+const overlaps = (result: ReturnType<typeof checkDuplicates>) => result.findings.filter((finding) => finding.level === "warn");
 
 const config = (root: string) => ({ root, kind: "libs" as const, canonRoot: join(root, "warden/canon") });
 
@@ -39,18 +41,22 @@ const FILLER = [
 ].join(" ");
 
 describe("checkDuplicates()", () => {
-  it("warns, never fails, on a section copied between the canon and this repository's own documents", () => {
+  it("warns on a section copied between the canon and this repository's own documents, and fails the run it repeats", () => {
     const result = checkDuplicates(
       config(
         repo("warden-dup-identical-", [
-          ["warden/canon/shared/CODE_RULES.md", doc("the comment budget", RULE)],
-          ["docs/CODE_RULES.md", doc("the comment budget", RULE)],
+          ["warden/canon/shared/CODE_RULES.md", doc(RULE)],
+          ["docs/CODE_RULES.md", doc(RULE)],
         ]),
       ),
     );
 
-    expect(result.ok).toBe(true);
-    expect(result.findings.map((finding) => finding.message)).toEqual([
+    expect(result.ok).toBe(false);
+    expect(result.findings.map((finding) => `${finding.level} ${finding.file}:${finding.line}`)).toEqual([
+      "fail docs/CODE_RULES.md:8",
+      "warn docs/CODE_RULES.md:undefined",
+    ]);
+    expect(overlaps(result).map((finding) => finding.message)).toEqual([
       "`canon:CODE_RULES.md#1` and `project:docs/CODE_RULES.md#1` overlap 1.000 — one of them should narrow the other, not restate it",
     ]);
   });
@@ -59,11 +65,10 @@ describe("checkDuplicates()", () => {
     const result = checkDuplicates(
       config(
         repo("warden-dup-specialization-", [
-          ["warden/canon/shared/CODE_RULES.md", doc("the comment budget", RULE)],
+          ["warden/canon/shared/CODE_RULES.md", doc(RULE)],
           [
             "docs/CODE_RULES.md",
             doc(
-              "the comment budget here",
               "Forge writes one TSDoc line above each exported symbol and nothing below it. Run `bun run verify --only lint` and the budget is checked for you, so a reviewer never argues about prose.",
             ),
           ],
@@ -88,14 +93,14 @@ describe("checkDuplicates()", () => {
     const result = checkDuplicates(
       config(
         repo("warden-dup-short-", [
-          ["warden/canon/shared/CODE_RULES.md", doc("terse", "Delete it.")],
-          ["docs/CODE_RULES.md", doc("terse", "Delete it.")],
+          ["warden/canon/shared/CODE_RULES.md", doc("Delete it.")],
+          ["docs/CODE_RULES.md", doc("Delete it.")],
         ]),
       ),
     );
 
     expect(result.findings).toEqual([]);
-    expect(result.summary).toBe("0 comparable sections, 0 pairs at or above 0.28, highest 0.000.");
+    expect(result.summary).toBe("0 comparable sections, 0 pairs at or above 0.28, highest 0.000, 0 shared runs.");
   });
 
   it("counts a banner too short for a ratio to mean anything out of the comparison entirely", () => {
@@ -103,13 +108,13 @@ describe("checkDuplicates()", () => {
     const result = checkDuplicates(
       config(
         repo("warden-dup-floor-", [
-          ["src/ui/README.md", doc("the client entries", `${banner}\n\n### One\n\n${RULE}`)],
-          ["src/chrome/README.md", doc("the client entries", `${banner}\n\n### One\n\n${FILLER}`)],
+          ["src/ui/README.md", doc(`${banner}\n\n### One\n\n${RULE}`)],
+          ["src/chrome/README.md", doc(`${banner}\n\n### One\n\n${FILLER}`)],
         ]),
       ),
     );
 
-    expect(result.findings).toEqual([]);
+    expect(overlaps(result)).toEqual([]);
     expect(result.summary).toContain("0 pairs at or above 0.28");
   });
 
@@ -126,8 +131,8 @@ describe("checkDuplicates()", () => {
     const result = checkDuplicates(
       config(
         repo("warden-dup-see-also-", [
-          ["src/session/README.md", `${doc("sessions", RULE)}\n${seeAlso("[`src/form/README.md`][form] — binding a token to the session id")}`],
-          ["src/term/README.md", `${doc("terminals", FILLER)}\n${seeAlso("[`src/cli/README.md`][cli] — the command layer")}`],
+          ["src/session/README.md", `${doc(RULE)}\n${seeAlso("[`src/form/README.md`][form] — binding a token to the session id")}`],
+          ["src/term/README.md", `${doc(FILLER)}\n${seeAlso("[`src/cli/README.md`][cli] — the command layer")}`],
         ]),
       ),
     );
@@ -136,10 +141,10 @@ describe("checkDuplicates()", () => {
   });
 
   it("excludes an organizing stub, whose prose belongs to its children", () => {
-    const parent = `---\ntitle: Rules\ndescription: "One."\n---\n\n## 0. Quick Reference\n\n- §1 One: budget\n- §1a Child: budget\n\n## 1. One\n\n### 1a. Child\n\n${RULE}\n`;
+    const parent = `---\ntitle: Rules\ndescription: "One."\n---\n\n## 1. One\n\n### 1a. Child\n\n${RULE}\n`;
     const result = checkDuplicates(config(repo("warden-dup-stub-", [["warden/canon/shared/CODE_RULES.md", parent]])));
 
-    expect(result.summary).toBe("1 comparable sections, 0 pairs at or above 0.28, highest 0.000.");
+    expect(result.summary).toBe("1 comparable sections, 0 pairs at or above 0.28, highest 0.000, 0 shared runs.");
   });
 
   it("reports the canon-against-docs pair first, whatever order the corpus produced it in, at the repository's own file", () => {
@@ -147,15 +152,58 @@ describe("checkDuplicates()", () => {
     const result = checkDuplicates(
       config(
         repo("warden-dup-order-", [
-          ["warden/canon/shared/CODE_RULES.md", doc("the comment budget", RULE)],
-          ["docs/CODE_RULES.md", doc("the comment budget", other)],
-          ["README.md", doc("the comment budget", RULE)],
+          ["warden/canon/shared/CODE_RULES.md", doc(RULE)],
+          ["docs/CODE_RULES.md", doc(other)],
+          ["README.md", doc(RULE)],
         ]),
       ),
     );
 
-    expect(result.findings[0]?.message).toContain("`canon:CODE_RULES.md#1` and `project:docs/CODE_RULES.md#1`");
-    expect(result.findings[0]?.file).toBe("docs/CODE_RULES.md");
+    expect(overlaps(result)[0]?.message).toContain("`canon:CODE_RULES.md#1` and `project:docs/CODE_RULES.md#1`");
+    expect(overlaps(result)[0]?.file).toBe("docs/CODE_RULES.md");
+  });
+});
+
+describe("checkDuplicates() — shared runs", () => {
+  const runs = (root: string, extra: object = {}) =>
+    checkDuplicates({ ...config(root), ...extra })
+      .findings.filter((finding) => finding.level === "fail")
+      .map((finding) => `${finding.file}:${finding.line} ${finding.message.split(" (")[0]}`);
+  const changelog = (bullet: string) => `# Changelog\n\n## [Unreleased]\n\n- ${bullet}\n\n## [0.1.0] — 2026-01-01\n\n- First.\n`;
+
+  it("files a run against the restating side: the changelog's `[Unreleased]` over a README, a README over a doc, a doc over the canon", () => {
+    const root = repo("warden-runs-rank-", [
+      ["warden/canon/shared/CODE_RULES.md", doc(RULE)],
+      ["docs/A.md", doc(FILLER)],
+      ["src/a/README.md", doc(FILLER)],
+      ["CHANGELOG.md", changelog(RULE)],
+    ]);
+
+    expect(runs(root)).toEqual([
+      "CHANGELOG.md:5 repeats 44 words of `warden/canon/shared/CODE_RULES.md`:8",
+      "src/a/README.md:8 repeats 38 words of `docs/A.md`:8",
+    ]);
+  });
+
+  it("reads no released section of the changelog", () => {
+    const root = repo("warden-runs-released-", [
+      ["docs/A.md", doc(RULE)],
+      ["CHANGELOG.md", `${changelog("Nothing new.")}- ${RULE}\n`],
+    ]);
+
+    expect(runs(root)).toEqual([]);
+  });
+
+  it("compares canon with canon only in the canon's home, and never the `libs` tree with the `apps` tree", () => {
+    const root = repo("warden-runs-canon-", [
+      ["warden/canon/shared/A.md", doc(RULE)],
+      ["warden/canon/libs/B.md", doc(RULE)],
+      ["warden/canon/apps/C.md", doc(FILLER)],
+      ["warden/canon/libs/D.md", doc(FILLER)],
+    ]);
+
+    expect(runs(root)).toEqual([]);
+    expect(runs(root, { canonHome: true })).toEqual(["warden/canon/libs/B.md:8 repeats 44 words of `warden/canon/shared/A.md`:8"]);
   });
 });
 
@@ -165,9 +213,9 @@ describe("findDuplicatePairs()", () => {
     const pairs = findDuplicatePairs(
       config(
         repo("warden-dup-pairs-", [
-          ["warden/canon/shared/CODE_RULES.md", doc("the comment budget", RULE)],
-          ["docs/CODE_RULES.md", doc("the comment budget", other)],
-          ["README.md", doc("the comment budget", RULE)],
+          ["warden/canon/shared/CODE_RULES.md", doc(RULE)],
+          ["docs/CODE_RULES.md", doc(other)],
+          ["README.md", doc(RULE)],
         ]),
       ),
     );
@@ -183,13 +231,13 @@ describe("findDuplicatePairs()", () => {
     const other = RULE.replace("deleted", "removed");
     const library = repo("warden-dup-library-", [
       ["package.json", '{"name": "@y-core/forge"}'],
-      ["docs/CODE_RULES.md", `${doc("the comment budget", other).replace("description:", "audience: consumer\ndescription:")}`],
-      ["src/ui/README.md", `${doc("the comment budget", RULE).replace("description:", "audience: consumer\ndescription:")}`],
+      ["docs/CODE_RULES.md", `${doc(other).replace("description:", "audience: consumer\ndescription:")}`],
+      ["src/ui/README.md", `${doc(RULE).replace("description:", "audience: consumer\ndescription:")}`],
     ]);
     const root = repo("warden-dup-consumer-", [
-      ["warden/canon/shared/CODE_RULES.md", doc("the comment budget", other)],
-      ["docs/CODE_RULES.md", doc("the comment budget", RULE)],
-      ["README.md", doc("the comment budget", RULE)],
+      ["warden/canon/shared/CODE_RULES.md", doc(other)],
+      ["docs/CODE_RULES.md", doc(RULE)],
+      ["README.md", doc(RULE)],
     ]);
     const pairs = findDuplicatePairs({ ...config(root), dependencyRoot: library });
 
@@ -204,8 +252,6 @@ describe("findDuplicatePairs()", () => {
   });
 
   it("reports nothing where the check reports nothing", () => {
-    expect(findDuplicatePairs(config(repo("warden-dup-pairs-none-", [["warden/canon/shared/CODE_RULES.md", doc("the budget", RULE)]])))).toEqual(
-      [],
-    );
+    expect(findDuplicatePairs(config(repo("warden-dup-pairs-none-", [["warden/canon/shared/CODE_RULES.md", doc(RULE)]])))).toEqual([]);
   });
 });

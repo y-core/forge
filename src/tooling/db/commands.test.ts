@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -497,52 +497,4 @@ describe("forge db bookmark restore", () => {
     ]);
     expect([cli.code, io.restCalls]).toEqual([1, []]);
   });
-});
-
-describe("the README's script table", () => {
-  const table = readFileSync(join(import.meta.dir, "README.md"), "utf-8")
-    .split("\n")
-    .filter((line) => /^\| `(dev|deploy|db:[^`]+)` \|/.test(line));
-  const deployRow = table.find((line) => line.startsWith("| `deploy` |"));
-  const dbCommands = table
-    .filter((line) => line !== deployRow)
-    .map(
-      (line) =>
-        (/^\| `[^`]+` \| `([^`]+)`/.exec(line)?.[1] ?? "")
-          .split("&&")
-          .map((part) => part.trim())
-          .find((part) => part.startsWith("forge db ")) ?? "",
-    );
-
-  it("lists the lifecycle every app runs: the dev hook, status, lint, both migrates, deploy, backup, restore and reset", () => {
-    const scripts = table.map((line) => /^\| `([^`]+)`/.exec(line)?.[1]);
-    for (const script of ["dev", "db:status", "db:lint", "db:migrate", "db:migrate:remote", "deploy", "db:backup", "db:restore", "db:reset"]) {
-      expect(scripts).toContain(script);
-    }
-  });
-
-  it("names `forge cf apply --commit` as the deploy command, which runs the deployed migrate as one of its steps", () => {
-    expect(/^\| `deploy` \| `([^`]+)`/.exec(deployRow ?? "")?.[1]).toBe("forge cf apply --commit");
-  });
-
-  function resolveRow(command: string): { verb: CommandBase | undefined; words: string[]; flags: string[] } {
-    const rest = command.split(" ").slice(2);
-    const first = rest.findIndex((word) => word.startsWith("-"));
-    const words = first === -1 ? rest : rest.slice(0, first);
-    let verb: CommandBase | undefined = createDbCommands();
-    for (const word of words) verb = verb?.commands.find((c) => c.name === word);
-    return { verb, words, flags: rest.filter((word) => word.startsWith("-")) };
-  }
-
-  for (const command of dbCommands) {
-    it(`names \`${command}\`, a verb in the forge db tree with every flag it passes`, () => {
-      const { verb, words, flags } = resolveRow(command);
-      expect(command.startsWith("forge db ")).toBe(true);
-      expect(verb?.name).toBe(words.at(-1) ?? "db");
-      const declared = new Set(
-        Object.entries(verb?.flags ?? {}).flatMap(([name, def]) => [`--${name}`, ...(def.short === undefined ? [] : [`-${def.short}`])]),
-      );
-      expect(flags.filter((flag) => !declared.has(flag))).toEqual([]);
-    });
-  }
 });

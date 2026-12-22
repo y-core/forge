@@ -13,7 +13,7 @@ const TAG = /(?<![\w/])@([A-Za-z]+)/g;
 
 const UNACTIONABLE = /\b(TODO|FIXME|XXX)\b/;
 
-const TOOLING = /^(?:oxlint-|eslint-|biome-ignore|prettier-ignore|@ts-(?:ignore|expect-error|nocheck|check)\b|@jsx[A-Za-z]+\b)/;
+const TOOLING = /^(?:oxlint-|eslint-|biome-ignore|prettier-ignore|warden-allow\s|@ts-(?:ignore|expect-error|nocheck|check)\b|@jsx[A-Za-z]+\b)/;
 
 // The linters read `global` only from a block comment, and only as a list of names.
 const GLOBAL_NAME = String.raw`[A-Za-z_$][\w$]*(?:\s*:\s*[a-z]+)?`;
@@ -233,9 +233,38 @@ function expands(word: string, part: string): boolean {
   return word === part || (part.length >= 3 && word.length >= part.length + 3 && word.startsWith(part));
 }
 
+const TOP_LEVEL_EXPORT =
+  /^[^\S\n]*\n(?:export\s+)(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?(?:function\s*\*?|const|let|var|class|interface|type|enum|namespace)\s+([A-Za-z_$][\w$]*)/;
+
+const INFLECTION = /^(?:s|es|ed|d|ing)$/;
+
+function namesPart(word: string, part: string): boolean {
+  return expands(word, part) || (word.startsWith(part) && INFLECTION.test(word.slice(part.length)));
+}
+
+function judgeExportGloss(file: string, span: CommentSpan, name: string): Finding[] {
+  const prose = body(span).replace(/@(?:public|internal)\b/g, "");
+  if (SECOND_CLAUSE.test(prose)) return [];
+  const own = nameWords(name);
+  const said = contentWords(prose);
+  const spellsTheNameBack = own.length > 0 && own.every((part) => said.some((word) => namesPart(word, part)));
+  const adds = said.filter((word) => !own.some((part) => namesPart(word, part)) && !FILLER.has(word));
+  if (!spellsTheNameBack || adds.length > 0) return [];
+  return [
+    createFailure(`\`${name}\` — the TSDoc spells the export's name back, which the comment budget has no room for`, {
+      rule: "agent-guide-tsdoc-restates-name",
+      file,
+      line: span.line,
+      detail: ["delete it, or say what the name and the signature do not: a default, a unit, a constraint, a caveat"],
+    }),
+  ];
+}
+
 function judgeGloss(file: string, source: string, span: CommentSpan): Finding[] {
   if (span.kind !== "block" || !span.text.startsWith("/**")) return [];
   const rest = source.slice(span.end);
+  const exported = span.text.includes("\n") || (span.start > 0 && source[span.start - 1] !== "\n") ? undefined : TOP_LEVEL_EXPORT.exec(rest)?.[1];
+  if (exported !== undefined) return judgeExportGloss(file, span, exported);
   const declared = GLOSSED_MEMBER.exec(rest);
   const field = declared?.[1];
   if (declared === null || field === undefined || NOT_A_MEMBER.has(field)) return [];

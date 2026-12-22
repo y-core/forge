@@ -25,6 +25,7 @@
       "./services/mail/dev",
       "./testing",
       "./testing/auth-client",
+      "./testing/auth-stores",
       "./testing/coverage",
       "./testing/d1",
       "./testing/d1/bun",
@@ -61,7 +62,6 @@
     ]
   },
   "scripts": {
-    "eval": "bun run src/tooling/dev/eval/bin.ts",
     "fix": "bun run src/tooling/root/bin.ts verify --root . --fix",
     "gen:bundles": "bun run src/tooling/gate/checks/bundle.ts",
     "gen:d1-baseline": "bun run src/tooling/dev/d1-baseline.ts && bun fmt --no-script src/tooling/db/backup/baseline-dump.fixture.ts",
@@ -396,6 +396,10 @@
     "./testing/auth-client": {
       "types": "./src/testing/auth-client.ts",
       "import": "./src/testing/auth-client.node.mjs"
+    },
+    "./testing/auth-stores": {
+      "types": "./src/testing/auth-stores.ts",
+      "import": "./src/testing/auth-stores.ts"
     },
     "./testing/coverage": {
       "types": "./src/testing/coverage/mod.ts",

@@ -630,6 +630,24 @@ describe("createSignupActions", () => {
     expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8");
   });
 
+  it("holds the posted address on the session for the verification page, and none in the redirect", async () => {
+    const pending: unknown[] = [];
+    const app = actionApp();
+    app.use("*", async (context, next) => {
+      const response = await next();
+      pending.push(sessionCtx.get(context).get(AUTH_PENDING_SIGNIN_SESSION_KEY) ?? null);
+      return response;
+    });
+    mounted(app, "POST", "/auth/signup", createSignupActions(postingOptions()).signupSubmit);
+
+    const res = await app.request("/auth/signup", solvedBody("auth-signup", { email: "ada@example.com" }));
+    expect({ status: res.status, location: res.headers.get("location"), pending }).toEqual({
+      status: 303,
+      location: "/auth/verify",
+      pending: ["ada@example.com"],
+    });
+  });
+
   it("answers a new address and a known one alike, with the same redirect", async () => {
     const options = postingOptions();
     const app = mounted(actionApp(), "POST", "/auth/signup", createSignupActions(options).signupSubmit);

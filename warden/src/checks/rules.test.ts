@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
 import type { CheckResult } from "../../../src/tooling/gate/types";
-import type { RuleEntry, RuleSource } from "../rules/types";
+import type { DetectorExcludes, RuleEntry, RuleSource } from "../rules/types";
 import { createRulesStep } from "../steps";
 import { checkRules, type RulesCheckOptions } from "./rules";
 
@@ -81,6 +81,50 @@ describe("checkRules() — the clean case", () => {
     const oxlint = JSON.stringify({ rules: {}, overrides: [{ files: ["src/**"], rules: { "forge/a-rule": ["warn", {}] } }] });
 
     expect(run({ ".oxlintrc.json": oxlint }).ok).toBe(true);
+  });
+});
+
+describe("checkRules() — detectorExcludes", () => {
+  const RG_A: RuleEntry = {
+    id: "forge-a",
+    statement: "The author shall not do a.",
+    detectors: [
+      { kind: "lint", key: "forge/a-rule" },
+      { kind: "rg", pattern: "a", paths: ["src/"], level: "warn", triage: "t" },
+    ],
+  };
+  const withExcludes = (excludes: DetectorExcludes, entry: RuleEntry = RG_A): Partial<RulesCheckOptions> => ({
+    sources: [{ ...repo(entry), detectorExcludes: { file: "config/detector-excludes.config.ts", excludes } }],
+  });
+  const forRule = (id: string, reason = "Generated."): DetectorExcludes => ({ rules: { [id]: { globs: ["src/gen/**"], reason } } });
+
+  it("passes a reasoned entry naming a declared rule with an rg detector, and a reasoned warn-level entry", () => {
+    expect(reported(run({}, withExcludes({ ...forRule("forge-a"), warn: [{ globs: ["*.node.mjs"], reason: "Generated." }] })))).toEqual([]);
+  });
+
+  it("fails an entry naming a rule no rule file declares", () => {
+    expect(reported(run({}, withExcludes(forRule("forge-ghost"))))).toEqual([
+      "fail config/detector-excludes.config.ts: `detectorExcludes` names `forge-ghost`, which no rule file declares — delete the entry",
+    ]);
+  });
+
+  it("fails an entry naming a rule with no rg detector to narrow", () => {
+    expect(reported(run({}, withExcludes(forRule("forge-a"), ENTRY_A)))).toEqual([
+      "fail config/detector-excludes.config.ts: `detectorExcludes` names `forge-a`, which has no rg detector to narrow — delete the entry",
+    ]);
+  });
+
+  it("fails a rule entry, an all-detectors entry and a warn-level entry that state no reason", () => {
+    const unreasoned: DetectorExcludes = {
+      ...forRule("forge-a", " "),
+      all: [{ globs: ["src/fixture.ts"], reason: "" }],
+      warn: [{ globs: ["*.node.mjs"], reason: "" }],
+    };
+    expect(reported(run({}, withExcludes(unreasoned)))).toEqual([
+      "fail config/detector-excludes.config.ts: `detectorExcludes.all` holds out `src/fixture.ts` with no reason — state why no hit there is a defect",
+      "fail config/detector-excludes.config.ts: `detectorExcludes.warn` holds out `*.node.mjs` with no reason — state why no hit there is a defect",
+      "fail config/detector-excludes.config.ts: `detectorExcludes` holds `forge-a` out of `src/gen/**` with no reason — state why no hit there is a defect",
+    ]);
   });
 });
 

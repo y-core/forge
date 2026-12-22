@@ -54,6 +54,7 @@ function appendMessage(doc: Document, region: HTMLElement, message: string): voi
   const node = doc.createElement("div");
   node.textContent = message;
   region.appendChild(node);
+  // warden-allow forge-client-timer-cleared — fire-and-forget: the timer only removes a spoken node after it lingers
   readOwnerWindow(doc).setTimeout(() => node.remove(), ANNOUNCE_LINGER_MS);
 }
 
@@ -77,6 +78,7 @@ function queueAnnouncement(text: string, options: AnnounceOptions, keepQueued: b
     return;
   }
   pending.queued = keepQueued ? [...pending.queued, message] : [message];
+  // warden-allow forge-client-timer-cleared — announce mounts no controller; the next announcement on the channel clears it
   pending.timer = win.setTimeout(() => {
     pending.timer = 0;
     const messages = pending.queued;

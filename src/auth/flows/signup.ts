@@ -7,7 +7,7 @@ import type { AuthStoreResult, AuthUser } from "../types";
 import type { AuthIssueOutcome } from "./types";
 import type { AuthSignupFlow, AuthSignupOptions } from "./types";
 
-/** Builds the signup flow. @public */
+/** @public */
 export function createSignupFlow(options: AuthSignupOptions): AuthSignupFlow {
   const logger = options.logger ?? createLogger("auth/flows");
 

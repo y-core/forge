@@ -6,7 +6,7 @@ import type { AuthEnrollmentGuardOptions, AuthGuardOptions, AuthWebOptions } fro
 import type { AuthClientAccess, AuthClientEvent, AuthClientEventStore, AuthClientGrant, AuthClientGrantStore, AuthClientStore } from "../types";
 import type { defineAuthIssuerAdminRoutes } from "./routes";
 
-/** The route map `defineAuthIssuerAdminRoutes` builds. @public */
+/** @public */
 export type AuthIssuerAdminRoutes = ReturnType<typeof defineAuthIssuerAdminRoutes<string>>;
 
 /** The issuer stores the admin pages read and write on one request. @public */

@@ -329,6 +329,16 @@ test.describe("the setRangeText fallback when execCommand refuses", () => {
     expect(await page.evaluate(() => window.textareaInputs)).toBe(1);
   });
 
+  test("Control+z after a fallback wrap leaves the wrap in place, since setRangeText writes outside the undo stack", async ({ page }) => {
+    await createFakeExecCommand(page);
+    await prime(body(page), "say hello world", 4, 9);
+    await page.keyboard.press("Control+b");
+
+    await page.keyboard.press("Control+z");
+
+    expect((await stateOf(body(page))).value).toBe("say **hello** world");
+  });
+
   test("Enter still continues a list item", async ({ page }) => {
     await createFakeExecCommand(page);
     await prime(body(page), "- one", 5);

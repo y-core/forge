@@ -6,23 +6,12 @@ audience: consumer
 
 # `@y-core/forge/crypto`
 
-Cryptography for the app lives under `crypto`. **There is no top-level `crypto` barrel.** Import from the subpath:
+`crypto` holds the app's cryptography. It has no barrel; import the child:
 
-- `@y-core/forge/crypto/keyring` — the app's root secrets as a key ring: seal a stored secret and open it again, derive a keyed pseudonym for an
-  id, and rotate or retire a key. CSRF tokens, signed cookies and R2 signed URLs sign under the same ring.
+- [`@y-core/forge/crypto/keyring`](./keyring/README.md) — the app's root secrets as a key ring: sealing, keyed pseudonyms, rotation and retirement.
 
-`crypto/primitives` is the other child. It has no barrel and no import path, and the namespaces you import build on it
-([`docs/NAMESPACES.md`][n-3b] §3b).
-
----
+`crypto/primitives` has no import path; the namespaces you import build on it.
 
 ## See also
 
-- [`src/crypto/keyring/README.md`][keyring-readme] — the key ring, sealing, pseudonyms, rotation and retirement
-- [`docs/NAMESPACES.md`][n-5k] §5k — what belongs under `crypto`, and why `primitives` has no import path
-- [`docs/CRYPTOGRAPHY.md`][c] — the algorithm behind each primitive, its post-quantum status, and the rules a new primitive meets
-
-[c]: ../../docs/CRYPTOGRAPHY.md
-[keyring-readme]: ./keyring/README.md
-[n-3b]: ../../docs/NAMESPACES.md#3b-a-namespace-with-no-barrel-has-no-subpath
-[n-5k]: ../../docs/NAMESPACES.md#5k-cryptokeyring-signs-or-seals-under-the-apps-secret
+- [`docs/NAMESPACES.md`](../../docs/NAMESPACES.md#5k-cryptokeyring-signs-or-seals-under-the-apps-secret) §5k — what belongs under `crypto`

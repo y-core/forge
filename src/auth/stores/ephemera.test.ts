@@ -11,6 +11,7 @@ import { AUTH_LAPSED_ACCESS_TOKEN_TTL_MS, AUTH_SECURITY_EVENT_TTL_MS, AUTH_UNVER
 import { AuthStoreError } from "../errors";
 import { createAdminUserStore } from "./admin-users";
 import { purgeAuthEphemera } from "./ephemera";
+import { createOtpStateStore } from "./otp-state";
 import { openAuthSqlite } from "./schema.fixture";
 import type { AuthSqlite } from "./schema.fixture";
 import type { AuthEphemeraPurgeReport } from "./types";
@@ -438,6 +439,27 @@ describe("purgeAuthEphemera — against SQLite", () => {
     const purged = await purgeAuthEphemera(sqlite.client, AT);
     expect(purged.ok && rowsOf(purged.data, "users")).toBe(0);
     expect(await admins.countAdmins()).toEqual({ ok: true, data: 1 });
+  });
+
+  it("leaves expired emailed codes to the next issue, which prunes them", async () => {
+    const codes = createOtpStateStore(sqlite.client);
+    const budget = { maxAttempts: 3, windowMs: 900_000, ceiling: 30, maxPending: 5 };
+    const issue = (token: string, at: number, fill: number) =>
+      codes.issue(USER_ID, { token, attempts: 0, issuedAt: at, expiresAt: at + 600_000 }, 60_000, new Uint8Array(32).fill(fill), budget, {
+        sessionTokenHash: null,
+      });
+    const tokens = async () => labels("SELECT token AS label FROM auth_otp_state ORDER BY token");
+    await issue("ZXhwaXJlZA", AT, 1);
+
+    const purged = await purgeAuthEphemera(sqlite.client, AT + DAY_MS);
+    const afterPurge = await tokens();
+    const reissued = await issue("ZnJlc2g", AT + DAY_MS, 2);
+    expect({ purged: purged.ok, afterPurge, reissued, afterIssue: await tokens() }).toEqual({
+      purged: true,
+      afterPurge: ["ZXhwaXJlZA"],
+      reissued: { ok: true, data: { status: "issued" } },
+      afterIssue: ["ZnJlc2g"],
+    });
   });
 
   it("deletes the security events minted at or before the cutoff by their id, and keeps a newer one", async () => {

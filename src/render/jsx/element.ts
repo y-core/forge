@@ -7,7 +7,7 @@ export function Fragment(_: { children?: unknown }): JSXElement | null {
   return null;
 }
 
-/** Creates a JSXElement. @public */
+/** @public */
 export function createElement(type: string | ComponentFn, props: Record<string, unknown> | null, key?: unknown): JSXElement {
   return { type, props: props ?? {}, key, [jsxBrand]: true } as unknown as JSXElement;
 }

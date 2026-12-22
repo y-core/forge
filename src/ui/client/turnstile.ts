@@ -285,6 +285,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
   const armHold = () => {
     setBusy(held?.submitter ?? null, !interactive);
     clearExecuteTimeout();
+    // warden-allow forge-client-timer-cleared — cleanup clears it through `releaseHeld`
     executeTimeoutId = win.setTimeout(
       () => onExecuteFailure(interactive ? "interactive-timeout" : "timeout"),
       interactive ? TURNSTILE_INTERACTIVE_TIMEOUT_MS : TURNSTILE_EXECUTE_TIMEOUT_MS,
@@ -346,6 +347,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
     const from = convertToElement(readEventTarget(event));
     if (!from || hasDescendant(container, from)) return;
     // One settle tick, because the element focus actually moved to is only readable after the event.
+    // warden-allow forge-client-timer-cleared — cleanup clears it through `disarmGuard`
     guardSettleId = win.setTimeout(() => {
       guardSettleId = 0;
       if (lifetime.signal.aborted || guardWindowId === 0) return;
@@ -355,6 +357,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
 
   const armGuard = () => {
     win.clearTimeout(guardWindowId);
+    // warden-allow forge-client-timer-cleared — cleanup clears it through `disarmGuard`
     guardWindowId = win.setTimeout(disarmGuard, TURNSTILE_FOCUS_GUARD_MS);
     form.addEventListener("focusout", onGuardFocusout, { signal: lifetime.signal });
   };
@@ -436,12 +439,14 @@ export function mountTurnstile(root: HTMLElement): () => void {
     // Prefix, not equality: another widget's injection carries `?render=explicit` and an app's own
     // may carry parameters of its own, and a second copy of the script is what double-loads it.
     if (doc.querySelector(`script[src^="${TURNSTILE_SCRIPT_SRC}"]`)) {
+      // warden-allow forge-client-timer-cleared — cleanup clears it through `clearTimers`, and the poll on success
       pollId = win.setInterval(() => {
         if (hasTurnstileApi(win)) {
           clearTimers();
           renderWidget();
         }
       }, 100);
+      // warden-allow forge-client-timer-cleared — cleanup clears it through `clearTimers`
       pollTimeoutId = win.setTimeout(() => {
         win.clearInterval(pollId);
         showFallback();
@@ -457,6 +462,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
     script.async = true;
     const nonce = doc.querySelector<HTMLScriptElement>("script[nonce]")?.nonce ?? "";
     if (nonce) script.setAttribute("nonce", nonce);
+    // warden-allow forge-client-timer-cleared — cleanup clears it through `clearTimers`
     scriptTimeoutId = win.setTimeout(showFallback, TURNSTILE_SCRIPT_TIMEOUT_MS);
     script.addEventListener(
       "load",
@@ -512,6 +518,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
     // On a task of its own: a token answered inside `execute()` would otherwise replay inside the
     // dispatch it is replaying, and Firefox sends nothing for a submission dispatched there.
     const release = () => {
+      // warden-allow forge-client-timer-cleared — cleanup clears `replayId`
       replayId = win.setTimeout(() => replaySubmission(elt, pressed), 0);
     };
     takeHold({ release, submitter: pressed });

@@ -7,10 +7,11 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\{\s*ok:\s*(?:true|false)\b`,
+        pattern: String.raw`^(?!\s*(?:/?\*|//)).*\{\s*ok:\s*(?:true|false)(?:\s+as\s+const)?,\s*(?:data|error)\b(?!.*\bmeta\b)`,
+        pcre: true,
         paths: ["."],
         include: ["*.ts", "*.tsx"],
-        exclude: ["*.test.*", "*.browser.*", "*.workerd.*", "src/result/**"],
+        exclude: ["*.test.*", "*.browser.*", "*.workerd.*", "*.accept.ts", "src/result/**"],
         level: "warn",
         triage:
           "A type annotation spelling the shape, or an expected value a spec compares against, is fine. A shape of its own that discriminates on `ok`, such as an `{ ok, response }` union, is not a Result, and a Result carrying a field the helpers cannot build, such as a `meta`, is legitimate. A bare `{ ok, data }` or `{ ok, error }` built by hand in source is the defect.",

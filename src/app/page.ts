@@ -155,7 +155,7 @@ export function definePage<
       return applyResponseHeaders(viewRes, cacheHeader, def.headers);
     } catch (err) {
       const error = convertToError(err);
-      // A gone client gets no page and no record — the boundary answers 499 (`ERROR_HANDLING.md` §5b).
+      // A gone client gets no page and no record — the boundary answers 499 (`FORGE_ERRORS.md` §5b).
       if (c.request.signal.aborted) throw error;
       if (def.onError) {
         const logger = loggerFor(c, "page", fallbackLogger);

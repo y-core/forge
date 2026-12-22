@@ -71,7 +71,7 @@ describe("buildCSS()", () => {
     const tmpDir = join(tmpdir(), `forge-css-clean-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const outDir = join(tmpDir, "css");
     mkdirSync(outDir, { recursive: true });
-    writeFileSync(join(outDir, "app.0123abcd.css"), "stale");
+    writeFileSync(join(outDir, "app.0123abcd.css"), "stale"); // warden-allow forge-assets-test-logical-name — a stale hashed output the test plants for the build to delete
     writeFileSync(join(outDir, "keep.txt"), "not css");
     const spawn = createFakeTailwind();
     try {
@@ -181,7 +181,7 @@ describe("buildCSS() — a stale output it cannot remove", () => {
     const tmpDir = mkdtempSync(join(tmpdir(), "forge-css-stale-"));
     const cssDir = join(tmpDir, "css");
     mkdirSync(cssDir, { recursive: true });
-    writeFileSync(join(cssDir, "app.0123abcd.css"), "stale");
+    writeFileSync(join(cssDir, "app.0123abcd.css"), "stale"); // warden-allow forge-assets-test-logical-name — a stale hashed output the test plants for the build to delete
     chmodSync(cssDir, 0o555);
     const spawn = createFakeTailwind();
     try {

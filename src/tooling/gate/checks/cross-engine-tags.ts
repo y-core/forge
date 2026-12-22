@@ -258,6 +258,7 @@ function collectFixtureReaders(
   const findings: Finding[] = [];
   for (const [, clause = "", , specifier = ""] of maskSourceComments(source).matchAll(FIXTURE_IMPORT)) {
     const fixture = resolveModuleFile(root, posix.join(posix.dirname(file), specifier));
+    // warden-allow forge-test-suffix-one-list — follows a spec's fixture imports, not a skip predicate
     if (fixture === null || !fixture.endsWith(".fixture.ts") || ancestors.has(fixture)) continue;
     const fixtureSource = readFileSync(resolve(root, fixture), "utf-8");
     const reached = collectFixtureReaders(root, fixture, fixtureSource, new Set([...ancestors, fixture]));
@@ -280,6 +281,7 @@ export function resolveFixtureReaders(root: string, file: string, source: string
 /** Walk the configured sources and judge every browser spec's `@cross-engine` tags. @public */
 export function checkCrossEngineTags(config: CrossEngineTagsCheckOptions): CheckResult {
   const sources = config.sources ?? ["src"];
+  // warden-allow forge-test-suffix-one-list — collects the browser specs this check reads
   const files = sources.flatMap((dir) => collectFiles(config.root, dir, (name) => name.endsWith(".browser.ts")));
   if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no browser spec`, "cross-engine-tags");
   const unresolved = unresolvedSourceEntries(config.root, sources);

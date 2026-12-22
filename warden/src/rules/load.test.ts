@@ -4,8 +4,19 @@ import { join, resolve } from "node:path";
 
 import { configExportName } from "../../../src/tooling/cli/config-module";
 import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
+import { buildRgArgv, detectorReaches } from "./check";
 import { defineRules } from "./define";
-import { DEFAULT_RULES_FILE, loadRuleSources, registerTrees, listRuleDocuments } from "./load";
+import {
+  applyDetectorExcludes,
+  DEFAULT_DETECTOR_EXCLUDES_FILE,
+  DEFAULT_RULES_FILE,
+  loadRegister,
+  listRegisterGlobs,
+  loadRuleSources,
+  registerTrees,
+  listRuleDocuments,
+} from "./load";
+import type { RegisteredRule, RgDetector } from "./types";
 
 const definePath = resolve(import.meta.dir, "define.ts");
 
@@ -121,5 +132,143 @@ describe("loadRuleSources()", () => {
       ok: false,
       error: "rules/shared/AGENT_GUIDE.ts: could not be loaded — boom",
     });
+  });
+});
+
+describe("detectorExcludes", () => {
+  const RG_ENTRY = `{ id: "forge-y", statement: "Never do y.", detectors: [{ kind: "rg", pattern: "y", paths: ["src/"], exclude: ["*.test.*"], level: "warn", triage: "t" }] }`;
+  const EXCLUDES = `export const detectorExcludes = { rules: { "forge-y": { globs: ["src/gen/**"], reason: "Generated." } } };\n`;
+
+  it("reads `DEFAULT_DETECTOR_EXCLUDES_FILE` onto the repository's own source", () => {
+    const root = fixture({ [DEFAULT_RULES_FILE]: `export const rules = [${RG_ENTRY}];\n`, [DEFAULT_DETECTOR_EXCLUDES_FILE]: EXCLUDES });
+
+    const loaded = loadRuleSources({ root, trees: [], canonRulesRoot: join(root, "rules") });
+
+    expect(loaded.ok && loaded.data[0]?.detectorExcludes).toEqual({
+      file: DEFAULT_DETECTOR_EXCLUDES_FILE,
+      excludes: { rules: { "forge-y": { globs: ["src/gen/**"], reason: "Generated." } } },
+    });
+  });
+
+  it("refuses a `detectorExcludes` export not of `{ globs, reason }` entries, and a file without the export", () => {
+    const load = (source: string) => {
+      const root = fixture({ [DEFAULT_DETECTOR_EXCLUDES_FILE]: source });
+      return loadRuleSources({ root, trees: [], canonRulesRoot: join(root, "rules") });
+    };
+
+    const SHAPE_ERROR =
+      "config/detector-excludes.config.ts: the `detectorExcludes` export is not `{ all, warn, rules }` of `{ globs, reason }` entries — see `defineDetectorExcludes`";
+
+    expect([
+      load(`export const detectorExcludes = { rules: { "forge-y": ["src/gen/**"] } };\n`),
+      load(`export const detectorExcludes = { warn: [{ globs: ["a/**"] }] };\n`),
+      load("export const other = {};\n"),
+    ]).toEqual([
+      { ok: false, error: SHAPE_ERROR },
+      { ok: false, error: SHAPE_ERROR },
+      {
+        ok: false,
+        error:
+          "config/detector-excludes.config.ts: has no `detectorExcludes` export — export `const detectorExcludes = defineDetectorExcludes({...})`",
+      },
+    ]);
+  });
+
+  it("adds a rule's globs to its rg detectors in the loaded register, so the rg command and the reach both skip them", () => {
+    const root = fixture({
+      [DEFAULT_RULES_FILE]: `export const rules = [${RG_ENTRY}];\n`,
+      [DEFAULT_DETECTOR_EXCLUDES_FILE]: EXCLUDES,
+      "docs/RULES.md": "## 1. Rules\n\n<!-- rule:forge-y --> Because.\n",
+    });
+
+    const register = loadRegister({ root, kind: "libs", trees: [], canonRulesRoot: join(root, "rules"), canonRoot: join(root, "canon") });
+    if (!register.ok) throw new Error(register.error);
+    const detector = register.data[0]?.detectors[0] as RgDetector;
+
+    expect(detector.exclude).toEqual(["*.test.*", "src/gen/**", DEFAULT_RULES_FILE]);
+    expect(buildRgArgv(detector)).toContain("!src/gen/**");
+    expect([detectorReaches(detector, "src/gen/a.ts"), detectorReaches(detector, "src/a.ts")]).toEqual([false, true]);
+  });
+
+  it("leaves a rule the map does not name, and every non-rg detector, as declared", () => {
+    const rule = {
+      id: "forge-z",
+      detectors: [
+        { kind: "lint", key: "forge/z" },
+        { kind: "rg", pattern: "z", paths: ["."], level: "warn" },
+      ],
+    } as unknown as RegisteredRule;
+
+    expect(applyDetectorExcludes([rule], { rules: { "forge-other": { globs: ["a/**"], reason: "r" } } })).toEqual([rule]);
+    expect(applyDetectorExcludes([rule], { rules: { "forge-z": { globs: ["a/**"], reason: "r" } } })[0]?.detectors).toEqual([
+      { kind: "lint", key: "forge/z" },
+      { kind: "rg", pattern: "z", paths: ["."], level: "warn", exclude: ["a/**"] },
+    ]);
+  });
+
+  it("holds the `warn` globs out of warn-level detectors only, so a fail-level detector still reads them unless its rule's entry names them", () => {
+    const rule = {
+      id: "forge-z",
+      detectors: [
+        { kind: "rg", pattern: "w", paths: ["."], level: "warn" },
+        { kind: "rg", pattern: "f", paths: ["."], level: "fail" },
+      ],
+    } as unknown as RegisteredRule;
+    const warn = [{ globs: ["tests/fixtures/**"], reason: "Fixture apps." }];
+
+    expect(applyDetectorExcludes([rule], { warn })[0]?.detectors).toEqual([
+      { kind: "rg", pattern: "w", paths: ["."], level: "warn", exclude: ["tests/fixtures/**"] },
+      { kind: "rg", pattern: "f", paths: ["."], level: "fail" },
+    ]);
+    expect(applyDetectorExcludes([rule], { warn, rules: { "forge-z": { globs: ["gen/**"], reason: "r" } } })[0]?.detectors).toEqual([
+      { kind: "rg", pattern: "w", paths: ["."], level: "warn", exclude: ["gen/**", "tests/fixtures/**"] },
+      { kind: "rg", pattern: "f", paths: ["."], level: "fail", exclude: ["gen/**"] },
+    ]);
+  });
+});
+
+describe("applyDetectorExcludes() — `all` and the held-out register", () => {
+  const rule = {
+    id: "forge-z",
+    detectors: [
+      { kind: "rg", pattern: "w", paths: ["."], level: "warn" },
+      { kind: "rg", pattern: "f", paths: ["."], level: "fail" },
+    ],
+  } as unknown as RegisteredRule;
+
+  it("holds the `all` globs and the held-out register out of every rg detector, fail-level included", () => {
+    const all = [{ globs: ["src/plants.ts"], reason: "Fixture lines." }];
+
+    expect(applyDetectorExcludes([rule], { all }, ["config/rules.config.ts"])[0]?.detectors).toEqual([
+      { kind: "rg", pattern: "w", paths: ["."], level: "warn", exclude: ["config/rules.config.ts", "src/plants.ts"] },
+      { kind: "rg", pattern: "f", paths: ["."], level: "fail", exclude: ["config/rules.config.ts", "src/plants.ts"] },
+    ]);
+  });
+});
+
+describe("listRegisterGlobs()", () => {
+  const RULES = `export const rules = [${ENTRY}];\n`;
+  const CANON = `export const rules = [];\n`;
+
+  it("names the rule file `rulesFile` loads and the canon rule tree, never the detector-excludes file", () => {
+    const root = fixture({
+      "tools/my-rules.ts": RULES,
+      "rules/shared/AGENT_GUIDE.ts": CANON,
+      [DEFAULT_DETECTOR_EXCLUDES_FILE]: "export const detectorExcludes = {};\n",
+    });
+    const sources = loadRuleSources({ root, trees: ["shared"], rulesFile: "tools/my-rules.ts", canonRulesRoot: join(root, "rules") });
+    if (!sources.ok) throw new Error(sources.error);
+
+    expect(listRegisterGlobs(root, sources.data, join(root, "rules"))).toEqual(["tools/my-rules.ts", "rules/**"]);
+  });
+
+  it("names no canon tree that lies outside the repository, and no rule file where only the detector-excludes file loaded", () => {
+    const root = fixture({ [DEFAULT_DETECTOR_EXCLUDES_FILE]: "export const detectorExcludes = {};\n" });
+    const canonRules = join(fixture({ "rules/shared/AGENT_GUIDE.ts": CANON }), "rules");
+    const sources = loadRuleSources({ root, trees: ["shared"], canonRulesRoot: canonRules });
+    if (!sources.ok) throw new Error(sources.error);
+
+    expect(sources.data.map((source) => source.origin)).toEqual(["repo", "canon"]);
+    expect(listRegisterGlobs(root, sources.data, canonRules)).toEqual([]);
   });
 });

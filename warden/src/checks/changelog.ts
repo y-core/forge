@@ -55,6 +55,41 @@ function validateSectionDigests(parsed: ChangelogDocument, sections: Readonly<Re
   return findings;
 }
 
+const BULLET = /^(\s*)[-*+]\s/;
+
+const BULLET_LINES = 3;
+
+/** An `[Unreleased]` bullet running past three lines, its nested bullets judged on their own. @internal */
+export function validateUnreleasedBullets(parsed: ChangelogDocument, file: string): Finding[] {
+  const { body, line: heading } = parsed.unreleased;
+  const findings: Finding[] = [];
+  let open: { line: number; indent: number; lines: number } | undefined;
+  const close = (): void => {
+    if (open !== undefined && open.lines > BULLET_LINES) {
+      findings.push(
+        createFailure(
+          `\`[Unreleased]\` bullet runs ${open.lines} lines (max ${BULLET_LINES}) — keep what changed and what a consumer does about it; the detail belongs in the docs or the README`,
+          { file, line: open.line },
+        ),
+      );
+    }
+    open = undefined;
+  };
+  body.forEach((text, index) => {
+    const bullet = BULLET.exec(text);
+    if (bullet !== null) {
+      close();
+      open = { line: heading + index + 2, indent: (bullet[1] ?? "").length, lines: 1 };
+    } else if (open !== undefined && text.trim() !== "" && /^\s/.test(text) && text.search(/\S/) > open.indent) {
+      open.lines++;
+    } else {
+      close();
+    }
+  });
+  close();
+  return findings;
+}
+
 function validateReleaseGaps(parsed: ChangelogDocument, releasedVersions: readonly string[] | undefined, file: string): Finding[] {
   if (releasedVersions === undefined) return [];
   const headings = parsed.versions.map((heading) => parseSemVer(heading.version)).filter((version) => version !== null);
@@ -86,7 +121,11 @@ export function validateChangelog(
   sections?: Readonly<Record<string, string>>,
   releasedVersions?: readonly string[],
 ): Finding[] {
-  const findings: Finding[] = [...validateSectionDigests(parsed, sections, file), ...validateReleaseGaps(parsed, releasedVersions, file)];
+  const findings: Finding[] = [
+    ...validateSectionDigests(parsed, sections, file),
+    ...validateReleaseGaps(parsed, releasedVersions, file),
+    ...validateUnreleasedBullets(parsed, file),
+  ];
 
   const seen = new Map<string, number>();
   for (const heading of parsed.versions) {

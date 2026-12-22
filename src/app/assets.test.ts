@@ -106,14 +106,14 @@ describe("serveAssets", () => {
     app.setNotFound(renderNotFound);
     mapHandler(app, "ANY", "*", serveAssets(app));
     const env = { ASSETS: { fetch: async () => new Response("", { status: 200 }) } };
-    const res = await app.request("/main.abcd1234.js", { method: "POST" }, env as Bindings);
+    const res = await app.request("/main.abcd1234.js", { method: "POST" }, env as Bindings); // warden-allow forge-assets-test-logical-name — a request path the test picks, not one read off a generated artifact
     expect(res.status).toBe(404);
   });
 
   it("passes through Cache-Control from ASSETS without overwriting it (caching owned by _headers)", async () => {
     const upstream = new Response("body{}", { status: 200, headers: { "Cache-Control": "no-store" } });
     const { app, env } = makeApp(upstream);
-    const res = await app.request("/assets/main.205ed97c.css", {}, env as Bindings);
+    const res = await app.request("/assets/main.205ed97c.css", {}, env as Bindings); // warden-allow forge-assets-test-logical-name — a request path the test picks, not one read off a generated artifact
     expect(res.headers.get("Cache-Control")).toBe("no-store");
   });
 });

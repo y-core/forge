@@ -20,7 +20,7 @@ export interface SessionCookieOptions {
   rotating?: boolean;
 }
 
-/** Options for `createAnonymousSession`. @public */
+/** @public */
 export interface AnonymousSessionOptions<Bindings = Record<string, unknown>> extends KVSessionStorageOptions, SessionCookieOptions {
   cookieName?: string;
   /** Resolves the key ring that signs the cookie from the request env; its active key signs and every key on it verifies. */
@@ -40,7 +40,7 @@ export interface SessionKVBinding {
   delete(key: string): Promise<void>;
 }
 
-/** Options for `createKVSessionStorage`. @public */
+/** @public */
 export interface KVSessionStorageOptions {
   /** KV key prefix; the stored key is `${prefix}:${session.id}`. */
   prefix?: string;

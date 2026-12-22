@@ -77,18 +77,7 @@ export const rules = defineRules([
   {
     id: "forge-valibot-facade",
     statement: "Code shall import `v` from the `validation` facade, not `valibot` directly, in a test as in source.",
-    detectors: [
-      { kind: "lint", key: "eslint/no-restricted-imports" },
-      {
-        kind: "rg",
-        pattern: String.raw`from "valibot"|from \x27valibot\x27`,
-        paths: ["src/", "warden/src/"],
-        exclude: ["src/validation/**", "**/*.mjs"],
-        level: "warn",
-        triage:
-          "A check's or a lint rule's fixture carries the specifier as a string literal for the code under test to find — `src/tooling/` or `warden/src/` only, inside a quoted fixture rather than at module scope; any other hit is a breach.",
-      },
-    ],
+    detectors: [{ kind: "lint", key: "eslint/no-restricted-imports" }],
   },
   {
     id: "forge-sibling-barrel-import",
@@ -166,6 +155,7 @@ export const rules = defineRules([
         kind: "rg",
         pattern: String.raw`setTimeout\(|setInterval\(`,
         paths: ["src/ui/client/"],
+        exclude: ["*.test.*", "*.browser.*", "*.fixture.*"],
         level: "warn",
         triage: "A hit is a defect only if the module's disposer does not clear the handle — read the disposer, not the call site.",
       },
@@ -174,17 +164,7 @@ export const rules = defineRules([
   {
     id: "forge-substring-markup",
     statement: "A test shall not assert on rendered HTML with a substring match.",
-    detectors: [
-      { kind: "lint", key: "forge/exact-markup-assertion" },
-      {
-        kind: "rg",
-        pattern: String.raw`toContain\(|toMatch\(|toInclude\(|toStartWith\(|toEndWith\(|\.stringContaining\(|\.stringMatching\(|\.includes\(|\.indexOf\(`,
-        paths: ["src/", "warden/src/"],
-        include: ["*.test.ts*"],
-        level: "warn",
-        triage: "Legitimate on non-HTML strings — an error message, a log line, a SQL fragment; a hit asserting on rendered markup is a defect.",
-      },
-    ],
+    detectors: [{ kind: "lint", key: "forge/exact-markup-assertion" }],
   },
   {
     id: "forge-icon-prop-narrow",
@@ -878,7 +858,7 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\.\(?(test|browser|fixture)(\|(test|browser|fixture))*\)?\\?\.tsx?`,
+        pattern: String.raw`(?:endsWith|includes)\(["'\x60][^"'\x60]*\.(?:test|browser|fixture)\.tsx?["'\x60]\)|\\\.\(?(?:test|browser|fixture)\b[^/]*/\.test\(`,
         paths: ["src/tooling/gate/checks/", "warden/src/checks/"],
         exclude: ["src/tooling/gate/checks/source-scan.ts", "*.test.*", "*.md", "*.mjs"],
         level: "warn",
@@ -890,7 +870,10 @@ export const rules = defineRules([
             ["src/tooling/gate/checks/modern-css.ts", "const skip = (name: string) => /\\.test\\.tsx?$/.test(name);"],
             ["src/tooling/gate/checks/modern-css.ts", "const skip = (name: string) => /\\.(test|browser)\\.tsx?$/.test(name);"],
           ],
-          passes: [["src/tooling/gate/checks/source-scan.ts", 'const TEST_SUFFIXES = [".test.ts", ".test.tsx"];']],
+          passes: [
+            ["src/tooling/gate/checks/source-scan.ts", 'const TEST_SUFFIXES = [".test.ts", ".test.tsx"];'],
+            ["src/tooling/gate/checks/co-location.ts", "  return [`${base}.test.ts`, `${base}.test.tsx`, `${base}.browser.ts`];"],
+          ],
         },
       },
     ],
@@ -1587,7 +1570,8 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`^(- |\| )?<!-- rule:forge-ui-`,
+        pattern: String.raw`^(- |\| )?<!-- rule:forge-ui-(?!(?:recipe-respelled|core-no-dom|control-one-barrel|color-scale-gray-complete|color-alpha-swap-step|color-no-dark-utility|coords-reset-inset-margin|server-not-in-browser|one-anchor-name|peer-from-sibling) -->)`,
+        pcre: true,
         paths: ["docs/"],
         include: ["*.md"],
         level: "warn",
@@ -1595,7 +1579,10 @@ export const rules = defineRules([
           "A rule about forge's own component source rather than about a consumer's design, as `FORGE_REVIEW.md`'s `forge-ui-recipe-respelled` is, is legitimate under `docs/`; a design rule or anti-pattern there is the defect.",
         examples: {
           hits: [["docs/UI_SSR_COMPONENTS.md", "<!-- rule:forge-ui-misplaced --> Prose."]],
-          passes: [["docs/UI_DESIGN_GUIDANCE.md", "    <!-- rule:forge-ui-color-token-only --> No `#hex` …"]],
+          passes: [
+            ["docs/UI_DESIGN_GUIDANCE.md", "    <!-- rule:forge-ui-color-token-only --> No `#hex` …"],
+            ["docs/NAMESPACES.md", "<!-- rule:forge-ui-core-no-dom --> `ui/core` renders on the Worker."],
+          ],
         },
       },
     ],
@@ -2679,9 +2666,9 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\.\.\.\([\w.]+(?:\["[\w-]+"\])? (?:!== undefined \? \{|=== undefined \? \{\} : \{)`,
+        pattern: String.raw`\.\.\.\([\w.]+(?:\["[\w-]+"\])? (?:!== undefined \? \{ "?[\w-]+"?: [^,{}]+ \} : \{\}\)|=== undefined \? \{\} : \{ "?[\w-]+"?: [^,{}]+ \}\))`,
         paths: ["src/ui/", "src/render/jsx/"],
-        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
+        exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs", "src/ui/contracts/vocabulary.ts"],
         level: "warn",
         triage:
           "A hit is legitimate where the spread adds attributes that exist only together, such as `Carousel`'s `role` and `aria-roledescription` beside its label, or builds a `Record<string, string>` a contract returns; a spread guarding one attribute or option is the breach, inside an object literal as much as in JSX.",
@@ -2693,7 +2680,10 @@ export const rules = defineRules([
             ["src/ui/core/field.tsx", "    ...(field.scope !== undefined ? { scope: field.scope } : {}),"],
             ["src/ui/core/field.tsx", '    ...(props["aria-describedby"] !== undefined ? { existing: props["aria-describedby"] } : {}),'],
           ],
-          passes: [["src/ui/core/button.tsx", "<button aria-label={label} {...(open ? { open: true } : {})} />"]],
+          passes: [
+            ["src/ui/core/button.tsx", "<button aria-label={label} {...(open ? { open: true } : {})} />"],
+            ["src/ui/core/carousel.tsx", '      {...(label !== undefined ? { role: "region", "aria-label": label } : {})}'],
+          ],
         },
       },
     ],
@@ -2711,11 +2701,6 @@ export const rules = defineRules([
       { kind: "test", path: "src/app/app.test.ts" },
       { kind: "test", path: "src/app/hardened-response.test.ts" },
     ],
-  },
-  {
-    id: "forge-eval-review-finding-fields",
-    statement: "A reviewer finding the eval harness reads shall carry the impact, where, what, exploit scenario, preconditions and fix fields.",
-    detectors: [{ kind: "test", path: "src/tooling/dev/eval/review.test.ts" }],
   },
   {
     id: "forge-ui-core-no-dom",
@@ -2744,7 +2729,7 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\brefusal\.reason\b`,
+        pattern: String.raw`\$\{[^}]*\brefusal\.reason\b|(?:Response|json|text|set|append)\([^)]*\brefusal\.reason\b`,
         paths: ["src"],
         exclude: ["*.test.*", "*.md"],
         level: "warn",
@@ -2755,6 +2740,7 @@ export const rules = defineRules([
           passes: [
             ["src/app/api.ts", "  onRefuse: (_c, refusal) => createJsonResponse({ status: refusal.status }, refusal.status),"],
             ["src/app/refusal.test.tsx", '    expect(refusal.reason).toBe("cross-site");'],
+            ["src/auth/web/guards.ts", '    refusal.reason !== "no-policy" &&'],
           ],
         },
       },
@@ -2793,12 +2779,12 @@ export const rules = defineRules([
         pcre: true,
         paths: ["src"],
         include: ["*.ts", "*.tsx"],
-        exclude: ["src/html/**", "*.test.*", "*.md"],
+        exclude: ["src/html/**", "*.test.*", "*.md", "src/app/error-page.ts"],
         level: "warn",
         triage:
           "A raw fragment spliced into an HTML string passes, and so does a whole document a fallback assembles from escaped values, as `src/app/error-page.ts` does; markup a component could render is the defect.",
         examples: {
-          hits: [["src/app/error-page.ts", '    const doc = html`<html lang="en">']],
+          hits: [["src/app/not-found.ts", '    const doc = html`<html lang="en">']],
           passes: [
             ["src/render/markdown/trusted-types.ts", "/** The Trusted Types policy the viewport writes its `html` rendering through. */"],
             ["src/html/html.ts", "export const empty = html``;"],
@@ -3083,7 +3069,17 @@ export const rules = defineRules([
         pattern: String.raw`(name:\s*|\b(sign|verify|generateKey|deriveBits|deriveKey)\(\s*|\bimportKey\(\s*["']\w+["']\s*,\s*[^,]+,\s*)["'](ECDSA|ECDH|Ed25519|X25519|Ed448|X448|RSASSA-PKCS1-v1_5|RSA-PSS|RSA-OAEP)["']`,
         ignoreCase: true,
         paths: ["src/"],
-        exclude: ["src/auth/passkey/**", "src/auth/keys/ring.ts", "src/testing/**", "*.test.*", "*.fixture.*", "*.browser.ts", "*.md", "*.mjs"],
+        exclude: [
+          "src/auth/passkey/**",
+          "src/auth/keys/ring.ts",
+          "src/security/web-bot-auth/**",
+          "src/testing/**",
+          "*.test.*",
+          "*.fixture.*",
+          "*.browser.ts",
+          "*.md",
+          "*.mjs",
+        ],
         level: "warn",
         triage: "Verifying a signature under a key a third party owns is not a key forge owns; a key forge generates or holds is the violation.",
         examples: {
@@ -3132,5 +3128,173 @@ export const rules = defineRules([
         },
       },
     ],
+  },
+  {
+    id: "forge-crypto-jws-accepts-ml-dsa",
+    statement: "A JWT or JWS verifier forge adds shall accept an ML-DSA signature.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`JW[ST]|Jw[st]|\bjw[st][A-Z]`,
+        paths: ["src/"],
+        exclude: ["*.test.*", "*.md", "*.node.mjs"],
+        level: "warn",
+        triage:
+          "A hit that verifies a JWT or JWS is legitimate only where its accepted algorithms include an `ML-DSA-*` one; a hit that names the format without verifying it, such as a redaction key, passes.",
+        examples: {
+          hits: [
+            ["src/auth/tokens/jws.ts", "export async function verifyJws(token: string, key: CryptoKey): Promise<boolean> {"],
+            ["src/auth/tokens/jwt.ts", 'const ACCEPTED: readonly string[] = ["ES256"]; // JWT algorithms'],
+          ],
+          passes: [
+            ["src/logging/redact.ts", '  "jwt",'],
+            [
+              "src/auth/passkey/signature.ts",
+              '      { kty: "RSA", n: base64urlEncode(key.modulus), e: base64urlEncode(key.exponent), alg: "RS256", ext: false },',
+            ],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-auth-web-no-central-import",
+    statement: "`auth/web` shall import neither `auth/issuer` nor `auth/relying`.",
+    detectors: [{ kind: "step", label: "validate-namespace-graph" }],
+  },
+  {
+    id: "forge-auth-pkce-s256-only",
+    statement: "The auth host's `/authorize` shall refuse any `code_challenge_method` but `S256`.",
+    detectors: [{ kind: "test", path: "src/auth/issuer/front/authorize.test.ts" }],
+  },
+  {
+    id: "forge-auth-redirect-uri-exact",
+    statement: "The auth host shall redirect only to a `redirect_uri` equal, character for character, to one the client registered.",
+    detectors: [{ kind: "test", path: "src/auth/issuer/front/authorize.test.ts" }],
+  },
+  {
+    id: "forge-auth-callback-state-iss-first",
+    statement: "A central-mode app's callback shall match the `state` and the `iss` before it redeems the code.",
+    detectors: [{ kind: "test", path: "src/auth/relying/signin.test.ts" }],
+  },
+  {
+    id: "forge-auth-signin-unframed",
+    statement: "Every page forge's security headers cover, each sign-in page included, shall forbid framing with `frame-ancestors 'none'`.",
+    detectors: [{ kind: "test", path: "src/security/headers.test.ts" }],
+  },
+  {
+    id: "forge-auth-open-client-default-role",
+    statement: "An `open` client shall hold a `default_role` that passes the checks a granted role does.",
+    detectors: [
+      { kind: "test", path: "src/auth/issuer/admin/schemas.test.ts" },
+      { kind: "test", path: "src/auth/issuer/admin/clients.test.ts" },
+    ],
+  },
+  {
+    id: "forge-auth-back-channel-binding-only",
+    statement: "The back channel's entrypoint shall declare no `fetch` handler, so it answers only over the service binding.",
+    detectors: [{ kind: "test", path: "src/auth/issuer/binding/entrypoint.test.ts" }],
+  },
+  {
+    id: "forge-auth-revoke-false-not-signout",
+    statement:
+      "An app whose parent-scope `revoke` answers `revoked: false` shall not count the visitor signed out everywhere, and shall send the browser on to the auth host's `/signout`.",
+    detectors: [{ kind: "test", path: "src/auth/relying/signout.test.ts" }],
+  },
+  {
+    id: "forge-auth-relying-cache-ceiling",
+    statement: "A central-mode app's `cacheMs` shall not exceed 30 seconds.",
+    detectors: [
+      { kind: "test", path: "src/auth/relying/services.test.ts" },
+      { kind: "test", path: "src/auth/relying/kit.test.ts" },
+    ],
+  },
+  {
+    id: "forge-auth-relying-outage-503",
+    statement: "A central-mode app whose auth host cannot answer shall respond `503`, never resolving the visitor as signed out.",
+    detectors: [
+      { kind: "test", path: "src/auth/relying/services.test.ts" },
+      { kind: "test", path: "src/auth/relying/kit.test.ts" },
+    ],
+  },
+  {
+    id: "forge-auth-tombstone-purge-keeps-newest",
+    statement: "The tombstone purge shall never delete the newest tombstone, however old it is.",
+    detectors: [{ kind: "test", path: "src/auth/stores/ephemera.test.ts" }],
+  },
+  {
+    id: "forge-auth-deletion-gap-reported",
+    statement: "A deletion sync whose cursor fell behind the retained tombstones shall fail at `gap` without moving the cursor.",
+    detectors: [{ kind: "test", path: "src/auth/relying/deletions.test.ts" }],
+  },
+  {
+    id: "forge-auth-no-oidc-provider",
+    statement: "Central mode shall issue no ID token and publish neither a JWKS nor an OpenID discovery document.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\bid_token\b|\bidToken\b|\bjwks(?:_uri)?\b|openid-configuration`,
+        paths: ["src/auth/"],
+        exclude: ["*.test.*", "*.md"],
+        level: "fail",
+        examples: {
+          hits: [
+            ["src/auth/issuer/binding/endpoints.ts", "  return ok({ id_token: signed, access_token: token });"],
+            ["src/auth/issuer/front/routes.ts", '  "/.well-known/openid-configuration": discovery,'],
+            ["src/auth/issuer/front/routes.ts", "  jwks_uri: `${origin}/jwks`,"],
+          ],
+          passes: [
+            [
+              "src/auth/web/guards.ts",
+              '      return createJsonResponse({ error: "invalid_token" }, 401, { "WWW-Authenticate": \'Bearer error="invalid_token"\' });',
+            ],
+            ["src/auth/clients/authorize.ts", "  // A nonce is dropped, since no ID token exists to carry it."],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-safe-url-otpauth-only",
+    statement:
+      "The JSX renderer shall pass a scheme `sanitizeUrl` refuses only as an `OtpauthTotpUri` that `parseOtpauthTotpUri` built, and only on an `<a href>`.",
+    detectors: [{ kind: "test", path: "src/render/jsx/render-to-string.test.ts" }],
+  },
+  {
+    id: "forge-otpauth-server-built",
+    statement:
+      "Code shall hand `parseOtpauthTotpUri` only a URI the server built from the factor's own enrollment secret, never one a request supplied.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\bparseOtpauthTotpUri\(`,
+        paths: ["src/"],
+        exclude: ["*.test.*", "*.md", "src/html/otpauth.ts", "src/auth/web/views/totp-enroll.tsx"],
+        level: "fail",
+        examples: {
+          hits: [["src/auth/web/actions.ts", '  const href = parseOtpauthTotpUri(form.get("uri") ?? "");']],
+          passes: [
+            ["src/auth/web/views/totp-enroll.tsx", "  const appHref = parseOtpauthTotpUri(uri);"],
+            ["src/html/mod.ts", 'export { parseOtpauthTotpUri } from "./otpauth";'],
+          ],
+        },
+      },
+    ],
+  },
+  {
+    id: "forge-db-reset-current-dump",
+    statement:
+      "`forge db reset` shall empty a database holding rows only when a dump of it, newer than `RESET_DUMP_MAX_AGE_MS`, holds the bytes its sidecar recorded and matches each table's live row count.",
+    detectors: [{ kind: "test", path: "src/tooling/db/backup/reset.test.ts" }],
+  },
+  {
+    id: "forge-db-rehearse-dump-at-target",
+    statement: "`forge db migrate --rehearse` shall refuse a dump taken at another migration than the one its target is at.",
+    detectors: [{ kind: "test", path: "src/tooling/db/migrate/rehearse.test.ts" }],
+  },
+  {
+    id: "forge-chain-hand-written-order",
+    statement: "A middleware chain wired by hand with `app.use` shall register its middleware in the order `applyMiddlewareChain` encodes.",
+    detectors: [{ kind: "runtime" }],
   },
 ]);

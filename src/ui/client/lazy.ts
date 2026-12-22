@@ -65,6 +65,7 @@ export function registerLazyImport<T>(options: LazyImportOptions<T>): () => void
       (error) => {
         report(error);
         if (lifetime.signal.aborted || attempts >= LAZY_MAX_ATTEMPTS) return;
+        // warden-allow forge-client-timer-cleared — the disposer clears `retryId`
         retryId = win.setTimeout(() => {
           retryId = 0;
           if (!lifetime.signal.aborted) observer.observe(el);

@@ -5,6 +5,7 @@ import type { AstNode } from "../types.ts";
 import { sqlDeleteAuthorized } from "./sql-delete-authorized.ts";
 
 const MESSAGE =
+  // warden-allow plain-language-us-spelling-code — the rule id is permanent (AGENT_GUIDE.md §8)
   "[forge-sql-delete-authorised] a `sql` DELETE removes rows for good — say who authorized it in a `// row-removal-authorized-by: <who or why>` comment on the line before the fragment.";
 
 function lint(tag: string, chunks: string[], comments: { line: number; value: string; type?: string }[] = []): string[] {

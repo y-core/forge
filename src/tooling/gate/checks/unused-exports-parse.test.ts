@@ -234,7 +234,7 @@ describe("findDefaultExportPolicy() and isDefaultExportAllowed()", () => {
   });
 
   it("allows a file an `ignorePatterns` glob matches", () => {
-    expect(allowed({ ignorePatterns: ["tests/evals/**"], rules: { [RULE]: "error" } }, "tests/evals/x/a.ts")).toBe(true);
+    expect(allowed({ ignorePatterns: ["tests/fixtures/**"], rules: { [RULE]: "error" } }, "tests/fixtures/x/a.ts")).toBe(true);
   });
 
   it("matches a glob with no `/` against the basename", () => {

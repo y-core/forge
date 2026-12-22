@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { findSubpathCitations, parseQuickReference } from "./docs-parse";
+import { findSubpathCitations } from "./docs-parse";
 
 const PKG = "@y-core/forge";
 
@@ -97,73 +97,5 @@ describe("findSubpathCitations() — what the citation is doing", () => {
     const source = ["| `@y-core/forge/http` | `src/http/mod.ts` |", "", "Every HTTP output concern goes to `@y-core/forge/http`."].join("\n");
 
     expect(kinds(source)).toEqual(["./http:table", "./http:prose"]);
-  });
-});
-
-describe("parseQuickReference()", () => {
-  it("keys each Quick Reference line by the section it names", () => {
-    const lines = [
-      "## 0. Quick Reference",
-      "",
-      "- §1 Zero Global State: why an isolate makes it unsafe",
-      "- §1a No Module-Level Mutable Variables: the rule itself",
-      "- §2 Explicit Errors: return failures",
-      "",
-      "## 1. Zero Global State",
-    ];
-
-    expect(parseQuickReference(lines)).toEqual(
-      new Map([
-        ["1", "Zero Global State: why an isolate makes it unsafe"],
-        ["1a", "No Module-Level Mutable Variables: the rule itself"],
-        ["2", "Explicit Errors: return failures"],
-      ]),
-    );
-  });
-
-  it("returns nothing for a document with no Quick Reference", () => {
-    expect(parseQuickReference(["## 1. One", "Body."])).toEqual(new Map());
-  });
-
-  it("joins an entry's indented continuation lines, so a wrapped gloss reaches the index whole", () => {
-    const lines = [
-      "## 0. Quick Reference",
-      "",
-      "- §1a Rule: what it decides,",
-      "  and what it leaves",
-      "  to the caller",
-      "- §1b Next: the second",
-      "",
-      "## 1. One",
-    ];
-
-    expect(parseQuickReference(lines)).toEqual(
-      new Map([
-        ["1a", "Rule: what it decides, and what it leaves to the caller"],
-        ["1b", "Next: the second"],
-      ]),
-    );
-  });
-
-  it("ends an entry at a blank line or an unindented line, so neither the next paragraph nor a nested item joins it", () => {
-    const lines = [
-      "## 0. Quick Reference",
-      "",
-      "- §1a Rule: what it decides",
-      "",
-      "  indented after a gap",
-      "- §1b Next: the second",
-      "Prose after the list.",
-      "  - a nested item",
-      "",
-      "## 1. One",
-    ];
-
-    expect(parseQuickReference(lines)).toEqual(
-      new Map([
-        ["1a", "Rule: what it decides"],
-        ["1b", "Next: the second"],
-      ]),
-    );
   });
 });

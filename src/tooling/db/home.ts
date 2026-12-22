@@ -93,6 +93,7 @@ function standbyDatabase(config: DbConfig): { database: string; dir: string } {
 }
 
 /** The second local database, under `.forge/standby/`, which nothing it does can reach the live state from. @internal */
+// warden-allow namespace-design-behaviour-suffix — `DbConfig` is the validated database config, not behavior knobs
 export function createStandbyHome(config: DbConfig, io: DbIo): Home {
   return synthesizeHome(config, io, { label: "standby", ...standbyDatabase(config) });
 }

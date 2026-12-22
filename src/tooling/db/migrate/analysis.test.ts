@@ -366,7 +366,7 @@ describe("formatApprovalLine()", () => {
     renames(tableRename('a"b', 'c"d')),
   ];
 
-  it("writes §9b's spelling of each kind of line", () => {
+  it("writes the documented spelling of each kind of line", () => {
     expect(changes.slice(0, 5).map(formatApprovalLine)).toEqual([
       '-- forge:drops table "legacy_events"',
       '-- forge:drops column "posts"."summary"',

@@ -1298,6 +1298,14 @@ export interface DevBundleCheckOptions {
   bundler?: WorkerBundler;
 }
 
+/** What the app-barrels check walks. @public */
+export interface AppBarrelsCheckOptions {
+  /** Repository root; every reported path is relative to it. */
+  root: string;
+  /** Directories walked, relative to `root`, a `!` entry excluding one. */
+  sources: readonly string[];
+}
+
 /** What the deploy-unarmed check reads. @public */
 export interface DeployUnarmedCheckOptions {
   /** Repository root; every reported path is relative to it. */

@@ -16,8 +16,7 @@ Documentation specialist for a Cloudflare Workers application: `docs/` documents
 <!-- /slot -->
 
 <!-- slot:drifts -->
-- **Never put in prose what drifts**: signatures, constant values, route patterns, binding names, step counts, file inventories. Name the file
-  that owns them.
+- **Name the file that owns what drifts** (`AGENT_GUIDE.md` §8), a route pattern and a binding name included.
 <!-- /slot -->
 
 <!-- slot:readme -->

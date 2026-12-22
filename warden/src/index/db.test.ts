@@ -16,7 +16,7 @@ describe("openDatabase()", () => {
   it("enforces the chunk's reference to its source", () => {
     const db = openDatabase();
 
-    expect(() => db.run("INSERT INTO chunk (id, source_id, section, gloss) VALUES ('project:docs/A.md#1', 99, '1', '')")).toThrow();
+    expect(() => db.run("INSERT INTO chunk (id, source_id, section) VALUES ('project:docs/A.md#1', 99, '1')")).toThrow();
     db.close();
   });
 

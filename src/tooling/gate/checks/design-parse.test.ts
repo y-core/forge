@@ -72,17 +72,17 @@ describe("findRuleMarkers()", () => {
     expect(findRuleMarkers("Each rule carries a `rule:` marker.")).toEqual([]);
   });
 
-  it("reads forge-ui-tell-heading-skip from the real tells.md", () => {
+  it("reads forge-ui-tell-gradient-text from the real tells.md", () => {
     const tells = readFileSync(resolve(repoRoot, "src/ui/design/tells.md"), "utf-8");
 
-    expect(findRuleMarkers(tells).map(({ id }) => id)).toContain("forge-ui-tell-heading-skip");
+    expect(findRuleMarkers(tells).map(({ id }) => id)).toContain("forge-ui-tell-gradient-text");
   });
 });
 
 describe("findSplitRuleMarkers()", () => {
   it("finds a marker split after the opening `<!--`", () => {
-    expect(findSplitRuleMarkers(["Prose. <!--", "rule:forge-ui-tell-heading-skip --> Override never."].join("\n"))).toEqual([
-      { line: 1, id: "forge-ui-tell-heading-skip" },
+    expect(findSplitRuleMarkers(["Prose. <!--", "rule:forge-ui-tell-gradient-text --> Override never."].join("\n"))).toEqual([
+      { line: 1, id: "forge-ui-tell-gradient-text" },
     ]);
   });
 

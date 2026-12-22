@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+// warden-allow code-rules-import-alias — the test's own `ok` builds a Cloudflare API response
 import { ok as okResult } from "../../../../result/result";
 import type { WranglerConfig } from "../../types";
 import { r2Handler } from "./r2";

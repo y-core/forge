@@ -14,7 +14,7 @@ afterAll(() => {
 
 function doc(audience: string | undefined, body = "Body."): string {
   const key = audience === undefined ? "" : `\naudience: ${audience}`;
-  return `---\ntitle: Rules\ndescription: "One."${key}\n---\n\n## 0. Quick Reference\n\n- §1 One: what it decides\n\n## 1. One\n\n${body}\n`;
+  return `---\ntitle: Rules\ndescription: "One."${key}\n---\n\n## 1. One\n\n${body}\n`;
 }
 
 function tree(files: Record<string, string>): string {

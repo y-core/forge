@@ -1,6 +1,7 @@
 import { isDevBuildArmed, whenArmed } from "../relax/armed";
 import type { RelaxExtraOrigins } from "./types";
 import { isHttpsOrLoopback, LOOPBACK_ALLOWANCE } from "./url";
+// warden-allow code-rules-import-alias — this relax module exports the same name it reads from its strict twin
 import { devExtraOrigins as admitNoExtraOrigins } from "./url.strict";
 
 /** Returns `entry` when it is a normalized https or loopback origin, and throws otherwise. @internal */

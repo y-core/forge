@@ -11,7 +11,7 @@ const SOURCES: SourceDoc[] = [
 
 const DOC = SOURCES[2] as SourceDoc;
 
-const chunk = (id: string, body: string): Chunk => ({ id, section: "1", title: "One", gloss: "", rules: "", prose: body, body, comparable: true });
+const chunk = (id: string, body: string): Chunk => ({ id, section: "1", title: "One", rules: "", prose: body, body, comparable: true });
 
 describe("resolveDoc()", () => {
   it("resolves a spelling that names exactly one document", () => {
@@ -118,49 +118,35 @@ describe("resolveCitation() — a citation made from the installed library", () 
 
 describe("readHeaderBlock()", () => {
   it("takes everything before the first level-2 heading", () => {
-    expect(readHeaderBlock("---\ntitle: X\n---\n\n> Defers to: A.md\n\n## 1. One\n\nBody.")).toContain("Defers to");
+    expect(readHeaderBlock("---\ntitle: X\ndefers:\n  - docs/A.md\n---\n\n## 1. One\n\nBody.")).toContain("defers:");
     expect(readHeaderBlock("---\ntitle: X\n---\n\n## 1. One\n\nBody.")).not.toContain("Body.");
   });
 });
 
 describe("extractRelations()", () => {
-  it("reads a `> Defers to:` header into one edge per document it names, on the section the prose names", () => {
-    const header = "> Defers to: [`CODE_RULES.md`](./CODE_RULES.md) §5c for the budget.";
+  const deferring = (...paths: string[]): string => `---\ntitle: X\ndefers:\n${paths.map((path) => `  - ${path}`).join("\n")}\n---\n`;
 
-    expect(extractRelations(DOC, [], header, SOURCES)).toEqual([
-      { from: "project:docs/TESTING.md", kind: "defers", raw: "CODE_RULES.md §5c", to: "canon:CODE_RULES.md#5c" },
+  it("reads a frontmatter `defers:` list into one edge per document it names", () => {
+    expect(extractRelations(DOC, [], deferring("warden/canon/libs/CODE_RULES.md", "docs/TESTING.md"), SOURCES)).toEqual([
+      { from: "project:docs/TESTING.md", kind: "defers", raw: "libs/CODE_RULES.md", to: "canon:CODE_RULES.md" },
+      { from: "project:docs/TESTING.md", kind: "defers", raw: "docs/TESTING.md", to: "project:docs/TESTING.md" },
     ]);
   });
 
-  it("falls back to the document when the deferring prose names no section", () => {
-    const header = "> Defers to: [`CODE_RULES.md`](./CODE_RULES.md) for the budget.";
-
-    expect(extractRelations(DOC, [], header, SOURCES)).toEqual([
-      { from: "project:docs/TESTING.md", kind: "defers", raw: "CODE_RULES.md", to: "canon:CODE_RULES.md" },
+  it("declares no edge for a non-markdown path, and one for two spellings of the same document", () => {
+    expect(extractRelations(DOC, [], deferring("package.json", "warden/canon/libs/CODE_RULES.md", "libs/CODE_RULES.md"), SOURCES)).toEqual([
+      { from: "project:docs/TESTING.md", kind: "defers", raw: "libs/CODE_RULES.md", to: "canon:CODE_RULES.md" },
     ]);
   });
 
-  it("ignores a document the Owns paragraph mentions but the deferral does not name", () => {
-    const header = "> Owns the prose in `TESTING.md` and `CODE_RULES.md`.\n>\n> Defers to: `ABSENT.md` for form.";
-
-    expect(extractRelations(DOC, [], header, SOURCES)).toEqual([{ from: "project:docs/TESTING.md", kind: "defers", raw: "ABSENT.md" }]);
+  it("keeps a deferral naming no indexed document with its spelling, so it is reported unresolved", () => {
+    expect(extractRelations(DOC, [], deferring("docs/ABSENT.md"), SOURCES)).toEqual([
+      { from: "project:docs/TESTING.md", kind: "defers", raw: "docs/ABSENT.md" },
+    ]);
   });
 
-  it("reads a deferral that wraps across lines to the end of its clause", () => {
-    const header = [
-      "> Owns nothing.",
-      ">",
-      "> Defers to: [`CODE_RULES.md`](./CODE_RULES.md) §5c for the",
-      "> budget, and `libs/TESTING.md`",
-      "> for the gate.",
-      ">",
-      "> Not a deferral: `ABSENT.md`.",
-    ].join("\n");
-
-    expect(extractRelations(DOC, [], header, SOURCES)).toEqual([
-      { from: "project:docs/TESTING.md", kind: "defers", raw: "CODE_RULES.md §5c", to: "canon:CODE_RULES.md#5c" },
-      { from: "project:docs/TESTING.md", kind: "defers", raw: "libs/TESTING.md", to: "canon:TESTING.md" },
-    ]);
+  it("reads no deferral out of a blockquote", () => {
+    expect(extractRelations(DOC, [], "> Defers to: [`CODE_RULES.md`](./CODE_RULES.md) §5c for the budget.", SOURCES)).toEqual([]);
   });
 
   it("resolves a reference-style citation through its definition, not through the bare link text", () => {
@@ -176,18 +162,51 @@ describe("extractRelations()", () => {
     const readme: SourceDoc = { corpus: "dependency", path: "forge/src/ui/README.md", file: "/n/forge/src/ui/README.md" };
     const citing: SourceDoc = { corpus: "dependency", path: "forge/UI_SSR_COMPONENTS.md", file: "/n/forge/UI_SSR_COMPONENTS.md" };
 
-    expect(extractRelations(citing, [], "> Defers to: `src/ui/README.md` for the signatures.", [readme])).toEqual([
-      { from: "dependency:forge/UI_SSR_COMPONENTS.md", kind: "defers", raw: "ui/README.md", to: "dependency:forge/src/ui/README.md" },
+    expect(extractRelations(citing, [], deferring("src/ui/README.md"), [readme])).toEqual([
+      { from: "dependency:forge/UI_SSR_COMPONENTS.md", kind: "defers", raw: "src/ui/README.md", to: "dependency:forge/src/ui/README.md" },
     ]);
   });
 
-  it("emits one edge for a deferral written as a markdown link to a namespace README", () => {
-    const readme: SourceDoc = { corpus: "dependency", path: "forge/src/auth/README.md", file: "/n/forge/src/auth/README.md" };
-    const citing: SourceDoc = { corpus: "dependency", path: "forge/AUTH_MOUNTING.md", file: "/n/forge/AUTH_MOUNTING.md" };
-    const header = "> Defers to: [`src/auth/README.md`](../src/auth/README.md) for the surface.";
+  it("resolves a repository-relative README path past a README that shares its last two segments", () => {
+    const library: SourceDoc = { corpus: "project", path: "src/auth/README.md", file: "/r/src/auth/README.md" };
+    const tooling: SourceDoc = { corpus: "project", path: "src/tooling/auth/README.md", file: "/r/src/tooling/auth/README.md" };
+    const citing: SourceDoc = { corpus: "project", path: "docs/AUTH_FLOWS.md", file: "/r/docs/AUTH_FLOWS.md" };
 
-    expect(extractRelations(citing, [], header, [readme])).toEqual([
-      { from: "dependency:forge/AUTH_MOUNTING.md", kind: "defers", raw: "auth/README.md", to: "dependency:forge/src/auth/README.md" },
+    expect(extractRelations(citing, [], deferring("src/auth/README.md"), [library, tooling])).toEqual([
+      { from: "project:docs/AUTH_FLOWS.md", kind: "defers", raw: "src/auth/README.md", to: "project:src/auth/README.md" },
+    ]);
+  });
+
+  it("carries the candidates of a deferral two documents match, so the collision is reported rather than lost", () => {
+    const library: SourceDoc = { corpus: "project", path: "src/auth/README.md", file: "/r/src/auth/README.md" };
+    const tooling: SourceDoc = { corpus: "project", path: "src/tooling/auth/README.md", file: "/r/src/tooling/auth/README.md" };
+
+    expect(extractRelations(DOC, [], deferring("auth/README.md"), [library, tooling])).toEqual([
+      {
+        from: "project:docs/TESTING.md",
+        kind: "defers",
+        raw: "auth/README.md",
+        ambiguous: ["project:src/auth/README.md", "project:src/tooling/auth/README.md"],
+      },
+    ]);
+  });
+
+  it("resolves a `warden/canon/` deferral from the installed library's document to the consumer's installed canon", () => {
+    const canon: SourceDoc = { corpus: "canon", tree: "shared", path: "AGENT_GUIDE.md", file: "/n/forge/warden/canon/shared/AGENT_GUIDE.md" };
+    const citing: SourceDoc = { corpus: "dependency", path: "forge/NAMESPACES.md", file: "/n/forge/docs/NAMESPACES.md" };
+    const header =
+      "---\ntitle: X\ndefers:\n  - warden/canon/shared/AGENT_GUIDE.md\n  - node_modules/@y-core/forge/warden/canon/shared/AGENT_GUIDE.md\n---\n";
+
+    expect(extractRelations(citing, [], header, [canon])).toEqual([
+      { from: "dependency:forge/NAMESPACES.md", kind: "defers", raw: "shared/AGENT_GUIDE.md", to: "canon:AGENT_GUIDE.md" },
+    ]);
+  });
+
+  it("reads a §N after an inline link whose destination carries an anchor", () => {
+    const chunks = [chunk("project:docs/TESTING.md#1", "See [`CODE_RULES.md`](./CODE_RULES.md#5c-the-budget) §5c.")];
+
+    expect(extractRelations(DOC, chunks, "", SOURCES)).toEqual([
+      { from: "project:docs/TESTING.md#1", kind: "cites", raw: "CODE_RULES.md §5c", to: "canon:CODE_RULES.md#5c" },
     ]);
   });
 

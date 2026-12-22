@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 
 import { importClosure } from "../assets/closure";
+import { checkAppBarrels } from "./checks/app-barrels";
 import { checkAssetManifest } from "./checks/asset-manifest";
 import { checkAssetRoot } from "./checks/asset-root";
 import { checkBarrelDiscipline } from "./checks/barrel-discipline";
@@ -76,6 +77,7 @@ import type { CssTokensCheckOptions } from "./checks/types";
 import type { FadedTextCheckOptions } from "./checks/types";
 import type { DesignScaleCheckOptions } from "./checks/types";
 import type { DeclaredImportsCheckOptions, ReachableFilesCheckOptions, UnusedExportsCheckOptions } from "./checks/types";
+import type { AppBarrelsCheckOptions } from "./checks/types";
 import type { DeployUnarmedCheckOptions } from "./checks/types";
 import type { DevBoundaryCheckOptions } from "./checks/types";
 import type { DevBundleCheckOptions } from "./checks/types";
@@ -416,6 +418,7 @@ export function deriveNamespaceWatches(namespaces: readonly string[], graph: Dec
 
 const SOURCE_ENTRY = /\.[cm]?[jt]sx?$/;
 
+// warden-allow forge-peer-file-resolved — looks for the forge installed under the gate's root, as module resolution walks
 const FORGE_MANIFEST = "node_modules/@y-core/forge/package.json";
 
 function readInstalledForgeVersion(cwd: string): string | undefined {
@@ -658,6 +661,11 @@ export function createStraySecretFilesStep(config: SecretsCheckOptions, options:
 /** Refuses Worker-reachable source that imports or requires secret fixtures or tooling by any route, or names `.forge/secrets`. @public */
 export function createSecretsBoundaryStep(config: SecretsBoundaryCheckOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep("validate-secrets-boundary", () => checkSecretsBoundary(config), options);
+}
+
+/** Refuses a `mod` or `index` module in an application's own source, which imports each symbol from the file that declares it. @public */
+export function createAppBarrelsStep(config: AppBarrelsCheckOptions, options: StepOptions = {}): CheckStep {
+  return createCheckStep("validate-app-barrels", () => checkAppBarrels(config), options, { watches: deriveSourceWatches(config.sources) });
 }
 
 /** Holds every `config/*.config.ts` to one named export, the call to an imported `define*` helper, named for it. @public */

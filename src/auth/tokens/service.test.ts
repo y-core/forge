@@ -3,8 +3,12 @@ import { describe, expect, it } from "bun:test";
 import { bytesToHex } from "../../crypto/primitives/bytes";
 import { sha256 } from "../../crypto/primitives/digest";
 import { err, ok } from "../../result/result";
+import { convertUuidToBytes } from "../../storage/db/uuid";
 import { AUTH_ACCESS_TOKEN_MAX_LIFETIME_MS, AUTH_ACCESS_TOKEN_USE_INTERVAL_MS } from "../config";
 import { AuthStoreError } from "../errors";
+import { createAccessTokenStore } from "../stores/access-tokens";
+import { createAdminUserStore } from "../stores/admin-users";
+import { openAuthSqlite } from "../stores/schema.fixture";
 import type { AccessTokenStore, AuthAccessToken, AuthAccessTokenInput } from "../types";
 import { formatAccessToken } from "./codec";
 import { createAccessTokenService } from "./service";
@@ -251,5 +255,43 @@ describe("createAccessTokenService — list and revoke", () => {
     const fake = createFakeTokenStore();
     expect(await serviceOver(fake).revoke("t1", USER_ID, AT)).toEqual({ ok: true, data: true });
     expect(fake.calls).toEqual([`revoke t1 ${USER_ID} ${AT}`]);
+  });
+});
+
+describe("createAccessTokenService — over the D1 stores, against SQLite", () => {
+  const ADMIN_ID = "01a08574-257c-71bd-8eb7-f399ec130d32";
+
+  it("stops verifying a token the moment its owner is deactivated, and verifies it again on reactivation", async () => {
+    const sqlite = await openAuthSqlite();
+    try {
+      await sqlite.signUp(USER_ID);
+      await sqlite.signUp(ADMIN_ID);
+      await sqlite.d1.binding.prepare("UPDATE auth_users SET is_admin = 1 WHERE id = ?").bind(convertUuidToBytes(ADMIN_ID)).run();
+      const service = createAccessTokenService({ store: createAccessTokenStore(sqlite.client), prefix: "nt_", scopes: SCOPES });
+      const admins = createAdminUserStore(sqlite.client);
+      const minted = await service.issue({ userId: USER_ID, label: "CLI", scopes: ["notes:read"], expiresAt: AT + DAY_MS }, AT);
+      if (!minted.ok) throw new Error(`issue failed: ${String(minted.error)}`);
+      const verifiedAs = async (at: number) => {
+        const outcome = await service.verify(minted.data.token, at, ["notes:read"]);
+        return outcome.ok ? outcome.data.userId : outcome.error;
+      };
+      const setDeactivated = (deactivated: boolean, at: number) => admins.setDeactivated({ id: USER_ID, adminId: ADMIN_ID, deactivated, at });
+
+      const before = await verifiedAs(AT + 1);
+      const deactivation = await setDeactivated(true, AT + 2);
+      const whileDeactivated = await verifiedAs(AT + 3);
+      const reactivation = await setDeactivated(false, AT + 4);
+      const after = await verifiedAs(AT + 5);
+
+      expect({ before, deactivation, whileDeactivated, reactivation, after }).toEqual({
+        before: USER_ID,
+        deactivation: ok("changed"),
+        whileDeactivated: "unknown",
+        reactivation: ok("changed"),
+        after: USER_ID,
+      });
+    } finally {
+      await sqlite.dispose();
+    }
   });
 });

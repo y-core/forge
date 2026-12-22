@@ -27,6 +27,7 @@ import { deriveTotpCodes } from "../../src/testing/totp";
 import { readQrCode } from "../../src/ui/core/qr-code.fixture";
 import { fixtures } from "../fixtures/auth-central/app/secrets.fixtures";
 import type { IssuerEnv } from "../fixtures/auth-central/issuer/app";
+// warden-allow code-rules-import-alias — each secrets module exports `fixtures`
 import { fixtures as issuerFixtures } from "../fixtures/auth-central/issuer/secrets.fixtures";
 import { TURNSTILE_STAND_IN_PREFIX } from "../fixtures/turnstile-stand-in";
 import { fleetBrowser, issuerSessionCookie } from "./auth-central.fixture";

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+// warden-allow code-rules-import-alias — the test's own `ok` builds a Cloudflare API response
 import { ok as okResult } from "../../../../result/result";
 import type { SyncResult, WranglerConfig } from "../../types";
 import { syncBindings } from "../engine";

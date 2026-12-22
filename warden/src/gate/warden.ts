@@ -66,7 +66,6 @@ export function checkWarden(config: WardenCheckOptions): CheckResult {
     }
     const findings: Finding[] = [
       ...findEmptyDocuments(db),
-      ...findMissingGloss(db, config.docsDir ?? "docs"),
       ...findUnresolvedRelations(db, config.canonRoot ?? canonDir),
       ...findAmbiguousCitations(report),
       ...findFilenameCollisions(root, listCollisionSources(config, sources)),
@@ -115,17 +114,6 @@ function findEmptyDocuments(db: Database): Finding[] {
     )
     .all(...OWNED)
     .map((row) => createFailure("produced no chunk — the document has no section to cite", { file: row.path }));
-}
-
-function findMissingGloss(db: Database, docsDir: string): Finding[] {
-  return db
-    .query<{ id: string; path: string }, [string]>(
-      `SELECT chunk.id, source.path FROM chunk JOIN source ON source.id = chunk.source_id
-       WHERE chunk.gloss = '' AND chunk.section NOT LIKE '~%'
-         AND (source.corpus = 'canon' OR (source.corpus = 'project' AND source.path LIKE ? ESCAPE '\\')) ORDER BY chunk.id`,
-    )
-    .all(`${docsDir}/%`)
-    .map((row) => createFailure(`\`§${row.id.split("#")[1] ?? ""}\` has no Quick Reference line (\`AGENT_GUIDE.md\` §7)`, { file: row.path }));
 }
 
 function isOutOfIndex(raw: string, canonRoot: string): boolean {

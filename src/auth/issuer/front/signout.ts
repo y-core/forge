@@ -20,12 +20,14 @@ type SignoutTarget =
   | { readonly to: string | null }
   | { readonly refused: "malformed" | "unknown-client" | "unregistered-post-logout" | "unavailable" };
 
+// warden-allow libs-boundaries-typed-service-input — a query reader at the boundary
 function single(params: URLSearchParams, name: string): string | null | undefined {
   const values = params.getAll(name);
   if (values.length > 1) return undefined;
   return values[0] ?? null;
 }
 
+// warden-allow libs-boundaries-typed-service-input — the query parser at the boundary
 async function readSignoutTarget(params: URLSearchParams, stores: () => Promise<AuthIssuerStores>): Promise<SignoutTarget> {
   const clientId = single(params, CLIENT_PARAM);
   const uri = single(params, POST_LOGOUT_PARAM);

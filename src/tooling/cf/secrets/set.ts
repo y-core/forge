@@ -136,7 +136,7 @@ async function refuseUnusable(
   }
   if (fixtures?.[name] !== value || (isTurnstileTestingSecret(value) && target.kind === "local")) return;
   refuse(
-    `${name} equals its committed fixture in secrets.fixtures.ts, a value anyone can read; nothing was written. Set the real value, or, for Turnstile, follow "Challenging bots on the sign-in and sign-up forms" in src/auth/README.md`,
+    `${name} equals its committed fixture in secrets.fixtures.ts, a value anyone can read; nothing was written. Set the real value, or, for Turnstile, follow "Challenging bots on the sign-in and sign-up forms" in src/auth/web/README.md`,
   );
 }
 

@@ -5,18 +5,27 @@ import { LEDGER_ID, ledgerIdMessage } from "../../../src/tooling/gate/checks/led
 import { deriveGithubSlug } from "../../../src/tooling/gate/checks/markdown-parse";
 import { collectFiles } from "../../../src/tooling/gate/checks/source-scan";
 import type { ExportsMap } from "../../../src/tooling/gate/checks/types";
-import { createCheckResult, createFailure, createEmptyScanResult, createWarning } from "../../../src/tooling/gate/finding";
+import { createCheckResult, createFailure, createEmptyScanResult } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
 import { chunkDocument } from "../corpus/chunk";
 import { parseCorpusId } from "../corpus/ident";
 import { listLocalSources } from "../corpus/source";
-import { findSubpathCitations, parseQuickReference } from "./docs-parse";
+import {
+  countSubpathsByReadme,
+  DOC_SIZE,
+  README_SIZE,
+  type SizeBand,
+  validateDocSize,
+  validateProseLength,
+  validateReadmeStatesNoRule,
+} from "./docs-brevity";
+import { findSubpathCitations, parseDeferrals } from "./docs-parse";
 import {
   validateHeadingCase,
   validateSpelling,
   validateLinkIds,
   validateLinkText,
-  validateOpening,
+  validateNoOpeningMap,
   type ReadmeKind,
   validateReadmeShape,
   validateSectionTitleLength,
@@ -33,8 +42,6 @@ export interface ExtraDir {
   kind?: DocKind;
   /** Whether its documents are numbered governing prose, held to the full `decisionsDir` format. */
   numbered?: boolean;
-  /** Whether its own governing document rules that a plain purpose paragraph opens each file, in place of the opening blockquote (`AGENT_GUIDE.md` §7a). */
-  openingParagraph?: boolean;
 }
 
 /** A `citableDirs` entry that states the prefix its documents are cited under. @public */
@@ -70,16 +77,14 @@ export interface DocsCheckOptions {
   documentedNonExports?: readonly string[];
   /** Published subpaths exempt from the rule that a prose rule binds every subpath. */
   unboundSubpaths?: readonly string[];
-  /** Line count above which a governing document warns. Defaults to 600. */
-  sizeWarn?: number;
-  /** Line count above which it fails. Defaults to 800. */
-  sizeFail?: number;
+  /** Wrapped-line band of a numbered document. Defaults to 300 to warn, 350 to fail. */
+  docSize?: SizeBand;
+  /** Wrapped-line band of a README, per published subpath it documents. Defaults to 500 to warn, 600 to fail. */
+  readmeSize?: SizeBand;
   /** Maximum frontmatter `description` length. Defaults to 200. */
   descriptionMax?: number;
   /** Extra frontmatter keys a directory's documents must carry, each with the values it may take. */
   requiredFrontmatter?: readonly FrontmatterRule[];
-  /** Directories held to Quick Reference agreement and nothing else. */
-  agreementDirs?: string[];
 }
 
 interface Section {
@@ -89,11 +94,11 @@ interface Section {
   line: number;
 }
 
-// The tail is what closes the link around the document name — `)` inline, `][id]` by reference —
-// and neither is required, because a bare `X.md §N` in prose is a citation too.
+// The tail is what closes the link around the document name — `)` inline, anchor or not, `][id]` by
+// reference — and neither is required, because a bare `X.md §N` in prose is a citation too.
 const INTER_DOC_CITATION =
-  /((?:[A-Za-z0-9_-]+\/)?[A-Za-z0-9_-]+\.md)`?(?:\]\[[^\]]+\]|\))?\s+§([0-9][A-Za-z0-9]*)((?:(?:,|\s+and|\s+or)\s+§[0-9][A-Za-z0-9]*)*)/g;
-const LINE_FINAL_DOC_LINK = /(?:\]\([^()]*[A-Za-z0-9_-]+\.md\)|\[[^\]]*[A-Za-z0-9_-]+\.md`?\]\[[^\]]+\])`?\s*$/;
+  /((?:[A-Za-z0-9_-]+\/)?[A-Za-z0-9_-]+\.md)`?(?:\]\[[^\]]+\]|(?:#[^)\s]*)?\))?\s+§([0-9][A-Za-z0-9]*)((?:(?:,|\s+and|\s+or)\s+§[0-9][A-Za-z0-9]*)*)/g;
+const LINE_FINAL_DOC_LINK = /(?:\]\([^()]*[A-Za-z0-9_-]+\.md(?:#[^)\s]*)?\)|\[[^\]]*[A-Za-z0-9_-]+\.md`?\]\[[^\]]+\])`?\s*$/;
 const LEADING_SECTION = /^\s*§[0-9][A-Za-z0-9]*/;
 const BARE_SECTION = /§([0-9][A-Za-z0-9]*)/g;
 const BACKTICKED_CHUNK_ID = /`((?:canon|project):[^`\s#]*#[^`\s]*)`/g;
@@ -157,7 +162,6 @@ const NOT_A_PLURAL = new Set([
 ]);
 const INLINE_CODE = /`[^`]*`/g;
 const QUOTED_SPAN = /"[^"]*"|“[^”]*”/g;
-const INLINE_LINK = /\[([^\]]*)\]\([^)]*\)/g;
 
 const LIST_MARKER = /^ {0,3}(?:[-*+]|\d+[.)])\s/;
 const LINK_DEFINITION = /^ {0,3}\[([^\]]+)\]:[ \t]+(\S+)/;
@@ -282,19 +286,6 @@ export function parseSections(file: string, lines: readonly string[]): { section
   return { sections, findings };
 }
 
-function sliceBlockAfter(lines: readonly string[], startPattern: RegExp): { start: number; lines: string[] } | null {
-  const start = lines.findIndex((line) => startPattern.test(line));
-  if (start === -1) return null;
-  let end = lines.length;
-  for (let i = start + 1; i < lines.length; i++) {
-    if ((lines[i] ?? "").startsWith("## ")) {
-      end = i;
-      break;
-    }
-  }
-  return { start, lines: lines.slice(start, end) };
-}
-
 /** Calendar dates, ticket and ledger identifiers, and inventory counts — a governing document carries no history and no tally. @public */
 export function validateNoRot(file: string, lines: readonly string[]): Finding[] {
   const findings: Finding[] = [];
@@ -317,44 +308,6 @@ export function validateNoRot(file: string, lines: readonly string[]): Finding[]
         createFailure(`inventory count \`${tally[0]}\` — a governing doc records that a thing exists, not how many`, { file, line: i + 1 }),
       );
     }
-  }
-  return findings;
-}
-
-function flattenTitle(text: string): string {
-  return text
-    .replace(INLINE_LINK, "$1")
-    .replace(/`/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/\s*\([^)]*\)\s*$/, "")
-    .toLowerCase();
-}
-
-function readLeadPhrase(text: string): string {
-  return (flattenTitle(text).split(/\s+—\s+|\s+–\s+|:|;|,/)[0] ?? "").trim();
-}
-
-function validateQuickReferenceAgreement(file: string, lines: readonly string[], sections: readonly Section[]): Finding[] {
-  const entries = parseQuickReference(lines);
-  const findings: Finding[] = [];
-
-  for (const section of sections) {
-    if (section.number === "0") continue;
-    const entry = entries.get(section.number);
-    if (entry === undefined) continue;
-
-    const heading = readLeadPhrase(section.title);
-    const summary = readLeadPhrase(entry);
-    if (heading === "" || summary === "") continue;
-    if (heading.startsWith(summary) || summary.startsWith(heading)) continue;
-
-    findings.push(
-      createFailure(`Quick Reference §${section.number} says \`${summary}\` where the heading says \`${heading}\` — one of the two is stale`, {
-        file,
-        line: section.line + 1,
-      }),
-    );
   }
   return findings;
 }
@@ -418,7 +371,7 @@ export function validateFrontmatter(
   const block = source.slice(4, end);
   const findings: Finding[] = [];
 
-  const allowed = new Set(["title", "description", ...required.map((rule) => rule.key)]);
+  const allowed = new Set(["title", "description", "defers", ...required.map((rule) => rule.key)]);
   for (const match of block.matchAll(/^([A-Za-z][A-Za-z0-9_-]*):/gm)) {
     const [, key = ""] = match;
     if (!allowed.has(key)) {
@@ -455,23 +408,26 @@ export function validateFrontmatter(
   return findings;
 }
 
+/** A frontmatter `defers:` that is not a list, is empty, or names a repository-relative path with nothing on disk. @internal */
+export function validateDeferrals(file: string, source: string, root: string): Finding[] {
+  const deferrals = parseDeferrals(source);
+  if (deferrals === undefined) return [];
+  const { entries, problem, line } = deferrals;
+  if (problem !== undefined) return [createFailure(problem, { file, line })];
+  if (entries.length === 0) return [createFailure("`defers:` lists nothing — list a path under it, or delete the key", { file, line })];
+  return entries
+    .filter(({ path }) => !existsSync(resolve(root, path)))
+    .map(({ path, line: at }) =>
+      createFailure(`\`defers:\` names \`${path}\`, which does not exist — spell it from the repository root`, { file, line: at }),
+    );
+}
+
 const REGISTER = "SOURCE_OF_TRUTH.md";
 
 function validateRegister(root: string, decisionsDir: string): Finding[] {
   const file = `${decisionsDir}/${REGISTER}`;
   if (existsSync(resolve(root, file))) return [];
   return [createFailure(`\`${decisionsDir}/\` keeps no \`${REGISTER}\` — the register of which file owns each fact`, { file })];
-}
-
-function findInlineDocLinks(file: string, stripped: readonly string[]): Finding[] {
-  return stripped.flatMap((line, i) =>
-    [...line.replace(INLINE_CODE, " ").matchAll(INLINE_HREF)]
-      .map((match) => match[1] ?? "")
-      .filter((href) => !ABSOLUTE_HREF.test(href) && (href.split("#")[0] ?? "").endsWith(".md"))
-      .map((href) =>
-        createFailure(`inline link to \`${href}\` — write it reference-style, defined once at the foot of the file`, { file, line: i + 1 }),
-      ),
-  );
 }
 
 function validateDefinitionBlock(file: string, stripped: readonly string[]): Finding[] {
@@ -503,8 +459,8 @@ export function checkDocs(config: DocsCheckOptions): CheckResult {
   const guideIndexOwner = config.guideIndexOwner ?? "CLAUDE.md";
   const rootReadme = config.rootReadme ?? "README.md";
   const sourceDir = config.sourceDir ?? "src";
-  const sizeWarn = config.sizeWarn ?? 600;
-  const sizeFail = config.sizeFail ?? 800;
+  const docSize = config.docSize ?? DOC_SIZE;
+  const readmeSize = config.readmeSize ?? README_SIZE;
   const descriptionMax = config.descriptionMax ?? 200;
   const documentedNonExports = new Set(config.documentedNonExports ?? []);
   const unbound = new Set(config.unboundSubpaths ?? []);
@@ -571,9 +527,6 @@ export function checkDocs(config: DocsCheckOptions): CheckResult {
   const isNumbered = (file: string): boolean =>
     file.startsWith(`${decisionsDir}/`) || extraDirs.some(({ dir, numbered }) => numbered === true && (file === dir || file.startsWith(`${dir}/`)));
 
-  const opensWithParagraph = (file: string): boolean =>
-    extraDirs.some(({ dir, openingParagraph }) => openingParagraph === true && (file === dir || file.startsWith(`${dir}/`)));
-
   const isStrict = (file: string): boolean => isGoverning(file) || file === rootReadme;
 
   const readmeKind = (file: string): ReadmeKind | undefined => {
@@ -597,6 +550,7 @@ export function checkDocs(config: DocsCheckOptions): CheckResult {
       .filter((rule) => rule.fileName === undefined || file.endsWith(`/${rule.fileName}`))
       .map(({ key, values }) => ({ key, values }));
 
+  const readmeSubpaths = countSubpathsByReadme(config.exports, new Set(files.filter((file) => basename(file) === "README.md")));
   const sources = new Map<string, string>();
   const sectionsByDoc = new Map<string, Set<string>>();
   const parsed = new Map<string, Section[]>();
@@ -877,39 +831,24 @@ export function checkDocs(config: DocsCheckOptions): CheckResult {
     if (readme !== undefined) findings.push(...validateReadmeShape(file, source, stripped, readme));
 
     const numbered = isNumbered(file);
+    const isReadme = basename(file) === "README.md";
+    if (numbered || isReadme || file === guideIndexOwner) findings.push(...validateProseLength(file, stripped));
+    if (isReadme) {
+      findings.push(...validateReadmeStatesNoRule(file, stripped), ...validateDocSize(file, source, readmeSize, readmeSubpaths.get(file) ?? 1));
+    }
+
     const rules = frontmatterRules(file);
     if (numbered || rules.length > 0) findings.push(...validateFrontmatter(file, source, descriptionMax, rules));
+    findings.push(...validateDeferrals(file, source, root));
     if (!numbered) continue;
 
     findings.push(
       ...validatePaths(file, stripped, root),
-      ...(opensWithParagraph(file) ? [] : validateOpening(file, stripped)),
+      ...validateNoOpeningMap(file, stripped),
       ...validateSectionTitleLength(file, stripped),
+      ...validateDocSize(file, source, docSize),
     );
-    if (config.kind !== undefined) findings.push(...findInlineDocLinks(file, stripped), ...validateDefinitionBlock(file, stripped));
-
-    const lineCount = source.split("\n").length;
-    if (lineCount > sizeFail) findings.push(createFailure(`${lineCount} lines exceeds the ${sizeFail}-line hard limit — split or cut`, { file }));
-    else if (lineCount > sizeWarn) findings.push(createWarning(`${lineCount} lines exceeds the ${sizeWarn}-line target`, { file }));
-
-    const quickRef = sliceBlockAfter(stripped, /^## 0\. /);
-    if (quickRef === null) {
-      findings.push(createFailure("no `## 0. Quick Reference` — the document has no section map", { file }));
-    } else {
-      const listed = new Set([...quickRef.lines.join("\n").matchAll(/§([0-9][A-Za-z0-9]*)/g)].map((match) => match[1]));
-      const missing = (parsed.get(file) ?? []).filter((s) => s.number !== "0" && !listed.has(s.number)).map((s) => s.number);
-      if (missing.length > 0) findings.push(createWarning(`Quick Reference omits ${missing.map((n) => `§${n}`).join(", ")}`, { file }));
-      findings.push(...validateQuickReferenceAgreement(file, stripped, parsed.get(file) ?? []));
-    }
-  }
-
-  const scanned = new Set(files);
-  for (const dir of config.agreementDirs ?? []) {
-    for (const file of collectFiles(root, dir, (name) => name.endsWith(".md"))) {
-      if (scanned.has(file)) continue;
-      const lines = stripFences(readFileSync(resolve(root, file), "utf-8"));
-      findings.push(...validateQuickReferenceAgreement(file, lines, parseSections(file, lines).sections));
-    }
+    if (config.kind !== undefined) findings.push(...validateDefinitionBlock(file, stripped));
   }
 
   for (const subpath of [...exportSubpaths].sort()) {

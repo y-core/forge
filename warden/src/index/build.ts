@@ -55,14 +55,14 @@ export function buildCorpusIndex(
     db.run("DELETE FROM source");
 
     const insertSource = db.prepare("INSERT INTO source (corpus, tree, path) VALUES (?, ?, ?) RETURNING id");
-    const insertChunk = db.prepare("INSERT INTO chunk (id, source_id, section, gloss) VALUES (?, ?, ?, ?)");
+    const insertChunk = db.prepare("INSERT INTO chunk (id, source_id, section) VALUES (?, ?, ?)");
     const insertRelation = db.prepare("INSERT INTO relation (from_id, kind, to_id, raw) VALUES (?, ?, ?, ?)");
 
     for (const entry of loaded) {
       const { doc } = entry;
       const row = insertSource.get(doc.corpus, doc.tree ?? null, doc.path) as { id: number } | null;
       const sourceId = row?.id ?? 0;
-      for (const chunk of entry.chunks) insertChunk.run(chunk.id, sourceId, chunk.section, chunk.gloss);
+      for (const chunk of entry.chunks) insertChunk.run(chunk.id, sourceId, chunk.section);
       for (const relation of entry.relations) insertRelation.run(relation.from, relation.kind, relation.to ?? null, relation.raw);
     }
   });

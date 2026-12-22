@@ -24,7 +24,7 @@ const OTHER = "other-provided-4410";
 const FIXTURE = "fixture-api-key-0000";
 const TOKEN = "edit-token-v4";
 const FIXTURE_REFUSAL =
-  'Error: API_KEY equals its committed fixture in secrets.fixtures.ts, a value anyone can read; nothing was written. Set the real value, or, for Turnstile, follow "Challenging bots on the sign-in and sign-up forms" in src/auth/README.md';
+  'Error: API_KEY equals its committed fixture in secrets.fixtures.ts, a value anyone can read; nothing was written. Set the real value, or, for Turnstile, follow "Challenging bots on the sign-in and sign-up forms" in src/auth/web/README.md';
 const EDIT_ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: TOKEN };
 const SCRIPTS = "https://api.cloudflare.com/client/v4/accounts/acc/workers/scripts";
 

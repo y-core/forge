@@ -28,6 +28,7 @@ export function downloadValue(button: HTMLElement): void {
   doc.body.appendChild(link);
   link.click();
   link.remove();
+  // warden-allow forge-client-timer-cleared — fire-and-forget: revoking the object URL must outlive the click that started the download
   win.setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS);
   speak(DOWNLOAD_BUTTON_ATTRS.started);
 }

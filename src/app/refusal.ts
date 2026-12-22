@@ -22,6 +22,7 @@ export function refuseAsFragment<Bindings = Record<string, unknown>>(options: Re
   return async (c, refusal) => {
     const { message, panel } = await render(c, refusal);
     const body = await renderToString(jsx("div", { [ANNOUNCE_FAILURE_ATTR]: message, children: panel }));
+    // warden-allow forge-htmx-partial-by-request-type — an htmx request gets a retarget header, not a different body
     const retarget = isHxRequest(c) ? createHxHeaders({ retarget: target, reswap: swap }) : {};
     return createFragmentResponse(body, refusal.status, { ...retarget, [FAILURE_FRAGMENT_HEADER]: "1" });
   };

@@ -1,5 +1,4 @@
 import { stripFences } from "../checks/docs";
-import { parseQuickReference } from "../checks/docs-parse";
 import type { Chunk, SourceDoc } from "../types";
 import { deriveChunkId, deriveHeadingSlug } from "./ident";
 
@@ -64,7 +63,6 @@ export function parseHeadings(lines: readonly string[]): Heading[] {
 export function chunkDocument(doc: SourceDoc, source: string): Chunk[] {
   const raw = source.split("\n");
   const stripped = stripFences(source);
-  const gloss = parseQuickReference(stripped);
   // Scanned on the stripped source: `stripFences` blanks lines rather than removing them, so
   // `heading.line` still indexes into `raw`.
   const found = parseHeadings(stripped);
@@ -86,9 +84,6 @@ export function chunkDocument(doc: SourceDoc, source: string): Chunk[] {
 
   for (const [index, heading] of found.entries()) {
     if (heading.level === 2) parent = heading;
-    // The Quick Reference is a map of the document, not a section of it.
-    if (heading.section === "0") continue;
-
     const next = found[index + 1];
     const end = next === undefined ? raw.length : next.line;
     const block = raw.slice(heading.line + 1, end);
@@ -96,17 +91,15 @@ export function chunkDocument(doc: SourceDoc, source: string): Chunk[] {
 
     const section = uniqueSection(heading, parent);
     const prose = extractProse(stripped.slice(heading.line + 1, end));
-    const glossOf = gloss.get(heading.section) ?? "";
     const rules = extractRuleClauses(block);
     chunks.push({
       id: deriveChunkId(doc.corpus, doc.path, section),
       section,
       title: heading.title,
-      gloss: glossOf,
       rules,
       prose,
       body: block.join("\n").trim(),
-      comparable: !organizing && !(doc.corpus === "dependency" && section.endsWith("~exports")) && (prose !== "" || glossOf !== "" || rules !== ""),
+      comparable: !organizing && !(doc.corpus === "dependency" && section.endsWith("~exports")) && (prose !== "" || rules !== ""),
     });
   }
 

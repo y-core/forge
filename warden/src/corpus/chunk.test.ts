@@ -13,12 +13,6 @@ const SOURCE = [
   "",
   "# Code Rules",
   "",
-  "## 0. Quick Reference",
-  "",
-  "- §1 Zero Global State: why an isolate makes it unsafe",
-  "- §1a No Module-Level Mutable Variables: the rule itself",
-  "- §2 Explicit Errors: return failures",
-  "",
   "## 1. Zero Global State",
   "",
   "The lead paragraph, which the parent keeps.",
@@ -64,7 +58,7 @@ describe("extractProse()", () => {
 describe("chunkDocument()", () => {
   const chunks = chunkDocument(DOC, SOURCE);
 
-  it("never emits the Quick Reference as a chunk, which maps the document rather than being a section of it", () => {
+  it("emits one chunk per numbered section", () => {
     expect(chunks.map((chunk) => chunk.section)).toEqual(["1", "1a", "2"]);
   });
 
@@ -75,10 +69,6 @@ describe("chunkDocument()", () => {
   it("chunks at the leaf: a parent keeps its lead paragraph and nothing of its children", () => {
     expect(chunks[0]?.body).toBe("The lead paragraph, which the parent keeps.");
     expect(chunks[0]?.body).not.toContain("module-level");
-  });
-
-  it("redistributes the Quick Reference line into the section it names", () => {
-    expect(chunks[1]?.gloss).toBe("No Module-Level Mutable Variables: the rule itself");
   });
 
   it("keeps the fence in `body` and strips it from the prose the duplicates check compares", () => {
@@ -96,18 +86,6 @@ describe("chunkDocument() — a document numbering two sections the same", () =>
 
   it("suffixes the second rather than colliding, so a build reports it instead of throwing", () => {
     expect(chunkDocument(DOC, source).map((chunk) => chunk.section)).toEqual(["1", "1-2"]);
-  });
-});
-
-describe("chunkDocument() — a fence-only section that carries a gloss", () => {
-  const source = ["## 0. Quick Reference", "", "- §1 Usage: how to call it", "", "## 1. Usage", "", "```ts", "run();", "```", ""].join("\n");
-
-  it("stays comparable on its gloss though its prose is empty", () => {
-    const [chunk] = chunkDocument(DOC, source);
-
-    expect(chunk?.prose).toBe("");
-    expect(chunk?.gloss).toBe("Usage: how to call it");
-    expect(chunk?.comparable).toBe(true);
   });
 });
 

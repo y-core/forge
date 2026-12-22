@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
 import type { SourceDoc } from "../types";
-import { collectMarkers } from "./markers";
+import { collectMarkers, findAllowMarkers, stripAllowMarker } from "./markers";
 
 const roots: string[] = [];
 afterAll(() => {
@@ -140,5 +140,64 @@ describe("collectMarkers() — code", () => {
 
     expect(sites).toEqual([]);
     expect(split).toEqual([{ id: "forge-split", file: "docs/RULES.md", line: 3 }]);
+  });
+});
+
+describe("findAllowMarkers()", () => {
+  const ALLOW = "warden-allow";
+
+  it("reads the rule id and the reason after an em dash, `--` or `-`, and whether the marker has its line to itself", () => {
+    const lines = [
+      `x; // ${ALLOW} forge-a — one reason`,
+      `  // ${ALLOW} forge-b -- two`,
+      `<!-- ${ALLOW} forge-c - three -->`,
+      `{/* ${ALLOW} forge-d — four */}`,
+    ];
+
+    expect(findAllowMarkers(lines)).toEqual([
+      { rule: "forge-a", line: 1, reason: "one reason", standalone: false },
+      { rule: "forge-b", line: 2, reason: "two", standalone: true },
+      { rule: "forge-c", line: 3, reason: "three", standalone: true },
+      { rule: "forge-d", line: 4, reason: "four", standalone: true },
+    ]);
+  });
+
+  it("gives a marker without a separated reason an empty one, and skips one not opening its comment or not naming an id", () => {
+    const lines = [
+      `// ${ALLOW} forge-a`,
+      `// ${ALLOW} forge-b —`,
+      `// ${ALLOW} forge-c because`,
+      `// see ${ALLOW} forge-d — x`,
+      `// ${ALLOW} <rule-id> — x`,
+    ];
+
+    expect(findAllowMarkers(lines).map(({ rule, reason }) => [rule, reason])).toEqual([
+      ["forge-a", ""],
+      ["forge-b", ""],
+      ["forge-c", ""],
+    ]);
+  });
+
+  it("reads a closed marker's reason up to its close, and a marker followed by code as not alone on its line", () => {
+    const lines = [`/* ${ALLOW} forge-a — held */ const x = 1;`, `<!-- ${ALLOW} forge-b — kept --> trailing prose`];
+
+    expect(findAllowMarkers(lines)).toEqual([
+      { rule: "forge-a", line: 1, reason: "held", standalone: false },
+      { rule: "forge-b", line: 2, reason: "kept", standalone: false },
+    ]);
+  });
+});
+
+describe("stripAllowMarker()", () => {
+  const ALLOW = "warden-allow";
+
+  it("drops only the marker's own comment, keeping the code before a line comment and on both sides of a closed one", () => {
+    expect([
+      stripAllowMarker(`x(); // ${ALLOW} forge-a — why`),
+      stripAllowMarker(`a(); /* ${ALLOW} forge-a — why */ b();`),
+      stripAllowMarker(`<p>a</p><!-- ${ALLOW} forge-a — why --><p>b</p>`),
+      stripAllowMarker(`{/* ${ALLOW} forge-a — why */}`),
+      stripAllowMarker("no marker here"),
+    ]).toEqual(["x(); ", "a();  b();", "<p>a</p><p>b</p>", "{}", "no marker here"]);
   });
 });

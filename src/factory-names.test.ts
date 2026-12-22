@@ -53,7 +53,7 @@ const MADE_THING = /(?:Step|Steps|Schema|Attrs|Codec|Response|Ref|Id|Slug)$/;
 const MAKES_IT = /^(?:create|derive)[A-Z]/;
 const ASKS_ABOUT_IT = new RegExp(`^(?:${FUNCTION_VERBS.predicate!.trim().split(/\s+/).join("|")})[A-Z]`);
 const MADE_THING_EXEMPT = new Set(["resolveSideStep", "parseCorpusId"]);
-const FLOOR = 1080;
+const FLOOR = 1100;
 
 const CONTRACT_CLASS: ReadonlyMap<string, readonly string[]> = new Map([
   ["html", ["./html"]],

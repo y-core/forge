@@ -266,7 +266,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as join2 } from "node:path";
 var RUN_REGISTRY_VAR = "FORGE_PLAYWRIGHT_REGISTRY";
-function makeRegistryDir() {
+function createRegistryDir() {
   return mkdtempSync(join2(tmpdir(), "forge-registry-"));
 }
 function claimRunRegistry(env, make, onExit) {
@@ -373,7 +373,7 @@ function enableLocalOriginsWith(env, origins, options, effects) {
 function enableLocalOrigins(env, origins = [], options = {}) {
   return enableLocalOriginsWith(env, origins, options, {
     install: installLoopbackLookup,
-    claimRegistry: () => claimRunRegistry(process2.env, makeRegistryDir, (remove) => process2.once("exit", remove))
+    claimRegistry: () => claimRunRegistry(process2.env, createRegistryDir, (remove) => process2.once("exit", remove))
   });
 }
 

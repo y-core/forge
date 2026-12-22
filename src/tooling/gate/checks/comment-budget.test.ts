@@ -33,7 +33,7 @@ describe("isBudgetedSource()", () => {
 
 describe("checkCommentBudget()", () => {
   it("passes a tree whose every comment is inside the budget", () => {
-    expect(messages({ "src/a.ts": "/** Adds one. @public */\nexport const add = (n: number): number => n + 1;\n" })).toEqual([]);
+    expect(messages({ "src/a.ts": "/** Adds one to a number. @public */\nexport const add = (n: number): number => n + 1;\n" })).toEqual([]);
   });
 
   it("reports a file's findings against that file, at the line the comment opens on", () => {

@@ -42,8 +42,9 @@ A probe that grows into the feature is the uncertainty, and belongs in the plan.
 - Never plan a sibling-barrel import or a namespace that breaks its tier (`NAMESPACE_DESIGN.md` §2, §3), or a crossing `BOUNDARIES.md` forbids.
 - Plan every new public symbol's barrel export, and a new namespace's README and graph classification.
 - Never plan a deprecation shim or backward-compatible path — pre-1.0, a breaking change is made outright.
-- Never plan a comment, a TSDoc block or an "explanatory note": reasoning lives in `## Context`, a behavioral claim in a test (`CODE_RULES.md`
-  §5c, §5e). A step that deletes a claim names the test that receives it.
+- **Place each new fact in its one home** (`AGENT_GUIDE.md` §8), and name the test or register rule, with its detector, that will hold it.
+- **Never plan prose that restates code**: no comment, explanatory note or doc paragraph describing behavior. Reasoning lives in
+  `## Context`. A step that deletes a claim names the test that receives it (`CODE_RULES.md` §5e).
 - **Plan what was asked, at its size.** An improvement you noticed goes to `## Open questions`, a concern about the request to `## Context` with
   the assumption you proceed under, and a part you cannot plan is named (`AGENT_WORKFLOW.md` §1a).
 - Plan the tests with the implementation, as a section `cc-test` can act on.
@@ -108,8 +109,8 @@ of any security-sensitive guard.
 
 ## Gate obligations
 What the change newly comes under: a co-located test per new source file, a
-barrel entry per new public symbol, and the document rules for every section
-the plan adds. Name them; the task check is what closes them.
+barrel entry per new public symbol, and the test or register rule that holds
+each new fact. Name them; the task check is what closes them.
 
 ## Open questions
 Anything you could not resolve — state the options and your recommendation.

@@ -3,7 +3,7 @@ import type { AppContext } from "../context/types";
 /** All log levels in severity order, least to most severe. @public */
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 
-/** One of `LOG_LEVELS`. @public */
+/** @public */
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
 const LEVEL_ORDER: Record<LogLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 };
@@ -50,7 +50,7 @@ export interface LogRow {
   timestamp: string;
 }
 
-/** Query parameters for reading logs. @public */
+/** @public */
 export interface LogQuery {
   level?: LogLevel;
   q?: string;
@@ -90,7 +90,7 @@ export interface LogKeyMatcher {
   readonly segments: ReadonlySet<string>;
 }
 
-/** Input to `defineLogRedaction`. @public */
+/** @public */
 export interface LogRedactionOptions {
   /** Defaults to `"mask"`; `"remove"` deletes the key, losing the signal that a field was suppressed. */
   mode?: LogRedactMode;
@@ -109,7 +109,7 @@ export interface LogRedactionPolicy {
   readonly allow: LogKeyMatcher | null;
 }
 
-/** Options for `createLogger`. @public */
+/** @public */
 export interface LoggerOptions {
   channels?: LogChannel[];
   bindings?: Record<string, unknown>;
@@ -131,7 +131,7 @@ export interface Logger {
   child(bindings: Record<string, unknown>): Logger;
 }
 
-/** Options for the `createRequestLogger` middleware. @public */
+/** @public */
 export interface RequestLoggerOptions<Bindings = Record<string, unknown>> {
   prefix?: string;
   channels: (c: AppContext<Bindings>) => LogChannel[];
@@ -142,7 +142,7 @@ export interface RequestLoggerOptions<Bindings = Record<string, unknown>> {
   redact?: LogRedactionPolicy | LogRedactionOff;
 }
 
-/** Options for `createKvLogChannel`. @public */
+/** @public */
 export interface KvLogChannelOptions {
   prefix?: string;
   defaultTtl?: number;

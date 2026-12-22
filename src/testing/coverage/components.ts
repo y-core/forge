@@ -1,5 +1,5 @@
 // oxlint-disable-next-line eslint/no-restricted-imports -- the list names the components each published barrel exports, and validate-namespace-graph forbids the reverse edge
-import { Dock, Navbar, ThemeToggle, Toolbar as ChromeToolbar } from "../../ui/chrome/mod";
+import { Dock, Navbar, ThemeToggle, Toolbar as ChromeToolbar } from "../../ui/chrome/mod"; // warden-allow code-rules-import-alias — `ui/core` exports a `Toolbar` too
 // oxlint-disable forge/control-one-barrel -- this list names both variants of each shadowed control and renders neither
 // oxlint-disable-next-line eslint/no-restricted-imports -- the list names the components each published barrel exports, and validate-namespace-graph forbids the reverse edge
 import {

@@ -335,10 +335,9 @@ describe("createGenEnv — run handler end-to-end", () => {
 
     await execute(createGenEnvCommand(mockSpawnSync), ["--wrangler", wranglerPath, "--out", outPath]);
 
-    expect(mockSpawnSync).toHaveBeenCalled();
-    const [cmd, args] = mockSpawnSync.mock.calls[0]!;
-    expect(cmd).toBe(process.execPath);
-    expect(args).toEqual(["fmt", "--no-script", "--stdin-filepath", outPath]);
+    expect(mockSpawnSync.mock.calls.map(([cmd, args]) => [cmd, args])).toEqual([
+      [process.execPath, ["fmt", "--no-script", "--stdin-filepath", outPath]],
+    ]);
   });
 });
 

@@ -52,12 +52,18 @@ describe("vouchedMessage", () => {
     ).toBeUndefined();
   });
 
-  it("resolves a plain `v.check` that reuses a vouched requirement to the vouched message", () => {
+  it("never surfaces the message of a plain `v.check` that reuses a vouched requirement", () => {
     createVouchedCheck(longEnough, "must be longer than three characters");
 
-    expect(vouchedMessage(firstIssue(v.pipe(v.string(), v.check(longEnough, "rejected hunter2secret")), "ab"))).toBe(
-      "must be longer than three characters",
-    );
+    expect(vouchedMessage(firstIssue(v.pipe(v.string(), v.check(longEnough, "rejected hunter2secret")), "ab"))).toBeUndefined();
+  });
+
+  it("keeps each check's own message when the same predicate is vouched for twice", () => {
+    const vouchedTwice = (value: string): boolean => value.length > 5;
+    const first = v.pipe(v.string(), createVouchedCheck(vouchedTwice, "first message"));
+    const second = v.pipe(v.string(), createVouchedCheck(vouchedTwice, "second message"));
+
+    expect([vouchedMessage(firstIssue(first, "ab")), vouchedMessage(firstIssue(second, "ab"))]).toEqual(["first message", "second message"]);
   });
 
   it("returns undefined for an issue carrying no requirement at all", () => {
@@ -72,6 +78,17 @@ describe("the env refusal", () => {
     expect(() => parseEnv(schema, { SITE_ORIGIN: "ab" })).toThrow(
       new Error("Invalid environment: SITE_ORIGIN: must be longer than three characters"),
     );
+  });
+
+  it("reports the bare type for a check vouched through the node bundle and refused through the source, whose registry never saw it", async () => {
+    const bundlePath = "./mod.node.mjs";
+    const bundle = (await import(bundlePath)) as { createVouchedCheck: typeof createVouchedCheck };
+    const vouchedInBundleOnly = (value: string): boolean => value.length > 3;
+    const schema = v.object({
+      SITE_ORIGIN: v.pipe(v.string(), bundle.createVouchedCheck(vouchedInBundleOnly, "must be longer than three characters")),
+    });
+
+    expect(() => parseEnv(schema, { SITE_ORIGIN: "ab" })).toThrow(new Error("Invalid environment: SITE_ORIGIN: check"));
   });
 
   it("still renders an unvouched check as the bare type, so an interpolated value cannot leak", () => {

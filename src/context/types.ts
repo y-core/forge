@@ -63,7 +63,7 @@ export function getAppContext<
   return context as unknown as AppContext<Bindings, Params, Config>;
 }
 
-/** One binding's declared shape. @public */
+/** @public */
 export interface BindingSpec {
   /** The key the binding is reached under on `env`. */
   name: string;

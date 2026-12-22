@@ -12,8 +12,7 @@ CREATE TABLE chunk (
   rowid     INTEGER PRIMARY KEY,
   id        TEXT NOT NULL UNIQUE,
   source_id INTEGER NOT NULL REFERENCES source(id) ON DELETE CASCADE,
-  section   TEXT NOT NULL,
-  gloss     TEXT NOT NULL
+  section   TEXT NOT NULL
 );
 
 CREATE INDEX chunk_by_source ON chunk (source_id);

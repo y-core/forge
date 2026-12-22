@@ -4,7 +4,7 @@ import { findRuleMarkers, findSplitRuleMarkers } from "../../../src/tooling/gate
 import { parseSections, stripFences } from "../checks/docs";
 import { deriveRepoRelativePath } from "../corpus/source";
 import type { SourceDoc } from "../types";
-import type { RuleMarkerScan, RuleMarkerSite, SplitRuleMarker } from "./types";
+import type { AllowMarker, RuleMarkerScan, RuleMarkerSite, SplitRuleMarker } from "./types";
 
 const CODE_SPAN = /(`+).+?\1/g;
 
@@ -53,6 +53,48 @@ function findMarkerColumn(line: string, id: string, from: number): number {
   const match = new RegExp(`<!--\\s*rule:\\s*${escaped}\\s*-->`, "g");
   match.lastIndex = from;
   return match.exec(line)?.index ?? from;
+}
+
+const ALLOW_MARKER = /(\/\/|\/\*|<!--)\s*warden-allow\s+([a-z0-9]+(?:-[a-z0-9]+)*)/;
+
+const ALLOW_REASON = /^\s+(?:—|--?)\s+(.*?)\s*$/;
+
+const COMMENT_CLOSE: Readonly<Record<string, string>> = { "/*": "*/", "<!--": "-->" };
+
+interface AllowMarkerSpan {
+  readonly rule: string;
+  readonly start: number;
+  readonly end: number;
+  readonly reason: string;
+}
+
+function locateAllowMarker(line: string): AllowMarkerSpan | undefined {
+  const found = ALLOW_MARKER.exec(line);
+  if (found === null) return undefined;
+  const [opening, opener = "", rule = ""] = found;
+  const close = COMMENT_CLOSE[opener];
+  const closeAt = close === undefined ? -1 : line.indexOf(close, found.index + opening.length);
+  const bodyEnd = closeAt === -1 ? line.length : closeAt;
+  const reason = ALLOW_REASON.exec(line.slice(found.index + opening.length, bodyEnd))?.[1] ?? "";
+  return { rule, start: found.index, end: closeAt === -1 ? line.length : closeAt + (close?.length ?? 0), reason };
+}
+
+/** The line without its allow marker's own comment, so no pattern reads the marker's rule id or reason and every pattern still reads the code around it. @internal */
+export function stripAllowMarker(line: string): string {
+  const span = locateAllowMarker(line);
+  return span === undefined ? line : `${line.slice(0, span.start)}${line.slice(span.end)}`;
+}
+
+/** Every `warden-allow <rule-id> — <reason>` marker in a file's lines, `--` or `-` standing for the em dash; a reasonless one carries `""`. @internal */
+export function findAllowMarkers(lines: readonly string[]): AllowMarker[] {
+  const markers: AllowMarker[] = [];
+  lines.forEach((text, index) => {
+    const span = locateAllowMarker(text);
+    if (span === undefined) return;
+    const rest = `${text.slice(0, span.start)}${text.slice(span.end)}`.trim();
+    markers.push({ rule: span.rule, line: index + 1, reason: span.reason, standalone: rest === "" || rest === "{}" });
+  });
+  return markers;
 }
 
 /** Every rule marker outside code in `docs`, each with its numbered section and whether it opens its block. @public */

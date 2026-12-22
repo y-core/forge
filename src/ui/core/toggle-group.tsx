@@ -31,6 +31,7 @@ type ToggleGroupItemProps = Omit<JSX.IntrinsicElements["input"], "type" | "child
 const GROUP_BASE = "group/toggle-group flex justify-center min-w-0 border-0 m-0 p-0";
 
 const ITEM_BASE =
+  // warden-allow forge-ui-one-radius — a joined group's segment squares its inner corners so the group keeps one radius
   "bg-transparent border-input cursor-pointer rounded-none hover:text-accent-foreground " +
   "group-data-[orientation=horizontal]/toggle-group:border-s-0 " +
   "group-data-[orientation=horizontal]/toggle-group:first:border-s-(length:--border-width) " +

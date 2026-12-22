@@ -47,7 +47,7 @@ const LogFailureAlert: FC<LogFailureAlertProps> = ({ title, description, class: 
   </Alert>
 );
 
-/** Badge for a log level. @internal */
+/** @internal */
 export const LogLevelBadge: FC<{ level: LogLevel }> = ({ level }) => (
   <Badge tone={LEVEL_TONE[level]} appearance={level === "debug" ? "outline" : "soft"}>
     {level}

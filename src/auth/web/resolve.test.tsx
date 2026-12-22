@@ -3234,7 +3234,7 @@ describe("resolveAuthView names the registered app a sign-in journey continues t
 
   function caseOf(label: string): Case {
     const found = CASES.find((one) => one.label === label);
-    if (found === undefined) throw new Error(`caseOf: no case labelled ${label}`);
+    if (found === undefined) throw new Error(`caseOf: no case labeled ${label}`);
     return found;
   }
 

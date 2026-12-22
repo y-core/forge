@@ -91,8 +91,9 @@ describe("registerHtmxSecurity", () => {
         throw new TypeError("Refused to create a TrustedTypePolicy");
       }),
     );
-    expect(errors).toHaveBeenCalledTimes(1);
-    expect(String(errors.mock.calls[0]?.[0])).toContain(HTMX_TRUSTED_TYPES_POLICY);
+    expect(errors.mock.calls.map(([message]) => message)).toEqual([
+      `[htmx] could not create the "${HTMX_TRUSTED_TYPES_POLICY}" Trusted Types policy — list it in the CSP's trusted-types directive; htmx will refuse every swap until then`,
+    ]);
     expect(host.installed).toHaveLength(1);
     const refusing = host.installed[0];
     expect(() => refusing?.createHTML("<p>a</p>")).toThrow(TypeError);
@@ -101,9 +102,9 @@ describe("registerHtmxSecurity", () => {
 
   it("reports once when htmx's extensions allowlist refuses the registration", () => {
     registerHtmxSecurity(createFakeHtmx(false), createFakeWindow());
-    expect(errors).toHaveBeenCalledTimes(1);
-    expect(String(errors.mock.calls[0]?.[0])).toContain("allowlist");
-    expect(String(errors.mock.calls[0]?.[0])).toContain(HTMX_TRUSTED_TYPES_POLICY);
+    expect(errors.mock.calls).toEqual([
+      [`[htmx] the "${HTMX_TRUSTED_TYPES_POLICY}" extension was not registered — htmx's extensions allowlist must name it`],
+    ]);
   });
 });
 

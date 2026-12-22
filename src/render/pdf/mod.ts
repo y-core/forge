@@ -6,6 +6,7 @@ export { Image, Panel, Path } from "./graphics";
 export { createPdfImage } from "./image";
 export { Link } from "./link";
 export { createPdfPen } from "./path";
+export { QrCode } from "./qr-code";
 export { Table } from "./table";
 export { winAnsiCharacters } from "./text";
 export {
@@ -86,6 +87,7 @@ export type {
   PdfTag,
   PdfTick,
   PdfTrack,
+  QrCodeProps,
   RowProps,
   SignatureRowProps,
   SpacerProps,

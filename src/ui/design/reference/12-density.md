@@ -5,62 +5,37 @@ description: "The dials that tune a forge surface, each on a scale, and the spec
 
 # Density, variance, and motion
 
-Density, variance and motion are the dials that tune a forge surface, each on a 1–10 scale. This file is for anyone who builds or reviews a
-forge surface. A dial is not a style preset: each one cashes out in specific class and component choices, and naming the dials lets a brief move
-one without moving the others.
-
-| Dial | What it sets | Forge's app-UI default |
-| --- | --- | --- |
-| Density | How much information occupies a given area, and how tight the spacing runs | **5** |
-| Variance | How far a surface departs from the plainest arrangement that works | **4** |
-| Motion | How much movement the interface carries | **3** |
-
-`docs/UI_DESIGN_GUIDANCE.md` §8 ratifies these defaults.
-
-## 0. Quick Reference
-
-- §1 Inferring the dials from the brief: the signal each surface gives, and stating which one you read
-- §2 What raised density changes: control size, gap step, one card, a bounded scroll, tabular numerals
-- §2a Before / after — a dense job list: a card per row, a primary per row, and one screen of six
-- §3 What density never changes: the Floor has no density setting, at 10 as at 3
-- §4 Variance and motion: repeating the composition, and motion only on a state the user caused
-
----
+Density, variance and motion are three dials on a 1–10 scale, and each moves specific classes and components, so a brief can move one dial without
+the others.
 
 ## 1. Inferring the dials from the brief
 
-<!-- rule:forge-ui-density-app-default --> The defaults are restrained because forge's primary target is product and app UI, where variance costs
-recognition and motion costs time.
+<!-- rule:forge-ui-density-app-default --> Forge's primary target is app UI, where variance costs recognition and motion costs time.
 
-<!-- rule:forge-ui-density-infer-from-signal --> Most briefs do not name a number. They name a surface, and the surface implies the dial. Read the
-signal, take the setting, and say in one line which signal you read. A reviewer who disagrees with the output usually disagrees with this inference,
-not with the markup.
+<!-- rule:forge-ui-density-infer-from-signal --> Most briefs name a surface, not a number. A reviewer who disputes the output usually disputes this
+inference, which is why it is stated.
 
 | Signal in the brief or surrounding code | Density | Variance | Motion | What follows |
 | --- | --- | --- | --- | --- |
-| A data table, or a log viewer | 8 | 2 | 1 | Rows are scanned, not read. `sm` controls, `Separator` between rows, `tabular-nums` on every numeric column |
-| An admin console | 7 | 3 | 2 | Dense but navigable — `Tabs` over stacked sections, one `Card` per region rather than per item (`forge-ui-density-separator-over-card`) |
-| A dashboard someone watches all day | 7 | 3 | 2 | Values dominate; chrome recedes to `--muted-foreground`. No decorative `Badge` |
-| A settings page | 5 | 4 | 3 | Forge's default. `Field` rows inside `Card.Content`, grouped by `Separator` |
-| A form of more than four fields | 4 | 3 | 2 | Looser than default — vertical rhythm is what makes a long form finishable |
-| A first-run or onboarding wizard | 3 | 6 | 5 | Seen once, so variance earns its cost. One idea per step, generous `gap-*` |
-| An empty or first-load state | 3 | 5 | 3 | Space is the message. See `forge-ui-empty-state` |
-| A public landing page | 3 | 7 | 5 | See `13-marketing.md`; still requires a brief |
-| A mobile-first surface | 4 | 3 | 2 | Density drops because targets cannot — see §3 |
-| A surface with no stated audience | 5 | 4 | 3 | Take the default and ask, rather than guessing high |
+| A data table, or a log viewer | 8 | 2 | 1 | `sm` controls, `Separator` between rows, `tabular-nums` on numeric columns |
+| An admin console | 7 | 3 | 2 | `Tabs` over stacked sections, one `Card` per region |
+| A dashboard someone watches all day | 7 | 3 | 2 | Values dominate; chrome recedes to `--muted-foreground`; no decorative `Badge` |
+| A settings page | 5 | 4 | 3 | `Field` rows in `Card.Content`, grouped by `Separator` |
+| A form of more than four fields | 4 | 3 | 2 | Looser vertical rhythm, so a long form is finishable |
+| A first-run or onboarding wizard | 3 | 6 | 5 | One idea per step, generous `gap-*` |
+| An empty or first-load state | 3 | 5 | 3 | Space is the message (`forge-ui-empty-state`) |
+| A public landing page | 3 | 7 | 5 | [`13-marketing.md`](./13-marketing.md); still requires a brief |
+| A mobile-first surface | 4 | 3 | 2 | Density drops because targets cannot (§3) |
+| A surface with no stated audience | 5 | 4 | 3 | Take the default and ask |
 
-<!-- rule:forge-ui-density-conflicting-signals --> The table is where the reader scans many rows and the wizard around it is read once, so each
-takes the setting of its own reading.
+<!-- rule:forge-ui-density-conflicting-signals --> The reader scans the table's many rows and reads the wizard once, so each part takes the setting
+of its own reading.
 
 ## 2. What raised density changes
 
-Density does not scale everything by one factor. It moves the specific things below, and each one ends in a forge primitive.
+<!-- rule:forge-ui-density-button-size --> The whole row moves down one size together, icon-only controls included, so the row still lines up.
 
-<!-- rule:forge-ui-density-button-size --> **Control size.** `md` is the default row. A dense surface moves the whole row down one step together,
-icon-only controls included, so the controls in it still line up.
-
-<!-- rule:forge-ui-density-gap-scale --> **Gap steps.** Density moves you down the spacing scale, never off it: an arbitrary value is not a
-density decision.
+<!-- rule:forge-ui-density-gap-scale --> An arbitrary value is not a density decision.
 
 | Density | Between rows | Between groups | Section padding |
 | --- | --- | --- | --- |
@@ -68,42 +43,13 @@ density decision.
 | 5 | `gap-4` | `gap-6` | `p-6` |
 | 8 | `gap-2` | `gap-4` | `p-3` |
 
-<!-- rule:forge-ui-density-separator-over-card --> **One card, not one card per row.** A `Card` per list item is how a dense surface becomes a loose
-one, and it collides with `forge-ui-no-nested-card` the moment the list is inside a card already.
+<!-- rule:forge-ui-density-separator-over-card --> A `Card` per item loosens a dense surface, and it breaks `forge-ui-no-nested-card` once the list
+sits in a card.
 
-<!-- rule:forge-ui-density-scrollarea-region --> **A bounded scroll region.** `ScrollArea` (with `ScrollArea.Viewport`) constrains a dense region so
-the page around it stays reachable. It adds no scroll hijacking and no synthetic thumb, so the platform's own scrolling and keyboard behavior stay
-intact.
+<!-- rule:forge-ui-density-scrollarea-region --> `ScrollArea` keeps the page around a dense region reachable, and it leaves scrolling and keyboard
+behavior to the platform.
 
-<!-- rule:forge-ui-density-tabular-numerals --> **Numerals that line up.** A column of proportional digits cannot be compared down its length.
-
-### 2a. Before / after — a dense job list
-
-```tsx
-import { Button, Card } from "@y-core/forge/ui/core";
-
-<Card.Content class='flex flex-col gap-6'>
-  {jobs.map((job) => (
-    <Card class='p-6'>
-      <Card.Header>
-        <Card.Title>{job.name}</Card.Title>
-        <Card.Description>{job.finishedAt}</Card.Description>
-      </Card.Header>
-      <Card.Footer>
-        <Button size='lg'>Retry</Button>
-      </Card.Footer>
-    </Card>
-  ))}
-</Card.Content>;
-```
-
-This version costs the surface its density and its hierarchy at once:
-
-- A nested `Card` per row is two elevations that encode nothing (`forge-ui-no-nested-card`).
-- A primary button per row means the page has no primary action (`forge-ui-hierarchy-one-primary`).
-- At `gap-6`, a screen shows six of thirty rows.
-
-The version below keeps one `Card`, separates rows with `Separator`, bounds the list in a `ScrollArea`, and puts `tabular-nums` on the durations.
+<!-- rule:forge-ui-density-tabular-numerals --> Proportional digits cannot be compared down a column.
 
 ```tsx
 import { Badge, Button, Card, ScrollArea, Separator } from "@y-core/forge/ui/core";
@@ -133,30 +79,14 @@ import { Badge, Button, Card, ScrollArea, Separator } from "@y-core/forge/ui/cor
 
 ## 3. What density never changes
 
-<!-- rule:forge-ui-density-floor-holds --> Density is the standing excuse for shrinking a control past the point where it can be used. **The Floor
-does not have a density setting**, so the content is fitted by another means once the controls reach `sm`. At density 10, on the densest table forge
-can render, all of the following hold exactly as they hold at density
-3:
-
-- **`forge-ui-hit-target`** — a dense layout that does not fit gives way; the control does not shrink.
-- **`forge-ui-contrast-floor`** — the ratios hold in both themes at every density. Small text needs _more_ contrast, not less, so a dense
-  surface is where `--muted-foreground` on `--card` most needs checking rather than assuming.
-- **`forge-ui-focus-ring`** — `focus-ring` draws the ring inside the control, so a tight gap never covers it, and density is no reason to drop
-  it.
-
-These Floor rules also hold on a dense surface, which tends to break them. `forge-ui-text-color-budget` still caps a surface at two text colors.
-`forge-ui-measure-cap` still holds on any body copy that survives into the dense layout: a description does not become full-bleed because the rows
-around it are tight.
+<!-- rule:forge-ui-density-floor-holds --> Density is the usual excuse for shrinking a control until it is unusable, and the Floor has no density
+setting. At density 10, `forge-ui-hit-target`, `forge-ui-contrast-floor`, `forge-ui-focus-ring`, `forge-ui-text-color-budget` and
+`forge-ui-measure-cap` hold as at 3. Small text needs more contrast, so check `--muted-foreground` on `--card` on a dense surface.
 
 ## 4. Variance and motion
 
-<!-- rule:forge-ui-density-variance-repetition --> Variance is how much two comparable surfaces are allowed to differ. At forge's default of 4, the
-second surface of a kind copies the first: the same `Card` compound in the same order, the same `Button` sizes, the same `Badge` tone and
-appearance. Raising it is what a marketing brief buys.
+<!-- rule:forge-ui-density-variance-repetition --> At variance 4, the second surface of a kind copies the first: the same `Card` compound order, the
+same `Button` sizes, the same `Badge` tone and appearance.
 
-<!-- rule:forge-ui-density-motion-budget --> Motion at 3 means transitions exist to explain a change of state and nothing else: a popup opening, a
-panel collapsing, a toast arriving. How each is authored is [`09-interaction.md`][interaction] §4a's.
-
-Every motion decision remains subject to `forge-ui-reduced-motion`, at every setting of the dial.
-
-[interaction]: ./09-interaction.md#4a-declarative-entry-and-exit
+<!-- rule:forge-ui-density-motion-budget --> At motion 3, a transition explains a change of state and nothing else. How each is authored is
+[`09-interaction.md` §4a](./09-interaction.md#4a-declarative-entry-and-exit).

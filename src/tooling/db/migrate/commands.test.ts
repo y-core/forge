@@ -598,6 +598,17 @@ describe("forge db migrate status", () => {
     expect(result.code).toBe(1);
   });
 
+  it("exits 1 under --check on an applied history no apply ever certified, every row's fingerprint NULL", async () => {
+    const root = appRoot();
+    const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });
+    wire(io, { recorded: [{ name: "0001_init", sha256: migrationChecksum(fixedInit), applied_at: 1, fingerprint: null }] });
+
+    const result = await drive(io, ["migrate", "status", "--root", root, "--check"]);
+
+    expect([result.code, result.err]).toEqual([1, ["Error: app-db (local) is not in step with its migrations — see the report above."]]);
+    expect(result.out[0]?.split("\n").at(-1)).toBe("applied, but no schema fingerprint was ever certified — the next apply certifies one");
+  });
+
   it("exits 1 under --check when an applied file was edited since", async () => {
     const root = appRoot();
     const io = createFakeDbIo({ [join(root, "config", "db", "migrations", "0001_init.sql")]: fixedInit }, { now: fixedNow });

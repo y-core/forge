@@ -20,27 +20,18 @@ function write(root: string, path: string, source: string): string {
   return file;
 }
 
-function doc(title: string, header: string, body: string): string {
-  return `---\ntitle: ${title}\ndescription: "One."\n---\n\n${header}\n\n## 0. Quick Reference\n\n- §1 One: what it decides\n\n## 1. One\n\n${body}\n`;
+function doc(title: string, defers: string, body: string): string {
+  return `---\ntitle: ${title}\ndescription: "One."\ndefers:\n  - ${defers}\n---\n\n## 1. One\n\n${body}\n`;
 }
 
 const root = mkdtempSync(join(tmpdir(), "warden-unresolved-"));
 roots.push(root);
 const sources: SourceDoc[] = [
-  {
-    corpus: "canon",
-    tree: "libs",
-    path: "CODE_RULES.md",
-    file: write(root, "CODE_RULES.md", doc("Rules", "> Defers to: [`TESTING.md`](./docs/TESTING.md) §1 for the gate.", "Body.")),
-  },
+  { corpus: "canon", tree: "libs", path: "CODE_RULES.md", file: write(root, "CODE_RULES.md", doc("Rules", "docs/TESTING.md", "Body.")) },
   {
     corpus: "project",
     path: "docs/TESTING.md",
-    file: write(
-      root,
-      "docs/TESTING.md",
-      doc("Testing", "> Defers to: `CODE_RULES.md` §5c for the budget.", "See `CODE_RULES.md` §5c, and `ABSENT.md` §1."),
-    ),
+    file: write(root, "docs/TESTING.md", doc("Testing", "warden/canon/libs/CODE_RULES.md", "See `CODE_RULES.md` §5c, and `ABSENT.md` §1.")),
   },
 ];
 

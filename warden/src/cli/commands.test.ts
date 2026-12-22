@@ -185,7 +185,7 @@ describe("warden — dispatch", () => {
   });
 
   it("mounts its six verbs in order", () => {
-    expect(createWardenCommands().commands.map((command) => command.name)).toEqual(["sync", "natives", "show", "rules", "check", "catalogue"]);
+    expect(createWardenCommands().commands.map((command) => command.name)).toEqual(["sync", "natives", "show", "rules", "check", "catalogue"]); // warden-allow plain-language-us-spelling-code — names the `warden catalogue` command or its `CATALOGUE.md`
   });
 
   it("declares --root once and shares it, so no verb can describe the same flag differently", () => {

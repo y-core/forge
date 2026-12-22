@@ -156,6 +156,7 @@ export function bindControls<T extends Record<string, unknown>>(root: HTMLElemen
     // A reset the reader clicks drains microtasks between firing `reset` and reverting the controls,
     // so the repaint waits a task, which runs after the revert either way.
     win.clearTimeout(repaintId);
+    // warden-allow forge-client-timer-cleared — the disposer clears `repaintId`
     repaintId = win.setTimeout(() => {
       trees = findShadowTrees(root);
       for (const field of Object.keys(signals) as Array<keyof T>) paintField(field, signals[field].value);

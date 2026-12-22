@@ -52,7 +52,7 @@ export interface LocalWebServer {
   readonly env?: Readonly<Record<string, string>>;
 }
 
-/** Options for `enableLocalOrigins`. @public */
+/** @public */
 export interface LocalOriginsOptions {
   readonly registry?: boolean;
 }

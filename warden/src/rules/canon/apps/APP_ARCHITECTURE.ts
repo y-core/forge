@@ -44,6 +44,37 @@ export const rules = defineRules([
     ],
   },
   {
+    id: "app-architecture-no-internal-barrel",
+    statement:
+      "An application's own code shall import each symbol from the file that declares it, and the application shall define no `mod` or `index` barrel to import it through.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`\b(?:from|import|require)\s*\(?\s*["']\.\.?(?:(?:/[^"'\n]*)?/(?:mod|index)(?:\.[cm]?[jt]sx?)?|(?:/\.\.)*/?)["']`,
+        paths: ["."],
+        include: ["*.ts", "*.tsx"],
+        level: "fail",
+        examples: {
+          hits: [
+            ["src/controllers/home.ts", 'import { renderHome } from "../views/mod";'],
+            ["src/controllers/home.ts", 'import { siteService } from "../services/index.ts";'],
+            ["src/app/handlers.ts", 'export { home } from "./mod";'],
+            ["src/views/home.tsx", 'import { Card } from "./index";'],
+            ["src/views/home.tsx", 'import { Card } from ".";'],
+            ["tests/app.test.ts", 'const app = await import("../src/app/mod.ts");'],
+          ],
+          passes: [
+            ["src/controllers/home.ts", 'import { renderHome } from "../views/home";'],
+            ["src/controllers/home.ts", 'import { siteService } from "../services/site";'],
+            ["src/views/home.tsx", 'import { Card } from "./models/card";'],
+            ["src/worker.ts", 'import { createApp } from "@y-core/forge/app";'],
+          ],
+        },
+      },
+      { kind: "step", label: "validate-app-barrels" },
+    ],
+  },
+  {
     id: "app-architecture-controller-imports-controller",
     statement: "A controller shall not import another controller.",
     detectors: [{ kind: "lint", key: "eslint/no-restricted-imports" }],

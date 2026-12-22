@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { createD1Client } from "../../storage/db/client";
+// warden-allow code-rules-import-alias — `sql` names the SQL-text parameter of the fake's row callbacks
 import { sql as sqlFragment } from "../../storage/db/sql";
 import type { D1Client } from "../../storage/db/types";
 import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";

@@ -31,7 +31,7 @@ const BUTTONS = 40;
 
 const MAIN = `<main>${Array.from({ length: BUTTONS }, (_, i) => `<button id="b${i + 1}" class="block h-10 w-full">b${i + 1}</button>`).join("")}</main>`;
 
-function dock(props: { size?: Size; hideAbove?: DockHideAbove } = {}): Promise<string> {
+function dock(props: { size?: Size; hideAbove?: DockHideAbove; class?: string } = {}): Promise<string> {
   return render(Dock({ items: ITEMS, resolveHref: (k) => `#${k}`, icon, ...props }));
 }
 
@@ -65,6 +65,18 @@ test.describe("Dock — a focused control is never hidden beneath the bar", { ta
       await page.keyboard.press("Tab");
       await expect.poll(() => focusedAndHit(page)).toEqual({ focused: `b${n}`, hit: `b${n}` });
     }
+  });
+
+  test("a dock given `static` sits in the flow, yet the page still reserves its height at the foot", async ({ page }) => {
+    await mount(page, await withCompiledCss(await dock({ class: "static" })));
+
+    const { nav, scroll, body } = await clearance(page);
+    const placed = await page.evaluate(() => {
+      const bar = document.querySelector("[data-slot~='dock']") as Element;
+      return { position: getComputedStyle(bar).position, top: bar.getBoundingClientRect().top };
+    });
+    expect({ ...placed, scroll, body }).toEqual({ position: "static", top: 0, scroll: nav, body: nav });
+    expect(nav).toBeGreaterThan(0);
   });
 
   for (const size of ["sm", "md", "lg"] as const) {

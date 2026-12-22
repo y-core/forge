@@ -39,6 +39,7 @@ const CONTINUATION = /^\s+(\S.*)$/;
 const UNRESOLVED_CODES = new Set([2304, 2552, 18004]);
 const RUNTIME_GLOBAL_CODES = new Set([2580, 2582, 2591, 2593, 2867, 2868]);
 const MISSING_MODULE = 2307;
+const JSX_ONE_PARENT = 2657;
 const QUOTED_NAME = /'([^']+)'/;
 const RELATIVE_SPECIFIER = /(\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(["'])(\.\.?\/[^"']*)\2/g;
 const APP_MODULE_PREFIX = "app:";
@@ -226,6 +227,16 @@ export function findUnresolvedName(diagnostic: FenceDiagnostic): string | undefi
 export function findMissingRuntimeGlobal(diagnostic: FenceDiagnostic): string | undefined {
   if (!RUNTIME_GLOBAL_CODES.has(diagnostic.code)) return undefined;
   return QUOTED_NAME.exec(diagnostic.message)?.[1];
+}
+
+/** Whether a "JSX expressions must have one parent element" diagnostic sits on a JSX expression at the fence's top level, which the compiler joins to the next one until a `;` ends it. @internal */
+export function isRunOnTopLevelJsx(diagnostic: FenceDiagnostic, source: FenceSource): boolean {
+  if (diagnostic.code !== JSX_ONE_PARENT) return false;
+  const rows = source.body.split("\n");
+  const row = rows[diagnostic.line - source.line];
+  if (row === undefined || !row.trimStart().startsWith("<")) return false;
+  const indent = (text: string): number => text.length - text.trimStart().length;
+  return indent(row) === Math.min(...rows.filter((text) => text.trim() !== "").map(indent));
 }
 
 /** The module specifier a "cannot find module" diagnostic is about. @internal */

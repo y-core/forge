@@ -1,11 +1,17 @@
-import { createCheckResult, createEmptyScanResult, createWarning } from "../../../src/tooling/gate/finding";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { parseChangelog } from "../../../src/tooling/gate/changelog";
+import { createCheckResult, createEmptyScanResult, createFailure, createWarning } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
 import { type DependencyOptions, resolveDependencyRoot } from "../corpus/dependency";
 import { hashFnv1a } from "../corpus/hash";
-import { deriveRepoRelativePath, discoverCorpusSources } from "../corpus/source";
+import { deriveRepoRelativePath, discoverCorpusSources, listCanonSources } from "../corpus/source";
 import { loadCorpusDocuments } from "../index/build";
+import { canonDir } from "../paths";
 import { readRuleStatements } from "../rules/render";
-import type { Tree } from "../types";
+import type { SourceDoc, Tree } from "../types";
+import { findSharedRuns, readRunWords, type RunText } from "./shared-runs";
 
 /** What the duplication check needs to know about the project. @public */
 export interface DuplicateCheckOptions extends DependencyOptions {
@@ -18,6 +24,10 @@ export interface DuplicateCheckOptions extends DependencyOptions {
   canonRoot?: string;
   /** Replaces the calibrated threshold. */
   threshold?: number;
+  /** Whether this repository authors the canon, which puts canon-against-canon runs in scope. Defaults to `false`. */
+  canonHome?: boolean;
+  /** The changelog whose `[Unreleased]` section joins the run comparison, relative to `root`. Defaults to `CHANGELOG.md`. */
+  changelog?: string;
 }
 
 const WIDTH = 5;
@@ -97,6 +107,7 @@ export function checkDuplicates(config: DuplicateCheckOptions): CheckResult {
     return createEmptyScanResult("discovery found no document to compare — the corpus roots are wrong", "warden:duplicates", "read");
   }
   const { sections, pairs, highest } = scan;
+  const runs = findRunFindings(config);
 
   const findings: Finding[] = pairs
     .slice(0, CAP)
@@ -109,8 +120,8 @@ export function checkDuplicates(config: DuplicateCheckOptions): CheckResult {
 
   const suppressed = pairs.length - findings.length;
   return createCheckResult(
-    findings,
-    `${sections.length} comparable sections, ${pairs.length} pair${pairs.length === 1 ? "" : "s"} at or above ${threshold.toFixed(2)}, highest ${highest.toFixed(3)}${suppressed > 0 ? `, ${suppressed} not shown` : ""}.`,
+    [...runs, ...findings],
+    `${sections.length} comparable sections, ${pairs.length} pair${pairs.length === 1 ? "" : "s"} at or above ${threshold.toFixed(2)}, highest ${highest.toFixed(3)}${suppressed > 0 ? `, ${suppressed} not shown` : ""}, ${runs.length} shared run${runs.length === 1 ? "" : "s"}.`,
   );
 }
 
@@ -168,4 +179,63 @@ function categorize(pair: Pair, docsDir: string): DuplicateCategory {
   if (corpora.includes("dependency")) return "against-dependency";
   const readmes = [pair.a, pair.b].filter((section) => section.path.endsWith("README.md")).length;
   return readmes === 1 ? "readme-against-document" : "other";
+}
+
+interface RunSource extends RunText {
+  // Lower is the likelier restatement, and the side a finding is filed against.
+  rank: number;
+  tree?: string | undefined;
+  canon: boolean;
+}
+
+function listRunSources(config: DuplicateCheckOptions): RunSource[] {
+  const canonRoot = config.canonRoot ?? canonDir;
+  const docsDir = config.docsDir ?? "docs";
+  const discovered = discoverCorpusSources(config.root, config.kind, {
+    ...(config.docsDir === undefined ? {} : { docsDir: config.docsDir }),
+    canonRoot,
+  });
+  const other: Tree = config.kind === "apps" ? "libs" : "apps";
+  const extra = config.canonHome === true ? listCanonSources(other, canonRoot).filter((doc) => doc.tree === other) : [];
+  const read = (doc: SourceDoc, rank: number): RunSource => ({
+    file: doc.corpus === "canon" ? deriveRepoRelativePath(config.root, doc.file) : doc.path,
+    rank,
+    tree: doc.tree,
+    canon: doc.corpus === "canon",
+    ...readRunWords(readFileSync(doc.file, "utf-8")),
+  });
+  const documents = [...discovered, ...extra].flatMap((doc): RunSource[] => {
+    if (doc.corpus === "canon") return [read(doc, 3)];
+    if (doc.corpus !== "project") return [];
+    if (doc.path.endsWith("README.md")) return [read(doc, 1)];
+    return doc.path.startsWith(`${docsDir}/`) ? [read(doc, 2)] : [];
+  });
+  return [...documents, ...readUnreleased(config.root, config.changelog ?? "CHANGELOG.md")];
+}
+
+function readUnreleased(root: string, file: string): RunSource[] {
+  const path = resolve(root, file);
+  if (!existsSync(path)) return [];
+  const parsed = parseChangelog(readFileSync(path, "utf-8"));
+  if (!parsed.ok) return [];
+  const { body, line } = parsed.data.unreleased;
+  return [{ file, rank: 0, canon: false, ...readRunWords(body.join("\n"), line + 2) }];
+}
+
+function findRunFindings(config: DuplicateCheckOptions): Finding[] {
+  const comparable = (left: RunText, right: RunText): boolean => {
+    const [a, b] = [left as RunSource, right as RunSource];
+    if (!a.canon || !b.canon) return true;
+    if (config.canonHome !== true) return false;
+    return a.tree === "shared" || b.tree === "shared" || a.tree === b.tree;
+  };
+  return findSharedRuns(listRunSources(config), comparable).map((run) => {
+    const [left, right] = [run.left as RunSource, run.right as RunSource];
+    const [own, ownLine, other, otherLine] =
+      left.rank < right.rank ? [left, run.leftLine, right, run.rightLine] : [right, run.rightLine, left, run.leftLine];
+    return createFailure(
+      `repeats ${run.words} words of \`${other.file}\`:${otherLine} ("${run.opening} …") — keep the fact in one home and link to it`,
+      { file: own.file, line: ownLine },
+    );
+  });
 }

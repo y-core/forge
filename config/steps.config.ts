@@ -10,8 +10,8 @@ import { SITE_CONFIG_DEFAULT } from "../src/tooling/cf/zone/commands";
 import { DEFAULT_FEATURE_MANIFEST } from "../src/tooling/curate/config";
 import { DEFAULT_DB_CONFIG } from "../src/tooling/db/declared";
 import { DB_LAYOUT } from "../src/tooling/db/migrations";
-import { evalCheckStep, listEvalEntryFiles } from "../src/tooling/dev/eval/step";
 import {
+  createAppBarrelsStep,
   createBarrelDisciplineStep,
   createBrowserStep,
   createBundleShadowStep,
@@ -70,8 +70,9 @@ import { DEFAULT_RELEASE_CONFIG } from "../src/tooling/release/release";
 import { DEFAULT_COMMANDS_CONFIG } from "../src/tooling/root/root";
 import { ACCEPTED_CONTRAST } from "../src/ui/contracts/theme/contrast-accepted";
 import { CONTRAST_PAIRS, CRITERION } from "../src/ui/contracts/theme/contrast-pairs";
+import { checkFenceOwners } from "../warden/src/checks/design";
 import { rulesCanonRoot } from "../warden/src/paths";
-import { DEFAULT_RULES_FILE } from "../warden/src/rules/load";
+import { DEFAULT_DETECTOR_EXCLUDES_FILE, DEFAULT_RULES_FILE } from "../warden/src/rules/load";
 import {
   createChangelogStep,
   createDesignStep,
@@ -118,8 +119,8 @@ const CONSUMER_TSCONFIG = "tests/fixtures/workers-consumer/tsconfig.json";
 
 const NODE_FENCES_TSCONFIG = "tests/fixtures/workers-consumer/tsconfig.fences.node.json";
 
-// `validate-design` owns `src/ui/README.md`, whose `ts` fences the design corpus keeps uncompiled (UI_DESIGN_GUIDANCE.md §4c).
-const README_FENCES_OWNED_ELSEWHERE = ["src/ui/README.md"];
+// `validate-design` owns the `ui` READMEs, whose `ts` fences the design corpus keeps uncompiled (UI_DESIGN_GUIDANCE.md §4c).
+const uiReadmes = resolveSources(repoRoot, ["src/ui"], (name) => name === "README.md");
 
 // Each reaches a Node or Bun module, so its fences compile under forge's own options and node stubs, typed through their sources rather than as `any`.
 const NODE_README_FENCES = [
@@ -143,7 +144,7 @@ const nodeOnlySubpaths = pkg.forge.node.filter((subpath) => !WORKER_NODE_SUBPATH
 
 const readmeFences = resolveSources(
   repoRoot,
-  ["README.md", "src", ...[...README_FENCES_OWNED_ELSEWHERE, ...NODE_README_FENCES].map((path) => `!${path}`)],
+  ["README.md", "src", ...[...uiReadmes, ...NODE_README_FENCES].map((path) => `!${path}`)],
   (name) => name === "README.md",
 );
 
@@ -298,6 +299,8 @@ const TIERS: StepTiers = {
       sources: ["src", "warden/src", "!src/tooling/dev"],
     }),
     createDeclaredImportsStep({ root: repoRoot, sources: ["src", "tests", "config", "warden", ".types", "playwright.config.ts"] }),
+    // Forge is a library and keeps its barrels; the app-shaped trees it ships are what this row holds to the apps rule.
+    createAppBarrelsStep({ root: repoRoot, sources: ["tests/fixtures"] }),
     createUnusedExportsStep({
       root: repoRoot,
       sources: ["src", "warden/src", "config", "tests"],
@@ -321,9 +324,9 @@ const TIERS: StepTiers = {
         SECRETS_MODULE_DEFAULT,
         deriveSecretFixturesPath(),
         DEFAULT_RULES_FILE,
+        DEFAULT_DETECTOR_EXCLUDES_FILE,
       ],
       loadedDirectories: [relative(repoRoot, rulesCanonRoot)],
-      listEntries: () => listEvalEntryFiles(),
     }),
     {
       label: "warden",
@@ -347,10 +350,9 @@ const TIERS: StepTiers = {
         { dir: "warden/canon/libs", kind: "libs", numbered: true },
         { dir: "warden/canon/apps", kind: "apps", numbered: true },
         { dir: "warden/README.md", kind: "libs" },
-        { dir: "src/ui/design", numbered: true, openingParagraph: true },
+        { dir: "src/ui/design", numbered: true },
       ],
       citableDirs: ["warden/canon/shared", "warden/canon/libs", "warden/canon/apps"],
-      agreementDirs: ["warden/canon", "src/ui/design"],
       requiredFrontmatter: [
         { dir: "docs", key: "audience", values: ["consumer", "internal"] },
         { dir: "src", fileName: "README.md", key: "audience", values: ["consumer", "internal"] },
@@ -362,10 +364,12 @@ const TIERS: StepTiers = {
       ...workerFences,
       run: async (gateTier) => {
         const passes = [await workerFences.run(gateTier), await nodeFences.run(gateTier)];
-        return createCheckResult(
-          passes.flatMap((pass) => pass.findings),
-          passes.map((pass) => pass.summary).join(" "),
+        const misowned = checkFenceOwners(
+          sourceReadmes,
+          [uiReadmes, NODE_README_FENCES, readmeFences],
+          "validate-design owns every `src/ui` README, so drop it from NODE_README_FENCES",
         );
+        return createCheckResult([...passes.flatMap((pass) => pass.findings), ...misowned], passes.map((pass) => pass.summary).join(" "));
       },
     },
     createChangelogStep({ root: repoRoot, packageVersion: pkg.version }),
@@ -386,12 +390,21 @@ const TIERS: StepTiers = {
       designDir: "src/ui/design",
       cssDir: CSS_DIR,
       floor: "floor.md",
-      fencedDocs: ["src/ui/README.md"],
+      fencedDocs: uiReadmes,
       tsconfig: CONSUMER_TSCONFIG,
     }),
     createRulesStep(
       { ...RULES_CHECK, stepLabels: () => flattenStepTiers(TIERS).map((step) => step.label) },
-      { watches: [...CORPUS_WATCHES, "config/rules.config.ts", "src/ui/design/rules.ts", "src/tooling/lint/**", ...RULES_CHECK.oxlintConfigs] },
+      {
+        watches: [
+          ...CORPUS_WATCHES,
+          "config/rules.config.ts",
+          "config/detector-excludes.config.ts",
+          "src/ui/design/rules.ts",
+          "src/tooling/lint/**",
+          ...RULES_CHECK.oxlintConfigs,
+        ],
+      },
     ),
     createModernCssStep({ root: repoRoot, sources: ["src/ui", DESIGN_CORPUS_EXCLUDED] }),
     createClassOrderStep({ root: repoRoot, sources: ["src", ...CN_FIXTURE_SPECS] }),
@@ -435,7 +448,7 @@ const TIERS: StepTiers = {
       uiDir: "src/ui",
       cssDir: CSS_DIR,
       sourceDir: "src",
-      readme: "src/ui/README.md",
+      readme: "src/ui/assets/README.md",
       packageName: pkg.name,
       exports: EXPORTS,
       classFree: new Map([
@@ -447,8 +460,8 @@ const TIERS: StepTiers = {
       quotedClasses: new Map([["src/ui/design/rules.ts", "register entries whose patterns and examples quote the classes a rule forbids"]]),
     }),
     createCssTokensStep({ root: repoRoot, stylesheet: STYLESHEET, cssDir: CSS_DIR }),
-    createWardenStep({ root: repoRoot, kind: "libs", catalogue: "warden/CATALOGUE.md", canonHome: true }, { watches: CORPUS_WATCHES }),
-    createDuplicatesStep({ root: repoRoot, kind: "libs" }, { watches: CORPUS_WATCHES }),
+    createWardenStep({ root: repoRoot, kind: "libs", catalogue: "warden/CATALOGUE.md", canonHome: true }, { watches: CORPUS_WATCHES }), // warden-allow plain-language-us-spelling-code — names the `warden catalogue` command or its `CATALOGUE.md`
+    createDuplicatesStep({ root: repoRoot, kind: "libs", canonHome: true }, { watches: CORPUS_WATCHES }),
     createPatternStep({ root: repoRoot, kind: "libs", trees: ["shared", "libs", "apps"] }),
     createRatchetStep(
       { root: repoRoot, kind: "libs", trees: ["shared", "libs", "apps"], baseline: "config/rules-baseline.json" },
@@ -459,7 +472,7 @@ const TIERS: StepTiers = {
   ],
   unit: [createTierRef("static"), createTestStep({ sources: ["src/", "warden/src/"], leavesNoTemp: true, parallel: true, timeoutMs: 30_000 })],
   runtime: [createTierRef("unit"), ...dbSteps.runtime],
-  scheduled: [createTierRef("runtime"), createBrowserStep(), createWorkerdStep({ leavesNoTemp: true }), createCrossEngineStep(), evalCheckStep()],
+  scheduled: [createTierRef("runtime"), createBrowserStep(), createWorkerdStep({ leavesNoTemp: true }), createCrossEngineStep()],
 };
 
 export const stepsConfig = defineStepsConfig({

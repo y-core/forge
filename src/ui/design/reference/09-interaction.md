@@ -5,144 +5,68 @@ description: "Focus, keyboard, control state and motion — how a surface respon
 
 # Interaction
 
-This document sets how a surface responds to focus, keyboard, control state and motion. Its reader is an author or agent composing a forge
-surface. Everything here is Tier 2 — a written brief may rebut any of it. The Floor rules it leans on (`forge-ui-focus-ring`,
-`forge-ui-hit-target`, `forge-ui-reduced-motion`) are not rebuttable; see [`../floor.md`][floor].
-
-The through-line: **forge already implements the interaction models.** Almost every rule below is "call the controller forge ships" rather than
-"write this behavior".
-
----
-
-## 0. Quick Reference
-
-- §1 Focus: the ring and the target: one ring, one token, drawn inside the control, and the `focus-visible` variant
-- §1a The ring token and where it is drawn: why `--ring` is a solid step, and the outset exception
-- §1b `focus-visible`, never bare `focus`: the ring that flashes on every mouse press
-- §1c Fixing an undersized target: move up the size scale rather than padding a smaller control
-- §1d Focus when a notification leaves on its own: hand it to the next toast's close, never to `<body>`
-- §2 Adopt forge's composite keyboard models: adopt the shipped composite models rather than writing a second one
-- §2a `mountRovingFocus` and the radio exception: what the controller supplies, and where the platform already does
-- §2b The initial tab stop: `ACTIVE_COMPOSITE_ITEM`, and why `Toolbar` does not derive it
-- §2c Listbox shapes and registered scopes: where focus lives during the interaction, and who mounts the controller
-- §3 Disabled, read-only, hidden: three ways to withhold a control, and what each one tells the reader
-- §4 Motion as response, never performance: one moment per interaction, at the ratified motion dial
-- §4a Declarative entry and exit: `starting:`, `transition-discrete`, and keeping a popover in the top layer
-- §4b Popups and trigger state: no bare `display` utility, and reading the popup's state with `:has()`
-- §4c Duration and animatable properties: under 200ms in, shorter out, `transform` and `opacity` only
-
----
+Forge already implements the interaction models, so almost every rule here means "call the controller forge ships", not "write this behavior".
 
 ## 1. Focus: the ring and the target
 
 ### 1a. The ring token and where it is drawn
 
-<!-- rule:forge-ui-interaction-ring-token --> `--ring` resolves through a scale step, so the same class is legible in both modes. It is a **solid
-step in both modes**, one step
-beyond `--input`: a mix carrying alpha composites against whatever is behind it, so the value measured is not the value that paints. A focus
-indicator is non-text contrast under WCAG 1.4.11 and has a 3:1 floor of its own, so it cannot be expressed as a tint. Visibility itself is the Floor
-(`forge-ui-focus-ring`); this rule is about not inventing a second treatment beside it. That is also why `forge-ui-platform-color-mix` in
-[`16-platform.md`][platform] excludes ring, border and outline tokens from the derived form it otherwise asks for.
+<!-- rule:forge-ui-interaction-ring-token --> A second focus treatment beside the Floor's ring is what this rule prevents. `--ring` is a solid scale
+step in both modes, never a mix with alpha. A focus indicator has its own 3:1 non-text floor (WCAG 1.4.11), and a translucent value paints a
+different color from the one measured. This is why `forge-ui-platform-color-mix` excludes ring, border and outline tokens.
 
-**Forge's own controls draw that ring _inside_ the element**, through the `focus-ring` utility. An outer ring is wrong on any control that shares an
-edge with a neighbor — inside a `Join` it cuts the group's silhouette in two — and it is not something a caller can correct from the call site.
+The `focus-ring` utility draws the ring inside the element. An outer ring cuts a `Join` group's silhouette in two, and a caller cannot correct that.
+Inset, the ring reads against the control's own fill: a solid fill rings in its own foreground, and every other appearance rings in `--ring`. An
+element of your own names no ring color, so `focus-ring` falls back to `--ring` there.
 
-Inset, the ring is read against the element's **own** surface rather than the page, and `--ring` is a gray step that all but vanishes against
-`--primary` and `--destructive` in light. So a solid fill rings in the same foreground it paints its own label with — already audited at 4.5:1
-against that fill — and every other appearance rings in `--ring`, which the audit holds to the 3:1 non-text floor.
-
-There is one exception, `focus-ring-outset`: a control whose box **is** its content has no interior to spend two pixels of. An inline `Link`'s ring
-would cross its own glyphs and a 16px checkbox or radio would lose the indicator to it — and neither shares an edge with a neighbor, which is what
-the inset default exists for. `Switch` is the same exception, spelled `peer-focus-visible:` because its track is the input's sibling.
-
-An element of your own names no ring color of its own, so `focus-ring` falls back to `--ring` there, and the one utility serves your elements and
-forge's controls alike.
+`focus-ring-outset` is the exception for a control whose box is its content, such as an inline `Link`, a checkbox or a radio. An inset ring
+would cross its glyphs or hide the indicator.
 
 ### 1b. `focus-visible`, never bare `focus`
 
-<!-- rule:forge-ui-interaction-focus-visible --> `focus` fires on a mouse click too, so a ring flashes on every button press and trains the reader
-to ignore it. `focus-visible` is the browser's own judgment about whether the user is navigating by keyboard, and it is a better judgment than any
-heuristic written at the call site.
-
-The one exception is WebKit, which does not count an arrow- or script-focused radio as `:focus-visible`, so a chip built on a visually hidden
-radio would lose its ring there. `focus-ring` therefore also matches `:has(:focus)` on WebKit alone, behind an `@supports` engine test, at the cost
-of a ring after a pointer press on WebKit.
+<!-- rule:forge-ui-interaction-focus-visible --> `focus` also fires on a mouse click, so the ring flashes on every press and teaches the reader to
+ignore it. `focus-ring` adds a WebKit-only `:has(:focus)` match, behind an `@supports` test, so a chip built on a hidden radio keeps its ring there.
 
 ### 1c. Fixing an undersized target
 
-<!-- rule:forge-ui-interaction-size-from-button --> Which size an icon-only control takes is [`01-hierarchy.md`][hierarchy]'s
-(`forge-ui-hierarchy-icon-button-size`), and how the scale shifts under
-density is [`12-density.md`][density]'s (`forge-ui-density-button-size`); this rule is only about the remedy. Ad-hoc padding produces a row of
-controls whose boxes disagree by two or three pixels each — visible as a ragged edge, and untraceable to any one line.
-
-```tsx
-import { Button } from "@y-core/forge/ui/core";
-
-// Wrong — a hand-built box that is neither on the scale nor the same height as its neighbors.
-<button class="rounded-md px-2.5 py-1.5 text-sm focus:outline-none">Retry</button>;
-
-// Costs: a ragged control row, a focus ring that flashes on mouse clicks, and a target under the floor.
-
-// Right.
-<Button tone="neutral" appearance="outline" size="sm">Retry</Button>;
-```
+<!-- rule:forge-ui-interaction-size-from-button --> Ad-hoc padding gives a row of controls whose boxes disagree by a few pixels, a ragged edge that
+no single line explains. The size an icon-only control takes is `forge-ui-hierarchy-icon-button-size`, and the shift under density is
+`forge-ui-density-button-size`.
 
 ### 1d. Focus when a notification leaves on its own
 
-<!-- rule:forge-ui-interaction-rehome-dismissed-focus --> A dismissal on a timer is the case that matters: the reader did not ask for it, so focus
-dropped to `<body>` loses their place with nothing to say what happened. `Toast` already hands it to the next toast's close button, or to the
-container. A notification built outside `Toast` owes the same.
-
----
+<!-- rule:forge-ui-interaction-rehome-dismissed-focus --> The reader did not ask for a timed dismissal, so focus dropped to `<body>` loses their
+place with nothing to say why. `Toast` hands focus to the next toast's close button or to its container.
 
 ## 2. Adopt forge's composite keyboard models
 
-Forge ships the composite keyboard models. The rule is to adopt them. The reason is not effort: two models on one page make the arrow keys mean
-different things, depending on where the reader is.
+A second keyboard model on the page makes the arrow keys mean different things depending on where the reader is.
 
 ### 2a. `mountRovingFocus` and the radio exception
 
-<!-- rule:forge-ui-interaction-adopt-composite --> The controller already resolves items live from the DOM, skips disabled items and reads
-direction from the element, so a hand-written handler re-derives each of those and drifts from it.
+<!-- rule:forge-ui-interaction-adopt-composite --> The controller resolves items live from the DOM, skips disabled items and reads direction from
+the element. A hand-written handler re-derives each of those and drifts.
 
-<!-- rule:forge-ui-interaction-no-roving-radio --> The platform already supplies the whole roving-tabindex contract for radios sharing a `name`: one
-tab stop, arrow keys that move _and_ check, Home/End. Mounting the controller beside it gives arrow keys two handlers, and the second one moves
-focus without checking, so the group's value and its focus stop agreeing.
+<!-- rule:forge-ui-interaction-no-roving-radio --> Same-named radios already have one tab stop and arrow keys that move and check. A second handler
+moves focus without checking, so the value and the focus disagree.
 
-How `Filter`'s chips collapse and where they sit are Floor: `forge-ui-interaction-filter-collapses` and
-`forge-ui-interaction-filter-group-required`, in [`../floor.md`][floor].
+How `Filter`'s chips collapse and where they sit are Floor rules in [`../floor.md`](../floor.md).
 
 ### 2b. The initial tab stop
 
-<!-- rule:forge-ui-interaction-active-item --> The marked item is the pressed tool, the selected tab or the checked radio.
-**`Toolbar` does not derive it**, deliberately: a toolbar may have several items pressed at once, and the marker is singular — the controller
-takes the first one marked and ignores the rest. Which of them the tab stop belongs on is the app's answer, not one `pressed` can give. Without
-the marker a composite that shows a selection puts the tab stop somewhere else, and the first Tab press moves focus to a row that is not the one
-highlighted.
+<!-- rule:forge-ui-interaction-active-item --> Without the marker, the first Tab lands on a row other than the one shown as selected. `Toolbar` does
+not derive the marker from `pressed`: several tools may be pressed, the marker is singular, and the controller takes the first one marked.
 
 ### 2c. Listbox shapes and registered scopes
 
-<!-- rule:forge-ui-interaction-activedescendant --> The discriminator is where focus lives during the interaction. The platform gives `<select>` the
-popup, the typeahead, Home/End, and the mobile picker, for no script at all; a roving-focus controller calls `item.focus()`, which is right for a
-composite whose items are the focus targets and wrong for a list a user reads while typing somewhere else. Forge ships no combobox controller, so a
-control that needs an editable field over a filtered list is one you own end to end.
+<!-- rule:forge-ui-interaction-activedescendant --> The deciding question is where focus lives. `<select>` gets the popup, typeahead, Home/End and
+the mobile picker with no script. A roving controller calls `item.focus()`, which is wrong for a list read while typing elsewhere. Forge ships no
+combobox controller, so an editable field over a filtered list is yours end to end.
 
-<!-- rule:forge-ui-interaction-named-controllers --> Under `@y-core/forge/ui/core/client`, the controllers of the shipped components are already
-registered as scopes. The usual correct amount of code is therefore the side-effect import and nothing else.
+<!-- rule:forge-ui-interaction-named-controllers --> Importing `@y-core/forge/ui/core/client` registers the shipped controllers as scopes. The
+correct amount of code is usually that side-effect import and nothing else.
 
 ```tsx
-// Wrong — a bare row of buttons, with arrow keys wired up by a hand-written listener elsewhere.
-<div class='flex gap-1' data-ref='tool-row'>
-  {tools.map((t) => (
-    <button type='button' class='…'>
-      {t.label}
-    </button>
-  ))}
-</div>;
-
-// Costs: two arrow-key models in one document; no typeahead, no Home/End, no disabled-skip, no RTL.
-
-// Right — the shipped composite, with the initial tab stop declared.
 import { Toolbar } from "@y-core/forge/ui/core";
 import { ACTIVE_COMPOSITE_ITEM } from "@y-core/forge/ui/contracts";
 
@@ -153,102 +77,55 @@ import { ACTIVE_COMPOSITE_ITEM } from "@y-core/forge/ui/contracts";
 </Toolbar>;
 ```
 
----
-
 ## 3. Disabled, read-only, hidden
 
-Each of these withholds a control, and each communicates something different. Withholding a whole _subtree_ is a different matter again and belongs
-to `forge-ui-platform-inert` in [`16-platform.md`][platform].
+Each way of withholding a control tells the reader something different. Withholding a whole subtree is `forge-ui-platform-inert`.
 
-| The situation | Use | What the reader learns |
-| --- | --- | --- |
-| The action is unavailable _right now_, and something the reader can do would change that | enabled control + inline explanation, or `Alert` on attempt | what to do next |
-| The action is unavailable and nothing the reader does changes it in this view | `disabled` + adjacent text | that it exists, and that it is not for them here |
-| The value is real and worth reading, but not editable | `readonly` on the control | the value, and that it is settled |
-| The reader has no permission for this capability at all | omit it | nothing — correctly |
-| The control is mid-flight on a request | `hx-disable` (see [`11-htmx.md`][htmx]) | that the request is running |
+| The situation | Use |
+| --- | --- |
+| Unavailable now, and the reader can change that | an enabled control with an inline explanation, or an `Alert` on attempt |
+| Unavailable, and nothing the reader does here changes it | `disabled` with adjacent text |
+| A real value that is not editable | `readonly` |
+| No permission for the capability at all | omit the control |
+| A request is in flight | the `disable` option of `createHxAttrs` (see [`11-htmx.md`](./11-htmx.md)) |
 
-<!-- rule:forge-ui-interaction-disabled-last --> A disabled `Button` has no hover, no focus, and no accessible way to ask why; it is the one control
-state that cannot answer a question about itself.
+<!-- rule:forge-ui-interaction-disabled-last --> A disabled `Button` takes no hover and no focus, so it cannot answer a question about itself.
 
-<!-- rule:forge-ui-interaction-readonly-not-disabled --> A `readonly` input stays focusable, stays selectable and stays copyable, and it still
-submits.
+<!-- rule:forge-ui-interaction-readonly-not-disabled --> A `readonly` input stays focusable and copyable, and it still submits.
 
-<!-- rule:forge-ui-interaction-hide-vs-disable --> A control that disappears and reappears as state changes makes the layout jump and gives the
-reader nothing to reason about.
+<!-- rule:forge-ui-interaction-hide-vs-disable --> A control that comes and goes with state makes the layout jump.
 
-<!-- rule:forge-ui-interaction-hover-not-required --> Touch has no hover, and a keyboard user reaches a hover-revealed row action only if it is also
-revealed by `focus-within`.
-
----
+<!-- rule:forge-ui-interaction-hover-not-required --> Touch has no hover. A hover-revealed row action reaches a keyboard user only if `focus-within`
+reveals it too.
 
 ## 4. Motion as response, never performance
 
-Forge ratifies a restrained motion dial for app UI ([`UI_DESIGN_GUIDANCE.md`][udg-8] §8). That setting is what the rules below encode:
-movement that reads as the interface _responding_, and never as the interface performing.
+The motion dial is set in [`12-density.md` §1](./12-density.md#1-inferring-the-dials-from-the-brief), and which changes may move at all is
+`forge-ui-density-motion-budget`.
 
-<!-- rule:forge-ui-interaction-one-moment --> A moment is a set of changes started together, on one duration and one easing, so a dialog that fades
-its backdrop as it scales its panel is one moment. A panel that scales and then slides its title in afterwards is two, and the reader waits for
-both. _Which_ changes may carry motion at all is [`12-density.md`][density]'s (`forge-ui-density-motion-budget`); this rule bounds how much motion
-any one of them gets.
+<!-- rule:forge-ui-interaction-one-moment --> A moment is a set of changes started together on one duration and one easing. A panel that scales and
+then slides its title in is two moments, and the reader waits for both.
 
 ### 4a. Declarative entry and exit
 
-<!-- rule:forge-ui-interaction-transition-controller --> `starting:` compiles to `@starting-style`, which the style engine applies before the first
-painted frame, and `transition-discrete` is `transition-behavior: allow-discrete`, which keeps `display` and `overlay` animatable so the element
-stays painted and in the top layer for the whole exit. Add `overlay` to the transition list on a popover: no JavaScript can keep an element in the
-top layer, so an exit that omits it is dropped out of the layer on frame one. Tailwind's `open:` variant compiles to
-`&:is([open], :popover-open, :open)` — one variant covering all three element kinds. Reaching for `requestAnimationFrame` to start an entry instead
-is `forge-ui-platform-entry-motion` in [`16-platform.md`][platform], which is the same rule seen from the other side.
+<!-- rule:forge-ui-interaction-transition-controller --> `starting:` compiles to `@starting-style`, applied before the first painted frame.
+`transition-discrete` keeps `display` and `overlay` animatable, so the element stays painted and in the top layer for the whole exit. On a popover,
+add `overlay` to the transition list: script cannot keep an element in the top layer. `open:` matches `[open]`, `:popover-open` and `:open`.
 
 ### 4b. Popups and trigger state
 
-<!-- rule:forge-ui-interaction-no-display-on-popup --> The UA rule that hides a closed popover, `[popover]:not(:popover-open) { display: none }`, is
-not `!important`, so an author `display: flex` — `flex`, `grid`, `block`, or a responsive `md:flex` — outranks it and the popup renders permanently,
-on top of the page, before anything has opened it. A layout utility on a child of the popover element lays out the contents and leaves the
-element's own `display` to the UA rule.
+<!-- rule:forge-ui-interaction-no-display-on-popup --> The UA rule that hides a closed popover is not `!important`. An author `flex`, `grid`,
+`block` or `md:flex` outranks it, and the popup renders on top of the page before anything opens it. Put layout utilities on a child instead.
 
-<!-- rule:forge-ui-interaction-trigger-state --> The trigger is styled from a _sibling's_ state, which no class on the trigger could know about, and
-`:has()` is what makes that expressible with no runtime at all — the general form of that move, for any ancestor read from a descendant's state, is
-`forge-ui-platform-parent-state` in [`16-platform.md`][platform]. Match the structure: a trigger that is the popup's **parent's** child reads
-`:has(> …:popover-open)`, and a submenu row that **precedes** its panel reads `:has(+ …:popover-open)`.
+<!-- rule:forge-ui-interaction-trigger-state --> No class on the trigger can know a sibling's state, and `:has()` expresses it with no runtime. A
+trigger beside the popup reads `:has(> …:popover-open)` from their parent. A submenu row before its panel reads `:has(+ …:popover-open)`.
 
 ### 4c. Duration and animatable properties
 
-<!-- rule:forge-ui-interaction-duration --> Exit is shorter because the reader has already decided; the only thing a slow exit adds is time between
-the decision and the next action.
+<!-- rule:forge-ui-interaction-duration --> The reader has already decided at exit, so a slow exit only delays their next action.
 
-<!-- rule:forge-ui-interaction-no-motion-on-layout --> Animating `height`, `width` or `top` reflows every frame, and on a fragment-swapped page it
-reflows content the reader may be mid-click on.
+<!-- rule:forge-ui-interaction-no-motion-on-layout --> Animating `height`, `width` or `top` reflows every frame, which on a swapped page moves
+content the reader may be clicking.
 
-Every authored moment, the declarative `starting:` / `open:` motion above included, is subject to the Floor rule `forge-ui-reduced-motion` in
-[`../floor.md`][floor].
-
-```tsx
-import { Dialog } from "@y-core/forge/ui/core";
-
-// Wrong — an unbounded duration, an oversized scale and slide, and no reduced-motion path.
-<Dialog id="delete-workspace" label="Delete workspace" class="transition-all duration-700 starting:scale-50 starting:opacity-0 starting:translate-y-8">
-  <p class="text-sm">Delete this workspace?</p>
-</Dialog>;
-
-// Costs: a modal that takes most of a second to become usable, and one that never stops moving for
-// a reader who asked the OS for less motion.
-
-// Right — no motion classes. The dialog already ships one response-length moment: a fade and scale, and the fade alone under reduced motion.
-<Dialog id="delete-workspace" label="Delete workspace">
-  <p class="text-sm">Delete this workspace?</p>
-</Dialog>;
-
-// Right — an override of that default, which is per property and per state: this dialog slows its enter and leaves its exit on the token.
-<Dialog id="delete-workspace" label="Delete workspace" class="open:duration-180">
-  <p class="text-sm">Delete this workspace?</p>
-</Dialog>;
-```
-
-[density]: ./12-density.md
-[floor]: ../floor.md
-[hierarchy]: ./01-hierarchy.md
-[htmx]: ./11-htmx.md
-[platform]: ./16-platform.md
-[udg-8]: ../../../../docs/UI_DESIGN_GUIDANCE.md#8-dial-defaults--density-variance-motion
+`Dialog` already ships one moment: a fade and scale, reduced to the fade under reduced motion. An override is per property and per state, such as
+`class="open:duration-180"`.

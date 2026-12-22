@@ -2,7 +2,7 @@ import { createCommand } from "../../../src/tooling/cli/command";
 import { CliError } from "../../../src/tooling/cli/errors";
 import type { CommandBase } from "../../../src/tooling/cli/types";
 import { resolveRepoRoot } from "../paths";
-import { type CheckReport, buildRgArgv, matchRulePatterns } from "../rules/check";
+import { type CheckReport, buildRgArgv, describeAllowProblem, matchRulePatterns } from "../rules/check";
 import { loadRegister, registerTrees } from "../rules/load";
 import type { RegisteredRule, RgDetector } from "../rules/types";
 import { resolveKind } from "../sync/kind";
@@ -32,6 +32,7 @@ function renderCheckReport(report: CheckReport, rules: readonly RegisteredRule[]
     for (const detector of detectors) lines.push(`  rg: ${buildRgArgv(detector).map(quote).join(" ")}`);
     for (const hit of hits) lines.push(`  ${hit.level} ${hit.file}:${hit.line}: ${hit.match}`);
   }
+  for (const problem of report.allowProblems) lines.push(`[warden-allow] ${problem.file}:${problem.line}: ${describeAllowProblem(problem)}`);
   for (const file of report.skipped) lines.push(`[binary] ${file}: holds a NUL byte, so no pattern checked it — write the byte as an escape`);
   const failing = report.findings.filter((finding) => finding.level === "fail").length;
   lines.push(
@@ -51,7 +52,7 @@ export function createCheckCommand(): CommandBase {
       files: { type: "string", description: "Comma-separated repository-relative files to check instead of the tree" },
       diff: { type: "string", description: "Check only files changed against this git ref, untracked ones included" },
       rules: { type: "string", description: "Comma-separated rule ids to run instead of every rule in scope" },
-      json: { type: "boolean", description: "Print { findings, rules, scanned, skipped } as JSON" },
+      json: { type: "boolean", description: "Print the `CheckReport` as JSON" },
     },
     run: (_args, flags) => {
       if (flags.files !== undefined && flags.diff !== undefined) throw new CliError("invalid-args", "name --files or --diff, not both");
@@ -73,7 +74,8 @@ export function createCheckCommand(): CommandBase {
       console.log(flags.json ? JSON.stringify(report.data, null, 2) : renderCheckReport(report.data, rules).join("\n"));
       const failing = report.data.findings.filter((finding) => finding.level === "fail").length;
       if (failing > 0) throw new CliError("external", `${failing} fail-level hit(s) — each is a rule the gate holds`);
-      const { skipped } = report.data;
+      const { allowProblems, skipped } = report.data;
+      if (allowProblems.length > 0) throw new CliError("external", `${allowProblems.length} allow marker(s) refused — the gate fails each`);
       if (skipped.length > 0) throw new CliError("external", `${skipped.length} file(s) no pattern could read — the gate fails each`);
     },
   });

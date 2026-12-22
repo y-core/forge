@@ -317,13 +317,36 @@ describe("a row that will not decode", () => {
 });
 
 describe("a page limit outside the range a statement may bind", () => {
-  async function limitBoundBy(limit: number, search = false): Promise<unknown> {
+  async function limitBoundBy(limit: number | undefined, search = false): Promise<unknown> {
     const [client, db] = clientOf(() => []);
     const admins = createAdminUserStore(client);
-    if (search) await admins.search("ada", { limit });
-    else await admins.list({ limit });
+    const page = limit === undefined ? undefined : { limit };
+    if (search) await admins.search("ada", page);
+    else await admins.list(page);
     return db.calls[0]?.params.at(-1);
   }
+
+  it.each([
+    { label: "listing", search: false },
+    { label: "search", search: true },
+  ])("binds 50 rows on $label when the caller names no limit, or one that is not finite", async ({ search }) => {
+    const bound: Record<string, unknown> = {};
+    for (const [name, limit] of [
+      ["none", undefined],
+      ["NaN", Number.NaN],
+      ["Infinity", Number.POSITIVE_INFINITY],
+    ] as const) {
+      bound[name] = await limitBoundBy(limit, search);
+    }
+    expect(bound).toEqual({ none: 50, NaN: 50, Infinity: 50 });
+  });
+
+  it.each([
+    { label: "listing", search: false },
+    { label: "search", search: true },
+  ])("binds at most 200 rows on $label: 200 binds whole, 201 is cut to 200", async ({ search }) => {
+    expect([await limitBoundBy(200, search), await limitBoundBy(201, search)]).toEqual([200, 200]);
+  });
 
   it("clamps a zero, a negative and a fractional limit up to one row", async () => {
     for (const limit of [0, -1, -1000, 0.5]) expect(`${limit} → ${await limitBoundBy(limit)}`).toBe(`${limit} → 1`);

@@ -23,6 +23,7 @@ import {
   type FenceLang,
   type FenceSource,
   isParseDiagnostic,
+  isRunOnTopLevelJsx,
   findMissingRuntimeGlobal,
   findUnresolvedModule,
   findUnresolvedName,
@@ -100,17 +101,20 @@ function checkFences(
     [...collectExportOwners(config.exports, readTarget)].map(([name, keys]) => [name, keys.map((key) => `${packageName}${key.slice(1)}`)]),
   );
   const project = { tsconfig: resolve(root, tsconfig), paths };
-  const describe = (diagnostic: FenceDiagnostic, lang: FenceLang): string => {
+  const describe = (diagnostic: FenceDiagnostic, source: FenceSource | undefined): string => {
+    const lang = source?.lang ?? "tsx";
     const name = findUnresolvedName(diagnostic);
     const subpaths = name === undefined ? undefined : owners.get(name);
     if (name !== undefined && subpaths !== undefined) {
       return `\`${name}\` is not imported — ${subpaths.map((subpath) => `\`${subpath}\``).join(" or ")} exports it`;
     }
+    if (source !== undefined && isRunOnTopLevelJsx(diagnostic, source)) {
+      return `\`${lang}\` fence runs a top-level JSX expression into the next one, so the compiler reads both as one — end the top-level JSX expression with \`;\``;
+    }
     return `\`${lang}\` fence does not compile: ${diagnostic.message} (TS${diagnostic.code})`;
   };
   const report = (diagnostic: FenceDiagnostic, compiled: readonly FenceSource[]): void => {
-    const lang = compiled[diagnostic.fence]?.lang ?? "tsx";
-    findings.push(createFailure(describe(diagnostic, lang), { file: diagnostic.file, line: diagnostic.line }));
+    findings.push(createFailure(describe(diagnostic, compiled[diagnostic.fence]), { file: diagnostic.file, line: diagnostic.line }));
   };
 
   const notCompiled = (error: string): { findings: Finding[]; clean: number; skipped: number } => ({
@@ -306,4 +310,11 @@ export function checkDesign(config: DesignCheckOptions): CheckResult {
   findings.push(...fenceCheck.findings);
 
   return createCheckResult(findings, `${corpusFiles.length} corpus files agree on ${defined.size} rules; ${fenceCheck.clean} tsx fences compile.`);
+}
+
+/** Fails each of `files` that not exactly one of `owners` lists, naming `fix` as the way to give it one owner. @internal */
+export function checkFenceOwners(files: readonly string[], owners: readonly (readonly string[])[], fix: string): Finding[] {
+  return files
+    .filter((file) => owners.filter((owner) => owner.includes(file)).length !== 1)
+    .map((file) => createFailure(`needs exactly one fence check — ${fix}`, { file }));
 }

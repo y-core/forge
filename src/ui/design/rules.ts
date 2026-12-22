@@ -399,7 +399,24 @@ export const UI_DESIGN_RULES = [
     id: "forge-ui-type-label-class",
     statement:
       "Default: a form label should render through `Label` or `FormField.Label`, and any bespoke label-shaped element should apply `fieldLabelClasses` through `cn` rather than restating its classes, unless the element is a decorative caption with no control to name — the case `Field`'s own label span already covers.",
-    detectors: [{ kind: "guidance" }],
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`leading-snug font-medium|font-medium leading-snug`,
+        paths: ["src/"],
+        exclude: ["src/ui/core/field.tsx", "src/ui/design/rules.ts", "*.test.*", "*.browser.ts", "*.fixture.ts", "*.md", "*.mjs"],
+        level: "warn",
+        triage:
+          "An element that is not a label — a title, a caption — sharing the label's leading and weight is legitimate; a label-shaped element restating `fieldLabelClasses` is the defect.",
+        examples: {
+          hits: [["src/ui/core/fieldset.tsx", '<span class="text-sm leading-snug font-medium">']],
+          passes: [
+            ["src/ui/core/fieldset.tsx", "<span class={fieldLabelClasses}>"],
+            ["src/auth/issuer/admin/views.fixture.ts", 'const FIELD_LABEL = "text-sm leading-snug font-medium";'],
+          ],
+        },
+      },
+    ],
   },
   {
     id: "forge-ui-color-scale-override-step",
@@ -410,13 +427,13 @@ export const UI_DESIGN_RULES = [
   {
     id: "forge-ui-color-ramp-author-lightness",
     statement:
-      "Default: a scale should be authored in a color space that carries lightness as its own coordinate — `oklch()`, the form `src/ui/README.md` writes it in — so that a step can be moved lighter or darker without dragging its hue and its chroma along, unless the scale inherits its lightness from an existing ramp that already holds balanced steps, which is what every shipped scheme does.",
+      "Default: a scale should be authored in a color space that carries lightness as its own coordinate — `oklch()`, the form `src/ui/assets/README.md` writes it in — so that a step can be moved lighter or darker without dragging its hue and its chroma along, unless the scale inherits its lightness from an existing ramp that already holds balanced steps, which is what every shipped scheme does.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-color-ramp-author-endpoint-tint",
     statement:
-      "Default: steps 1, 2, 11 and 12 should keep a visible amount of the brand hue rather than resolving to white and black, because those four are exactly where `theme-base.css` puts the page ground, the raised surface and the default text in the two modes, unless a brief pins a neutral page and confines the brand hue to `--primary` — the per-token override `src/ui/README.md` documents.",
+      "Default: steps 1, 2, 11 and 12 should keep a visible amount of the brand hue rather than resolving to white and black, because those four are exactly where `theme-base.css` puts the page ground, the raised surface and the default text in the two modes, unless a brief pins a neutral page and confines the brand hue to `--primary` — the per-token override `src/ui/assets/README.md` documents.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -719,12 +736,6 @@ export const UI_DESIGN_RULES = [
     id: "forge-ui-form-control-props",
     statement:
       "Default: an author should wire a control by passing it a `field` descriptor rather than by spreading attributes, unless composing a control forge does not ship, in which case call `mergeFieldControlProps` yourself.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-form-label-classes",
-    statement:
-      "Default: when building a label-alike that is not a `<label>`, an author should style it with `fieldLabelClasses`, unless it heads a group of fields rather than one, where it is a section heading and takes the `legend` variant per `forge-ui-form-legend-variant`.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -1993,18 +2004,6 @@ export const UI_DESIGN_RULES = [
     detectors: [{ kind: "guidance" }],
   },
   {
-    id: "forge-ui-tell-opacity-foreground",
-    statement:
-      "Default: an author should not fade a foreground with an opacity modifier such as `text-white/70` to make it read as secondary, the shortcut that breaks `forge-ui-foreground-pairing`, unless the fade paints only a disabled state, which `validate-faded-text` exempts.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-tell-nested-card",
-    statement:
-      "Default: an author should not group content by nesting a `Card` inside another `Card`, the reflex that breaks `forge-ui-no-nested-card`, unless the outer box is a layout region rather than a `Card`, where the cards inside it are siblings.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
     id: "forge-ui-tell-three-card-row",
     statement:
       "Default: an author should take the number of cards in a row from the data, and rebuild a row whose count was chosen rather than counted as `Separator`-divided rows in one `Card.Content`, per `forge-ui-density-separator-over-card`, unless the surface genuinely has that many peer objects.",
@@ -2023,12 +2022,6 @@ export const UI_DESIGN_RULES = [
     detectors: [{ kind: "guidance" }],
   },
   {
-    id: "forge-ui-tell-h-screen",
-    statement:
-      "Default: an author should not fill the window with `h-screen`, the obvious spelling that breaks `forge-ui-no-h-screen`, unless the shell is meant not to grow past the visible viewport, which takes `h-dvh`.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
     id: "forge-ui-tell-uniform-spacing",
     statement:
       "Default: an author should space a surface with a small set of steps at a real ratio — the outer gap at least twice the inner one per `forge-ui-layout-group-gap-ratio`, and no two steps within 25% per `forge-ui-layout-step-distance` — rather than one value for every gap, unless the surface is a single uniform run, such as a list of peer rows, where every gap separates the same kind of thing.",
@@ -2038,12 +2031,6 @@ export const UI_DESIGN_RULES = [
     id: "forge-ui-tell-custom-scrollbar",
     statement:
       "Default: an author should not restyle or rebuild a scrollable region's scrollbar — a bounded region is a `ScrollArea` with a `ScrollArea.Viewport`, whose scrolling and scrollbar are the platform's — unless a brief asks for the scrollbar's color, which `scrollbar-color` sets per `forge-ui-platform-scrollbar` and leaves the scrolling alone.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-tell-heading-skip",
-    statement:
-      "Default: an author should not change a heading's tag to change its size, the reflex that breaks `forge-ui-heading-order`, unless the text is no heading at all, as a card's label or an eyebrow is not, which is a styled `<p>` rather than any heading tag.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -2071,39 +2058,9 @@ export const UI_DESIGN_RULES = [
     detectors: [{ kind: "guidance" }],
   },
   {
-    id: "forge-ui-tell-invented-metric",
-    statement:
-      "Default: an author should not fill a number-sized slot with an invented metric, the shortcut that breaks `forge-ui-no-fabricated-data`, unless the brief asks for a wireframe, where the slot names the value it awaits, such as `[Metric]`, and holds no sample of it.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-tell-placeholder-identity",
-    statement:
-      'Default: an author should not fill a name, company or address slot with a placeholder identity such as "John Doe", the shortcut that breaks `forge-ui-no-fabricated-data`, unless the brief asks for a wireframe, where each slot names the value it awaits, such as `[Customer name]`, and holds no sample of it, per `forge-ui-marketing-omit-unfilled-section`.',
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-tell-invented-testimonial",
-    statement:
-      "Default: an author should not fill a testimonial section with a quote from an invented person, the shortcut that breaks `forge-ui-no-fabricated-data`, unless the brief asks for a wireframe, where each slot names the value it awaits, such as `[Customer quote]`, and holds no sample of it, per `forge-ui-marketing-omit-unfilled-section`.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
     id: "forge-ui-tell-lorem-ipsum",
     statement:
       "Default: every text slot should hold real copy or nothing, and a slot with no copy should be removed rather than filled with placeholder filler, unless the brief asks for a wireframe and the placeholder is labeled as one.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-tell-emoji-icon",
-    statement:
-      "Default: an author should not use an emoji as an icon, the shortcut that breaks `forge-ui-real-icons`, unless the emoji is content the user chose, as a reaction or a status they typed is, rather than an icon the interface draws.",
-    detectors: [{ kind: "guidance" }],
-  },
-  {
-    id: "forge-ui-tell-inline-svg",
-    statement:
-      "Default: an author should not hand-roll an inline SVG for a glyph, the shortcut that breaks `forge-ui-real-icons`, unless the SVG is no glyph but a chart or an illustration drawn from data, which no sprite can hold.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -2137,29 +2094,6 @@ export const UI_DESIGN_RULES = [
           passes: [
             ["src/ui/chrome/shell.tsx", '<main class="min-h-dvh max-h-screen">'],
             ["src/ui/chrome/shell.tsx", '<div class="w-screen">'],
-          ],
-        },
-      },
-    ],
-  },
-  {
-    id: "forge-ui-label-classes-spelled-once",
-    statement:
-      "Default: an author should spell `fieldLabelClasses`' class string only in `src/ui/core/field.tsx`, unless an element that is not a label — a title, a caption — shares its leading and weight.",
-    detectors: [
-      {
-        kind: "rg",
-        pattern: String.raw`leading-snug font-medium|font-medium leading-snug`,
-        paths: ["src/"],
-        exclude: ["src/ui/core/field.tsx", "src/ui/design/rules.ts", "*.test.*", "*.browser.ts", "*.fixture.ts", "*.md", "*.mjs"],
-        level: "warn",
-        triage:
-          "An element that is not a label — a title, a caption — sharing the label's leading and weight is legitimate; a label-shaped element restating `fieldLabelClasses` is the defect.",
-        examples: {
-          hits: [["src/ui/core/fieldset.tsx", '<span class="text-sm leading-snug font-medium">']],
-          passes: [
-            ["src/ui/core/fieldset.tsx", "<span class={fieldLabelClasses}>"],
-            ["src/auth/issuer/admin/views.fixture.ts", 'const FIELD_LABEL = "text-sm leading-snug font-medium";'],
           ],
         },
       },

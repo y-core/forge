@@ -7,6 +7,10 @@ import { gateFixtureRoot } from "../../../src/tooling/gate/checks/gate.fixture";
 import { checkPatterns } from "../steps";
 import { createWardenCommands } from "./commands";
 
+const ALLOW = "warden-allow";
+
+const EXCLUDES = " --glob '!config/rules.config.ts'";
+
 const roots: string[] = [];
 afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
@@ -62,15 +66,15 @@ describe("warden check", () => {
     expect(out.split("\n")).toEqual([
       "[forge-no-todo] fail — Never leave a TODO.",
       "  rationale: project:docs/RULES.md#1",
-      "  rg: rg -n -e TODO src/",
+      `  rg: rg -n -e TODO src/${EXCLUDES}`,
       "  fail src/a.ts:1: // TODO later",
       "[forge-env-read] warn — Read config through the schema.",
       "  rationale: project:docs/RULES.md#1",
       "  triage: A binding is fine.",
-      "  rg: rg -n -e 'c\\.env\\.[A-Z]+' src/",
+      `  rg: rg -n -e 'c\\.env\\.[A-Z]+' src/${EXCLUDES}`,
       "  warn src/a.ts:2: const db = c.env.DB;",
       "  warn src/a.ts:3: const k = c.env.KEY;",
-      "3 hit(s), 1 fail-level, across 2 rule(s) over 4 file(s), 0 skipped as binary",
+      "3 hit(s), 1 fail-level, across 2 rule(s) over 3 file(s), 0 skipped as binary",
       "Error: 1 fail-level hit(s) — each is a rule the gate holds",
     ]);
     expect(code).toBe(1);
@@ -99,8 +103,8 @@ describe("warden check", () => {
     expect(out.split("\n").slice(0, 6)).toEqual([
       "[forge-markers] fail+warn — Never leave a marker.",
       "  rationale: project:docs/RULES.md#1",
-      "  rg: rg -n -e FIXME src/",
-      "  rg: rg -n -e NOTE src/",
+      `  rg: rg -n -e FIXME src/${EXCLUDES}`,
+      `  rg: rg -n -e NOTE src/${EXCLUDES}`,
       "  fail src/a.ts:2: // FIXME two",
       "  warn src/a.ts:1: // NOTE one",
     ]);
@@ -111,7 +115,7 @@ describe("warden check", () => {
 
     expect(out.split("\n")).toEqual([
       "[binary] src/n.ts: holds a NUL byte, so no pattern checked it — write the byte as an escape",
-      "0 hit(s), 0 fail-level, across 0 rule(s) over 4 file(s), 1 skipped as binary",
+      "0 hit(s), 0 fail-level, across 0 rule(s) over 3 file(s), 1 skipped as binary",
       "Error: 1 file(s) no pattern could read — the gate fails each",
     ]);
     expect(code).toBe(1);
@@ -131,6 +135,7 @@ describe("warden check", () => {
       ],
       scanned: 1,
       skipped: [],
+      allowProblems: [],
     });
   });
 
@@ -145,6 +150,22 @@ describe("warden check", () => {
     expect(out).toContain("docs/RULES.md:1: rule marker `forge-no-todo` sits under no numbered section");
   });
 
+  it("drops a warn hit its marker allows, names each refused marker with what to write, and exits 1", async () => {
+    const files = {
+      ...FILES,
+      "src/a.ts": `const db = c.env.DB; // ${ALLOW} forge-env-read — a binding\nconst k = c.env.KEY; // ${ALLOW} forge-env-read\n`,
+    };
+    const { out, code } = await warden(fixture(files), "check", "--rules=forge-env-read");
+
+    expect(out.split("\n").slice(-4)).toEqual([
+      `  warn src/a.ts:2: const k = c.env.KEY; // ${ALLOW} forge-env-read`,
+      "[warden-allow] src/a.ts:2: the `warden-allow forge-env-read` marker states no reason — write `warden-allow forge-env-read — <reason>`",
+      "1 hit(s), 0 fail-level, across 1 rule(s) over 2 file(s), 0 skipped as binary",
+      "Error: 1 allow marker(s) refused — the gate fails each",
+    ]);
+    expect(code).toBe(1);
+  });
+
   it("refuses --files with --diff, and an unknown rule id", async () => {
     const root = fixture();
     expect((await warden(root, "check", "--files=src/a.ts", "--diff=HEAD")).out).toBe("Error: name --files or --diff, not both");
@@ -153,18 +174,40 @@ describe("warden check", () => {
 });
 
 describe("checkPatterns() — the warden:check step", () => {
-  it("fails each fail-level hit with its statement and rule id, and warns once per warn rule naming the listing command", () => {
+  it("fails each fail-level hit with its statement, rule id and rationale, and warns once per warn rule naming the listing command", () => {
     const result = checkPatterns({ root: fixture(), kind: "libs" });
 
     expect(result.ok).toBe(false);
     expect(result.findings).toEqual([
-      { level: "fail", message: "Never leave a TODO.", file: "src/a.ts", line: 1, rule: "forge-no-todo", detail: ["// TODO later"] },
+      {
+        level: "fail",
+        message: "Never leave a TODO.",
+        file: "src/a.ts",
+        line: 1,
+        rule: "forge-no-todo",
+        detail: ["// TODO later", "rationale: project:docs/RULES.md#1"],
+      },
       {
         level: "warn",
         message: "2 hit(s) to triage — `warden check --rules forge-env-read` lists them with the triage",
         rule: "forge-env-read",
         file: "src/a.ts",
         line: 2,
+      },
+    ]);
+  });
+
+  it("fails a marker covering no warn hit, naming its rule", () => {
+    const files = { ...FILES, "src/a.ts": `clean // ${ALLOW} forge-env-read — a binding\n` };
+
+    expect(checkPatterns({ root: fixture(files), kind: "libs", trees: [] }).findings).toEqual([
+      {
+        level: "fail",
+        message:
+          "the `warden-allow forge-env-read` marker covers no warn-level hit of its rule on its line or, alone on a line, the line below — delete it",
+        file: "src/a.ts",
+        line: 1,
+        rule: "forge-env-read",
       },
     ]);
   });

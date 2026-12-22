@@ -339,6 +339,60 @@ describe("checkNamespaceGraph() — a declared primitive whose directory holds n
   });
 });
 
+describe("checkNamespaceGraph() — a declared edge no source makes", () => {
+  const BARRELS = {
+    "src/alpha/mod.ts": "export const a = 1;\n",
+    "src/beta/mod.ts": "export const b = 2;\n",
+    "src/prim/p.ts": "export const p = 3;\n",
+  };
+
+  for (const { name, files, edges, message } of [
+    {
+      name: "an edge no file imports",
+      files: {},
+      edges: { alpha: { beta: "value" as const } },
+      message: '`EDGES` declares `alpha` → `beta` but no non-test source file imports it — remove `"beta"` from `EDGES["alpha"]`',
+    },
+    {
+      name: "an edge only a test file imports",
+      files: { "src/alpha/a.test.ts": 'import { b } from "../beta/mod";\nexport const a = b;\n' },
+      edges: { alpha: { beta: "value" as const } },
+      message: '`EDGES` declares `alpha` → `beta` but no non-test source file imports it — remove `"beta"` from `EDGES["alpha"]`',
+    },
+    {
+      name: "an edge into a primitive, even one a source file imports",
+      files: { "src/alpha/x.ts": 'import { p } from "../prim/p";\nexport const x = p;\n' },
+      edges: { alpha: { prim: "value" as const } },
+      message:
+        '`EDGES` declares `alpha` → `prim` but `prim` is a foundational primitive in `PRIMITIVES`, and an import of one is not an edge — remove `"prim"` from `EDGES["alpha"]`',
+    },
+  ]) {
+    it(`fails ${name}, naming the edge to remove`, () => {
+      const result = checkNamespaceGraph({
+        root: fixtureRoot({ ...BARRELS, ...files }),
+        exports: EXPORTS,
+        graph: { primitives: ["prim"], leaf: [], edges },
+      });
+
+      expect([result.ok, result.findings, result.summary]).toEqual([
+        false,
+        [{ level: "fail", message, file: "edges" }],
+        "3 namespaces, 1 declared edges — the imports and the declaration disagree once.",
+      ]);
+    });
+  }
+
+  it("claims every import matches only once no edge is left over", () => {
+    const result = checkNamespaceGraph({
+      root: fixtureRoot({ ...BARRELS, "src/alpha/x.ts": 'import { b } from "../beta/mod";\nexport const x = b;\n' }),
+      exports: EXPORTS,
+      graph: { primitives: ["prim"], leaf: [], edges: { alpha: { beta: "value" } } },
+    });
+
+    expect([result.ok, result.summary]).toEqual([true, "3 namespaces, 1 declared edges — every import matches the declaration."]);
+  });
+});
+
 describe("checkNamespaceGraph() — an edge reached through the `imports` map", () => {
   it("reports an undeclared edge a `#` specifier reaches, against the importing file and its line", () => {
     const root = fixtureRoot({

@@ -1,4 +1,6 @@
+// warden-allow code-rules-import-alias — `node:http` and `node:https` both export `request`
 import { request as httpRequest } from "node:http";
+// warden-allow code-rules-import-alias — `node:http` and `node:https` both export `request`
 import { request as httpsRequest } from "node:https";
 
 import type { PlaywrightServerStatus } from "./types";

@@ -19,7 +19,7 @@ export interface UnsignedCookie {
   serialize(value: string, attributes?: CookieAttributes): Promise<string>;
 }
 
-/** Options for `createUnsignedCookie`. @public */
+/** @public */
 export interface UnsignedCookieOptions extends CookieAttributes {}
 
 /** Every cookie attribute resolved to the one value a call settled on, `undefined` where neither side named it. @internal */

@@ -24,6 +24,16 @@ describe("setPendingHeader / mergePendingHeaders", () => {
     expect([...(headers ?? [])].filter(([name]) => name === "referrer-policy")).toHaveLength(1);
   });
 
+  it("flushes the value queued last under a name, once, when two are queued", () => {
+    const c = createTestContext(new Request("http://test/"));
+    setPendingHeader(c, "x-frame-options", "DENY");
+    setPendingHeader(c, "x-frame-options", "SAMEORIGIN");
+
+    const headers = mergePendingHeaders(c, new Response("body"));
+
+    expect([...(headers ?? [])].filter(([name]) => name === "x-frame-options")).toEqual([["x-frame-options", "SAMEORIGIN"]]);
+  });
+
   it("combines a response's own CSP after the queued one", () => {
     const c = createTestContext(new Request("http://test/"));
     setPendingHeader(c, "content-security-policy", "default-src 'self'");

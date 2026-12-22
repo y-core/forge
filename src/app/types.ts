@@ -215,7 +215,7 @@ export interface RequestState<Bindings> {
 /** A bindings shape that may carry a static-asset binding. @internal */
 export type HasAssets = { ASSETS?: AssetsFetcher };
 
-/** Options for `createErrorPage`. @public */
+/** @public */
 export interface ErrorPageOptions<Bindings = Record<string, unknown>> {
   /** Page `<title>` and heading. */
   title?: string;
@@ -306,7 +306,7 @@ export interface MiddlewareGuardGroup<Bindings = Record<string, unknown>> {
   guards?: Middleware[];
   /** Answers this group's origin and rate-limit refusals a stage's own hook declines or lacks, and the CSRF refusal of a request it is the last-registered verifying group with a hook to match, declining with `undefined` to the chain's `onRefuse`. */
   onRefuse?: RefuseHook<Bindings>;
-  /** Sample URLs, one per route this group's owner mints a CSRF token on; the chain refuses them at registration as it does a contribution's `csrfCovers`. */
+  /** Route patterns, one per route this group's owner mints a CSRF token on, without optional segments; the chain refuses them at registration as it does a contribution's `csrfCovers`. */
   csrfCovers?: readonly string[];
 }
 
@@ -380,7 +380,7 @@ export interface MiddlewareContribution<Bindings = Record<string, unknown>> {
   guards?: readonly MiddlewareGuardGroup<Bindings>[] | undefined;
   /** The shortest session cookie `maxAge`, in milliseconds, this owner serves under; the chain refuses at registration a session slot whose cookie is shorter or sets none. */
   sessionMaxAgeAtLeastMs?: number | undefined;
-  /** Sample URLs, one per route this owner mints a CSRF token on; the chain refuses at registration a CSRF policy whose `paths` miss one or whose `exclude` matches one, and no CSRF policy at all. */
+  /** Route patterns, one per route this owner mints a CSRF token on, without optional segments; the chain refuses at registration a CSRF policy whose `paths` miss one or whose `exclude` reaches one, even at one parameter value, and no CSRF policy at all. */
   csrfCovers?: readonly string[] | undefined;
   /** Serialized https origins this owner's forms, or the redirects after them, may end on; merged into every page's `form-action`. */
   formAction?: readonly string[] | undefined;

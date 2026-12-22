@@ -19,8 +19,11 @@ import {
   isWorkerdOnlyRun,
   createWorkerdProject,
 } from "./config";
+// warden-allow code-rules-import-alias — compares each re-export against its home, which share one name
 import { enableLocalOrigins as enableOrigins } from "./local-origins";
+// warden-allow code-rules-import-alias — compares each re-export against its home, which share one name
 import { isPlaywrightProbe as isProbe } from "./probe";
+// warden-allow code-rules-import-alias — compares each re-export against its home, which share one name
 import { readPlaywrightServers as readServers } from "./servers";
 
 const roots: string[] = [];

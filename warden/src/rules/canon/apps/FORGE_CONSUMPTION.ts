@@ -3,15 +3,26 @@ import { defineRules } from "../../define";
 export const rules = defineRules([
   {
     id: "forge-consumption-internal-path",
-    statement: "An application shall not import from a library-internal path.",
+    statement:
+      "An application shall import a dependency only through its published entry, never through a library-internal path such as `@y-core/forge/src/` or a `node_modules/` path.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`from\s+["']@y-core/forge/src/`,
+        pattern: String.raw`\b(?:from|import|require)\s*\(?\s*["'](?:@y-core/forge/src/|[^"'\n]*\bnode_modules/)`,
         paths: ["."],
         include: ["*.ts", "*.tsx"],
-        level: "warn",
-        triage: "A hit inside a string that documents the mistake is fine; an import that resolves through the path is the defect.",
+        level: "fail",
+        examples: {
+          hits: [
+            ["src/app/config.ts", 'import { defineConfig } from "@y-core/forge/src/config/define";'],
+            ["src/app/config.ts", 'import { v } from "../../node_modules/@y-core/forge/src/validation/mod";'],
+            ["tests/app.test.ts", 'const { parse } = await import("../node_modules/valibot/dist/index.js");'],
+          ],
+          passes: [
+            ["src/app/config.ts", 'import { defineConfig } from "@y-core/forge/config";'],
+            ["src/app/config.ts", 'import * as v from "valibot";'],
+          ],
+        },
       },
     ],
   },

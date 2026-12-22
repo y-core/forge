@@ -19,6 +19,7 @@ import { registerTrees, listRuleDocuments } from "../rules/load";
 import { collectMarkers } from "../rules/markers";
 import { buildRegister, describeRegisterProblem } from "../rules/resolve";
 import type {
+  DetectorExclude,
   RegisteredRule,
   RegisterProblem,
   RgDetector,
@@ -282,6 +283,36 @@ function validateExamples(id: string, detector: RgDetector, pattern: RegExp, at:
 
 type Declared = ReadonlyMap<string, { entry: RuleEntry; source: RuleSource }>;
 
+function validateDetectorExcludes(sources: readonly RuleSource[], declared: Declared): Finding[] {
+  return sources.flatMap((source) => {
+    if (source.detectorExcludes === undefined) return [];
+    const { file, excludes } = source.detectorExcludes;
+    const unreasoned = (entry: DetectorExclude): boolean => entry.reason.trim() === "";
+    const globList = (entry: DetectorExclude): string => entry.globs.map((glob) => `\`${glob}\``).join(", ");
+    const listed = (key: "all" | "warn") =>
+      (excludes[key] ?? [])
+        .filter(unreasoned)
+        .map((entry) =>
+          createFailure(`\`detectorExcludes.${key}\` holds out ${globList(entry)} with no reason — state why no hit there is a defect`, { file }),
+        );
+    const rules = Object.entries(excludes.rules ?? {}).flatMap(([id, entry]) => {
+      const found = declared.get(id);
+      if (found === undefined)
+        return [createFailure(`\`detectorExcludes\` names \`${id}\`, which no rule file declares — delete the entry`, { file })];
+      if (!found.entry.detectors.some((detector) => detector.kind === "rg"))
+        return [createFailure(`\`detectorExcludes\` names \`${id}\`, which has no rg detector to narrow — delete the entry`, { file })];
+      if (unreasoned(entry))
+        return [
+          createFailure(`\`detectorExcludes\` holds \`${id}\` out of ${globList(entry)} with no reason — state why no hit there is a defect`, {
+            file,
+          }),
+        ];
+      return [];
+    });
+    return [...listed("all"), ...listed("warn"), ...rules];
+  });
+}
+
 function markerFindings(
   sites: readonly RuleMarkerSite[],
   split: readonly SplitRuleMarker[],
@@ -532,6 +563,7 @@ export function checkRules(config: RulesCheckOptions): CheckResult {
     }
   }
   findings.push(...findRestatements(markers.wellFormed, declared));
+  findings.push(...validateDetectorExcludes(config.sources, declared));
   if (config.plugin !== undefined) findings.push(...validatePlugin(config.plugin, declared));
   findings.push(...validateRestrictedMessages(root, config.oxlintConfigs, declared));
   findings.push(...validateFindingSources(root, config.findingSources ?? [], declared));

@@ -78,7 +78,7 @@ export type Changefreq = v.InferOutput<typeof ChangefreqSchema>;
 export type SitemapOverride = v.InferOutput<typeof SitemapOverrideSchema>;
 /** The robots block of a site config. @public */
 export type RobotsConfig = v.InferOutput<typeof RobotsConfigSchema>;
-/** The sitemap block of a site config. @public */
+/** @public */
 export type SitemapConfig = v.InferOutput<typeof SitemapConfigSchema>;
 /** The terminating action a WAF allow-list rule takes on traffic it does not recognize. @public */
 export type ZoneAction = v.InferOutput<typeof ZoneActionSchema>;

@@ -42,6 +42,7 @@ export function mountTooltip(root: HTMLElement, options: TooltipOptions = {}): (
 
   const schedule = (open: boolean, delay: number) => {
     win.clearTimeout(timer);
+    // warden-allow forge-client-timer-cleared — the disposer clears `timer`
     timer = win.setTimeout(() => {
       if (open) {
         content.showPopover?.();
@@ -76,6 +77,7 @@ export function mountTooltip(root: HTMLElement, options: TooltipOptions = {}): (
     if (openTips(state).size > 0) return;
     win.clearTimeout(state.cooling);
     state.holder = content;
+    // warden-allow forge-client-timer-cleared — the window's shared cooldown; the holder's disposer clears it
     state.cooling = win.setTimeout(() => {
       state.cooling = 0;
       state.holder = null;

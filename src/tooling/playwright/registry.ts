@@ -5,7 +5,7 @@ import { join } from "node:path";
 const RUN_REGISTRY_VAR = "FORGE_PLAYWRIGHT_REGISTRY";
 
 /** A new directory under the system temp directory for a run's dev registry. @internal */
-export function makeRegistryDir(): string {
+export function createRegistryDir(): string {
   return mkdtempSync(join(tmpdir(), "forge-registry-"));
 }
 

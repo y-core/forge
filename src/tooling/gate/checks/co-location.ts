@@ -94,6 +94,7 @@ export function checkCoLocation(config: CoLocationCheckOptions): CheckResult {
     );
 
   const unrun = walked
+    // warden-allow forge-test-suffix-one-list — finds a misnamed spec to report, not a test file to skip
     .filter((file) => file.endsWith(".browser.tsx"))
     .map((file) => createFailure("is a browser spec no runner executes — the browser projects match `*.browser.ts`, so rename it", { file }));
 

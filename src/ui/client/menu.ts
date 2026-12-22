@@ -192,6 +192,7 @@ export function mountMenu(popup: HTMLElement, options: MenuOptions = {}): () => 
       return;
     }
     // A captured pointer still clicks its capture target, and that click lands later in this same task.
+    // warden-allow forge-client-timer-cleared — the disposer clears `settleTimer`
     settleTimer = win.setTimeout(settleInvokerPress, 0);
   };
 

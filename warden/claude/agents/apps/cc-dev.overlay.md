@@ -42,3 +42,8 @@ Check the library before you write a cross-cutting helper (`FORGE_CONSUMPTION.md
 - **The plan is silent on a placement or a public signature** — ask `cc-plan`; a guessed layer is work to undo.
 - **The change needs something the library does not expose** — an upstream question (`FORGE_CONSUMPTION.md` §3a), not a local helper.
 <!-- /slot -->
+
+<!-- slot:exports-return -->
+## New modules
+- <path> → <layer>, imported by its own path and never through a barrel, or "none"
+<!-- /slot -->

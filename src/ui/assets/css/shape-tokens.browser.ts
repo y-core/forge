@@ -7,6 +7,7 @@ import type { Page } from "@playwright/test";
 import { jsx } from "../../../render/jsx/jsx-runtime";
 import type { JSXNode } from "../../../render/jsx/types";
 import { render } from "../../../testing/render";
+// warden-allow code-rules-import-alias — `ui/core` exports a `Toolbar` too
 import { Toolbar as ChromeToolbar } from "../../chrome/toolbar";
 import { mount, withCompiledCss } from "../../client/browser.fixture";
 import { Button } from "../../core/button";

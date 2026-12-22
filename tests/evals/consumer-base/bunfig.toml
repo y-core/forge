@@ -1,3 +1,0 @@
-[install]
-# A release younger than three days cannot be resolved: a hijacked publish is usually pulled within hours.
-minimumReleaseAge = 259200

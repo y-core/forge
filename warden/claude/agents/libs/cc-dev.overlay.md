@@ -36,3 +36,8 @@ Hold these while you write, rather than checking them afterwards:
 <!-- slot:stop -->
 - **The plan is silent on a placement or a public signature** — ask `cc-plan`; a guessed namespace is work to undo.
 <!-- /slot -->
+
+<!-- slot:exports-return -->
+## New barrel exports
+- <symbol> → <barrel path>, or "none"
+<!-- /slot -->

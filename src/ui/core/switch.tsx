@@ -20,6 +20,7 @@ type SwitchProps = Omit<JSX.IntrinsicElements["input"], "size" | "type"> & {
 // `peer-focus-visible:` rather than `focus-ring-outset`: the track is the input's *sibling*, which `&:has()`
 // cannot reach. The ring is outside it for that utility's reason — the track is the whole control.
 const switchTrack = cn(
+  // warden-allow forge-ui-recipe-respelled — the track is the input's sibling, which the `&:has()` recipe cannot reach
   "relative shrink-0 rounded-selector bg-track peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring motion-safe:transition-colors",
 );
 // Logical `start-0.5`, so the thumb still rests at the inline start under `dir="rtl"`; the travel is

@@ -91,9 +91,9 @@ describe("createAssetsCommands — a single stage after a hashed build", () => {
     Promise.resolve(stage(...path).run?.([], { config: undefined, root, minify, out: undefined } as never));
 
   for (const [path, hashed] of [
-    [["build", "css"], "css/main.0123abcd.css"],
+    [["build", "css"], "css/main.0123abcd.css"], // warden-allow forge-assets-test-logical-name — a stale hashed output the test plants for the stage to refuse
     [["build", "js"], "js/main-ABCD1234.js"],
-    [["sprites"], "sprites/ui.0123abcd.svg"],
+    [["sprites"], "sprites/ui.0123abcd.svg"], // warden-allow forge-assets-test-logical-name — a stale hashed output the test plants for the stage to refuse
   ] as const) {
     it(`refuses \`${path.join(" ")}\`, naming the hashed file it would delete`, async () => {
       const root = appRoot([hashed]);
@@ -137,9 +137,10 @@ describe("createAssetsCommands — a single stage after a hashed build", () => {
   }
 
   it("falls back to FORGE_APP_ROOT when no --root is stated", async () => {
-    const root = appRoot(["css/main.0123abcd.css"]);
-    await underAppRootVariable(root, () =>
-      expect(runStage(["build", "css"], undefined)).rejects.toThrow(`would delete ${join(root, "public/assets/css/main.0123abcd.css")}`),
+    const root = appRoot(["css/main.0123abcd.css"]); // warden-allow forge-assets-test-logical-name — a stale hashed output the test plants for the stage to refuse
+    await underAppRootVariable(
+      root,
+      () => expect(runStage(["build", "css"], undefined)).rejects.toThrow(`would delete ${join(root, "public/assets/css/main.0123abcd.css")}`), // warden-allow forge-assets-test-logical-name — a stale hashed output the test plants for the stage to refuse
     );
   });
 

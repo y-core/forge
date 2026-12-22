@@ -61,8 +61,6 @@ export interface Chunk {
   /** `§N` for a numbered corpus, `~slug` otherwise. */
   section: string;
   title: string;
-  /** The Quick Reference line naming this section — the corpus's own per-section summary. */
-  gloss: string;
   /** The bolded lead clauses, which is where a rule states itself. */
   rules: string;
   /** The prose, fences stripped, that the duplicates check compares. */

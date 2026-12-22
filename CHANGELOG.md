@@ -18,7 +18,34 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added
+
+- **`warden check` honors a `// warden-allow <rule-id> — <reason>` marker** on a warn hit's line or alone above it. A marker with no reason,
+  or covering no warn hit, fails and is named in `CheckReport.allowProblems` (`AllowMarkerProblem`).
+- **`config/detector-excludes.config.ts` holds a repository's paths out of rg detectors** through
+  `defineDetectorExcludes({ all, warn, rules })` (`DetectorExcludes`, `DetectorExclude`). `validate-rules` fails an entry with an empty reason.
+- **`@y-core/forge/testing/auth-stores` publishes `describeAuthStoreConformance`**: run it against your own auth store adapters
+  ([`src/testing/README.md`](src/testing/README.md)).
+- **`signWebBotAuth` and `WEB_BOT_AUTH_TEST_KEY` in `@y-core/forge/testing` sign a request that `verifyWebBotAuth` answers `verified`**,
+  covering `@authority` and a dictionary Signature-Agent, the least it accepts (`SignWebBotAuthOptions`, `WebBotAuthSigningKey`,
+  `WebBotAuthTestKey`).
+- **`QrCode` in `@y-core/forge/render/pdf` draws a QR Code into a PDF.** `<QrCode value alt size | moduleSize ecc? />` encodes with
+  `encodeQr` and draws one black path with the quiet zone, tagged as a figure that reads `alt`; `size` is the whole side and `moduleSize` one
+  module's (`QrCodeProps`). An oversized value throws a `RangeError`. `@y-core/forge/render/qr` exports `QR_QUIET_ZONE`.
+
+### Changed
+
+- **Breaking: `DocsCheckOptions` sizes a document by wrapped lines.** Replace `sizeWarn` and `sizeFail` with `docSize` and `readmeSize`,
+  each a `SizeBand` (`{ warn, fail }`), and delete `agreementDirs` and `ExtraDir.openingParagraph`. A Quick Reference now fails `validate-docs`,
+  so `parseQuickReference` (`warden/checks`), `Chunk.gloss` and the `gloss` column of `SCHEMA` (`warden`) are gone.
+- **Breaking: `createWardenAppSteps` fails more of your documents.** `validate-docs` refuses a `## 0.` Quick Reference, an opening blockquote,
+  a malformed `defers:` list, an over-long sentence, paragraph or cell, `shall` or a rule marker in a README, and a document past its size cap;
+  `warden:duplicates` fails a run of 10 or more words two documents share. Delete, split or reword each passage the failure names.
+- **Breaking: `csrfCovers` holds route patterns, and a csrf `exclude` entry naming one value of one fails at registration.** An entry such as
+  `/admin/users/<id>/edit` used to boot and answer 500 on that one page; narrow or drop it. A contribution's own covers keep working as written.
+- **Breaking: an app defines no barrel of its own.** `createCloudflareWorkerSteps` adds `validate-app-barrels` (`createAppBarrelsStep`,
+  `checkAppBarrels`, `AppBarrelsCheckOptions`), and `forge-consumption-internal-path` now fails a `node_modules/` import. Import each symbol from
+  the file that declares it, and delete every `mod` or `index` module under `src/`, `tests/` and `config/`.
 
 ---
 

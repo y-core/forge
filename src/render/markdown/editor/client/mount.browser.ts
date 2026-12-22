@@ -401,6 +401,18 @@ for (const [name, takeOver] of [
     expect(await page.evaluate(() => (document.getElementById("scroller") as HTMLElement).scrollTop)).toBe(0);
   });
 
+test("mounts again on the same host once destroyed, holding only the new text", async ({ page }) => {
+  await mountViewport(page, "a", "edit", "styled");
+  await page.evaluate(() => window.viewport.setRendering("html"));
+  await page.evaluate(() => window.viewport.destroy());
+
+  await openViewport(page, "b", "edit", "styled");
+
+  await expect(content(page)).toHaveCount(1);
+  await expect(content(page)).toHaveText("b");
+  expect(await markdownOf(page)).toBe("b");
+});
+
 test("leaves the host and its shadow root empty once destroyed", async ({ page }) => {
   await mountViewport(page, "a", "edit", "styled");
   await page.evaluate(() => window.viewport.setRendering("html"));

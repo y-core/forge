@@ -8,5 +8,6 @@ export type { RatchetBaseline, RatchetCheckOptions } from "./ratchet";
 export { checkRatchet, computeRatchetBaseline } from "./ratchet";
 export type { RulesCheckOptions, RulesPlugin } from "./rules";
 export { checkRules } from "./rules";
+export type { SizeBand } from "./docs-brevity";
 export type { SubpathCitation } from "./docs-parse";
-export { findSubpathCitations, parseQuickReference } from "./docs-parse";
+export { findSubpathCitations } from "./docs-parse";

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { render } from "../../testing/render";
+// warden-allow code-rules-import-alias — compares each re-export against its home, which share one name
 import { Fragment as ElementFragment, isValidElement } from "./element";
 import { Fragment, jsxDEV } from "./jsx-dev-runtime";
 import { jsx } from "./jsx-runtime";

@@ -1,5 +1,6 @@
 import { createLogger } from "../logging/logger";
 import { isDevBuildArmed, whenArmed } from "../relax/armed";
+// warden-allow code-rules-import-alias — this relax module exports the same name it reads from its strict twin
 import { admitsAbsentLimiter as refuseAbsentLimiter } from "./rate-limit.strict";
 import type { RelaxAbsentLimiter } from "./types";
 

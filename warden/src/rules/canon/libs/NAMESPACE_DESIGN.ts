@@ -15,29 +15,7 @@ export const rules = defineRules([
     id: "namespace-design-no-sibling-barrel",
     statement:
       "A module shall import another namespace's concrete source file, not its `mod.ts` barrel, outside the exemptions the repository's `docs/` names.",
-    detectors: [
-      { kind: "lint", key: "eslint/no-restricted-imports" },
-      {
-        kind: "rg",
-        pattern: String.raw`from "(?:\.\./)+[a-z][\w-]*(?:/[a-z][\w-]*)*/mod(?:\.tsx?)?"`,
-        paths: ["."],
-        include: ["*.ts", "*.tsx"],
-        exclude: ["*.test.*"],
-        level: "warn",
-        triage:
-          "A barrel the repository's `docs/` names as an exemption, a §3c foundational primitive, is correctly imported whole; any other sibling barrel is the defect.",
-        examples: {
-          hits: [
-            ["src/auth/session/cookie.ts", 'import { encode } from "../../codec/mod";'],
-            ["src/auth/tokens/codec.ts", 'import { sha256 } from "../../crypto/hash/mod";'],
-          ],
-          passes: [
-            ["src/session/cookie.ts", 'import { encode } from "../codec/encode";'],
-            ["src/session/mod.ts", 'export { createSession } from "./session";'],
-          ],
-        },
-      },
-    ],
+    detectors: [{ kind: "lint", key: "eslint/no-restricted-imports" }],
   },
   {
     id: "namespace-design-behaviour-suffix",
@@ -46,7 +24,7 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\bcreate\w*\([^)]*:\s*\w+(?:Config|Definition)\b`,
+        pattern: String.raw`\bcreate\w*\([^)]*\b\w+\??:\s*[A-Z]\w*(?:Config|Definition)\b`,
         paths: ["."],
         include: ["*.ts", "*.tsx"],
         level: "warn",

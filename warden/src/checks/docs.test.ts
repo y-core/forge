@@ -10,6 +10,7 @@ import {
   findCodeFences,
   parseSections,
   stripFences,
+  validateDeferrals,
   validateFrontmatter,
   validateNoRot,
 } from "./docs";
@@ -38,11 +39,11 @@ function fixtureRoot(files: Record<string, string>): string {
 }
 
 function doc(title: string, body: string): string {
-  return `---\ntitle: ${title}\ndescription: "One sentence describing what this document governs."\n---\n\n## 0. Quick Reference\n\n- §1 One: what it decides\n\n## 1. One\n\n${body}\n`;
+  return `---\ntitle: ${title}\ndescription: "One sentence describing what this document governs."\n---\n\n# ${title}\n\nThe lead.\n\n## 1. One\n\n${body}\n`;
 }
 
 function docWithSub(title: string, body: string): string {
-  return `---\ntitle: ${title}\ndescription: "One sentence describing what this document governs."\n---\n\n## 0. Quick Reference\n\n- §1 One: what it decides\n- §1a Sub: what it refines\n\n## 1. One\n\n### 1a. Sub\n\n${body}\n`;
+  return `---\ntitle: ${title}\ndescription: "One sentence describing what this document governs."\n---\n\n# ${title}\n\nThe lead.\n\n\n## 1. One\n\n### 1a. Sub\n\n${body}\n`;
 }
 
 function index(...rows: string[]): string {
@@ -125,29 +126,39 @@ describe("checkDocs() — nested document discovery", () => {
   });
 });
 
-describe("checkDocs() — the size bands, which size the numbered documents and never a README", () => {
+describe("checkDocs() — the size bands, in wrapped lines", () => {
   const long = Array.from({ length: 40 }, (_, i) => `Line ${i}.`).join("\n\n");
-  const sized = (root: string) =>
-    checkDocs({ root, packageName: "@y-core/forge", exports: {}, sizeWarn: 20, sizeFail: 40 }).findings.filter((finding) =>
-      finding.message.includes("-line"),
-    );
+  const band = { warn: 20, fail: 40 };
+  const sized = (root: string, exports: DocsCheckOptions["exports"] = {}) =>
+    checkDocs({ root, packageName: "@y-core/forge", exports, docSize: band, readmeSize: band })
+      .findings.filter((finding) => finding.message.includes("wrapped lines"))
+      .map((finding) => [finding.level, finding.file, finding.message]);
+  const fix = "cut what a test, a type or the register already says, or split the document";
 
-  it("fails a numbered document over the hard limit", () => {
+  it("fails a numbered document over its band", () => {
     const root = fixtureRoot({ ".decisions/LONG.md": doc("Long", long), "CLAUDE.md": index("- none") });
+    const count = doc("Long", long).split("\n").length - 1;
 
-    expect(sized(root).map((finding) => [finding.file, finding.message])).toEqual([
-      [".decisions/LONG.md", `${doc("Long", long).split("\n").length} lines exceeds the 40-line hard limit — split or cut`],
-    ]);
+    expect(sized(root)).toEqual([["fail", ".decisions/LONG.md", `${count} wrapped lines exceeds the 40-line limit — ${fix}`]]);
   });
 
-  it("gives a namespace README of the same length no size finding", () => {
-    const root = fixtureRoot({
-      ".decisions/SHORT.md": doc("Short", "Body."),
-      "src/storage/README.md": `# storage\n\n${long}\n`,
-      "CLAUDE.md": index("- none"),
-    });
+  it("counts a line past the prose column as every line it wraps to, a table row included", () => {
+    const row = `| ${"word ".repeat(70)}|`;
+    const root = fixtureRoot({ ".decisions/WIDE.md": doc("Wide", Array.from({ length: 6 }, () => row).join("\n")), "CLAUDE.md": index("- none") });
 
-    expect(sized(root)).toEqual([]);
+    expect(sized(root).map(([level]) => level)).toEqual(["warn"]);
+  });
+
+  it("holds a README to its own band, once per published subpath it documents", () => {
+    const readme = `# storage\n\n${long}\n`;
+    const count = readme.split("\n").length - 1;
+    const root = fixtureRoot({ ".decisions/SHORT.md": doc("Short", "Body."), "src/storage/README.md": readme, "CLAUDE.md": index("- none") });
+    const threeSubpaths = { "./storage": "./src/storage/mod.ts", "./storage/kv": "./src/storage/kv.ts", "./storage/r2": "./src/storage/r2/mod.ts" };
+
+    expect(sized(root)).toEqual([["fail", "src/storage/README.md", `${count} wrapped lines exceeds the 40-line limit — ${fix}`]]);
+    expect(sized(root, threeSubpaths)).toEqual([
+      ["warn", "src/storage/README.md", `${count} wrapped lines exceeds the 60-line target (3 published subpaths) — ${fix}`],
+    ]);
   });
 });
 
@@ -363,7 +374,72 @@ describe("checkDocs() — frontmatter keys", () => {
       "CLAUDE.md": index("- [`TESTING.md`](.decisions/governance/TESTING.md): the testing rules"),
     });
 
-    expect(messages(root)).toEqual(["unexpected frontmatter key `status` — `title` and `description` only"]);
+    expect(messages(root)).toEqual(["unexpected frontmatter key `status` — `title`, `description` and `defers` only"]);
+  });
+});
+
+describe("checkDocs() — a frontmatter `defers:` list", () => {
+  const deferring = (list: string) => doc("Testing", "Body.").replace("title: Testing\n", `title: Testing\n${list}`);
+
+  it("accepts a list of repository-relative paths that exist, a non-markdown file among them", () => {
+    const root = fixtureRoot({
+      ".decisions/TESTING.md": deferring("defers:\n  - .decisions/RUNNERS.md\n  - package.json\n"),
+      ".decisions/RUNNERS.md": doc("Runners", "Body."),
+      "package.json": "{}\n",
+      "CLAUDE.md": index("- none"),
+    });
+
+    expect(messages(root)).toEqual([]);
+  });
+
+  it("fails a path with nothing on disk, at the entry's own line", () => {
+    const root = fixtureRoot({ ".decisions/TESTING.md": deferring("defers:\n  - docs/ABSENT.md\n"), "CLAUDE.md": index("- none") });
+
+    expect(run(root).findings.map(({ message, line }) => [line, message])).toEqual([
+      [4, "`defers:` names `docs/ABSENT.md`, which does not exist — spell it from the repository root"],
+    ]);
+  });
+});
+
+describe("validateDeferrals()", () => {
+  const root = fixtureRoot({ "docs/A.md": "# A\n" });
+  const check = (frontmatter: string) => validateDeferrals("docs/B.md", `---\n${frontmatter}---\n\n# B\n`, root).map(({ message }) => message);
+
+  it("reads a flow sequence as well as a block list", () => {
+    expect(check("defers: [docs/A.md, 'docs/A.md']\n")).toEqual([]);
+    expect(check("defers:\n  - docs/A.md\n")).toEqual([]);
+  });
+
+  it("refuses a scalar and an empty list", () => {
+    expect(check("defers: docs/A.md\n")).toEqual(["`defers:` is a scalar — write it as a list, one `- path` per line"]);
+    expect(check("defers:\n")).toEqual(["`defers:` lists nothing — list a path under it, or delete the key"]);
+  });
+
+  it("says nothing of a document with no `defers:` key", () => {
+    expect(check("title: B\n")).toEqual([]);
+  });
+});
+
+describe("checkDocs() — the brevity rules a document and a README are held to", () => {
+  const long = `${"word ".repeat(44)}end.`;
+
+  it("fails a long sentence in a numbered document and a `shall` in a README", () => {
+    const root = fixtureRoot({
+      ".decisions/TESTING.md": doc("Testing", long),
+      "src/notes/README.md": "# Notes\n\nA note shall be short.\n",
+      "CLAUDE.md": index("- none"),
+    });
+
+    expect(run(root).findings.map(({ file, message }) => `${file}: ${message.split(" — ")[0]}`)).toEqual([
+      ".decisions/TESTING.md: sentence runs 45 words (fail above 40)",
+      "src/notes/README.md: `shall` in a README states a rule",
+    ]);
+  });
+
+  it("leaves an agent or skill body under an unnumbered extra directory to its own length", () => {
+    const root = fixtureRoot({ "agents/dev.md": `# Dev\n\n${long}\n`, "CLAUDE.md": index("- none") });
+
+    expect(checkDocs({ root, packageName: "@y-core/forge", exports: {}, extraDirs: ["agents"] }).findings).toEqual([]);
   });
 });
 
@@ -458,7 +534,7 @@ describe("checkDocs() — a required frontmatter key", () => {
 
   it("leaves a repository that configures no rule exactly as it was, its closed key set included", () => {
     expect(messages(repo(""))).toEqual([]);
-    expect(messages(repo("audience: consumer\n"))).toEqual(["unexpected frontmatter key `audience` — `title` and `description` only"]);
+    expect(messages(repo("audience: consumer\n"))).toEqual(["unexpected frontmatter key `audience` — `title`, `description` and `defers` only"]);
   });
 });
 
@@ -668,17 +744,17 @@ describe("checkDocs() — inventory counts", () => {
     });
   }
 
-  it("reports a count in a heading and in the Quick Reference line mirroring it", () => {
+  it("reports a count in a heading", () => {
     const counting = [
       "---",
       "title: Testing",
       'description: "One sentence describing what this document governs."',
       "---",
       "",
-      "## 0. Quick Reference",
+      "# Testing",
       "",
-      "- §1 One: what it decides",
-      "- §1a The Three Modes: how the gate runs",
+      "The lead.",
+      "",
       "",
       "## 1. One",
       "",
@@ -696,10 +772,7 @@ describe("checkDocs() — inventory counts", () => {
     });
 
     const message = "inventory count `Three Modes` — a governing doc records that a thing exists, not how many";
-    expect(run(root).findings).toEqual([
-      { level: "fail", message, file: ".decisions/governance/TESTING.md", line: 9 },
-      { level: "fail", message, file: ".decisions/governance/TESTING.md", line: 15 },
-    ]);
+    expect(run(root).findings).toEqual([{ level: "fail", message, file: ".decisions/governance/TESTING.md", line: 15 }]);
   });
 });
 
@@ -718,6 +791,48 @@ describe("checkDocs() — section citations", () => {
     const root = fixtureRoot({
       ".decisions/governance/TESTING.md": docWithSub("Testing", "Body."),
       ".decisions/implementation/SUITES.md": doc("Suites", "See [`TESTING.md`](../governance/TESTING.md) §1 and §9 for the rule."),
+      "CLAUDE.md": pairIndex,
+    });
+
+    expect(messages(root)).toEqual(["`governance/TESTING.md §9` does not resolve to a section in that document"]);
+  });
+
+  it("resolves a §N after an inline link carrying an anchor against the linked document, not the citing one", () => {
+    const cite = (body: string) =>
+      messages(
+        fixtureRoot({
+          ".decisions/governance/TESTING.md": docWithSub("Testing", "Body."),
+          ".decisions/implementation/SUITES.md": doc("Suites", body),
+          "CLAUDE.md": pairIndex,
+        }),
+      );
+
+    expect(cite("See [`TESTING.md`](../governance/TESTING.md#1a-sub) §1a for the rule.")).toEqual([]);
+    expect(cite("See [`TESTING.md`](../governance/TESTING.md#1a-sub) §9 for the rule.")).toEqual([
+      "`governance/TESTING.md §9` does not resolve to a section in that document",
+    ]);
+  });
+
+  it("resolves a §N written inside the link text against the linked document", () => {
+    const cite = (body: string) =>
+      messages(
+        fixtureRoot({
+          ".decisions/governance/TESTING.md": docWithSub("Testing", "Body."),
+          ".decisions/implementation/SUITES.md": doc("Suites", body),
+          "CLAUDE.md": pairIndex,
+        }),
+      );
+
+    expect(cite("See [`TESTING.md` §1a](../governance/TESTING.md#1a-sub) for the rule.")).toEqual([]);
+    expect(cite("See [`TESTING.md` §9](../governance/TESTING.md#1a-sub) for the rule.")).toEqual([
+      "`TESTING.md §9` does not resolve to a section in that document",
+    ]);
+  });
+
+  it("checks a §N opening the line after an inline link with an anchor", () => {
+    const root = fixtureRoot({
+      ".decisions/governance/TESTING.md": docWithSub("Testing", "Body."),
+      ".decisions/implementation/SUITES.md": doc("Suites", "See [`TESTING.md`](../governance/TESTING.md#1a-sub)\n§9 for the rule."),
       "CLAUDE.md": pairIndex,
     });
 
@@ -983,7 +1098,7 @@ describe("checkDocs() — extra directories", () => {
     expect(result.findings.map((finding) => finding.message)).toEqual([]);
   });
 
-  it("holds a `numbered` extra directory to the numbering and Quick Reference rules", () => {
+  it("holds a `numbered` extra directory to the numbering and frontmatter rules", () => {
     const root = fixtureRoot({
       ".decisions/governance/TESTING.md": doc("Testing", "Body."),
       "CLAUDE.md": soleIndex,
@@ -995,7 +1110,6 @@ describe("checkDocs() — extra directories", () => {
     expect(result.findings.map((finding) => `${finding.level}: ${finding.message}`)).toEqual([
       "fail: unnumbered heading `Verify` — every section needs a citable number",
       "fail: missing YAML frontmatter",
-      "fail: no `## 0. Quick Reference` — the document has no section map",
     ]);
   });
 
@@ -1050,107 +1164,9 @@ describe("checkDocs() — what indentation hides", () => {
   });
 });
 
-describe("checkDocs() — Quick Reference agreement", () => {
-  function drifted(heading: string, entry: string): string {
-    return [
-      "---",
-      "title: Testing",
-      'description: "One sentence describing what this document governs."',
-      "---",
-      "",
-      "## 0. Quick Reference",
-      "",
-      `- §1 ${entry}`,
-      "",
-      `## 1. ${heading}`,
-      "",
-      "Body.",
-      "",
-    ].join("\n");
-  }
-
-  const at = (source: string) => fixtureRoot({ ".decisions/governance/TESTING.md": source, "CLAUDE.md": soleIndex });
-
-  it("fails a Quick Reference line naming a section the heading no longer names", () => {
-    const root = at(drifted("`tooling/lint` — a Barrel That Is Also a Plugin", "`cli/pkg/lint` — an Export Target: the published file"));
-
-    expect(messages(root)).toEqual(["Quick Reference §1 says `cli/pkg/lint` where the heading says `tooling/lint` — one of the two is stale"]);
-  });
-
-  it("accepts an em dash in the heading against a colon in the Quick Reference", () => {
-    expect(messages(at(drifted("Expected Errors — User Input", "Expected Errors: user input, not exceptions")))).toEqual([]);
-  });
-
-  it("accepts a Quick Reference that abbreviates the heading it summarizes", () => {
-    expect(messages(at(drifted("`createHtmlResponse` Pattern", "createHtmlResponse: full-page render")))).toEqual([]);
-  });
-
-  it("compares only the leading phrase of a wrapped line, so its continuation never reads as drift", () => {
-    expect(messages(at(drifted("Expected Errors — User Input", "Expected Errors: user input, not exceptions,\n  and never a thrown one")))).toEqual(
-      [],
-    );
-  });
-
-  it("still fails a wrapped line whose leading phrase is stale", () => {
-    expect(messages(at(drifted("Expected Errors", "Thrown Errors: user input,\n  and never a thrown one")))).toEqual([
-      "Quick Reference §1 says `thrown errors` where the heading says `expected errors` — one of the two is stale",
-    ]);
-  });
-
-  it("accepts a trailing parenthetical the Quick Reference drops", () => {
-    expect(messages(at(drifted("Validation Namespace (valibot facade)", "Validation Namespace: the facade")))).toEqual([]);
-  });
-
-  it("says nothing about a section the Quick Reference does not list — that is the omission check's finding", () => {
-    const source = drifted("One", "One: what it decides").replace("## 1. One", "## 1. One\n\nBody.\n\n## 2. Two");
-
-    expect(messages(at(source))).toEqual(["Quick Reference omits §2"]);
-  });
-});
-
-describe("checkDocs() — agreementDirs", () => {
-  const canon = [
-    "---",
-    "title: Rules",
-    'description: "One sentence describing what this document governs."',
-    "---",
-    "",
-    "## 0. Quick Reference",
-    "",
-    "- §1 Governance Versus Implementation: portable rule or local fact",
-    "",
-    "## 1. The Canon Versus This Repository's Docs",
-    "",
-    "See `NOWHERE.md` §9 and `src/absent.ts`.",
-    "",
-  ].join("\n");
-
-  it("holds a tree outside this repository's own docs to Quick Reference agreement and to no citation or path rule", () => {
-    const root = fixtureRoot({
-      ".decisions/governance/TESTING.md": doc("Testing", "Body."),
-      "CLAUDE.md": soleIndex,
-      "warden/canon/shared/AGENT_GUIDE.md": canon,
-    });
-
-    expect(checkDocs({ root, packageName: "@y-core/forge", exports: {}, agreementDirs: ["warden/canon"] }).findings.map((f) => f.message)).toEqual([
-      "Quick Reference §1 says `governance versus implementation` where the heading says `the canon versus this repository's docs` — one of the two is stale",
-    ]);
-  });
-
-  it("leaves that tree entirely unread when no agreementDirs is configured", () => {
-    const root = fixtureRoot({
-      ".decisions/governance/TESTING.md": doc("Testing", "Body."),
-      "CLAUDE.md": soleIndex,
-      "warden/canon/shared/AGENT_GUIDE.md": canon,
-    });
-
-    expect(messages(root)).toEqual([]);
-  });
-});
-
 describe("checkDocs() — binding a subpath to its governance", () => {
   const catalogDoc = (title: string, rows: string) =>
-    `---\ntitle: ${title}\ndescription: "One sentence describing what this document governs."\n---\n\n## 0. Quick Reference\n\n- §1 Catalog: every subpath\n\n## 1. Catalog\n\n| Export Path | Source |\n| --- | --- |\n${rows}\n`;
+    `---\ntitle: ${title}\ndescription: "One sentence describing what this document governs."\n---\n\n# ${title}\n\nThe lead.\n\n## 1. Catalog\n\n| Export Path | Source |\n| --- | --- |\n${rows}\n`;
 
   const catalogIndex = index("- [`NAMESPACES.md`](docs/NAMESPACES.md): the namespace catalog");
 
@@ -1451,10 +1467,8 @@ describe("checkDocs() — reference-style links in a governing document", () => 
     expect(findingsFor("See [`OTHER.md`][ot-1] §1 and [`OTHER.md`][ot] itself.\n\n[ot]: ./OTHER.md\n[ot-1]: ./OTHER.md#1-one")).toEqual([]);
   });
 
-  it("fails an inline link into another document", () => {
-    expect(findingsFor("See [`OTHER.md`](./OTHER.md#1-one) §1.")).toEqual([
-      ["docs/SUITES.md", "inline link to `./OTHER.md#1-one` — write it reference-style, defined once at the foot of the file"],
-    ]);
+  it("passes an inline link into another document", () => {
+    expect(findingsFor("See [`OTHER.md`](./OTHER.md#1-one) §1.")).toEqual([]);
   });
 
   it("fails a second definition of one destination, an unsorted block and a block that is not at the foot", () => {
@@ -1537,7 +1551,7 @@ describe("checkDocs() — the documentation-standard rules", () => {
 
   const opened = (title: string, body: string) =>
     `---\ntitle: ${title}\ndescription: "One sentence describing what this document governs."\n---\n\n# ${title}\n\n` +
-    `> What it decides.\n>\n> Reader: a developer.\n\n## 0. Quick Reference\n\n- §1 The one rule: what it decides\n\n## 1. The one rule\n\n${body}\n`;
+    `## 1. The one rule\n\n${body}\n`;
 
   it("passes a numbered document that opens, cites and heads its sections to the standard", () => {
     const root = fixtureRoot({
@@ -1548,9 +1562,12 @@ describe("checkDocs() — the documentation-standard rules", () => {
     expect(standard(root)).toEqual([]);
   });
 
-  it("fails on a title-case heading, a short title, a bare link, a stray link id and a missing opening", () => {
+  it("fails on a title-case heading, a short title, a bare link, a stray link id and a section map", () => {
     const root = fixtureRoot({
-      ".decisions/TESTING.md": doc("Testing", "### 1a. Runner Rules\n\nSee [here][runners-1].\n\n[runners-1]: ./TEST_RUNNERS.md#1-the-one-rule"),
+      ".decisions/TESTING.md": doc(
+        "Testing",
+        "## 0. Quick Reference\n\n- §1 One\n\n### 1a. Runner Rules\n\nSee [here][runners-1].\n\n[runners-1]: ./TEST_RUNNERS.md#1-the-one-rule",
+      ),
       ".decisions/TEST_RUNNERS.md": opened("Test runners", "Body."),
     });
 
@@ -1561,7 +1578,7 @@ describe("checkDocs() — the documentation-standard rules", () => {
       "fail agent-guide-sentence-case-headings .decisions/TESTING.md",
       "fail agent-guide-descriptive-link-text .decisions/TESTING.md",
       "fail agent-guide-link-id-initials .decisions/TESTING.md",
-      "fail agent-guide-opening-blockquote .decisions/TESTING.md",
+      "fail agent-guide-quick-reference .decisions/TESTING.md",
       "fail agent-guide-heading-length .decisions/TESTING.md",
       "fail agent-guide-heading-length .decisions/TESTING.md",
     ]);
@@ -1574,19 +1591,14 @@ describe("checkDocs() — the documentation-standard rules", () => {
     expect(standard(root)).toEqual(["fail agent-guide-readme-shape src/http/README.md", "fail agent-guide-readme-shape src/http/README.md"]);
   });
 
-  it("asks no opening blockquote of a numbered extra directory whose own ruling opens each file with a paragraph", () => {
-    const paragraph = `---\ntitle: Floor\ndescription: "One sentence describing what this document governs."\n---\n\n# Floor\n\nWhat the floor holds, for a UI author.\n\n## 0. Quick Reference\n\n- §1 The one rule: what it decides\n\n## 1. The one rule\n\nBody.\n`;
-    const root = fixtureRoot({ "corpus/floor.md": paragraph });
-    const opening = (openingParagraph: boolean) =>
-      checkEveryDoc({ root, packageName: "@y-core/forge", exports: {}, extraDirs: [{ dir: "corpus", numbered: true, openingParagraph }] })
-        .findings.filter((finding) => finding.rule === "agent-guide-opening-blockquote")
-        .map(({ level, file }) => `${level} ${file}`);
+  it("asks a numbered document for no opening blockquote, no `Reader:` line and no Quick Reference", () => {
+    const bare = `---\ntitle: Floor\ndescription: "One sentence describing what this document governs."\n---\n\n# Floor\n\n## 1. The one rule\n\nBody.\n`;
+    const root = fixtureRoot({ ".decisions/FLOOR.md": bare, "CLAUDE.md": index("- none") });
 
-    expect(opening(true)).toEqual([]);
-    expect(opening(false)).toEqual(["fail corpus/floor.md"]);
+    expect(checkEveryDoc({ root, packageName: "@y-core/forge", exports: {} }).findings).toEqual([]);
   });
 
-  it("asks no opening blockquote and no title length of a document that is not numbered", () => {
+  it("asks no title length of a document that is not numbered", () => {
     const root = fixtureRoot({ "src/notes/README.md": "# Notes\n\nYou need notes.\n\n## Rules\n\nBody.\n\n## See also\n\nBody.\n" });
 
     expect(standard(root)).toEqual([]);

@@ -28,7 +28,9 @@ function createFormMultilineText() {
 // src/validation/safe-check.ts
 var vouchedMessages = /* @__PURE__ */ new WeakMap();
 function createVouchedCheck(requirement, message) {
-  vouchedMessages.set(requirement, message);
+  const messages = vouchedMessages.get(requirement) ?? /* @__PURE__ */ new Set();
+  messages.add(message);
+  vouchedMessages.set(requirement, messages);
   return v.check(requirement, message);
 }
 

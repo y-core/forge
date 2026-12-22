@@ -13,7 +13,7 @@ afterAll(() => {
 });
 
 function doc(title: string, body: string): string {
-  return `---\ntitle: ${title}\ndescription: "One sentence."\n---\n\n## 0. Quick Reference\n\n- §1 One: what it decides\n\n## 1. One\n\n${body}\n`;
+  return `---\ntitle: ${title}\ndescription: "One sentence."\n---\n\n## 1. One\n\n${body}\n`;
 }
 
 function fixture(files: Record<string, string>, prefix: string): SourceDoc[] {
@@ -62,11 +62,6 @@ describe("build()", () => {
       "title: A",
       'description: "One sentence."',
       "---",
-      "",
-      "## 0. Quick Reference",
-      "",
-      "- §3 Catalog: every subpath",
-      "- §3a Paths: the table",
       "",
       "## 3. Catalog",
       "",

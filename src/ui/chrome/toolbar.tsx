@@ -7,6 +7,7 @@ import { TOOLBAR_SCOPE } from "../contracts/toolbar-contract";
 import type { PhysicalSide } from "../contracts/types";
 import { Button } from "../core/button";
 import { Popover } from "../core/popover";
+// warden-allow code-rules-import-alias — this module exports its own `Toolbar` wrapping the core one
 import { Toolbar as CoreToolbar } from "../core/toolbar";
 import type { ForgeIcon } from "../core/types";
 import { slotToken } from "../core/utils/as-child";

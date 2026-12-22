@@ -44,7 +44,7 @@ function panel(props: Partial<AuthFactorsViewProps> = {}) {
 }
 
 describe("AuthFactorsView", () => {
-  it("lays the methods out as one table labelled Sign-in methods, with Method, Status and an action column", async () => {
+  it("lays the methods out as one table labeled Sign-in methods, with Method, Status and an action column", async () => {
     const html = await panel();
     expect({
       tables: elementsOf(html, "table", 'data-slot="table"').length,

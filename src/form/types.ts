@@ -4,14 +4,14 @@ import type { Refusal } from "../context/types";
 import type { KeyRingResolver } from "../crypto/keyring/types";
 import type { GuardResult } from "../result/types";
 
-/** Options for `createCsrfToken`. @public */
+/** @public */
 export interface CsrfTokenOptions {
   subject?: string;
   /** The instant the token is stamped with, in epoch milliseconds; defaults to `Date.now()`. */
   at?: number;
 }
 
-/** Options for `verifyCsrfToken`. @public */
+/** @public */
 export interface CsrfVerifyOptions {
   maxAgeMs?: number;
   subject?: string;
@@ -19,12 +19,12 @@ export interface CsrfVerifyOptions {
   at?: number;
 }
 
-/** Options for `convertFormToObject`. @public */
+/** @public */
 export interface FormToObjectOptions {
   drop?: ReadonlySet<string>;
 }
 
-/** Options for `parseFormData`. @public */
+/** @public */
 export interface ParseFormDataOptions {
   maxBytes?: number;
 }

@@ -330,7 +330,7 @@ export async function retirePreviousSecret(run: DbRunContext, slug: string): Pro
   return reportClient({ ...client, previousSecretHash: null });
 }
 
-/** Stamps the client disabled. @internal */
+/** @internal */
 export async function disableClient(run: DbRunContext, slug: string): Promise<ClientReport> {
   assertClientSlug(slug);
   const store = await openAuthClientStore(run);

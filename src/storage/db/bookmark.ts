@@ -3,7 +3,7 @@ export const D1_BOOKMARK_PATTERN = "[0-9a-fA-F]{8}-[0-9a-fA-F]{8}-[0-9a-fA-F]{8}
 
 const BOOKMARK = new RegExp(`^${D1_BOOKMARK_PATTERN}$`);
 
-/** Whether `value` is a D1 bookmark. @internal */
+/** @internal */
 export function isD1Bookmark(value: string): boolean {
   return BOOKMARK.test(value);
 }

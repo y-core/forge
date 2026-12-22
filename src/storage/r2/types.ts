@@ -2,7 +2,7 @@ import type { AppContext } from "../../context/types";
 import type { KeyRingResolver } from "../../crypto/keyring/types";
 import type { Result } from "../../result/types";
 
-/** Options for serveObject. @public */
+/** Each field overrides the header stored on the object; an absent one serves the stored value. @public */
 export interface ServeOptions {
   cacheControl?: string;
   contentDisposition?: "inline" | "attachment";

@@ -5,140 +5,56 @@ description: "The map of the design corpus: which file answers which question, h
 
 # Forge UI design corpus
 
-This corpus is design judgment for composing forge's UI namespace — `@y-core/forge/ui/core`, `@y-core/forge/ui/controls`, `@y-core/forge/ui/chrome`,
-`@y-core/forge/ui/server`, `@y-core/forge/ui/client`, and the tokens in `@y-core/forge/ui/assets/css/*.css`. It answers _which_ primitive to reach
-for, what a good surface looks like when it is built out of them, and which recurring output patterns mark work as machine-composed. It is **not**
-an API reference: [`../README.md`][root-readme] owns props, signatures, variant lists, and worked call examples, and nothing here restates them.
+This corpus is design judgment for composing `@y-core/forge/ui/core`, `@y-core/forge/ui/controls`, `@y-core/forge/ui/chrome`,
+`@y-core/forge/ui/server`, `@y-core/forge/ui/client` and the tokens in `@y-core/forge/ui/assets/css/*.css`. Props, signatures and call examples
+belong to the subpath READMEs that [`../README.md`](../README.md) lists.
 
-This file is the corpus's entry point in any harness, for anyone who builds or reviews a surface with these namespaces.
-
----
-
-## 0. Quick Reference
-
-- §1 How to read this corpus: the routed read, and why reading the whole corpus is the wrong move
-- §2 Where to go: one row per file, keyed by the question that sends you there
-- §3 The two tiers and the citation scheme: what binds absolutely, what a brief may rebut, and how a finding cites a sentence
-- §4 The working contract: load the floor before acting, run preflight before reporting done
-- §5 A worked flow through one task: the steps a build takes, and the one substitution a review makes
-- §6 Sources the corpus rests on: the texts and the platform catalog the corpus rests on, and what was re-derived rather than reproduced
-
----
-
-## 1. How to read this corpus
-
-1. **[`floor.md`][floor] — first, and always.** The invariants. Nothing in it is overridable.
-2. **[`catalog.md`][catalog]** — when you are choosing components. Each row puts the job on the left and the primitive and its subpath on the
-   right.
-3. **The one or two [`reference/`](./reference/) files the task touches.** A settings form pulls `reference/06-forms.md`; it does not pull
-   `reference/13-marketing.md`.
-4. **[`preflight.md`][preflight] — before you declare the work done.** Run it and report the counts it asks for.
-
-Reading the whole corpus for one surface is the wrong move: the corpus is routed, not sequential, and §2 is the routing table.
-
----
-
-## 2. Where to go
+## 1. Where to go
 
 | The question in front of you | Read |
 | --- | --- |
-| What may I never do, whatever I was asked for? | [`floor.md`][floor] |
-| Which component do I reach for? | [`catalog.md`][catalog] |
-| Does this look like it was generated rather than designed? | [`tells.md`][tells] |
-| Am I done? | [`preflight.md`][preflight] |
-| Several things look equally important. | [`reference/01-hierarchy.md`][hierarchy] |
-| How much space goes between these, and why that much? | [`reference/02-layout.md`][layout] |
-| How many text sizes and weights, and how wide does the copy run? | [`reference/03-typography.md`][typography] |
-| Which token is this shade, and does it hold in dark mode? | [`reference/04-color.md`][color] |
-| How do I build a scale for a brand hue? | [`reference/04-color-authoring.md`][color-authoring] |
-| Should this sit on a raised surface, or is a border enough? | [`reference/05-depth.md`][depth] |
-| How do I lay out a field, and where does its error go? | [`reference/06-forms.md`][forms] |
-| The list is empty, or loading, or it failed. | [`reference/07-states.md`][states] |
-| Where does this control live — the shell, a rail, or the page? | [`reference/08-navigation.md`][navigation] |
-| What happens on focus, on keyboard, while it is in flight? | [`reference/09-interaction.md`][interaction] |
-| Can someone reach and read this without a mouse or full color vision? | [`reference/10-accessibility.md`][accessibility] |
-| This region gets swapped in over the wire. | [`reference/11-htmx.md`][htmx] |
-| How tight, how plain, how much movement? | [`reference/12-density.md`][density] |
-| It is a landing page, not an app screen. | [`reference/13-marketing.md`][marketing] |
-| I am auditing someone else's surface. | [`reference/14-review.md`][review] |
-| There is a photograph or a glyph on this surface. | [`reference/15-media.md`][media] |
-| I am about to write this behavior in script or in an older CSS idiom. | [`reference/16-platform.md`][platform] |
+| What may I never do, whatever I was asked for? | [`floor.md`](./floor.md) |
+| Which component do I reach for? | [`catalog.md`](./catalog.md) |
+| Does this look generated rather than designed? | [`tells.md`](./tells.md) |
+| Am I done? | [`preflight.md`](./preflight.md) |
+| Several things look equally important. | [`reference/01-hierarchy.md`](./reference/01-hierarchy.md) |
+| How much space goes between these? | [`reference/02-layout.md`](./reference/02-layout.md) |
+| How many text sizes and weights, and how wide does the copy run? | [`reference/03-typography.md`](./reference/03-typography.md) |
+| Which token is this shade, and does it hold in dark mode? | [`reference/04-color.md`](./reference/04-color.md) |
+| How do I build a scale for a brand hue? | [`reference/04-color-authoring.md`](./reference/04-color-authoring.md) |
+| Should this sit on a raised surface, or is a border enough? | [`reference/05-depth.md`](./reference/05-depth.md) |
+| How do I lay out a field, and where does its error go? | [`reference/06-forms.md`](./reference/06-forms.md) |
+| The list is empty, or loading, or it failed. | [`reference/07-states.md`](./reference/07-states.md) |
+| Where does this control live — the shell, a rail, or the page? | [`reference/08-navigation.md`](./reference/08-navigation.md) |
+| What happens on focus, on keyboard, while it is in flight? | [`reference/09-interaction.md`](./reference/09-interaction.md) |
+| Can someone reach and read this without a mouse or full color vision? | [`reference/10-accessibility.md`](./reference/10-accessibility.md) |
+| This region gets swapped in over the wire. | [`reference/11-htmx.md`](./reference/11-htmx.md) |
+| How tight, how plain, how much movement? | [`reference/12-density.md`](./reference/12-density.md) |
+| It is a landing page, not an app screen. | [`reference/13-marketing.md`](./reference/13-marketing.md) |
+| I am auditing someone else's surface. | [`reference/14-review.md`](./reference/14-review.md) |
+| There is a photograph or a glyph on this surface. | [`reference/15-media.md`](./reference/15-media.md) |
+| I am about to write this behavior in script or in an older CSS idiom. | [`reference/16-platform.md`](./reference/16-platform.md) |
 
----
+## 2. The two tiers and the citation scheme
 
-## 3. The two tiers and the citation scheme
+A Floor rule binds whatever the brief says; a Default yields only to an explicit written brief from the consumer
+([`UI_DESIGN_GUIDANCE.md` §2](../../../docs/UI_DESIGN_GUIDANCE.md#2-rule-tiers--floor-and-defaults)). A finding cites the `rule:forge-ui-…` id that
+opens the paragraph arguing the rule, and `warden rules` prints its statement.
 
-**Tier 1, the Floor, is invariant** — nothing overrides it. **Tier 2, the Defaults, are rebuttable**, and only by an explicit written brief from the
-consumer, never by your own aesthetic read of the surrounding code.
+## 3. The working contract
 
-Each rule's statement lives in the register, `src/ui/design/rules.ts`, which `config/rules.config.ts` registers. Its stable id opens the paragraph,
-list item or table cell that argues it, as a `rule:forge-ui-…` HTML comment; warden renders the statement in bold there. A finding cites the
-rule's id, and a section number cites the chunk the rule sits in.
+Read [`floor.md`](./floor.md) first and always, then only the files §1 routes the task to. A build runs in this order:
 
-The tiers' full definitions — the Floor's Verify/Refuse split, what makes a Default well-formed, and
-the identifier scheme's rules — are in `UI_DESIGN_GUIDANCE.md` §2 and §3, in forge's own `docs/`.
+1. Emit the Design Read (`forge-ui-design-read`, [`floor.md`](./floor.md) §1a).
+2. Choose components from [`catalog.md`](./catalog.md).
+3. Read the reference files the task names: a settings form pulls `06-forms.md` and `07-states.md`.
+4. Build while you hold the Refuse half of the Floor.
+5. Run [`preflight.md`](./preflight.md), and report its counts with each Default you departed from and the brief that allowed it.
 
----
+A review replaces steps 2–4 with [`reference/14-review.md`](./reference/14-review.md).
 
-## 4. The working contract
+## 4. Sources the corpus rests on
 
-**[`floor.md`][floor] is loaded before you act.** Its opening sets the rest: its obligations are verified before you report done, and its
-prohibitions hold throughout, on every surface and under every brief.
-
-**[`preflight.md`][preflight] runs before you finish.** Its opening sets what the report carries: countable evidence, not adjectives.
-
-Part of acting is the **Design Read**, defined as `forge-ui-design-read` in [`floor.md`][floor].
-
----
-
-## 5. A worked flow through one task
-
-A typical task — "add a settings screen with a notification preferences form":
-
-1. **Design Read.** Emit the one line defined as `forge-ui-design-read` in [`floor.md`][floor].
-2. **Choose components.** [`catalog.md`][catalog] routes "labeled control with no validation" to `Field` and "validated, can be rejected" to
-   `FormField`, each with the subpath it comes from.
-3. **Read the one or two reference files the task names.** Here, [`reference/06-forms.md`][forms] for field structure and
-   [`reference/07-states.md`][states] for the save-failed and save-succeeded paths.
-4. **Build**, holding the Refuse half of [`floor.md`][floor] the whole time — tokens not literals, scale steps not arbitrary values, no `style=`
-   attribute.
-5. **Preflight.** Run [`preflight.md`][preflight] against what you built.
-6. **Report the counts.** State the preflight numbers and any Default you departed from, naming the brief that authorized it. A departure with no
-   brief behind it is a defect (`UI_DESIGN_GUIDANCE.md` §2c).
-
-When the task is a review rather than a build, replace steps 2–4 with [`reference/14-review.md`][review], which owns the audit pass and the shape of
-its findings.
-
----
-
-## 6. Sources the corpus rests on
-
-The design principles these rules rest on are argued in _Refactoring UI_ by Adam Wathan and Steve Schoger. Which hand-written patterns
-[`reference/16-platform.md`][platform] names, and which platform feature replaces each one, is the selection of **CSS Radar** (`cssradar.com`) and
-**modern-css.com**, with the two reference articles they publish on the subject. Every rule in this corpus was re-derived against forge's own
-components, tokens, and utilities, and is stated in forge's terms rather than reproduced.
-
-A file carries a footer of its own only on the terms of `UI_DESIGN_GUIDANCE.md` §7a.
-
-[accessibility]: ./reference/10-accessibility.md
-[catalog]: ./catalog.md
-[color]: ./reference/04-color.md
-[color-authoring]: ./reference/04-color-authoring.md
-[density]: ./reference/12-density.md
-[depth]: ./reference/05-depth.md
-[floor]: ./floor.md
-[forms]: ./reference/06-forms.md
-[hierarchy]: ./reference/01-hierarchy.md
-[htmx]: ./reference/11-htmx.md
-[interaction]: ./reference/09-interaction.md
-[layout]: ./reference/02-layout.md
-[marketing]: ./reference/13-marketing.md
-[media]: ./reference/15-media.md
-[navigation]: ./reference/08-navigation.md
-[platform]: ./reference/16-platform.md
-[preflight]: ./preflight.md
-[review]: ./reference/14-review.md
-[root-readme]: ../README.md
-[states]: ./reference/07-states.md
-[tells]: ./tells.md
-[typography]: ./reference/03-typography.md
+The design principles are re-derived from _Refactoring UI_ by Adam Wathan and Steve Schoger. The platform patterns that
+[`reference/16-platform.md`](./reference/16-platform.md) replaces are the selection of **CSS Radar** (`cssradar.com`) and **modern-css.com**. Every
+rule is restated in forge's own terms against forge's components, tokens and utilities.

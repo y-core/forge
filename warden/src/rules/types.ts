@@ -37,7 +37,7 @@ export type RuleDetector =
   | { readonly kind: "review" }
   | { readonly kind: "guidance" };
 
-/** The kinds a detector comes in. @public */
+/** @public */
 export type DetectorKind = RuleDetector["kind"];
 
 /** One register entry, as a rule file declares it. @public */
@@ -61,6 +61,25 @@ export interface RuleSource {
   /** The canon document a canon file mirrors, canon-relative within `tree`. */
   readonly doc?: string;
   readonly entries: readonly RuleEntry[];
+  /** The repository's detector-excludes file, repository-relative, and the globs it adds to each named rule's rg detectors. */
+  readonly detectorExcludes?: { readonly file: string; readonly excludes: DetectorExcludes };
+}
+
+/** Globs a detector does not read, and why the repository holds them out. @public */
+export interface DetectorExclude {
+  readonly globs: readonly string[];
+  /** Why no hit under `globs` is a defect; `validate-rules` refuses an empty one. */
+  readonly reason: string;
+}
+
+/** Repository-local globs held out of rg detectors, so a fleet rule's detector names no repository's paths. @public */
+export interface DetectorExcludes {
+  /** Held out of every rg detector, fail-level included; for a file whose lines are patterns' fixtures rather than code. */
+  readonly all?: readonly DetectorExclude[];
+  /** Held out of every warn-level rg detector; a fail-level one reads them unless `all` or its own entry in `rules` names them. */
+  readonly warn?: readonly DetectorExclude[];
+  /** Held out of every rg detector of the rule, by rule id. */
+  readonly rules?: Readonly<Record<string, DetectorExclude>>;
 }
 
 /** One `<!-- rule:<id> -->` marker and where it sits. @public */
@@ -92,6 +111,24 @@ export interface SplitRuleMarker {
 export interface RuleMarkerScan {
   readonly sites: readonly RuleMarkerSite[];
   readonly split: readonly SplitRuleMarker[];
+}
+
+/** One `warden-allow <rule-id> — <reason>` marker in a checked file; `reason` is empty where the marker states none. @internal */
+export interface AllowMarker {
+  readonly rule: string;
+  readonly line: number;
+  readonly reason: string;
+  /** Whether the marker has its line to itself, so it also covers the line below. */
+  readonly standalone: boolean;
+}
+
+/** An allow marker `warden check` refuses: one stating no reason, or one covering no warn-level hit of its rule. @public */
+export interface AllowMarkerProblem {
+  readonly kind: "no-reason" | "orphan";
+  readonly rule: string;
+  /** Repository-relative, posix-separated. */
+  readonly file: string;
+  readonly line: number;
 }
 
 /** The section arguing a rule, and its chunk id. @public */

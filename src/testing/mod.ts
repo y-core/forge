@@ -35,3 +35,5 @@ export type { TotpCodes } from "./types";
 export { deriveRecoveryCodes, deriveTotpCodes } from "./totp";
 export type { TestAuthClient, TestAuthClientInput, TestPkcePair } from "./types";
 export { createPkcePair, registerTestAuthClient } from "./auth-client";
+export type { SignWebBotAuthOptions, WebBotAuthSigningKey, WebBotAuthTestKey } from "./types";
+export { signWebBotAuth, WEB_BOT_AUTH_TEST_KEY } from "./web-bot-auth";

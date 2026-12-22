@@ -6,7 +6,7 @@ import { checkSyncDrift } from "../sync/check";
 import { resolveKindSource } from "../sync/kind";
 import { writeSeedFiles, listSeedFiles } from "../sync/seed";
 import { applySyncPlan, buildSyncPlan } from "../sync/sync";
-import { createCatalogueCommand } from "./catalogue";
+import { createCatalogueCommand } from "./catalogue"; // warden-allow plain-language-us-spelling-code — names the `warden catalogue` command or its `CATALOGUE.md`
 import { createCheckCommand } from "./check";
 import { KIND_FLAG, ROOT_FLAG } from "./flags";
 import { DEFAULT_ARCH, installNativeBindings } from "./natives";
@@ -93,7 +93,7 @@ export function createWardenCommands(): CommandBase {
 
   addCommand(root, createRulesCommand());
   addCommand(root, createCheckCommand());
-  createCatalogueCommand(root);
+  createCatalogueCommand(root); // warden-allow plain-language-us-spelling-code — names the `warden catalogue` command or its `CATALOGUE.md`
 
   return root;
 }

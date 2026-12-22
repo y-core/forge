@@ -17,7 +17,7 @@ Documentation specialist for a namespace-based Cloudflare Workers library: `docs
 <!-- /slot -->
 
 <!-- slot:drifts -->
-- **Never put in prose what drifts**: signatures, constant values, step counts, file inventories. Name the file that owns them.
+- **Name the file that owns what drifts** (`AGENT_GUIDE.md` §8).
 <!-- /slot -->
 
 <!-- slot:readme -->

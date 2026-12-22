@@ -2042,6 +2042,23 @@ describe("applyMiddlewareChain — a contribution's csrfCovers", () => {
     );
   });
 
+  it("refuses an exclude entry naming one value of a parameterized cover, and passes the paths check on a sample of it", () => {
+    const parameterized = (csrf: Omit<NonNullable<MiddlewareChainOptions["csrf"]>, "ring" | "subject">) => () =>
+      applyMiddlewareChain(new Forge(), {
+        securityHeaders: {},
+        csrf: { ...csrf, ring: () => ring, subject: false },
+        contributions: [{ globals: [] }, { csrfCovers: ["/members/:id/edit"] }],
+      });
+
+    expect(parameterized({ paths: ["/members/*"] })).not.toThrow();
+    expect(parameterized({ exclude: ["/members/ada/edit"] })).toThrow(
+      new Error(
+        "applyMiddlewareChain: contribution 1's route `/members/:id/edit` mints a CSRF token, but the csrf policy's exclude entry `/members/ada/edit` skips it — narrow the entry so it leaves the route covered.",
+      ),
+    );
+    expect(parameterized({ exclude: ["/members/ada"] })).not.toThrow();
+  });
+
   it("refuses a catch-all exclude entry before judging any route it covers", () => {
     expect(() => register(new Forge(), { exclude: ["/public/*", "*"] })).toThrow(
       new Error(
@@ -4041,6 +4058,20 @@ describe("a cors preflight behind each kind of covering group, with createCors a
       const res = await corsApp(world, group(world.events)).request("/api/save", { method: "OPTIONS", headers: PREFLIGHT }, world.env());
       expect({ name, ...(await corsView(res)), events: world.events }).toEqual({ name, ...ANSWERED, events });
     }
+  });
+
+  it("refuses an allowed-origin preflight at 429 once the covering group's rate limit is spent, before createCors answers it", async () => {
+    const world = csrfWorld(ring);
+    const app = corsApp(world, { paths: ["/api/*"], rateLimit: { binding: "LIMITER" } });
+
+    const res = await app.request("/api/save", { method: "OPTIONS", headers: PREFLIGHT }, world.env(false));
+
+    expect({
+      status: res.status,
+      body: await res.text(),
+      allowOrigin: res.headers.get("Access-Control-Allow-Origin"),
+      events: world.events,
+    }).toEqual({ status: 429, body: "Too many requests. Please try again later.", allowOrigin: null, events: ["limit"] });
   });
 
   it("answers a disallowed-origin preflight without any Access-Control-Allow header, never reaching the handler", async () => {

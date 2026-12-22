@@ -9,7 +9,7 @@ export const rules = defineRules([
   {
     id: "agent-guide-frontmatter-fields",
     statement:
-      "A governing document's frontmatter shall carry `title` and `description`, and shall carry no other key unless the repository's `requiredFrontmatter` setting names it for that document's directory.",
+      "A governing document's frontmatter shall carry `title` and `description`, may carry a `defers` list of repository-relative paths that exist, and shall carry no other key unless the repository's `requiredFrontmatter` setting names it for that document's directory.",
     detectors: [{ kind: "step", label: "validate-docs" }],
   },
   {
@@ -25,12 +25,13 @@ export const rules = defineRules([
   },
   {
     id: "agent-guide-size-limit",
-    statement: "A numbered governing document shall not exceed 800 lines.",
+    statement:
+      "A numbered governing document shall not exceed 350 wrapped lines, and a README shall not exceed 600 wrapped lines for each published subpath it documents.",
     detectors: [{ kind: "step", label: "validate-docs" }],
   },
   {
     id: "agent-guide-quick-reference",
-    statement: "A numbered governing document shall open with a `## 0. Quick Reference` holding one line per `##` and per `###` section.",
+    statement: "A numbered governing document shall not carry a `## 0. Quick Reference` or any other section that maps its headings.",
     detectors: [{ kind: "step", label: "validate-docs" }],
   },
   {
@@ -79,7 +80,7 @@ export const rules = defineRules([
   {
     id: "agent-guide-reference-style-links",
     statement:
-      "A governing document shall link another document reference-style, with one definition per destination, sorted by id, in one block at the end of the file.",
+      "A governing document that links reference-style shall define each destination once, sorted by id, in one block at the end of the file.",
     detectors: [{ kind: "step", label: "validate-docs" }],
   },
   {
@@ -89,7 +90,7 @@ export const rules = defineRules([
   },
   {
     id: "agent-guide-heading-length",
-    statement: "A numbered section's title shall be 3 to 8 words long, its number not counted, `## 0. Quick Reference` excepted.",
+    statement: "A numbered section's title shall be 3 to 8 words long, its number not counted.",
     detectors: [{ kind: "step", label: "validate-docs" }],
   },
   {
@@ -106,8 +107,35 @@ export const rules = defineRules([
   {
     id: "agent-guide-opening-blockquote",
     statement:
-      "A numbered governing document shall follow its H1 with a blockquote holding its purpose, then a `Reader:` line, then any `Defers to:` line, in that order.",
+      "A numbered governing document shall not follow its H1 with a blockquote, and shall carry no `Reader:`, `Owns` or `Defers to:` line.",
     detectors: [{ kind: "step", label: "validate-docs" }],
+  },
+  {
+    id: "agent-guide-prose-limits",
+    statement:
+      "A sentence in a governing document or README shall not exceed 40 words, a paragraph shall not exceed 6 sentences, and a table cell shall not exceed 40 words.",
+    detectors: [{ kind: "step", label: "validate-docs" }],
+  },
+  {
+    id: "agent-guide-readme-states-no-rule",
+    statement: "A README shall not use `shall` in prose and shall not carry a rule marker.",
+    detectors: [{ kind: "step", label: "validate-docs" }],
+  },
+  {
+    id: "agent-guide-no-shared-runs",
+    statement:
+      "Two documents, READMEs or canon files, or the changelog's `[Unreleased]` section and any of them, shall not share a run of 10 or more consecutive words.",
+    detectors: [{ kind: "step", label: "warden:duplicates" }],
+  },
+  {
+    id: "agent-guide-unreleased-bullet-length",
+    statement: "A changelog `[Unreleased]` bullet shall not exceed 3 lines, its nested bullets counted on their own.",
+    detectors: [{ kind: "step", label: "validate-changelog" }],
+  },
+  {
+    id: "agent-guide-tsdoc-restates-name",
+    statement: "A TSDoc block on a top-level export shall say something its symbol's name does not.",
+    detectors: [{ kind: "step", label: "validate-comment-budget" }],
   },
   {
     id: "agent-guide-readme-shape",

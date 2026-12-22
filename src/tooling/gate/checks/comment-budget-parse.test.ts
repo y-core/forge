@@ -71,6 +71,11 @@ describe("isToolingDirective() — outside the budget entirely", () => {
     expect([only("// oxlint-disable-next-line no-explicit-any"), only("/* oxlint-disable */")].map(isToolingDirective)).toEqual([true, true]);
   });
 
+  it("is true of a warden allow marker, in either comment spelling", () => {
+    const marker = ["warden", "allow"].join("-");
+    expect([only(`// ${marker} forge-x — a reason`), only(`/* ${marker} forge-x — a reason */`)].map(isToolingDirective)).toEqual([true, true]);
+  });
+
   it("is false of a block that opens with a directive and runs on into prose", () => {
     const source =
       "/* oxlint-disable no-explicit-any\n   because the upstream types are wrong\n   and nothing here can fix them */\nconst a = 1;\n";
@@ -250,7 +255,7 @@ describe("validateCommentBudget() — §5a form 1, TSDoc sits on an exported sym
   });
 
   it("passes `@internal` on an exported symbol", () => {
-    expect(messages("/** Renders. @internal */\nexport function render(): void {}\n")).toEqual([]);
+    expect(messages("/** Renders a fragment. @internal */\nexport function render(): void {}\n")).toEqual([]);
   });
 
   it("judges each overload signature as the declaration it is", () => {
@@ -349,7 +354,9 @@ describe("validateCommentBudget() — §5a form 1, TSDoc sits on an exported sym
 
 describe("validateCommentBudget() — §5a form 2, the allow-listed tags", () => {
   it("passes `@public` and `@internal`", () => {
-    expect(messages("/** One. @public */\nexport const one = 1;\n/** Two. @internal */\nexport const two = 2;\n")).toEqual([]);
+    expect(messages("/** The first count. @public */\nexport const one = 1;\n/** The second count. @internal */\nexport const two = 2;\n")).toEqual(
+      [],
+    );
   });
 
   it("fails `@example`, whose usage belongs in the unit's README", () => {
@@ -669,8 +676,31 @@ describe("validateCommentBudget() — §5f, a field gloss that earns nothing", (
     expect(messages(field("/** The query-string parameter. */", "readonly param: number;\n  string: string;"))).toEqual([]);
   });
 
-  it("judges a field, not an export — a declaration is not a property signature", () => {
+  it("judges a top-level export's TSDoc by its name, not by its type — a declaration is not a property signature", () => {
+    expect(messages("/** The root. */\nexport const root = 1;\n")).toEqual([
+      "`root` — the TSDoc spells the export's name back, which the comment budget has no room for",
+    ]);
     expect(messages("/** Repository root. */\nexport const root = 1;\n")).toEqual([]);
+  });
+
+  it("fails an export's TSDoc that spells its camel-case name back, whatever it declares", () => {
+    const restating = "the TSDoc spells the export's name back, which the comment budget has no room for";
+    expect(messages("/** The docs check options. @public */\nexport interface DocsCheckOptions {}\n")).toEqual([
+      `\`DocsCheckOptions\` — ${restating}`,
+    ]);
+    expect(messages("/** Parses a section. */\nexport function parseSection(): void {}\n")).toEqual([`\`parseSection\` — ${restating}`]);
+    expect(messages("/** The theme. */\nexport default class Theme {}\n")).toEqual([`\`Theme\` — ${restating}`]);
+  });
+
+  it("passes an export's TSDoc that adds a word the name lacks, or a second clause", () => {
+    expect(messages("/** Parses a section heading. */\nexport function parseSection(): void {}\n")).toEqual([]);
+    expect(messages("/** Repository root; every path is relative to it. */\nexport const root = 1;\n")).toEqual([]);
+  });
+
+  it("judges no TSDoc above an unexported declaration or one indented inside a block", () => {
+    expect(messages("export function a(): void {\n  /** The root. */\n  const root = 1;\n}\n")).not.toContain(
+      "`root` — the TSDoc spells the export's name back, which the comment budget has no room for",
+    );
   });
 
   it("fails a method gloss whose words reduce to the method's name and the verb it performs", () => {

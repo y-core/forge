@@ -106,12 +106,15 @@ import * as v from "valibot";
 // src/validation/safe-check.ts
 var vouchedMessages = /* @__PURE__ */ new WeakMap();
 function createVouchedCheck(requirement, message) {
-  vouchedMessages.set(requirement, message);
+  const messages = vouchedMessages.get(requirement) ?? /* @__PURE__ */ new Set();
+  messages.add(message);
+  vouchedMessages.set(requirement, messages);
   return v.check(requirement, message);
 }
 function vouchedMessage(issue) {
   const requirement = issue.requirement;
-  return typeof requirement === "function" ? vouchedMessages.get(requirement) : void 0;
+  if (typeof requirement !== "function") return void 0;
+  return vouchedMessages.get(requirement)?.has(issue.message) === true ? issue.message : void 0;
 }
 
 // src/validation/format-issues.ts

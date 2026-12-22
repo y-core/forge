@@ -33,10 +33,12 @@ const forgeManifestDir = resolve(dirname(fileURLToPath(import.meta.url)), "../..
 
 // A path, because oxlint reads `extends` as one and never consults `exports`.
 /** What `.oxlintrc.json` extends. @public */
+// warden-allow forge-peer-file-resolved — written into a consumer's config, which its tool resolves from the project root
 export const OXLINT_BASE = "./node_modules/@y-core/forge/src/tooling/config/oxlint.base.json";
 
 // A path, because Bun's runtime transpiler ignores a package `extends` and `bun test` would lose the JSX source.
 /** What `tsconfig.json` extends. @public */
+// warden-allow forge-peer-file-resolved — written into a consumer's config, which its tool resolves from the project root
 export const TSCONFIG_BASE = "./node_modules/@y-core/forge/src/tooling/config/tsconfig.app.json";
 
 // A local `ignorePatterns` replaces the base's rather than adding to it, so the generated trees are stated in each repository.

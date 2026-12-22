@@ -73,7 +73,7 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\b(?:querySelector(?:All)?|closest|matches)\(\s*["'\x60][^"'\x60]*\[data-[\w-]+`,
+        pattern: String.raw`\b(?:querySelector(?:All)?|closest|matches)\(\s*["'\x60][^"'\x60]*\[data-[\w-]+(?:\]|[~|^$*]?=['"]?[\w-])`,
         paths: ["."],
         include: ["*.ts", "*.tsx"],
         exclude: ["*.test.*", "*.browser.*", "*.workerd.*"],
@@ -84,10 +84,12 @@ export const rules = defineRules([
           hits: [
             ["src/ui/core/client.ts", "const readout = root.querySelector(\"[data-slot~='slider-output']\");"],
             ["src/auth/client/passkey.ts", 'for (const form of document.querySelectorAll("form[data-scope=passkey]")) bind(form);'],
+            ["src/ui/core/client.ts", 'const el = root.closest("[data-menu-root]");'],
           ],
           passes: [
             ["src/auth/client/passkey.ts", "for (const form of document.querySelectorAll(PASSKEY_SCOPE_SELECTOR)) bind(form);"],
             ["src/ui/core/client.test.ts", "const readout = root.querySelector(\"[data-slot~='slider-output']\");"],
+            ["src/ui/core/client.ts", "const body = root.querySelector(`[data-slot~='${BODY_SLOT}']`) ?? root;"],
           ],
         },
       },

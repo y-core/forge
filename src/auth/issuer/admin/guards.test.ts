@@ -90,10 +90,10 @@ function signedIn(userId: string, stepUpAt?: number | null) {
 }
 
 describe("createAuthIssuerAdminGuards — the CSRF cover of a route with an optional segment or a wildcard", () => {
-  it("covers each form of the route with a concrete URL, as the embedded guards do", () => {
+  it("covers each form of the route, parameters kept, as the embedded guards do", () => {
     const routes = route("/admin", { clients: { list: get("/clients(/page/:page)"), files: post("/files/*path") } });
     const [group] = createAuthIssuerAdminGuards({ ...contributionOptions(), routes: routes as never }).guards;
-    expect(group?.csrfCovers).toEqual(["/admin/clients/page/page", "/admin/clients", "/admin/files/path"]);
+    expect(group?.csrfCovers).toEqual(["/admin/clients/page/:page", "/admin/clients", "/admin/files/*path"]);
   });
 });
 
@@ -121,15 +121,15 @@ describe("createAuthIssuerAdminGuards", () => {
       [
         "/admin/clients",
         "/admin/clients/new",
-        "/admin/clients/id",
-        "/admin/clients/id/uris",
-        "/admin/clients/id/secret",
-        "/admin/clients/id/secret/retire",
-        "/admin/clients/id/status",
-        "/admin/clients/id/access",
-        "/admin/clients/id/members",
-        "/admin/users/id/grants",
-        "/admin/users/id/grants/revoke",
+        "/admin/clients/:id",
+        "/admin/clients/:id/uris",
+        "/admin/clients/:id/secret",
+        "/admin/clients/:id/secret/retire",
+        "/admin/clients/:id/status",
+        "/admin/clients/:id/access",
+        "/admin/clients/:id/members",
+        "/admin/users/:id/grants",
+        "/admin/users/:id/grants/revoke",
       ],
     ]);
   });

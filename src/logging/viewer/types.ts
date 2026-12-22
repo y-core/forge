@@ -3,7 +3,7 @@ import type { ForgeIcon } from "../../ui/core/types";
 import type { LogRow } from "../types";
 import type { LogChannel } from "../types";
 
-/** Data returned by the log viewer loader. @internal */
+/** @internal */
 export interface LogViewerLoaderData {
   rows: LogRow[];
   cursor?: string | undefined;

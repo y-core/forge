@@ -7,7 +7,7 @@ import type { AuthBrand, AuthReturnLink } from "../../web/views/types";
 import type { AuthClientGrantStore, AuthClientStore, AuthCodeStore } from "../types";
 import type { defineAuthIssuerRoutes } from "./routes";
 
-/** The route map `defineAuthIssuerRoutes` builds. @public */
+/** @public */
 export type AuthIssuerRoutes = ReturnType<typeof defineAuthIssuerRoutes<string>>;
 
 /** The issuer stores the front channel reads and writes on one request. @public */

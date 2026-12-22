@@ -39,7 +39,7 @@ export function defineAction<R extends Route<any, any>, S extends v.GenericSchem
     } catch (err) {
       const error = convertToError(err);
       // The one case this builder rethrows: a gone client gets no fragment and no record, and the
-      // boundary answers 499 (`ERROR_HANDLING.md` §5b).
+      // boundary answers 499 (`FORGE_ERRORS.md` §5b).
       if (c.request.signal.aborted) throw error;
       const logger = loggerFor(c, "action", fallbackLogger);
       if (def.onError) {

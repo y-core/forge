@@ -1,16 +1,28 @@
-import { findSubpathCitations } from "../checks/docs-parse";
+import { posix } from "node:path";
+
+import { findSubpathCitations, parseDeferrals } from "../checks/docs-parse";
 import { type Chunk, type Corpus, CORPORA, type Relation, type SourceDoc } from "../types";
 import { deriveSourceId } from "./ident";
 
-const DEFERS = /^>\s*Defers to:/;
-const LINK_CLOSE = "`?(?:\\]\\[([^\\]]+)\\]|\\))?";
+const LINK_CLOSE = "`?(?:\\]\\[([^\\]]+)\\]|(?:#[^)\\s]*)?\\))?";
 const CITATION = new RegExp(`((?:[A-Za-z0-9_-]+/)?[A-Z_]+\\.md)${LINK_CLOSE}\\s+§([0-9][A-Za-z0-9]*)`, "g");
-const DEFERRED_DOC = new RegExp(`\\b((?:[A-Za-z0-9_-]+/)?[A-Z_]+\\.md)${LINK_CLOSE}(?:\\s+§([0-9][A-Za-z0-9]*))?`, "g");
+// A deferral is spelled from the repository root, where the canon sits under a `canon/` directory the index does not name.
+const CANON_SPELLING = /(?:^|\/)canon\/((?:shared|libs|apps)\/.+)$/;
 
-function readCitedSpelling(text: string, id: string | undefined, definitions: ReadonlyMap<string, string>): string {
+function readCitedSpelling(
+  text: string,
+  id: string | undefined,
+  definitions: ReadonlyMap<string, string>,
+  doc: SourceDoc,
+  sources: readonly SourceDoc[],
+): string {
   const destination = id === undefined ? undefined : definitions.get(id.toLowerCase());
   if (destination === undefined) return text;
-  const segments = (destination.split("#")[0] ?? "").split("/").filter((part) => part !== "" && part !== "." && part !== "..");
+  const href = destination.split("#")[0] ?? "";
+  // The full path names one document where the last two segments may name several.
+  const fullPath = posix.normalize(posix.join(posix.dirname(doc.path), href));
+  if (sources.some((source) => source.corpus === doc.corpus && source.path === fullPath)) return fullPath;
+  const segments = href.split("/").filter((part) => part !== "" && part !== "." && part !== "..");
   return segments.slice(-2).join("/");
 }
 
@@ -60,17 +72,7 @@ export function resolveDoc(cited: string, sources: readonly SourceDoc[], from?: 
   return resolution.kind === "resolved" ? resolution.id : undefined;
 }
 
-function readDeferral(header: string): string | undefined {
-  // Only the deferral's own lines, never the whole header, whose *Owns* paragraph mentions documents it declares no edge to.
-  const lines = header.split("\n");
-  const start = lines.findIndex((line) => DEFERS.test(line));
-  if (start === -1) return undefined;
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((line) => /^>\s*$/.test(line));
-  return [lines[start], ...(end === -1 ? rest : rest.slice(0, end))].join("\n");
-}
-
-/** Every edge one document's chunks declare: its `> Defers to:` header, every `§N` citation, and every subpath its prose governs. @public */
+/** Every edge one document's chunks declare: its frontmatter `defers:` list, every `§N` citation, and every subpath its prose governs. @public */
 export function extractRelations(
   doc: SourceDoc,
   chunks: readonly Chunk[],
@@ -82,27 +84,27 @@ export function extractRelations(
   const relations: Relation[] = [];
   const docId = deriveSourceId(doc.corpus, doc.path);
 
-  const deferral = readDeferral(header);
-  if (deferral !== undefined) {
-    // A markdown link names the document twice — as its text and as its href — and only the href is
-    // followed by the `§N`, so keying on the resolved target merges the pair into one edge.
-    const targets = new Map<string, { raw: string; to?: string }>();
-    for (const match of deferral.matchAll(DEFERRED_DOC)) {
-      const cited = readCitedSpelling(match[1] ?? "", match[2], definitions);
-      const section = match[3];
-      const target = resolveDoc(cited, sources, doc);
-      const to = target === undefined || section === undefined ? target : `${target}#${section}`;
-      const held = targets.get(target ?? cited);
-      if (held !== undefined && (section === undefined || held.raw.includes(" §"))) continue;
-      targets.set(target ?? cited, { raw: section === undefined ? cited : `${cited} §${section}`, ...(to === undefined ? {} : { to }) });
-    }
-    for (const entry of targets.values()) relations.push({ from: docId, kind: "defers", ...entry });
+  const seenTargets = new Set<string>();
+  for (const { path } of parseDeferrals(header)?.entries ?? []) {
+    if (!path.endsWith(".md")) continue;
+    const cited = CANON_SPELLING.exec(path)?.[1] ?? path;
+    const resolution = resolveCitation(cited, sources, doc);
+    const target = resolution.kind === "resolved" ? resolution.id : cited;
+    if (seenTargets.has(target)) continue;
+    seenTargets.add(target);
+    relations.push({
+      from: docId,
+      kind: "defers",
+      raw: cited,
+      ...(resolution.kind === "resolved" ? { to: resolution.id } : {}),
+      ...(resolution.kind === "ambiguous" ? { ambiguous: resolution.ids } : {}),
+    });
   }
 
   for (const chunk of chunks) {
     const seen = new Set<string>();
     for (const match of `${chunk.body}`.matchAll(CITATION)) {
-      const cited = readCitedSpelling(match[1] ?? "", match[2], definitions);
+      const cited = readCitedSpelling(match[1] ?? "", match[2], definitions, doc, sources);
       const raw = `${cited} §${match[3] ?? ""}`;
       if (seen.has(raw)) continue;
       seen.add(raw);

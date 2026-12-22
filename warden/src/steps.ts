@@ -15,7 +15,7 @@ import { resolveLibraryDocsDir } from "./corpus/dependency";
 import { checkDuplicates, type DuplicateCheckOptions } from "./gate/duplicates";
 import { checkWarden, type WardenCheckOptions } from "./gate/warden";
 import { canonDir } from "./paths";
-import { type CheckFinding, matchRulePatterns } from "./rules/check";
+import { type CheckFinding, describeAllowProblem, matchRulePatterns } from "./rules/check";
 import { loadRegister, loadRuleSources, registerTrees, type RuleSourcesOptions } from "./rules/load";
 import type { Tree } from "./types";
 
@@ -155,12 +155,20 @@ export function checkPatterns(config: PatternStepOptions): CheckResult {
   const report = matchRulePatterns({ root, rules: inScope });
   if (!report.ok) return createCheckResult([createFailure(report.error)], "");
 
-  const statements = new Map(inScope.map((rule) => [rule.id, rule.statement]));
+  const checked = new Map(report.data.rules.map((rule) => [rule.id, rule]));
   const findings: Finding[] = [];
   const warned = new Map<string, CheckFinding[]>();
   for (const hit of report.data.findings) {
     if (hit.level === "fail") {
-      findings.push(createFailure(statements.get(hit.rule) ?? hit.rule, { file: hit.file, line: hit.line, rule: hit.rule, detail: [hit.match] }));
+      const rule = checked.get(hit.rule);
+      findings.push(
+        createFailure(rule?.statement ?? hit.rule, {
+          file: hit.file,
+          line: hit.line,
+          rule: hit.rule,
+          detail: [hit.match, ...(rule === undefined ? [] : [`rationale: ${rule.rationale}`])],
+        }),
+      );
     } else warned.set(hit.rule, [...(warned.get(hit.rule) ?? []), hit]);
   }
   for (const [rule, hits] of warned) {
@@ -171,6 +179,9 @@ export function checkPatterns(config: PatternStepOptions): CheckResult {
         ...(first === undefined ? {} : { file: first.file, line: first.line }),
       }),
     );
+  }
+  for (const problem of report.data.allowProblems) {
+    findings.push(createFailure(describeAllowProblem(problem), { file: problem.file, line: problem.line, rule: problem.rule }));
   }
   for (const file of report.data.skipped) {
     findings.push(createFailure("holds a NUL byte, so `rg` reads it as binary and no pattern checks it — write the byte as an escape", { file }));
@@ -184,7 +195,7 @@ export function createPatternStep(config: PatternStepOptions, options: StepOptio
   return createCheckStep("warden:check", () => checkPatterns(config), options);
 }
 
-/** Rebuilds the gate's index and holds the corpus's section ids, citations, filenames and catalogue. @public */
+/** Rebuilds the gate's index and holds the corpus's section ids, citations, filenames and catalogue. @public */ // warden-allow plain-language-us-spelling-code — names the `warden catalogue` command or its `CATALOGUE.md`
 export function createWardenStep(config: WardenCheckOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep("warden:index", () => checkWarden(config), options, { requires: SQLITE });
 }

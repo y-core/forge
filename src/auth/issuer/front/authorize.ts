@@ -25,6 +25,7 @@ const MAX_AGE_PARAM = "max_age";
 const authorizeQuerySchema = createAuthorizeQuerySchema();
 
 /** The `/authorize` query as a request, or `null` when a parameter repeats or any fails its schema. @internal */
+// warden-allow libs-boundaries-typed-service-input — the query parser at the boundary
 export function readAuthorizeQuery(params: URLSearchParams): AuthorizeRequest | null {
   const names = [...params.keys()];
   // RFC 6749 §3.1 forbids a repeated parameter.

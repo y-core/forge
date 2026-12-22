@@ -35,6 +35,7 @@ async function fail<Bindings>(
   return new Response(rendered.body, { status: failure.status, headers });
 }
 
+// warden-allow libs-boundaries-typed-service-input — a query reader at the boundary
 function single(params: URLSearchParams, name: string): string | null {
   const values = params.getAll(name);
   return values.length === 1 && values[0] !== "" ? (values[0] ?? null) : null;

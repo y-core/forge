@@ -76,6 +76,7 @@ export const Button: FC<ButtonProps> = ({
   // The invoker is withheld rather than gated, the rule `createMenuItemAttrs` states: the platform runs
   // `command` before any listener forge owns, so there is no sink downstream of it to refuse.
   const invoker = loading ? { command: undefined, commandfor: undefined } : {};
+  // warden-allow forge-ui-state-spinner-label — the button's own label names the wait
   const spinner = loading && loadingIcon ? <Spinner icon={loadingIcon} size={size ?? "md"} /> : null;
   const content = spinner ? (
     <>

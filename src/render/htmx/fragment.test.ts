@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+// warden-allow code-rules-import-alias — `html` names each rendered string under test
 import { html as safeHtml } from "../../html/html";
 import { readAttribute, findElement, readInnerMarkup } from "../../testing/markup";
 import { Alert } from "../../ui/core/alert";

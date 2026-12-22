@@ -5,50 +5,25 @@ description: "The decisions that separate type that reads well from type that re
 
 # Typography
 
-This reference is for an author or reviewer who sets type on a forge surface. Type carries most of a product UI: almost all of it is text, and the
-difference between a screen that reads well and one that reads as machine-composed is usually four decisions — which sizes, which weights, how
-wide, and how tight.
-
----
-
-## 0. Quick Reference
-
-- §1 Pick sizes that are obviously different: three or four steps with distance between them, and the responsive headline
-- §2 At most two weights: normal and `font-semibold` for text, and the control layer's `font-medium` the budget leaves out
-- §2a Before / after — a card heading: three weights and a 2px gap, against the untouched pair
-- §3 Measure targets a readable line: the 45–75 character band `max-w-prose` lands inside
-- §4 Leading runs inverse to size: which leading each size takes, and where forge already sets it
-- §5 Tighten tracking at large sizes: `tracking-tight` above `text-2xl`, and none at all on body copy
-- §6 Numerals that align: why a value without `tabular-nums` jitters, and where `tabular-nums` is owed
-- §6a Before / after — a stat row: a count that shifts sideways on every update
-- §7 Labels reuse `fieldLabelClasses`: `fieldLabelClasses` through `cn`, and the properties that drift when retyped
-
----
+Type reads as generated when its sizes, weights, measure and leading are picked one at a time.
 
 ## 1. Pick sizes that are obviously different
 
-<!-- rule:forge-ui-type-scale-jump --> Tailwind's adjacent steps at the small end are close together: `text-base` to `text-lg` is a 12.5% jump.
-Sizes that close together on one surface read as an inconsistency rather than a hierarchy.
-
-<!-- rule:forge-ui-type-min-body-size --> Undersized UI text is a tell of unconsidered work: `text-xs` used for a paragraph reads as a screenshot
-shrunk to fit. It also fails the same reader that `forge-ui-contrast-floor` protects.
-
-<!-- rule:forge-ui-type-scale-viewport-ratio --> Body copy is one size at every viewport width. A headline chosen to outrank it on a wide screen
-also renders on a 375px screen, and there a ratio that reads as hierarchy at 1280px wraps the headline to four lines.
-
-The responsive pair is a size decision, not a hierarchy decision. `forge-ui-type-scale-jump` still governs how many steps the surface uses, and at
-any width the pair counts as the one step it resolves to.
+- <!-- rule:forge-ui-type-scale-jump --> Tailwind's small-end steps sit close, `text-base` to `text-lg` is 12.5%, so neighbors on one surface read
+  as an inconsistency.
+- <!-- rule:forge-ui-type-min-body-size --> Small text needs more contrast than it gets, so it fails the reader `forge-ui-contrast-floor` protects.
+- <!-- rule:forge-ui-type-scale-viewport-ratio --> Body copy keeps one size at every width, so a headline sized to outrank it at 1280px wraps to
+  several lines at 375px. The responsive pair counts as the one step it resolves to.
 
 ## 2. At most two weights
 
-<!-- rule:forge-ui-type-two-weights --> Forge's primitives already set the heavier weights, so a surface that adopts `font-semibold` as its
-emphasis weight adds no weight that the primitives do not already set.
-
-<!-- rule:forge-ui-type-weight-over-size --> A larger size inside a run of body copy adds a step to the surface's scale, which
-`forge-ui-type-scale-jump` counts, and it raises the line box of the line it sits on, which breaks the leading that §4 sets. Weight and
-`--muted-foreground` change how the words read without changing either.
+- <!-- rule:forge-ui-type-two-weights --> The primitives already set the heavier weight, so taking `font-semibold` for emphasis adds none.
+- <!-- rule:forge-ui-type-weight-over-size --> A larger size inside body copy adds a step to the scale and raises its line box, breaking the leading
+  of §4.
 
 ### 2a. Before / after — a card heading
+
+A third weight and a 2px size gap make the description compete with the title:
 
 ```tsx
 import { Card } from "@y-core/forge/ui/core";
@@ -59,62 +34,36 @@ import { Card } from "@y-core/forge/ui/core";
 </Card.Header>;
 ```
 
-The first version costs the header its hierarchy. Its text carries three weights — `bold`, `semibold`, and the body's normal weight — and a 2px
-size difference, so the description competes with the title instead of supporting it.
-
-```tsx
-import { Card } from "@y-core/forge/ui/core";
-
-<Card.Header>
-  <Card.Title>Billing history</Card.Title>
-  <Card.Description>Invoices from the past year</Card.Description>
-</Card.Header>;
-```
-
-In the second version, with no classes added, `Card.Title` is `font-semibold` on `--card-foreground` and `Card.Description` is `text-sm` on
-`--muted-foreground`. The weights differ, the colors differ, and the relationship is already correct.
+With no classes added, `<Card.Title>` and `<Card.Description>` already differ in weight, size and color.
 
 ## 3. Measure targets a readable line
 
-`forge-ui-measure-cap`, in [`floor.md`][floor-1b] §1b, is the rule, and `max-w-prose` lands inside its band at the default font size. A column
-much narrower than 45 characters breaks the reading rhythm as badly as a column much wider than 75 loses the eye's return to the next line.
+`forge-ui-measure-cap` ([`floor.md`](../floor.md#1b-measure-and-contrast) §1b) sets the band, and `max-w-prose` lands inside it at the default font
+size.
 
 ## 4. Leading runs inverse to size
 
-<!-- rule:forge-ui-type-leading-inverse --> The larger the text, the less leading it needs, because the eye has less horizontal distance to travel
-back across relative to the letterforms.
+<!-- rule:forge-ui-type-leading-inverse --> The larger the text, the less distance the eye travels back relative to the letterforms.
 
-| Text | Leading | Where forge already does this |
+| Text | Leading | Where forge already sets it |
 | --- | --- | --- |
-| A large heading | `leading-none` or `leading-tight` | `Card.Title` sets `leading-none` |
-| A label or a compact line | `leading-snug` | `fieldLabelClasses` sets `leading-snug` |
-| Body copy | `leading-normal` | `FormField.Description` sets `leading-normal` |
-| A paragraph the user reads through | `leading-relaxed` | `Alert.Description` sets `leading-relaxed` |
+| A large heading | `leading-none` or `leading-tight` | `Card.Title` |
+| A label or a compact line | `leading-snug` | `fieldLabelClasses` |
+| Body copy | `leading-normal` | `FormField.Description` |
+| A paragraph read through | `leading-relaxed` | `Alert.Description` |
 
 ## 5. Tighten tracking at large sizes
 
-<!-- rule:forge-ui-type-tracking-large --> Type is spaced for body sizes by default. At large sizes that spacing is slightly too loose; at every
-other size it is correct.
-
-<!-- rule:forge-ui-type-tracking-body --> Letterspacing paragraph text reduces readability rather than raising it.
+- <!-- rule:forge-ui-type-tracking-large --> Default spacing suits body sizes and runs slightly loose at large ones.
+- <!-- rule:forge-ui-type-tracking-body --> Letterspaced paragraph text reads more slowly, not more clearly.
 
 ## 6. Numerals that align
 
-<!-- rule:forge-ui-type-tabular-numerals --> Proportional digits have different widths. A number that updates in place therefore jitters, and a
-column of numbers fails to line up under its own decimal point.
+<!-- rule:forge-ui-type-tabular-numerals --> Proportional digits differ in width, so a live value jitters and a column misaligns.
 
 ### 6a. Before / after — a stat row
 
-```tsx
-import { Field } from "@y-core/forge/ui/core";
-
-<Field label='Requests' orientation='horizontal'>
-  <span class='text-2xl font-semibold text-foreground'>{count}</span>
-</Field>;
-```
-
-The first version costs the row its stability. As `count` ticks from 1,199 to 1,200, the digits change width. The whole value shifts horizontally
-on every update, and each shift pulls the eye back to it.
+As `count` ticks from 1,199 to 1,200, proportional digits shift the value sideways on every update:
 
 ```tsx
 import { Field } from "@y-core/forge/ui/core";
@@ -126,9 +75,8 @@ import { Field } from "@y-core/forge/ui/core";
 
 ## 7. Labels reuse `fieldLabelClasses`
 
-<!-- rule:forge-ui-type-label-class --> `Label` and `FormField.Label` render `fieldLabelClasses`, so a bespoke element that
-applies the constant reads as the same label. `cn` resolves a conflict in favor of the later class: in the sample, the added color replaces
-the constant's own color and every other property stays.
+<!-- rule:forge-ui-type-label-class --> A bespoke element that applies the constant reads as the same label, and `cn` lets an added class replace
+only the property it names:
 
 ```tsx
 import { cn, fieldLabelClasses } from "@y-core/forge/ui/core";
@@ -136,10 +84,4 @@ import { cn, fieldLabelClasses } from "@y-core/forge/ui/core";
 <span class={cn(fieldLabelClasses, "text-muted-foreground")}>Delivery window</span>;
 ```
 
-<!-- rule:forge-ui-label-classes-spelled-once --> Once the class string is retyped, the size, the weight, the leading, the icon gap and the
-disabled-state opacity each drift independently.
-
-`Label` also takes `required`, which renders its own marker. A hand-written asterisk duplicates that decision. Color alone does not carry the
-required state (`forge-ui-not-color-alone`).
-
-[floor-1b]: ../floor.md#1b-measure-and-contrast
+`Label` takes `required` and renders its own marker, so a hand-written asterisk duplicates it.

@@ -51,3 +51,9 @@ Every new type, interface, or error sentinel, with its full signature.
 ## Barrel changes
 Which symbols are added to which barrel.
 <!-- /slot -->
+
+<!-- slot:gate-obligations -->
+What the change newly comes under: a co-located test per new source file, a
+barrel entry per new public symbol, and the test or register rule that holds
+each new fact. Name them; the task check is what closes them.
+<!-- /slot -->

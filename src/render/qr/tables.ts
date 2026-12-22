@@ -42,3 +42,6 @@ export const ECC_FORMAT_BITS: Readonly<Record<QrEcc, number>> = { L: 0b01, M: 0b
 
 export const MIN_VERSION = 1;
 export const MAX_VERSION = 40;
+
+/** ISO/IEC 18004:2015 §6.3.8: the light modules a reader needs on every side of a symbol. @public */
+export const QR_QUIET_ZONE = 4;

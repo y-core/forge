@@ -9,6 +9,7 @@ export const DOC_STANDARD_LEVELS = {
   "agent-guide-heading-length": "fail",
   "agent-guide-link-id-initials": "fail",
   "agent-guide-descriptive-link-text": "fail",
+  "agent-guide-quick-reference": "fail",
   "agent-guide-opening-blockquote": "fail",
   "agent-guide-readme-shape": "fail",
   "plain-language-us-spelling": "fail",
@@ -183,7 +184,7 @@ export function validateHeadingCase(file: string, stripped: readonly string[]): 
   });
 }
 
-/** Numbered section titles outside the word band, the Quick Reference aside. @internal */
+/** Numbered section titles outside the word band. @internal */
 export function validateSectionTitleLength(file: string, stripped: readonly string[]): Finding[] {
   const { min, max } = SECTION_TITLE_WORDS;
   return stripped.flatMap((text, index) => {
@@ -263,31 +264,34 @@ export function validateLinkIds(file: string, definitions: ReadonlyMap<string, {
   });
 }
 
-/** The blockquote after the H1: a purpose, then a `Reader:` line, then any `Defers to:` line. @internal */
-export function validateOpening(file: string, stripped: readonly string[]): Finding[] {
+const QUICK_REFERENCE = /^## 0\.\s/;
+const OLD_OPENING_LINE = /^>\s*[*_]*(?:Reader|Defers to|Owns)\b/;
+
+/** A section map, an opening blockquote, or a `Reader:`, `Owns` or `Defers to:` line, none of which a numbered document carries. @internal */
+export function validateNoOpeningMap(file: string, stripped: readonly string[]): Finding[] {
+  const findings: Finding[] = [];
+  const map = stripped.findIndex((text) => QUICK_REFERENCE.test(text));
+  if (map !== -1) {
+    findings.push(
+      createStandardFinding("agent-guide-quick-reference", "a `## 0.` section map — delete it; an agent greps the headings", file, map + 1),
+    );
+  }
   const title = stripped.findIndex((text) => /^# \S/.test(text));
-  const report = (problem: string, line?: number): Finding[] => [
-    createStandardFinding(
-      "agent-guide-opening-blockquote",
-      `${problem} — open with a purpose, then \`Reader:\`, then any \`Defers to:\``,
-      file,
-      line,
-    ),
-  ];
-  if (title === -1) return report("no H1, so no opening blockquote follows one");
-
-  const first = stripped.findIndex((text, index) => index > title && text.trim() !== "");
-  if (first === -1 || !stripped[first]?.startsWith(">")) return report("no blockquote follows the H1", title + 1);
-
-  const end = stripped.findIndex((text, index) => index > first && !text.startsWith(">"));
-  const quote = stripped.slice(first, end === -1 ? undefined : end).map((text) => text.replace(/^>\s?/, ""));
-  const labeled = (label: string): number => quote.findIndex((text) => new RegExp(`^[*_]*${label}:`).test(text));
-  const reader = labeled("Reader");
-  const defers = labeled("Defers to");
-  if (reader === -1) return report("the opening blockquote has no `Reader:` line", first + 1);
-  if (defers !== -1 && defers < reader) return report("the opening blockquote puts `Defers to:` before `Reader:`", first + defers + 1);
-  if (quote.slice(0, reader).join("").trim() === "") return report("the opening blockquote states no purpose before `Reader:`", first + 1);
-  return [];
+  const first = title === -1 ? -1 : stripped.findIndex((text, index) => index > title && text.trim() !== "");
+  const opening = first !== -1 && stripped[first]?.startsWith(">") === true ? first : -1;
+  const labeled = stripped.findIndex((text) => OLD_OPENING_LINE.test(text));
+  const at = opening !== -1 ? opening : labeled;
+  if (at !== -1) {
+    findings.push(
+      createStandardFinding(
+        "agent-guide-opening-blockquote",
+        "an opening blockquote — delete it; the frontmatter `description` says what the document governs, and `defers:` lists its deferrals",
+        file,
+        at + 1,
+      ),
+    );
+  }
+  return findings;
 }
 
 function isBareSymbol(title: string): boolean {

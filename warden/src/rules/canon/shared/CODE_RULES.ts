@@ -28,7 +28,7 @@ export const rules = defineRules([
         pattern: String.raw`^(?:export\s+)?(?:let|var)\s`,
         paths: ["src/"],
         include: ["*.ts", "*.tsx"],
-        exclude: ["*.test.*", "*.browser.*", "src/tooling/**", "src/client/**"],
+        exclude: ["*.test.*", "*.browser.*", "*.fixture.*", "src/tooling/**", "src/client/**"],
         level: "warn",
         triage:
           "A browser-only module holds page-scoped state legitimately (§1e), as does a binding written once at startup; one written per request is the defect.",
@@ -78,18 +78,18 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`^\s*(?:public\s+)?constructor\s*\(`,
+        pattern: String.raw`^\s*(?:export\s+)?(?:abstract\s+)?class\s+\w*(?:Config|Options|Settings)\b`,
         paths: ["."],
         include: ["*.ts", "*.tsx"],
         exclude: ["*.test.*", "*.fixture.*", "*.d.ts"],
         level: "warn",
         triage:
-          "A class the platform or a framework instantiates, such as an Error subclass or an editor widget, takes a public constructor legitimately, as does a carve-out recorded in docs/; a configuration holder with one is the defect.",
+          "A configuration class whose constructor is private and whose instances come from a factory is compliant, as is a carve-out recorded in docs/; one a caller builds with `new` is the defect.",
         examples: {
-          hits: [["src/storage/client.ts", "  constructor(options: ClientOptions) {"]],
+          hits: [["src/storage/client.ts", "export class ClientOptions {"]],
           passes: [
-            ["src/storage/client.ts", "  private constructor(options: ClientOptions) {"],
-            ["src/storage/client.test.ts", "  constructor(options: ClientOptions) {"],
+            ["src/storage/client.ts", "export class StorageError extends Error {"],
+            ["src/storage/client.test.ts", "class ClientOptions {"],
           ],
         },
       },
@@ -101,17 +101,23 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`toHaveBeenCalled|\.callCount\b|calls\.length`,
+        pattern: String.raw`toHaveBeenCalledTimes\([1-9]|(?<!not)\.toHaveBeenCalled(?:Once)?\(\)|\.callCount\b|calls\.length\)\.to(?:Be|Equal|StrictEqual)\([1-9]`,
+        pcre: true,
         paths: ["."],
         include: ["*.test.ts", "*.test.tsx"],
         level: "warn",
         triage:
           "A spy asserting that a step never ran, where there is no argument to capture, is fine; a count standing in for the captured value is the defect.",
         examples: {
-          hits: [["src/session/store.test.ts", "    expect(put).toHaveBeenCalledTimes(1);"]],
+          hits: [
+            ["src/session/store.test.ts", "    expect(put).toHaveBeenCalledTimes(1);"],
+            ["src/session/store.test.ts", "    expect(put.mock.calls.length).toEqual(1);"],
+          ],
           passes: [
             ["src/session/store.test.ts", '    expect(capturedKey).toBe("session:abc123");'],
             ["src/session/store.browser.ts", "    expect(put).toHaveBeenCalledTimes(1);"],
+            ["src/session/store.test.ts", "    expect(put).not.toHaveBeenCalled();"],
+            ["src/session/store.test.ts", "    expect(put).toHaveBeenCalledTimes(0);"],
           ],
         },
       },
@@ -123,7 +129,7 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`import\s+(?:type\s+)?\{[^}]*\b\w+\s+as\s+\w+`,
+        pattern: String.raw`^import\s+(?:type\s+)?\{[^}]*\b\w+\s+as\s+\w+`,
         paths: ["."],
         include: ["*.ts", "*.tsx", "*.js", "*.mjs"],
         level: "warn",
@@ -134,6 +140,7 @@ export const rules = defineRules([
           passes: [
             ["src/ui/controls/select.tsx", 'import { Select } from "../core/select";'],
             ["src/tooling/gate/checks/paths.ts", 'import * as path from "node:path";'],
+            ["src/ui/controls/select.test.tsx", "  const source = 'import { Select as CoreSelect } from \"./select\";';"],
           ],
         },
       },
@@ -149,7 +156,7 @@ export const rules = defineRules([
         pattern: String.raw`^export\s+default\b`,
         paths: ["."],
         include: ["*.ts", "*.tsx", "*.js", "*.mjs"],
-        exclude: ["*.config.*"],
+        exclude: ["*.config.*", "*.setup.ts", "*.workerd.ts"],
         level: "warn",
         triage:
           "A Worker entry, or a file an outside tool reads by its default export, such as an oxlint plugin or a Playwright config or global setup, is fine; a library or application module exporting by default is the defect. The pattern skips `*.config.*`, so `validate-config-files` holds a config module's default.",

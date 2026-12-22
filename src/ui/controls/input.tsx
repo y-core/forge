@@ -1,6 +1,7 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 import type { FC } from "../../render/jsx/types";
+// warden-allow code-rules-import-alias — this module exports its own `Input` wrapping the core one
 import { Input as CoreInput } from "../core/input";
 import { createBoundControl } from "./create-bound-control";
 

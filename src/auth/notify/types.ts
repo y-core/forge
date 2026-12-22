@@ -7,7 +7,7 @@ export interface AuthMailCopy {
   readonly text: string;
 }
 
-/** Options for `createMailAuthNotifier`. @public */
+/** @public */
 export interface MailAuthNotifierOptions {
   /** Replaces the subject and text forge writes; switch on `message.kind` and return `defaults` for a kind you keep. */
   readonly copy?: (message: AuthMessage, defaults: AuthMailCopy) => AuthMailCopy;

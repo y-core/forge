@@ -1,6 +1,6 @@
-export { renderCanon } from "./catalogue/render";
+export { renderCanon } from "./catalogue/render"; // warden-allow plain-language-us-spelling-code — names the `warden catalogue` command or its `CATALOGUE.md`
 export { createWardenCommands } from "./cli/commands";
-export { createCatalogueCommand } from "./cli/catalogue";
+export { createCatalogueCommand } from "./cli/catalogue"; // warden-allow plain-language-us-spelling-code — names the `warden catalogue` command or its `CATALOGUE.md`
 export {
   listNativeBindings,
   DEFAULT_ARCH,
@@ -34,14 +34,17 @@ export { listUnresolvedRelations } from "./index/unresolved";
 export { canonDir, claudeRoot, deriveLibraryPrefix, readPackageName, resolveRepoRoot, rulesCanonRoot, walkUpToRepo, wardenRoot } from "./paths";
 export type { CheckedRule, CheckFinding, CheckOptions, CheckReport } from "./rules/check";
 export { compileDetector, buildRgArgv, matchRulePatterns } from "./rules/check";
-export { defineRules } from "./rules/define";
+export { defineDetectorExcludes, defineRules } from "./rules/define";
 export type { RuleSourcesOptions } from "./rules/load";
 export { loadRuleSources, registerTrees, listRuleDocuments } from "./rules/load";
 export { collectMarkers } from "./rules/markers";
 export { buildRegister } from "./rules/resolve";
 export { classifyRuleDetectors, computeRuleStats } from "./rules/stats";
 export type {
+  AllowMarkerProblem,
   DetectorClass,
+  DetectorExclude,
+  DetectorExcludes,
   DetectorKind,
   RegisteredRule,
   RegisterProblem,

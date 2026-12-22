@@ -1,10 +1,14 @@
 import { describe, expect, it } from "bun:test";
 
 import { importKeyRing } from "../crypto/keyring/ring";
+// warden-allow code-rules-import-alias — compares each re-export against its home, which share one name
 import { FORM_MAX_BYTES_DEFAULT as homeMaxBytes } from "../form/config";
+// warden-allow code-rules-import-alias — compares each re-export against its home, which share one name
 import { CSRF_FIELD_DEFAULT as homeField, CSRF_HEADER_DEFAULT as homeHeader } from "../form/constants";
 import { verifyCsrfToken } from "../form/csrf";
+// warden-allow code-rules-import-alias — compares each re-export against its home, which share one name
 import { TURNSTILE_TEST_KEYS as homeTurnstileKeys } from "../form/turnstile-keys.dev";
+// warden-allow code-rules-import-alias — compares each re-export against its home, which share one name
 import { issueTestCsrfToken as homeMint } from "./csrf";
 import { CSRF_FIELD_DEFAULT, CSRF_HEADER_DEFAULT, FORM_MAX_BYTES_DEFAULT, issueTestCsrfToken, TURNSTILE_TEST_KEYS } from "./form";
 

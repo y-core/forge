@@ -4,8 +4,8 @@ import { createManifest } from "./manifest";
 
 describe("createManifest()", () => {
   it("returns hashed path for known key", () => {
-    const m = createManifest({ "css/main.css": "css/main.a3f2b1c9.css" }, "/assets");
-    expect(m.path("css/main.css")).toBe("/assets/css/main.a3f2b1c9.css");
+    const m = createManifest({ "css/main.css": "css/main.a3f2b1c9.css" }, "/assets"); // warden-allow forge-assets-test-logical-name — the hashed path is the `createManifest` input under test
+    expect(m.path("css/main.css")).toBe("/assets/css/main.a3f2b1c9.css"); // warden-allow forge-assets-test-logical-name — the hashed path is the `createManifest` input under test
   });
 
   it("returns plain path for unknown key", () => {
@@ -19,8 +19,8 @@ describe("createManifest()", () => {
   });
 
   it("normalizes key with leading slash", () => {
-    const m = createManifest({ "css/main.css": "css/main.deadbeef.css" }, "/assets");
-    expect(m.path("/css/main.css")).toBe("/assets/css/main.deadbeef.css");
+    const m = createManifest({ "css/main.css": "css/main.deadbeef.css" }, "/assets"); // warden-allow forge-assets-test-logical-name — the hashed path is the `createManifest` input under test
+    expect(m.path("/css/main.css")).toBe("/assets/css/main.deadbeef.css"); // warden-allow forge-assets-test-logical-name — the hashed path is the `createManifest` input under test
   });
 
   it("returns unversioned path for empty manifest", () => {
