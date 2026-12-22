@@ -18,6 +18,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
+_Nothing yet._
+
+---
+
+## [0.8.8] — 2026-12-22
+
 ### Added
 
 - **`readTestServer` takes `forgeRoot` in its flags**: the root whose `forge` binary `command` runs, when it is not `root`
@@ -5044,6 +5050,7 @@ symptom of each, and lists which items each consuming app takes.
 - **`forge release` refuses to cut a version over an untagged one** already written or committed, as `version-mismatch`, and names the version
   to finish first.
 
+[0.8.8]: https://github.com/y-core/forge/compare/v0.8.7...v0.8.8
 [0.8.7]: https://github.com/y-core/forge/compare/v0.8.6...v0.8.7
 [0.8.6]: https://github.com/y-core/forge/compare/v0.8.5...v0.8.6
 [0.8.5]: https://github.com/y-core/forge/compare/v0.8.4...v0.8.5
