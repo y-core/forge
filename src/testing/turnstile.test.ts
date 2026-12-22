@@ -40,7 +40,7 @@ function runExecute(script: string, params: Record<string, unknown>, hostname: s
   };
   const page = { turnstile: undefined as { render: (el: unknown, params: unknown) => string; execute: (id: string) => void } | undefined };
   const document = { createElement: () => input };
-  // oxlint-disable-next-line typescript/no-implied-eval -- runs the fulfilled script string against stub globals, as a page would
+  // eslint-disable-next-line typescript/no-implied-eval -- runs the fulfilled script string against stub globals, as a page would
   new Function("window", "document", "location", script)(page, document, { hostname });
   const id = page.turnstile?.render(widgetEl, params) ?? "";
   page.turnstile?.execute(id);

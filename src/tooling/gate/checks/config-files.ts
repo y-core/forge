@@ -1,5 +1,4 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { createRequire } from "node:module";
 import { dirname, join, matchesGlob, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,7 +30,7 @@ const basesDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../config"
 // This module ships inside the forge an application installed, so forge's own manifest is that installation's.
 const forgeManifestDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 
-// A path, because oxlint reads `extends` as one and never consults `exports`.
+// A path, because `bun lint` reads `extends` as one and never consults `exports`.
 /** What `.oxlintrc.json` extends. @public */
 // warden-allow forge-peer-file-resolved — written into a consumer's config, which its tool resolves from the project root
 export const OXLINT_BASE = "./node_modules/@y-core/forge/src/tooling/config/oxlint.base.json";
@@ -280,7 +279,7 @@ function overridden(local: Json | undefined, base: Json | undefined): string[] {
 }
 
 function baseRuleNames(base: JsonObject): Set<string> {
-  // A base `overrides` rule counts too: oxlint appends a local `overrides` entry after the base's, and the later entry wins.
+  // A base `overrides` rule counts too: the linter appends a local `overrides` entry after the base's, and the later entry wins.
   const scoped = Array.isArray(base["overrides"]) ? base["overrides"] : [];
   return new Set(
     [base["rules"], ...scoped.map((entry) => (isObject(entry) ? entry["rules"] : undefined))].flatMap((rules) =>
@@ -481,25 +480,11 @@ const MANIFEST = "package.json";
 
 const SCHEDULED_SCRIPT = "verify:scheduled";
 
-const TYPE_AWARE_LINTER = "oxlint-tsgolint";
-
-const TOOLCHAIN_PINS = ["oxlint", TYPE_AWARE_LINTER, "@playwright/test"];
+const TOOLCHAIN_PINS = ["@playwright/test"];
 
 const BUNFIG = "bunfig.toml";
 
 const MIN_RELEASE_AGE_SECONDS = 259_200;
-
-function installedManifest(root: string, name: string): JsonObject | undefined {
-  let path: string;
-  try {
-    path = createRequire(join(root, MANIFEST)).resolve(`${name}/${MANIFEST}`);
-  } catch (error) {
-    if (!(error instanceof Error)) throw error;
-    return undefined;
-  }
-  const manifest = readJson(path);
-  return isObject(manifest) ? manifest : undefined;
-}
 
 function readManifest(dir: string): JsonObject | string | undefined {
   const path = join(dir, MANIFEST);
@@ -520,24 +505,6 @@ function checkScheduledScript(manifest: JsonObject): Finding[] {
 
 function devPins(manifest: JsonObject): JsonObject {
   return entriesOf(manifest["devDependencies"]);
-}
-
-function peerFloor(range: Json | undefined): string | undefined {
-  return typeof range === "string" ? /\d+\.\d+\.\d+(?:-[\w.]+)?/.exec(range)?.[0] : undefined;
-}
-
-function checkTypeAwareLinter(root: string, manifest: JsonObject): Finding[] {
-  const pin = devPins(manifest)[TYPE_AWARE_LINTER];
-  if (pin === undefined)
-    return [createFailure(`has no \`${TYPE_AWARE_LINTER}\` devDependency — the preset's \`lint:types\` row runs it`, { file: MANIFEST })];
-  const oxlint = installedManifest(root, "oxlint");
-  const floor = oxlint !== undefined ? peerFloor(entriesOf(oxlint["peerDependencies"])[TYPE_AWARE_LINTER]) : undefined;
-  if (floor === undefined || pin === floor) return [];
-  return [
-    createFailure(`pins \`${TYPE_AWARE_LINTER}\` at \`${String(pin)}\`, but the installed \`oxlint\` peer-requires \`${floor}\``, {
-      file: MANIFEST,
-    }),
-  ];
 }
 
 function checkFleetPins(manifest: JsonObject, forgeDir: string): Finding[] {
@@ -584,10 +551,7 @@ function checkManifest(root: string, baseline: boolean): Finding[] {
   const manifest = readManifest(root);
   if (manifest === undefined) return [];
   if (typeof manifest === "string") return [createFailure(manifest, { file: MANIFEST })];
-  return [
-    ...checkScheduledScript(manifest),
-    ...(baseline ? [...checkTypeAwareLinter(root, manifest), ...checkFleetPins(manifest, forgeManifestDir), ...checkReleaseAge(root)] : []),
-  ];
+  return [...checkScheduledScript(manifest), ...(baseline ? [...checkFleetPins(manifest, forgeManifestDir), ...checkReleaseAge(root)] : [])];
 }
 
 function declaredTypes(path: string, seen: Set<string> = new Set()): Json | undefined {

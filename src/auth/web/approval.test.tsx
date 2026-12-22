@@ -277,7 +277,7 @@ describe("defineApproval — a ring wrapped in createKeyRingResolver", () => {
 
 describe("defineApproval — a ring cast past its type to read the request context", () => {
   const APPROVAL_SECRET = "3e8f0241998536b82050a9b2cdb21c47ee4215e1bd4ec7a04ec2ad348757f370";
-  // oxlint-disable-next-line typescript/no-explicit-any -- a resolver typed against the request context rather than the env it is handed
+  // eslint-disable-next-line typescript/no-explicit-any -- a resolver typed against the request context rather than the env it is handed
   type ContextResolver = (c: any) => ReturnType<typeof importKeyRing>;
   const unconverted: { name: string; resolve: ContextResolver }[] = [
     { name: "c.env", resolve: (c) => importKeyRing([c.env.APPROVAL_SECRET]) },

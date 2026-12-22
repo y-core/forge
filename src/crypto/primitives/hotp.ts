@@ -19,9 +19,9 @@ export async function hotpCode(secret: Uint8Array<ArrayBuffer>, counter: number 
 
   const key = await crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: options.hash ?? DEFAULT_HASH }, false, ["sign"]);
   const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, counterBytes(value)));
-  // oxlint-disable-next-line typescript/no-non-null-assertion -- an HMAC digest is never shorter than 20 bytes, so every index below is in range
+  // eslint-disable-next-line typescript/no-non-null-assertion -- an HMAC digest is never shorter than 20 bytes, so every index below is in range
   const offset = mac[mac.length - 1]! & 0x0f;
-  // oxlint-disable-next-line typescript/no-non-null-assertion -- the offset is at most 15 and the digest at least 20 bytes long
+  // eslint-disable-next-line typescript/no-non-null-assertion -- the offset is at most 15 and the digest at least 20 bytes long
   const truncated = ((mac[offset]! & 0x7f) << 24) | (mac[offset + 1]! << 16) | (mac[offset + 2]! << 8) | mac[offset + 3]!;
   return (truncated % 10 ** digits).toString().padStart(digits, "0");
 }

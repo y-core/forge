@@ -34,8 +34,8 @@ belongs to the release command and the daily cron. Agents run it only through a 
 `bun run verify --json` prints only the failures, each as `{ step, rule, file, line, message }`. `warden check --diff HEAD` runs
 the register's review patterns over the uncommitted change and reports each hit with its triage.
 
-Use `oxlint` (not `eslint`), `bun fmt` (not `prettier`, `oxfmt` or `biome`), `bun check` (not `tsc`), and the custom types stub (not `bun-types`,
-`TEST_RUNNERS.md` §1b).
+Use `bun lint` (not `oxlint` or `eslint`), `bun fmt` (not `prettier`, `oxfmt` or `biome`), `bun check` (not `tsc`), and the custom types stub
+(not `bun-types`, `TEST_RUNNERS.md` §1b).
 
 ## Where new code goes
 

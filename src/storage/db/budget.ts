@@ -15,7 +15,7 @@ export function createQueryTally(): D1QueryTally {
 }
 
 /** The tally every client resolved within this request shares, opened on the first. @internal */
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to which request a tally belongs to
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to which request a tally belongs to
 export function readQueryTally(c: RequestContext<any, any>): D1QueryTally {
   const held = tallyCtx.getOptional(c);
   if (held !== undefined) return held;

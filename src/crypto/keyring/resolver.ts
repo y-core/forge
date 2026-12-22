@@ -7,7 +7,7 @@ import { keyRingResolverBrand } from "./types";
 /** Wraps `resolve` so its ring is resolved once per `env` object, retrying after a rejection. @public */
 export function createKeyRingResolver<Bindings>(
   resolve: KeyRingResolver<Bindings>,
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings vary per consumer
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings vary per consumer
 ): ((c: RequestContext<any, any>) => Promise<KeyRing>) & { readonly [keyRingResolverBrand]: true } {
   return Object.assign(memoizePerEnv(resolve), { [keyRingResolverBrand]: true as const });
 }

@@ -9,12 +9,12 @@ import { requestScope } from "#request-scope";
 /** A type-safe accessor pair bound to one context-variable key. @public */
 export interface ContextVar<T> {
   /** Reads the variable; throws if it is not set on this request. */
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
   get(c: RequestContext<any, any>, message?: string): T;
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
   set(c: RequestContext<any, any>, value: T): void;
   /** Reads the variable; `undefined` if not yet set. */
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
   getOptional(c: RequestContext<any, any>): T | undefined;
   readonly key: ContextKey<T>;
 }
@@ -26,9 +26,9 @@ export interface ContextKey<T> {
 
 /** Reads and writes one key of a request's context; `#request-scope` resolves it, and the node bundle's copy refuses both. @internal */
 export interface RequestScope {
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
   read<T>(c: RequestContext<any, any>, key: ContextKey<T>): T | undefined;
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
   write<T>(c: RequestContext<any, any>, key: ContextKey<T>, value: T): void;
 }
 
@@ -52,7 +52,7 @@ export function getAppContext<
   Params extends Record<string, string | undefined> = Record<string, string | undefined>,
   Config = unknown,
 >(
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings/params/config are irrelevant for the state check
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings/params/config are irrelevant for the state check
   context: RequestContext<any, any>,
 ): AppContext<Bindings, Params, Config> {
   if (requestScope.read(context, EnvKey) === undefined) {

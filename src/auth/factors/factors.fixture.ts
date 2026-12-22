@@ -26,7 +26,7 @@ export function installTimingProbe(): TimingProbeHandle {
     const right = bytesOf(b);
     if (left.byteLength !== right.byteLength) throw new TypeError("Input buffers must have the same byte length");
     let diff = 0;
-    // oxlint-disable-next-line typescript/no-non-null-assertion -- bounds guaranteed by the loop condition.
+    // eslint-disable-next-line typescript/no-non-null-assertion -- bounds guaranteed by the loop condition.
     for (let i = 0; i < left.byteLength; i++) diff |= left[i]! ^ right[i]!;
     const equal = diff === 0;
     probe.compared.push(equal);

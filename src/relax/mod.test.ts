@@ -38,7 +38,7 @@ describe("`@y-core/forge/relax` resolution", () => {
   });
 
   it("resolves under Bun, unarmed", async () => {
-    // oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published subpath: only the package specifier proves the export map resolves under Bun
+    // eslint-disable-next-line eslint/no-restricted-imports -- the subject is the published subpath: only the package specifier proves the export map resolves under Bun
     const relax = (await import("@y-core/forge/relax")) as RelaxSubpath;
 
     expect({ armed: relax.isDevBuildArmed(), whenArmed: typeof relax.whenArmed }).toEqual({ armed: false, whenArmed: "function" });

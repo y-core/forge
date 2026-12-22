@@ -1,14 +1,6 @@
 export { renderCanon } from "./catalogue/render"; // warden-allow plain-language-us-spelling-code — names the `warden catalogue` command or its `CATALOGUE.md`
 export { createWardenCommands } from "./cli/commands";
 export { createCatalogueCommand } from "./cli/catalogue"; // warden-allow plain-language-us-spelling-code — names the `warden catalogue` command or its `CATALOGUE.md`
-export {
-  listNativeBindings,
-  DEFAULT_ARCH,
-  readDeclaredVersion,
-  listNativeExecutables,
-  readInstalledVersion,
-  installNativeBindings,
-} from "./cli/natives";
 export type { Subject } from "./cli/show";
 export { printExample, SUBJECTS } from "./cli/show";
 export { chunkDocument, parseFrontmatter, parseHeadings, extractProse, extractRuleClauses } from "./corpus/chunk";

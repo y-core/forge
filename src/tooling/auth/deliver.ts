@@ -6,7 +6,7 @@ import { WORKERS_SCRIPTS_READ_PERMISSION } from "../cf/api/endpoints";
 import { describeCfFailure } from "../cf/api/errors";
 import { resolveCfAuth } from "../cf/auth";
 import { localServeCommand } from "../cf/config/environment";
-import { locateWorkerConfig } from "../cf/dev/deploy";
+import { locateWorkerConfig } from "../cf/dev/unarmed";
 import { loadSecretDeclaration } from "../cf/secrets/declaration";
 import { readRemoteSecretNames, resolveSecretsTargets } from "../cf/secrets/remote";
 import { runSecretSet } from "../cf/secrets/set";

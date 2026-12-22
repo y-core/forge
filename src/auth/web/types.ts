@@ -206,7 +206,7 @@ export interface ApprovalOptions<Bindings = Record<string, unknown>> {
 
 /** One administrator approval as `defineApproval` built it, and the only thing a guarded route or the prompt mount is given. @public */
 export interface Approval<Bindings = Record<string, unknown>> extends Omit<ApprovalOptions<Bindings>, "ring" | "ttlMs"> {
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to key resolution
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to key resolution
   readonly ring: (c: RequestContext<any, any>) => Promise<KeyRing>;
   readonly ttlMs: number;
   /** The prompt's origin check and rate limit, passed to `applyMiddlewareChain`'s `contributions`; the prompt answers 500 on a request they did not run on. */
@@ -552,7 +552,7 @@ export interface AuthRouteGroup {
 }
 
 /** Any request context a navbar renders off, whatever its bindings. @public */
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to navbar rendering
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to navbar rendering
 export type AuthNavContext = RequestContext<any, any>;
 
 /** @public */

@@ -260,10 +260,7 @@ describe("forge db types", () => {
       mkdirSync(join(app, "config", "db"), { recursive: true });
       writeFileSync(join(app, ".oxlintrc.json"), JSON.stringify({ extends: [OXLINT_BASE] }));
       writeFileSync(join(app, "config", "db", "tables.ts"), text);
-      const run = spawnSync(join(FORGE, "node_modules/.bin/oxlint"), ["--format", "unix", "-c", ".oxlintrc.json", "config"], {
-        cwd: app,
-        encoding: "utf8",
-      });
+      const run = spawnSync("bun", ["lint", "--no-script", "--format", "unix", "-c", ".oxlintrc.json", "config"], { cwd: app, encoding: "utf8" });
       return { status: run.status, stdout: run.stdout };
     }
 

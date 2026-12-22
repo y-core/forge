@@ -159,7 +159,7 @@ export async function purgeAuthEphemera(
 export async function purgeAuthStep<Table extends string>(db: D1Client, step: AuthPurgeStep<Table>): Promise<AuthStoreResult<AuthPurgedRows>> {
   let deleted = 0;
   for (let taken = 0; taken < PURGE_STEPS_PER_TABLE; taken += 1) {
-    // oxlint-disable-next-line forge/sql-in-loop -- one bounded step of a bulk delete per pass, capped at PURGE_STEPS_PER_TABLE, not a statement per item
+    // eslint-disable-next-line forge/sql-in-loop -- one bounded step of a bulk delete per pass, capped at PURGE_STEPS_PER_TABLE, not a statement per item
     const outcome = await db.query(step.statement(step.rows));
     if (!outcome.ok) {
       if (isAppKeyDeleteRefusal(outcome.error)) return ok({ deleted, complete: false, blocked: true });

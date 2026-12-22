@@ -14,7 +14,7 @@ function need(cursor: Cursor, count: number): void {
 
 function readByte(cursor: Cursor): number {
   need(cursor, 1);
-  // oxlint-disable-next-line typescript/no-non-null-assertion -- `need` has proven the index is in range
+  // eslint-disable-next-line typescript/no-non-null-assertion -- `need` has proven the index is in range
   return cursor.bytes[cursor.offset++]!;
 }
 
@@ -97,7 +97,7 @@ function readMapKey(cursor: Cursor, depth: number): CborValue {
   // A float `3.0` decodes to the same number as the integer `3`, so admitting one would let a
   // repeated key pass under a second encoding and override the first.
   need(cursor, 1);
-  // oxlint-disable-next-line typescript/no-non-null-assertion -- `need` has proven the index is in range
+  // eslint-disable-next-line typescript/no-non-null-assertion -- `need` has proven the index is in range
   const major = cursor.bytes[cursor.offset]! >> 5;
   if (major !== 0 && major !== 1 && major !== 3) throw new Error("cborDecodeFirst: a map key must be an integer or a text string");
   return readNested(cursor, depth);

@@ -1,6 +1,6 @@
 ---
 title: Application Configuration Baseline
-description: "The tsconfig flags, oxlint base and overrides, gate wiring, script set, tool pins and config-module shape every Worker application in this fleet shares, and the rule for what may vary."
+description: "The tsconfig flags, lint base and overrides, gate wiring, script set, tool pins and config-module shape every Worker application in this fleet shares, and the rule for what may vary."
 defers:
   - warden/canon/apps/TESTING.md
   - warden/canon/apps/FORGE_CONSUMPTION.md
@@ -30,21 +30,24 @@ forge signature they call can change unseen.
 
 `allowImportingTsExtensions` is forge's own need, not baseline.
 
-## 2. The oxlint base and its overrides
+## 2. The lint base and its overrides
 
-### 2a. The shared oxlint base
+### 2a. The shared lint base
 
 <!-- rule:config-baseline-oxlint-extends-base --> A local value of a base key replaces the base's rather than adding to it, so a change to a base
 rule is a fleet change, made in forge.
 
-<!-- rule:config-baseline-oxlint-ignore-patterns --> oxlint does not inherit `ignorePatterns` through `extends`, so it is the one list each
-repository states; a vendored tree of its own joins it.
+<!-- rule:config-baseline-oxlint-ignore-patterns --> `bun lint` does not inherit `ignorePatterns` through `extends`, so it is the
+one list each repository states; a vendored tree of its own joins it.
 
 The base's `off` entries for type-aware rules are as load-bearing as its `error` entries: a noisy row is a row someone turns off.
 
 <!-- rule:config-baseline-oxlint-override-reasoned --> A local override is appended after the base's, and an unexplained one cannot be told from a
 rule someone could not make pass. A legitimate override is narrow, such as one view directory that owns a live region. A block scoped to `src/**`
 disagrees with the base and belongs in the base or nowhere.
+
+<!-- rule:config-baseline-lint-directive-names-rule --> A rule-less `eslint-disable-line` or file-wide `eslint-disable`, and the `oxlint-` form
+of either, covers the lint rule's own report on that directive. The lint base cannot report it, so `warden check` holds it instead.
 
 <!-- rule:config-baseline-oxfmt-copy --> `bun fmt` ignores `extends`, so `.oxfmtrc.json` is the one tool config copied from
 `@y-core/forge/tooling/oxfmt.base.json`; local ignores, such as `**/*.md` under the `markdown` opt-in, are additions.
@@ -57,9 +60,6 @@ shape. Ordering is never a reason to decline one, because each tier above `stati
 
 <!-- rule:config-baseline-no-local-type-aware-lint --> The preset already emits `lint:types` in `static`, and the gate refuses a label one tier
 holds twice.
-
-<!-- rule:config-baseline-type-aware-linter-pinned --> Without it the type-aware rules are config nothing runs, and at another version the pair runs
-untested.
 
 ## 4. The script set
 
@@ -88,9 +88,9 @@ every resource id is a local placeholder, a provisioning verb would create real 
 <!-- rule:config-baseline-fleet-toolchain-pin --> A bump lands first in forge, home of the gate, lint plugin and design corpus, then reaches every
 application in one sweep.
 
-<!-- rule:config-baseline-toolchain-exact-pin --> Bun is also the type checker and formatter, `oxlint` re-classifies between patch releases, and
-each Playwright release ships new browsers. A range would make a green gate depend on when `bun install` last ran. `engines.bun` names the
-pinned Bun as its floor.
+<!-- rule:config-baseline-toolchain-exact-pin --> Bun is also the type checker, formatter and linter, and each Playwright release ships
+new browsers. A range would make a green gate depend on when
+`bun install` last ran. `engines.bun` names the pinned Bun as its floor.
 
 <!-- rule:config-baseline-caret-outside-toolchain --> Outside the toolchain the range is the point.
 

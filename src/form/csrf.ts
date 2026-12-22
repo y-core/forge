@@ -96,7 +96,7 @@ export async function verifyCsrfToken(ring: KeyRing, token: string, path: string
 }
 
 /** Mints a CSRF token bound to `path` using the minter the app's CSRF policy set; an empty `path` throws. @public */
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for csrf minting
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for csrf minting
 export async function issueCsrfToken(context: RequestContext<any, any>, path: string): Promise<string> {
   if (!path) {
     throw new Error("issueCsrfToken: a non-empty action path is required to mint a CSRF token");
@@ -161,7 +161,7 @@ const isCsrfExempt = (method: string, headers: Headers): boolean => {
 function csrfRequests<Bindings>(
   options: CsrfPolicyOptions<Bindings>,
   isUnbound: (target: URL) => boolean,
-  // oxlint-disable-next-line typescript/no-explicit-any -- context shape varies
+  // eslint-disable-next-line typescript/no-explicit-any -- context shape varies
 ): (context: RequestContext<any, any>) => CsrfRequest {
   const { tokenField = CSRF_FIELD_DEFAULT, headerName = CSRF_HEADER_DEFAULT, now = () => Date.now() } = options;
   const parseOptions: ParseFormDataOptions = options.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {};
@@ -271,7 +271,7 @@ function exemptionChangedError(mintedMethod: string, method: string): Error {
 
 /** Runs the verification a `createCsrfMintStage` armed on this request, at most once, answering a refusal with `answer`, and throws when the method changed whether a token is owed since the mint; a no-op when no mint stage ran. @internal */
 export function csrfVerifyStage(
-  // oxlint-disable-next-line typescript/no-explicit-any -- context shape varies
+  // eslint-disable-next-line typescript/no-explicit-any -- context shape varies
   answer: (context: RequestContext<any, any>, refusal: Refusal) => Response | Promise<Response>,
 ): Middleware {
   return async (context, next) => {
@@ -290,7 +290,7 @@ export function csrfVerifyStage(
 
 /** The forge app router's CSRF window: `open` lets a later `createCsrfMintStage` arm a mutation, and `verify` closes it and runs what was armed. @internal */
 export function createCsrfFinalVerify(
-  // oxlint-disable-next-line typescript/no-explicit-any -- context shape varies
+  // eslint-disable-next-line typescript/no-explicit-any -- context shape varies
   answer: (context: RequestContext<any, any>, refusal: Refusal) => Response | Promise<Response>,
 ): { readonly open: Middleware; readonly verify: Middleware } {
   const verifyArmed = csrfVerifyStage(answer);

@@ -7,7 +7,7 @@ import type { ServedWorker, ServeWorkerOptions } from "../../src/testing/harness
 export function harnessTest(options: ServeWorkerOptions) {
   return test.extend<object, { served: ServedWorker }>({
     served: [
-      // oxlint-disable-next-line no-empty-pattern -- playwright reads a fixture's dependencies off this pattern, and this one has none
+      // eslint-disable-next-line no-empty-pattern -- playwright reads a fixture's dependencies off this pattern, and this one has none
       async ({}, use) => {
         const served = await serveWorker(options);
         try {

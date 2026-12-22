@@ -15,11 +15,11 @@ export function extractViewBoxes(spriteContent: string): Record<string, string> 
   return meta;
 }
 
-// oxlint-disable-next-line eslint/no-control-regex -- deliberately matching C0/C1 control chars
+// eslint-disable-next-line eslint/no-control-regex -- deliberately matching C0/C1 control chars
 const URL_NOISE = /[\u0000-\u0020\u007f-\u009f]/g;
 
 // XML 1.0 forbids C0 controls other than tab, LF and CR, U+FFFE, U+FFFF, and a lone surrogate.
-// oxlint-disable-next-line eslint/no-control-regex -- deliberately matching C0 control chars
+// eslint-disable-next-line eslint/no-control-regex -- deliberately matching C0 control chars
 const XML_FORBIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 
 const NAMED_REFS = new Map([

@@ -70,7 +70,7 @@ export interface TemplateLiteralNode extends AstNode {
   expressions?: readonly AstNode[] | undefined;
 }
 
-/** One `oxlint-disable*` comment, as the linter parsed it. */
+/** One `eslint-disable*` comment, as the linter parsed it. */
 export interface DisableDirective {
   /** Which form of directive it is — `disable`, `disable-line`, `disable-next-line`, `enable`. */
   type: string;
@@ -81,7 +81,7 @@ export interface DisableDirective {
   node: unknown;
 }
 
-/** A binding a scope declares, as oxlint's scope manager models it. */
+/** A binding a scope declares, as the linter's scope manager models it. */
 export interface ScopeVariable {
   defs: readonly { node: AstNode }[];
 }
@@ -108,7 +108,7 @@ export interface RuleContext {
 /** The node handlers a rule returns, keyed by node type or `<type>:exit`. */
 export type Visitor = Record<string, (node: AstNode) => void>;
 
-/** A rule as oxlint loads it. */
+/** A rule as the linter loads it. */
 export interface LintRule {
   meta?: { type?: "problem" | "suggestion" | "layout"; docs?: { description?: string }; schema?: readonly object[] };
   create: (context: RuleContext) => Visitor;
@@ -128,7 +128,7 @@ export interface ForgeLintRuleSpec {
   create: (context: Omit<RuleContext, "report">, report: LintReport) => Visitor;
 }
 
-/** A rule as oxlint loads it, carrying the register id every message it prints opens with. */
+/** A rule as the linter loads it, carrying the register id every message it prints opens with. */
 export interface ForgeLintRule extends LintRule {
   readonly id: string;
 }

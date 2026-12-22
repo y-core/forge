@@ -46,7 +46,7 @@ const TableRoot: FC<TableProps> = ({
   <section
     data-slot='table-scroll'
     aria-label={label}
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WCAG 2.1.1 requires a scrollable region to be a keyboard tab stop; the rule does not model overflow.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WCAG 2.1.1 requires a scrollable region to be a keyboard tab stop; the rule does not model overflow.
     tabindex={0}
     class={cn("overflow-auto rounded-box border-field border-border focus-ring", pinRows && "max-h-[inherit]")}>
     <table

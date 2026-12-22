@@ -756,10 +756,10 @@ describe("key cache", () => {
   async function countImports(run: () => Promise<unknown>): Promise<number> {
     const original = crypto.subtle.importKey.bind(crypto.subtle);
     let calls = 0;
-    // oxlint-disable-next-line typescript/no-explicit-any -- overload-heavy WebCrypto signature
+    // eslint-disable-next-line typescript/no-explicit-any -- overload-heavy WebCrypto signature
     crypto.subtle.importKey = ((...args: any[]) => {
       calls++;
-      // oxlint-disable-next-line typescript/no-explicit-any -- forwarding the same arguments
+      // eslint-disable-next-line typescript/no-explicit-any -- forwarding the same arguments
       return (original as any)(...args);
     }) as typeof crypto.subtle.importKey;
     try {

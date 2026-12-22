@@ -32,6 +32,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`QrCode` in `@y-core/forge/render/pdf` draws a QR Code into a PDF.** `<QrCode value alt size | moduleSize ecc? />` encodes with
   `encodeQr` and draws one black path with the quiet zone, tagged as a figure that reads `alt`; `size` is the whole side and `moduleSize` one
   module's (`QrCodeProps`). An oversized value throws a `RangeError`. `@y-core/forge/render/qr` exports `QR_QUIET_ZONE`.
+- **`readTestServer(root, { origin, port })` serves one origin of a multi-Worker run** (`TestServerOverride`). Pass them there rather than
+  appending flags to `command` ([`src/tooling/playwright/README.md`](src/tooling/playwright/README.md#starting-the-test-server)).
 
 ### Changed
 
@@ -49,6 +51,23 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **Breaking: `forge cf dev` takes the dev profile's address from wrangler's own `dev` block**, which devctl routes by, and listens on
   `127.0.0.1:8787` without one ([`src/tooling/cf/README.md`](src/tooling/cf/README.md#setting-the-dev-address-in-the-wrangler-dev-block)). Move `dev.ip` and `dev.port` from `.forge/settings.json` to the block, and give it
   `local_protocol: "https"`.
+- **Breaking: `readTestServer` returns `reuseExistingServer: false` and reads the wrangler config beside `root`**, refusing up front a port
+  clash or an http `dev` block. Destructure `reuseExistingServer` too in a config that spreads the rest into `use`
+  ([`src/tooling/playwright/README.md`](src/tooling/playwright/README.md#starting-the-test-server)).
+- **Breaking: forge lints with `bun lint` and needs Bun 1.5.0** (`packageManager`, `engines.bun`). The lint rows run `bun lint --no-script -c
+  .oxlintrc.json --max-warnings=0`, so a project without a root `.oxlintrc.json` fails them, and their watch reads `.eslintignore`, not
+  `.oxlintignore`. Drop `oxlint` and `oxlint-tsgolint`: `validate-config-files` no longer requires the tsgolint pin.
+- **Breaking: spell each lint directive `eslint-disable*` or `eslint-enable*`**, never `oxlint-`. `forge/suppression-needs-reason` is now
+  `forge/suppression-names-rule`: a directive names its rules, and its reason is optional. Rename the key in your `.oxlintrc.json`.
+- **Breaking: your gate fails a lint disable directive that names no rule, in either spelling.** `config-baseline-lint-directive-names-rule`
+  holds a rule-less `eslint-disable-line`, file-wide `eslint-disable` or `-next-line` and their `oxlint-` forms under `src/`, `tests/`,
+  `config/` and `playwright.config.ts` in `warden:check`. Name the rule each one suppresses.
+- **Breaking: the lint base loads forge's plugin from its TypeScript source, which oxlint cannot load.** `@y-core/forge/tooling/lint/plugin`
+  resolves to `plugin.ts`, and the prebuilt `plugin.node.mjs` is gone. Move the app to `bun lint` on Bun 1.5.0 or later before taking this
+  release.
+- **Breaking: warden drops oxlint.** `warden natives` and its exports (`listNativeBindings`, `listNativeExecutables`, `installNativeBindings`,
+  `readDeclaredVersion`, `readInstalledVersion`, `DEFAULT_ARCH`) are gone, as is `config-baseline-type-aware-linter-pinned`; the Zed settings
+  drop the oxlint language server and format with `bun fmt` on save.
 
 ---
 

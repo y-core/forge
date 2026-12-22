@@ -51,7 +51,7 @@ describe("openBunD1()", () => {
   });
 
   it("is the function the testing/d1/bun subpath hands a bun test", async () => {
-    // oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published subpath: only the package specifier proves the export map resolves to this function
+    // eslint-disable-next-line eslint/no-restricted-imports -- the subject is the published subpath: only the package specifier proves the export map resolves to this function
     const published = (await import("@y-core/forge/testing/d1/bun")) as { openBunD1: unknown };
     expect(published.openBunD1).toBe(openBunD1);
   });

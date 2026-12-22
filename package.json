@@ -6,7 +6,7 @@
     "warden": "./warden/src/bin.ts"
   },
   "type": "module",
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "description": "A Web standards platform for server-rendered web applications, built on a foundation of Web APIs for seamless deployment on Cloudflare Workers",
   "repository": {
     "type": "git",
@@ -14,7 +14,7 @@
   },
   "license": "MIT",
   "engines": {
-    "bun": ">=1.4.4"
+    "bun": ">=1.5.0"
   },
   "warden": {
     "kind": "libs"
@@ -55,7 +55,6 @@
       "./testing/zone",
       "./tooling/cf/wrangler",
       "./tooling/db/host",
-      "./tooling/lint/plugin",
       "./tooling/playwright",
       "./ui/contracts",
       "./validation"
@@ -109,8 +108,6 @@
     "esbuild": "^0.28.2",
     "fast-check": "4.10.2",
     "harfbuzzjs": "^1.6.4",
-    "oxlint": "1.94.0",
-    "oxlint-tsgolint": "7.0.2007",
     "sharp": "^0.35.5",
     "tailwindcss": "^4.3.5",
     "wrangler": "^4.164.0"
@@ -503,7 +500,7 @@
     },
     "./tooling/lint/plugin": {
       "types": "./src/tooling/lint/plugin.ts",
-      "import": "./src/tooling/lint/plugin.node.mjs"
+      "import": "./src/tooling/lint/plugin.ts"
     },
     "./tooling/oxfmt.base.json": "./src/tooling/config/oxfmt.base.json",
     "./tooling/oxlint.base.json": "./src/tooling/config/oxlint.base.json",

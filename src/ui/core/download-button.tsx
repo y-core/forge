@@ -9,7 +9,7 @@ import type { DownloadButtonProps } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 
-// oxlint-disable-next-line eslint/no-control-regex -- refusing C0/C1 control characters is the point
+// eslint-disable-next-line eslint/no-control-regex -- refusing C0/C1 control characters is the point
 const SAFE_FILENAME = /^(?!\.)[^/\\<>:"|?*\u0000-\u001f\u007f-\u009f]{1,250}\.[A-Za-z0-9]{1,10}$/;
 
 /** A button that saves `value` as a file named `filename` and speaks the outcome through `<Announcer />`; hidden in print. @public */

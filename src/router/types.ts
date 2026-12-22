@@ -9,5 +9,5 @@ export interface RouteFilter {
 }
 
 /** The params a request matched against `R` carries, read off the route's pattern. @public */
-// oxlint-disable-next-line typescript/no-explicit-any -- any method and any pattern are both route shapes this reads
+// eslint-disable-next-line typescript/no-explicit-any -- any method and any pattern are both route shapes this reads
 export type RouteParams<R extends Route<any, any>> = R extends Route<any, infer P extends string> ? MatchParams<P> : never;

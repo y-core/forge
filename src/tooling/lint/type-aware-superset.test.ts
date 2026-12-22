@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "bun";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
-const oxlintPath = join(repoRoot, "node_modules/.bin/oxlint");
 
 // One violation per plugin the config enables, each on a line of its own so a report names the plant it came from.
 const PLANTS: Record<string, string> = {
@@ -33,8 +32,10 @@ const PLANTS: Record<string, string> = {
     '  el.removeEventListener("click", () => {});',
     "  return n;",
     "}",
-    "// oxlint-disable-next-line eslint/no-debugger",
+    "// eslint-disable-next-line eslint/no-debugger",
     "export const then = 1;",
+    "// eslint-disable-next-line",
+    "export const blanket = 2;",
     "",
   ].join("\n"),
   "exports.ts": "export const named = 1;\n",
@@ -66,8 +67,9 @@ for (const [name, text] of Object.entries(PLANTS)) writeFileSync(join(dir, name)
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 function reports(...flags: string[]): string[] {
-  // oxlint resolves its type-aware linter from the working directory, so this runs from the root.
-  const run = spawnSync([oxlintPath, "-c", join(repoRoot, ".oxlintrc.json"), "--format", "json", ...flags, dir], { cwd: repoRoot });
+  const run = spawnSync(["bun", "lint", "--no-script", "-c", join(repoRoot, ".oxlintrc.json"), "--format", "json", ...flags, dir], {
+    cwd: repoRoot,
+  });
   const { diagnostics } = JSON.parse(run.stdout.toString()) as { diagnostics: Diagnostic[] };
   return diagnostics.map((report) => `${report.code} ${report.filename.slice(dir.length + 1)}:${report.labels?.[0]?.span.line}`).sort();
 }
@@ -87,5 +89,11 @@ describe("lint:types against plain lint", () => {
 
   it("reports what only type information can find", () => {
     expect(typed.filter((report) => !plain.includes(report))).toContain("typescript(no-floating-promises) planted.ts:10");
+  });
+});
+
+describe("bun lint's directive handoff", () => {
+  it("hands the plugin an `eslint-disable` directive, which `forge/suppression-names-rule` alone reads, so a rule-less one is reported", () => {
+    expect(reports()).toContain("forge(suppression-names-rule) planted.ts:24");
   });
 });

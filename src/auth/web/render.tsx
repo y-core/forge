@@ -104,7 +104,7 @@ function withNoStore(headers: Record<string, string> | undefined): Record<string
 
 /** Renders one auth page as a full document or an htmx fragment, honoring a consumer's view override. @public */
 export async function renderAuthPage<Name extends AuthViewName>(
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings and params are irrelevant to the medium decision
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings and params are irrelevant to the medium decision
   c: RequestContext<any, any>,
   options: AuthPageOptions<Name>,
 ): Promise<Response> {
@@ -132,7 +132,7 @@ export async function renderAuthPage<Name extends AuthViewName>(
 
 /** Renders `content` as a full `noindex`, `no-store` document in the auth mount, or as an htmx fragment. @internal */
 export async function renderAuthDocument(
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings and params are irrelevant to the medium decision
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings and params are irrelevant to the medium decision
   c: RequestContext<any, any>,
   content: JSXNode,
   page: {

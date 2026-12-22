@@ -383,7 +383,7 @@ function collector(): { errors: unknown[]; onChannelError: (error: unknown) => v
 
 class TrackedPromise<T> extends Promise<T> {
   attachments = 0;
-  // oxlint-disable-next-line unicorn/no-thenable -- deliberate override on a real Promise subclass.
+  // eslint-disable-next-line unicorn/no-thenable -- deliberate override on a real Promise subclass.
   override then<TResult1 = T, TResult2 = never>(
     onFulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null | undefined,
     onRejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null | undefined,

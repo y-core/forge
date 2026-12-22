@@ -6,7 +6,7 @@ import { CliError } from "../../cli/errors";
 import type { CliContext, CommandBase } from "../../cli/types";
 import { stylePlain } from "../../term/color";
 import { resolveServedProfile } from "../dev/command";
-import { locateWorkerConfig } from "../dev/deploy";
+import { locateWorkerConfig } from "../dev/unarmed";
 import type { WranglerConfig } from "../types";
 import { readServedSecrets } from "./config";
 import { runSecretDelete } from "./delete";

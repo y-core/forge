@@ -19,7 +19,7 @@ export const detectorExcludes = defineDetectorExcludes({
     },
     "code-rules-named-exports": {
       globs: ["src/tooling/lint/plugin.ts"],
-      reason: "The oxlint plugin is loaded by its runtime through a default export.",
+      reason: "The lint plugin is loaded by the linter through a default export.",
     },
     "library-architecture-web-apis-only": {
       globs: ["src/testing/d1/**", "src/testing/harness.ts", "src/testing/snapshot.ts", "src/ui/assets/build/**"],

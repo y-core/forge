@@ -129,7 +129,6 @@ const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
   "forge-csrf-field-name-derived": "Warden reads no CSRF field.",
   "forge-jsx-over-html-tag": "Warden renders no server markup.",
   "forge-htmx-success-attr-literal": "Warden renders no htmx fragment.",
-  "forge-lint-plugin-ts-extensions": "The pattern reads the lint plugin's source, which warden does not hold.",
 };
 
 export const RULES_CHECK: Omit<RulesStepOptions, "stepLabels"> = {

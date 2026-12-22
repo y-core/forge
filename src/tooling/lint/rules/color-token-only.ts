@@ -26,7 +26,7 @@ const NAMED_COLORS = new Set(
 const ARBITRARY_NAME = /(?<![\w-])(?:[a-z][a-z0-9-]*:)*(-?[a-z][a-z0-9-]*)-\[(color:)?([a-z]+)\]/g;
 
 // `tone.ts` declares these with `[--tone:…]` utilities, which never reach the compiled `@theme` and
-// so never appear in the generated scale; oxlint runs per file, so the declaration is unreachable.
+// so never appear in the generated scale; the linter runs per file, so the declaration is unreachable.
 const DECLARED_PROPERTIES = new Set(["--tone", "--tone-fg", "--tone-text", "--tone-soft", "--tone-soft-fg", "--tone-soft-border"]);
 
 // Both spellings Tailwind accepts for a custom property: `bg-[--x]` and the newer `bg-(--x)`.

@@ -98,10 +98,10 @@ the corpus across the whole tree. Forge renders markup outside `src/ui/`, `loggi
 scoped by an `overrides` entry in `.oxlintrc.json`, since that scope is part of the rule's meaning.
 
 **An enforced rule is not thereby a Floor rule.** Mechanical checkability decides what is checked, so an enforced Default stays rebuttable through
-`oxlint-disable-next-line forge/<key> -- <why>`. A suppression of a Floor rule is a defect to remove.
+`eslint-disable-next-line forge/<key>`. A suppression of a Floor rule is a defect to remove.
 
-<!-- rule:forge-suppression-needs-reason --> The written reason is the form §2c's brief takes inside forge's own source: stated, attached to the
-line it excuses, and reviewable.
+<!-- rule:forge-suppression-names-rule --> A directive that names its rule silences only that rule, so no second finding hides behind the one it
+was written for.
 
 ### 4b. What a rule reads picks its mechanism
 
@@ -111,7 +111,7 @@ line it excuses, and reviewable.
 
 | Mechanism | Owns |
 | --- | --- |
-| The forge oxlint plugin (`@y-core/forge/tooling/lint`) | Every rule one parsed file settles, class strings and markup alike; only a lint rule can carry a fixer |
+| The forge lint plugin (`@y-core/forge/tooling/lint`) | Every rule one parsed file settles, class strings and markup alike; only a lint rule can carry a fixer |
 | `validate-contrast` | `forge-ui-contrast-floor`, measured off resolved colors |
 | `validate-faded-text` | A fade below full strength in a class or `@apply`, held by an audited pair ([`THEME_GENERATION.md` §3a](./THEME_GENERATION.md#3a-audited-pairs-and-criteria)) |
 | The browser set | `forge-ui-hit-target`, measured in `src/ui/hit-target.browser.ts` once an engine lays the box out |

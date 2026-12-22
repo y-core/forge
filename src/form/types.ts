@@ -92,7 +92,7 @@ export interface CsrfPolicyOptions<Bindings = Record<string, unknown>> {
   tokenField?: string;
   headerName?: string;
   /** `"session"` binds every token to the chain session's id, resolved by `applyMiddlewareChain`; `false` mints path-only tokens. */
-  // oxlint-disable-next-line typescript/no-explicit-any -- context shape varies
+  // eslint-disable-next-line typescript/no-explicit-any -- context shape varies
   subject: "session" | ((context: RequestContext<any, any>) => string | undefined) | false;
   maxBytes?: number;
   /** How long a token verifies, in milliseconds; defaults to `CSRF_MAX_AGE_MS_DEFAULT`, 24 hours. */

@@ -24,7 +24,7 @@ import { DEV_ENVIRONMENT } from "../config/environment";
 import { loadWranglerConfig } from "../config/parse";
 import type { LoadedWranglerConfig, PreparedConfigWrite } from "../config/types";
 import { commitWranglerConfigWrite, prepareWranglerConfigWrite } from "../config/write";
-import { locateWorkerConfig } from "../dev/deploy";
+import { locateWorkerConfig } from "../dev/unarmed";
 import type { WranglerConfig } from "../types";
 import { describeSecretsProblem, flipSelectorConfig, assessSecretsConfig, isSelectorValue } from "./config";
 import { SECRETS_MODULE_DEFAULT } from "./fixtures";

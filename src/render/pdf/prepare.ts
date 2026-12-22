@@ -50,7 +50,7 @@ function unresolved(options: PdfRendererOptions): PdfRenderError | undefined {
 }
 
 // RFC 3986 §2 admits no control character in a URI, and a lone surrogate has no UTF-8 form to percent-encode.
-// oxlint-disable-next-line eslint/no-control-regex -- matching C0 controls and DEL is the point: they are what a URI action cannot carry
+// eslint-disable-next-line eslint/no-control-regex -- matching C0 controls and DEL is the point: they are what a URI action cannot carry
 const UNENCODABLE_URI = /[\u0000-\u001f\u007f]|\p{Cs}/u;
 
 function unlaidPage(target: number, pages: readonly PdfPage[], over: boolean): PdfRenderError | undefined {

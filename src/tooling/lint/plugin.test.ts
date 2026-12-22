@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import plugin, { lintPlugin } from "./plugin";
-import { suppressionNeedsReason } from "./rules/suppression-needs-reason.ts";
+import { suppressionNamesRule } from "./rules/suppression-names-rule.ts";
 
 describe("plugin shape", () => {
   it("is named `forge`, which is the prefix a report carries", () => {
@@ -15,11 +15,13 @@ describe("plugin shape", () => {
   });
 
   it("registers the suppression rule under its kebab-case id", () => {
-    expect(Object.keys(plugin.rules)).toContain("suppression-needs-reason");
-    expect(plugin.rules["suppression-needs-reason"]).toBe(suppressionNeedsReason);
+    expect({ legacy: "suppression-needs-reason" in plugin.rules, rule: plugin.rules["suppression-names-rule"] }).toEqual({
+      legacy: false,
+      rule: suppressionNamesRule,
+    });
   });
 
-  it("exports the plugin as its default, the module oxlint's jsPlugins loads", async () => {
+  it("exports the plugin as its default, the module the lint config's jsPlugins loads", async () => {
     expect((await import("./plugin.ts")).default).toBe(lintPlugin);
   });
 });

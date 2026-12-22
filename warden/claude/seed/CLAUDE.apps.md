@@ -38,8 +38,8 @@ Code Mode is a user-level opt-in: `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1` in the 
 in an interactive session. The agents that edit list `REPL`. `cc-prereview`, `cc-reviewer` and `cc-tester` do not list it, so their read-only
 guarantee holds.
 
-Use `oxlint` (not `eslint`), `bun fmt` (not `prettier` or `oxfmt`), `bun check` (not `tsc`), and the hand-written types stub (not a runtime-specific
-type package).
+Use `bun lint` (not `oxlint` or `eslint`), `bun fmt` (not `prettier` or `oxfmt`), `bun check` (not `tsc`), and the hand-written types stub (not
+a runtime-specific type package).
 
 `bun run dev` builds assets and starts `forge cf dev`; `bun run build:assets` is the production asset build.
 

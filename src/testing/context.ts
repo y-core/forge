@@ -6,7 +6,7 @@ import type { CollectedExecutionContext, TestContextOptions } from "./types";
 
 /** Returns an `ExecutionContext` whose `waitUntil`/`passThroughOnException` are no-ops. @public */
 export function createFakeExecutionContext(): ExecutionContext {
-  // oxlint-disable-next-line typescript/no-explicit-any -- mock context for testing only
+  // eslint-disable-next-line typescript/no-explicit-any -- mock context for testing only
   return { waitUntil: () => {}, passThroughOnException: () => {} } as any;
 }
 
@@ -18,7 +18,7 @@ export function collectExecutionContext(): CollectedExecutionContext {
       pending.push(p);
     },
     passThroughOnException: () => {},
-    // oxlint-disable-next-line typescript/no-explicit-any -- collecting context for testing only
+    // eslint-disable-next-line typescript/no-explicit-any -- collecting context for testing only
   } as any;
   return {
     executionCtx,

@@ -527,7 +527,7 @@ test.describe("Tooltip — anchored placement", { tag: "@cross-engine" }, () => 
       Tooltip({
         children: [
           Tooltip.Trigger({ id: "save", for: "save-tip", children: "Save" }),
-          // oxlint-disable-next-line typescript/no-explicit-any -- the matrix is driven by data, not by literals
+          // eslint-disable-next-line typescript/no-explicit-any -- the matrix is driven by data, not by literals
           Tooltip.Content({ id: "save-tip", side: side as any, align: align as any, children: "Writes the file" }),
         ],
       }),

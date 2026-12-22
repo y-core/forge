@@ -26,7 +26,7 @@ export interface RgDetector {
 /** One line at the path that decides whether an rg detector reaches it: `[file, line]`. @public */
 export type RgExample = readonly [file: string, line: string];
 
-/** What enforces a rule: a lint key as an oxlint config spells it, a gate step label, a test path, a line pattern, a `forge db lint` rule by name, the runtime, or review — or `guidance`, a rebuttable `Default: … unless …` rule that review weighs and nothing enforces. @public */
+/** What enforces a rule: a lint key as a lint config spells it, a gate step label, a test path, a line pattern, a `forge db lint` rule by name, the runtime, or review — or `guidance`, a rebuttable `Default: … unless …` rule that review weighs and nothing enforces. @public */
 export type RuleDetector =
   | { readonly kind: "lint"; readonly key: string }
   | { readonly kind: "db-lint"; readonly rule: string }

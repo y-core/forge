@@ -12,6 +12,8 @@ import {
   readDevBlock,
   readDevOverride,
   readDevSettings,
+  readServedConfig,
+  resolveDevProfile,
 } from "./settings";
 import type { DevBlock, DevOverride, DevOverrideFlags, DevProfile, DevSettings } from "./types";
 
@@ -617,5 +619,68 @@ describe("composeDevProfile — a run's override", () => {
 
   it("changes nothing else in the profile", () => {
     expect(composeDevProfile("tests", {}, OVERRIDE)).toEqual({ ...TESTS, ...OVERRIDE });
+  });
+});
+
+describe("resolveDevProfile", () => {
+  const HTTPS = { local_protocol: "https" };
+
+  const withTest = (dev?: unknown): WranglerConfig => ({ ...config(dev), env: { test: {} } });
+
+  it("resolves each profile as composeDevProfile composes it from the settings and the block", () => {
+    const root = planted({ tests: { port: 9100 } });
+    const block = { ...HTTPS, port: 9001 };
+    expect([resolveDevProfile(root, config(block), "dev"), resolveDevProfile(root, withTest(block), "tests")]).toEqual([
+      { ok: true, data: { ...DEV, port: 9001, origin: "https://127.0.0.1:9001" } },
+      { ok: true, data: { ...TESTS, port: 9100, origin: "https://127.0.0.1:9100" } },
+    ]);
+  });
+
+  it("counts the run's override for the profile it serves", () => {
+    expect(resolveDevProfile(fresh(), withTest(), "tests", { port: 9200 })).toEqual({
+      ok: true,
+      data: { ...TESTS, port: 9200, origin: "https://127.0.0.1:9200" },
+    });
+  });
+
+  it("refuses settings it cannot read with describeDevSettingsProblem's message", () => {
+    expect(resolveDevProfile(planted("{ not json"), config(), "tests")).toEqual({
+      ok: false,
+      error: describeDevSettingsProblem({ kind: "unreadable" }),
+    });
+  });
+
+  it("refuses a block it cannot serve with each issue on its own line", () => {
+    const block = readDevBlock(config({ port: 0, local_protocol: "http" }));
+    expect([block.ok, resolveDevProfile(fresh(), config({ port: 0, local_protocol: "http" }), "tests")]).toEqual([
+      false,
+      { ok: false, error: block.ok ? "" : block.error.join("\n") },
+    ]);
+  });
+
+  it("refuses dev and tests on one port with describePortClash's message", () => {
+    const root = planted({ tests: { port: 9100 } });
+    expect(resolveDevProfile(root, config({ ...HTTPS, port: 9100 }), "tests")).toEqual({
+      ok: false,
+      error: describePortClash({ port: 9100, dev: "block", tests: "file" }),
+    });
+  });
+
+  it("refuses the tests profile on a config that declares no env.test, and serves the dev profile on it", () => {
+    const [tests, dev] = [resolveDevProfile(fresh(), config(), "tests"), resolveDevProfile(fresh(), config(), "dev")];
+    expect([tests.ok, !tests.ok && tests.error.startsWith("`forge cf dev --tests` serves `env.test`"), dev.ok]).toEqual([false, true, true]);
+  });
+});
+
+describe("readServedConfig", () => {
+  it("reads the wrangler config under root, by its absolute path", () => {
+    const root = fresh();
+    writeFileSync(join(root, "wrangler.jsonc"), '{ "name": "app" }');
+    expect(readServedConfig(root)).toEqual({ ok: true, data: { path: join(root, "wrangler.jsonc"), config: { name: "app" } } });
+  });
+
+  it("refuses a root with no wrangler config with the lines forge cf dev prints", () => {
+    const read = readServedConfig(fresh());
+    expect([read.ok, !read.ok && read.error.split("\n").length]).toEqual([false, 2]);
   });
 });

@@ -213,7 +213,7 @@ export type WebhookRefusal =
   | "signature-mismatch";
 
 /** One limit's check: the refusal it answers, or `undefined` to admit the request. @internal */
-// oxlint-disable-next-line typescript/no-explicit-any -- params and bindings are irrelevant to the check
+// eslint-disable-next-line typescript/no-explicit-any -- params and bindings are irrelevant to the check
 export type RateLimitCheck = (context: RequestContext<any, any>) => Promise<Response | undefined>;
 
 /** Whether a request may pass a rate limiter whose binding is absent. @internal */
@@ -226,5 +226,5 @@ export type RelaxMissingFetchMetadata = () => boolean;
 export type RelaxExtraOrigins = (env: unknown) => readonly string[];
 
 /** Answers one refusal and logs it as `security.<guard>.refused`; `cause` is the failure behind a `503`. @internal */
-// oxlint-disable-next-line typescript/no-explicit-any -- context shape varies
+// eslint-disable-next-line typescript/no-explicit-any -- context shape varies
 export type RefusalAnswer = (context: RequestContext<any, any>, refusal: Refusal, cause?: unknown) => Promise<Response>;

@@ -391,7 +391,7 @@ describe("createSignedObjectGuard", () => {
   });
 
   describe("a ring cast past its type to read the request context", () => {
-    // oxlint-disable-next-line typescript/no-explicit-any -- a 0.7.7 resolver typed against the context it is no longer handed
+    // eslint-disable-next-line typescript/no-explicit-any -- a 0.7.7 resolver typed against the context it is no longer handed
     type ContextResolver = (c: any) => Promise<KeyRing>;
     const unconverted: { name: string; resolve: ContextResolver }[] = [
       { name: "c.env", resolve: (c) => importKeyRing([c.env.OBJECT_SECRET]) },

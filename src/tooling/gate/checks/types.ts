@@ -1108,7 +1108,7 @@ export interface HeldUnusedExports {
   held: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
-/** Where an oxlint config lets a default export stand: its ignored globs, the rule's top-level state and each override that sets it. @internal */
+/** Where a lint config lets a default export stand: its ignored globs, the rule's top-level state and each override that sets it. @internal */
 export interface DefaultExportPolicy {
   ignore: readonly string[];
   base: boolean;

@@ -1,7 +1,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 import { listDeployments } from "../config/environment";
+import { findWranglerConfig } from "../config/locate";
+import { loadWranglerConfig } from "../config/parse";
 import type { DeployHazard, WranglerConfig } from "../types";
 import { DEV_ONLY_BINDINGS, isArmedDirectory, isArmedFile } from "./armed";
 import { DEV_CONDITION, FORGE_DEV_DEFINE, isDevModule } from "./conditions";
@@ -12,6 +14,9 @@ export const UNARMED_DETAIL = "no deploy may carry a development setting or an a
 const ARMED_RULE = "forge-cf-armed-never-deployed";
 const AMBIENT_RULE = "forge-cf-no-ambient-dev-condition";
 const SELECTOR_RULE = "forge-cf-wrangler-args-forge-owned";
+
+/** An armed-deploy hazard, carrying `UNARMED_DETAIL` unless given its own detail. @internal */
+export const hazard = (message: string, detail: readonly string[] = [UNARMED_DETAIL]): DeployHazard => ({ message, detail, rule: ARMED_RULE });
 
 const ENV_FILE = /^\.env(?:\..+)?$/;
 const ENV_FILE_CONDITIONS = /^\s*(?:export\s+)?WRANGLER_BUILD_CONDITIONS\s*=(.*)$/;
@@ -170,4 +175,28 @@ export function configHazards(root: string, file: string, config: WranglerConfig
     ...previewsMessages(config),
   ];
   return messages.map((message) => ({ message, file, rule: ARMED_RULE, detail: [UNARMED_DETAIL] }));
+}
+
+/** The worker config wrangler deploys from `root`, or why forge cannot judge it. @internal */
+export function locateWorkerConfig(root: string, named: string | undefined): { file: string; config: WranglerConfig } | DeployHazard {
+  if (existsSync(join(root, ".wrangler", "deploy", "config.json"))) {
+    return hazard("`.wrangler/deploy/config.json` redirects wrangler to a config a build tool generated, which forge cf deploy does not judge", [
+      "delete it, or deploy the Worker's own config",
+    ]);
+  }
+  const file = findWranglerConfig(root, named);
+  if (file === null) {
+    return hazard("no `wrangler.json`, `wrangler.jsonc` or `wrangler.toml` here, so there is no deploy config to judge", [
+      "run it from the Worker's directory, or name the config with `--config <path>` where the command takes one",
+    ]);
+  }
+  if (!existsSync(resolve(root, file))) return hazard(`\`${file}\` not found`, []);
+  if (file.endsWith(".toml")) {
+    return hazard(`\`${file}\` is a TOML config, which forge does not read`, ["convert it to `wrangler.jsonc`, which every forge command reads"]);
+  }
+  try {
+    return { file, config: loadWranglerConfig(resolve(root, file)).config };
+  } catch (error) {
+    return hazard(`\`${file}\` is not parseable: ${error instanceof Error ? error.message : String(error)}`, []);
+  }
 }

@@ -1,4 +1,4 @@
-// oxlint-disable eslint/no-unused-expressions -- a bare `.value` read is how a test registers a dependency inside an effect; the read is the assertion
+// eslint-disable eslint/no-unused-expressions -- a bare `.value` read is how a test registers a dependency inside an effect; the read is the assertion
 import { describe, expect, it } from "bun:test";
 
 import { createComputed, createSignal, createEffect, withOwner } from "./signal";

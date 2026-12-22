@@ -11,12 +11,12 @@ export declare namespace JSX {
   type ElementType = (props: never) => PdfElement;
 
   interface ElementChildrenAttribute {
-    // oxlint-disable-next-line typescript/no-empty-object-type -- TypeScript JSX convention — {} is required by the spec to declare the children slot
+    // eslint-disable-next-line typescript/no-empty-object-type -- TypeScript JSX convention — {} is required by the spec to declare the children slot
     children: {};
   }
 
   interface ElementAttributesProperty {
-    // oxlint-disable-next-line typescript/no-empty-object-type -- TypeScript JSX convention — {} is required by the spec to declare the props slot
+    // eslint-disable-next-line typescript/no-empty-object-type -- TypeScript JSX convention — {} is required by the spec to declare the props slot
     props: {};
   }
 
@@ -24,6 +24,6 @@ export declare namespace JSX {
     key?: unknown | undefined;
   }
 
-  // oxlint-disable-next-line typescript/no-empty-object-type -- the absence of host elements is the declaration
+  // eslint-disable-next-line typescript/no-empty-object-type -- the absence of host elements is the declaration
   interface IntrinsicElements {}
 }

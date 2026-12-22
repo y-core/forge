@@ -11,7 +11,7 @@ import { createCfClient } from "../api/client";
 import { WORKERS_SCRIPTS_EDIT_PERMISSION } from "../api/endpoints";
 import { describeCfFailure } from "../api/errors";
 import { resolveCfAuth } from "../auth";
-import { locateWorkerConfig } from "../dev/deploy";
+import { locateWorkerConfig } from "../dev/unarmed";
 import type { CfAuth, WranglerConfig } from "../types";
 import { loadSecretFixtures, SECRETS_MODULE_DEFAULT } from "./fixtures";
 import {

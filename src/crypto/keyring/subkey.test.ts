@@ -8,7 +8,7 @@ import type { KeyRing } from "./types";
 const SECRET_A = "a70bf50e531ce1a817561f2f5d5b6645d4e806becf58ccc5e8cf6b8045a090a8";
 
 async function withSubtleRejectingOnce(method: "importKey" | "sign", run: () => Promise<void>): Promise<void> {
-  // oxlint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a one-shot failure
+  // eslint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a one-shot failure
   const subtle = crypto.subtle as any;
   const original = subtle[method];
   let failed = false;
@@ -107,10 +107,10 @@ describe("resolveKeyRingKey", () => {
     await resolveKeyRingKey(ring, request, "aead");
     await resolveKeyRingKey(ring, request, "hmac");
 
-    // oxlint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a counter
+    // eslint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a counter
     const original = (crypto.subtle as any).importKey;
     let imports = 0;
-    // oxlint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a counter
+    // eslint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a counter
     (crypto.subtle as any).importKey = (...args: unknown[]) => {
       imports++;
       return original.apply(crypto.subtle, args);
@@ -120,7 +120,7 @@ describe("resolveKeyRingKey", () => {
       await resolveKeyRingKey(ring, { ...request }, "hmac");
       expect(imports).toBe(0);
     } finally {
-      // oxlint-disable-next-line typescript/no-explicit-any -- restoring the platform method
+      // eslint-disable-next-line typescript/no-explicit-any -- restoring the platform method
       (crypto.subtle as any).importKey = original;
     }
   });

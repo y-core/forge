@@ -34,6 +34,13 @@ export interface TestServer {
   /** The tests profile's origin, the `SITE_ORIGIN` the Worker sees. */
   readonly baseURL: string;
   readonly ignoreHTTPSErrors: true;
+  readonly reuseExistingServer: false;
+}
+
+/** The `--origin` and `--port` one Worker of a multi-Worker run is served on, which `readTestServer` checks and appends to `command`. @public */
+export interface TestServerOverride {
+  readonly origin?: string;
+  readonly port?: number;
 }
 
 /** A Worker served on its own `https://*.localhost:<port>` origin, and the command that starts it. @public */

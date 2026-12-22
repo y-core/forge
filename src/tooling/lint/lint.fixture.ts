@@ -173,7 +173,7 @@ export function other(type: string, ...children: AstNode[]): AstNode {
   return { type, loc: nextLoc(), children } as unknown as AstNode;
 }
 
-/** Walks `node` the way oxlint does: parents linked, `:exit` fired after the children. */
+/** Walks `node` the way the linter does: parents linked, `:exit` fired after the children. */
 export function traverse(visitor: Visitor, node: AstNode, parent?: AstNode): void {
   node.parent = parent ?? null;
   visitor[node.type]?.(node);

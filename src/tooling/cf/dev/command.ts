@@ -9,7 +9,7 @@ import { CliError } from "../../cli/errors";
 import { runUnchecked } from "../../cli/proc";
 import type { CliContext, CommandBase, RunOutcome, SpawnSync } from "../../cli/types";
 import { stylePlain } from "../../term/color";
-import { declaresEnvironment, readDeployment, TEST_ENVIRONMENT } from "../config/environment";
+import { readDeployment } from "../config/environment";
 import type { ResolvedDeployment, WranglerDeployment } from "../config/types";
 import { describeSecretsProblem, describeSecretsRemedy, assessSecretsConfig, readServedSecrets } from "../secrets/config";
 import { loadSecretDeclaration } from "../secrets/declaration";
@@ -21,18 +21,7 @@ import { assessLocalSecrets, renderSecretStatus } from "../secrets/status";
 import type { ServedSecrets } from "../secrets/types";
 import type { WranglerConfig } from "../types";
 import { appendForgeDev, FORGE_DEV_DEFINE_ARG } from "./conditions";
-import { locateWorkerConfig } from "./deploy";
-import {
-  composeDevProfile,
-  DEV_SETTINGS_FILE,
-  describeDevSettingsProblem,
-  describePortClash,
-  findPortClash,
-  LOCAL_PROTOCOL,
-  readDevBlock,
-  readDevOverride,
-  readDevSettings,
-} from "./settings";
+import { DEV_SETTINGS_FILE, LOCAL_PROTOCOL, readDevOverride, readServedConfig, resolveDevProfile } from "./settings";
 import { acquireStateLock } from "./state-lock";
 import type { DevOverride, DevProfile, DevProfileName, DevProfileOptions, ServedDevProfile, StateLockDeps } from "./types";
 
@@ -82,9 +71,9 @@ function devIO(ctx: CliContext | undefined): DevIO {
 }
 
 function servedConfig(root: string, named?: string): { path: string; config: WranglerConfig } {
-  const located = locateWorkerConfig(root, named);
-  if ("message" in located) throw new CliError("invalid-args", [located.message, ...located.detail].join("\n"));
-  return { path: resolve(root, located.file), config: located.config };
+  const served = readServedConfig(root, named);
+  if (!served.ok) throw new CliError("invalid-args", served.error);
+  return served.data;
 }
 
 async function declaration(configPath: string, module: string | undefined): Promise<SecretDefinitions | undefined> {
@@ -205,19 +194,9 @@ export function resolveServedProfile(
   name: DevProfileName,
   override: DevOverride = {},
 ): { profile: DevProfile; served: ResolvedDeployment } {
-  const settings = readDevSettings(configDir);
-  if (!settings.ok) throw new CliError("invalid-args", describeDevSettingsProblem(settings.error));
-  const block = readDevBlock(config);
-  if (!block.ok) throw new CliError("invalid-args", block.error.join("\n"));
-  const clash = findPortClash(name, settings.data, block.data, override);
-  if (clash !== undefined) throw new CliError("invalid-args", describePortClash(clash));
-  const profile = composeDevProfile(name, settings.data, override, block.data);
-  if (name === "tests" && !declaresEnvironment(config, TEST_ENVIRONMENT)) {
-    throw new CliError(
-      "invalid-args",
-      "`forge cf dev --tests` serves `env.test`, which the wrangler config does not declare: declare `env.test` with the bindings and `vars` a test run needs, each root's selector among them, and a `secrets.required` listing every declared secret, the optional ones included",
-    );
-  }
+  const resolved = resolveDevProfile(configDir, config, name, override);
+  if (!resolved.ok) throw new CliError("invalid-args", resolved.error);
+  const profile = resolved.data;
   const served = readDeployment(config, profile.env);
   if (!served.ok) {
     throw new CliError(

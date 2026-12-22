@@ -43,9 +43,41 @@ export const rules = defineRules([
     detectors: [{ kind: "lint", key: "forge/data-slot-before-spread" }],
   },
   {
-    id: "forge-suppression-needs-reason",
-    statement: "Every `oxlint-disable` directive shall name the rules it suppresses and state why after `--`.",
-    detectors: [{ kind: "lint", key: "forge/suppression-needs-reason" }],
+    id: "forge-suppression-names-rule",
+    statement: "Every `eslint-disable` or `oxlint-disable` directive shall name the rules it suppresses.",
+    detectors: [
+      { kind: "lint", key: "forge/suppression-names-rule" },
+      // A rule-less `-line` or file-wide disable covers the lint rule's own report on it, so rg holds those forms in either spelling.
+      {
+        kind: "rg",
+        pattern: String.raw`(?:(?://|/\*)|^\s*\*?)\s*(?:es|ox)lint-disable(?:-line|-next-line)?\s*(?:--.*?)?(?:\*/.*)?$`,
+        pcre: true,
+        paths: ["src/", "config/", "warden/", "tests/", "playwright.config.ts"],
+        exclude: ["*.md", "rules.config.ts", "presets.test.ts", "comment-budget-parse.test.ts"],
+        level: "fail",
+        examples: {
+          hits: [
+            ["src/app/page.ts", "  debugger; // eslint-disable-line"],
+            ["src/app/page.ts", "/* eslint-disable */"],
+            ["src/app/page.ts", "  // eslint-disable-next-line -- generated"],
+            ["src/app/page.ts", "  debugger; // eslint-disable-line -- see a*b"],
+            ["src/app/page.ts", "eslint-disable"],
+            ["src/app/page.ts", " * eslint-disable"],
+            ["src/app/page.ts", "  debugger; // oxlint-disable-line"],
+            ["src/app/page.ts", "/* oxlint-disable */"],
+            ["src/app/page.ts", " * oxlint-disable"],
+          ],
+          passes: [
+            ["src/app/page.ts", "  debugger; // eslint-disable-line no-debugger"],
+            ["src/app/page.ts", "/* eslint-disable typescript/no-explicit-any */"],
+            ["src/app/page.ts", "  // eslint-disable-next-line no-console -- the CLI writes to stdout"],
+            ["src/app/page.ts", "  debugger; // eslint-disable-line no-debugger -- see a*b"],
+            ["src/app/page.ts", " * eslint-disable no-console"],
+            ["src/app/page.ts", "  debugger; // oxlint-disable-line no-debugger"],
+          ],
+        },
+      },
+    ],
   },
   {
     id: "forge-test-engine-skip-first",
@@ -918,6 +950,11 @@ export const rules = defineRules([
         },
       },
     ],
+  },
+  {
+    id: "forge-lint-directive-eslint-spelling",
+    statement: "A lint directive comment shall be spelled with the `eslint-` prefix, never `oxlint-`.",
+    detectors: [{ kind: "lint", key: "forge/directive-eslint-spelling" }],
   },
   {
     id: "forge-auth-no-web-import",
@@ -2181,7 +2218,6 @@ export const rules = defineRules([
       { kind: "step", label: "validate-testing-zone-bundle" },
       { kind: "step", label: "validate-tooling-cf-wrangler-bundle" },
       { kind: "step", label: "validate-tooling-db-host-bundle" },
-      { kind: "step", label: "validate-tooling-lint-plugin-bundle" },
       { kind: "step", label: "validate-tooling-playwright-bundle" },
       { kind: "step", label: "validate-ui-contracts-bundle" },
       { kind: "step", label: "validate-validation-bundle" },
@@ -2600,7 +2636,7 @@ export const rules = defineRules([
   },
   {
     id: "forge-gate-warning-fails-step",
-    statement: "A gate lint step shall run oxlint with `--deny-warnings`, so a warning fails it as an error would.",
+    statement: "A gate lint step shall run `bun lint` with `--max-warnings=0`, so a warning fails it as an error would.",
     detectors: [{ kind: "test", path: "src/tooling/gate/builders.test.ts" }],
   },
   {
@@ -2963,28 +2999,6 @@ export const rules = defineRules([
     statement:
       "`forge cf secret set` with `--adopt` shall write one key read from stdin only to a `{ROOT}_A` or `{ROOT}_B` slot the target does not hold, and shall refuse a key ring.",
     detectors: [{ kind: "test", path: "src/tooling/cf/secrets/set.test.ts" }],
-  },
-  {
-    id: "forge-lint-plugin-ts-extensions",
-    statement: "Every value import the lint plugin's source reaches shall spell its `.ts` extension.",
-    detectors: [
-      {
-        kind: "rg",
-        pattern: String.raw`(?:^(?:import|export)(?!\s+type\b)[^;]*|^\}\s*)from\s+["']\.{1,2}/[^"']*(?<!\.ts)["']`,
-        pcre: true,
-        paths: ["src/tooling/lint"],
-        include: ["*.ts"],
-        exclude: ["*.test.ts"],
-        level: "fail",
-        examples: {
-          hits: [["src/tooling/lint/rules/a11y-one-live-region.ts", 'import { defineLintRule } from "../report";']],
-          passes: [
-            ["src/tooling/lint/rules/a11y-one-live-region.ts", 'import { defineLintRule } from "../report.ts";'],
-            ["src/tooling/lint/modern-css-rules.ts", 'import type { ModernCssRule } from "./types";'],
-          ],
-        },
-      },
-    ],
   },
   {
     id: "forge-warden-not-imported-from-src",

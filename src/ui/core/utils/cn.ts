@@ -109,7 +109,7 @@ const cache = new Map<string, string>();
 function resolve(joined: string): string {
   const tokens = joined.split(/\s+/).filter(Boolean);
 
-  // oxlint-disable-next-line unicorn/no-new-array -- a pre-sized dense buffer; Array.from would allocate a second time on this hot path
+  // eslint-disable-next-line unicorn/no-new-array -- a pre-sized dense buffer; Array.from would allocate a second time on this hot path
   const keep: boolean[] = new Array(tokens.length).fill(true);
   const consumed = new Set<string>();
 

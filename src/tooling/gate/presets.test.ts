@@ -1104,7 +1104,7 @@ describe("createCloudflareWorkerSteps() — design.sources against the table's o
     );
 
     expect(watched).toEqual({
-      lint: ["src", "src/**", "tests", "tests/**", ".oxlintrc*", ".oxlintignore", ".gitignore"],
+      lint: ["src", "src/**", "tests", "tests/**", ".oxlintrc*", ".eslintignore", ".gitignore"],
       "validate-modern-css": ["src", "src/**"],
       "validate-class-order": ["src", "src/**"],
     });
@@ -1374,7 +1374,16 @@ describe("createCloudflareWorkerSteps() — options", () => {
   it("defaults the linted and tested paths to src/ and tests/", () => {
     const steps = workerRows();
 
-    expect(steps.find((step) => step.label === "lint")?.cmd).toEqual(["oxlint", "--deny-warnings", "src/", "tests/"]);
+    expect(steps.find((step) => step.label === "lint")?.cmd).toEqual([
+      "bun",
+      "lint",
+      "--no-script",
+      "-c",
+      ".oxlintrc.json",
+      "--max-warnings=0",
+      "src/",
+      "tests/",
+    ]);
     expect(steps.find((step) => step.label === "format")?.cmd).toEqual(["bun", "fmt", "--no-script", "--check", "src/", "tests/"]);
     expect(steps.find((step) => step.label === "test")?.cmd).toEqual(["bun", "test", "--randomize", "tests/"]);
   });
@@ -1405,8 +1414,8 @@ describe("createCloudflareWorkerSteps() — options", () => {
   it("threads sources through both the lint command and its fixer", () => {
     const lint = workerRows({ sources: ["src/", "tests/", "scripts/"] }).find((step) => step.label === "lint");
 
-    expect(lint?.cmd).toEqual(["oxlint", "--deny-warnings", "src/", "tests/", "scripts/"]);
-    expect(fixerOf(lint)).toEqual(["oxlint", "--fix", "src/", "tests/", "scripts/"]);
+    expect(lint?.cmd).toEqual(["bun", "lint", "--no-script", "-c", ".oxlintrc.json", "--max-warnings=0", "src/", "tests/", "scripts/"]);
+    expect(fixerOf(lint)).toEqual(["bun", "lint", "--no-script", "-c", ".oxlintrc.json", "--fix", "src/", "tests/", "scripts/"]);
   });
 
   it("threads sources through both the format command and its fixer", () => {
@@ -1430,9 +1439,13 @@ describe("createCloudflareWorkerSteps() — the type-aware lint row", () => {
 
     expect(entriesOf(appSteps({ sources: ["src/", "tests/"] }).static)).toContain("lint:types");
     expect(row?.cmd).toEqual([
-      "oxlint",
+      "bun",
+      "lint",
+      "--no-script",
+      "-c",
+      ".oxlintrc.json",
       "--type-aware",
-      "--deny-warnings",
+      "--max-warnings=0",
       "--report-unused-disable-directives-severity",
       "error",
       "src/",
@@ -1766,7 +1779,7 @@ describe("createCloudflareWorkerSteps() — watches", () => {
     const watches = watchesOf(workerRows(EVERY_OPTION));
 
     expect(watches["warden"]).toEqual([".claude/**", "CLAUDE.md", "AGENTS.md"]);
-    expect(watches["lint"]).toEqual(["src", "src/**", "tests", "tests/**", ".oxlintrc*", ".oxlintignore", ".gitignore"]);
+    expect(watches["lint"]).toEqual(["src", "src/**", "tests", "tests/**", ".oxlintrc*", ".eslintignore", ".gitignore"]);
     expect(watches["format"]).toEqual(["src", "src/**", "tests", "tests/**", ".oxfmtrc*", ".prettierignore", ".gitignore"]);
     expect(watches["validate-jsx"]).toEqual(["src", "src/**"]);
     expect(watches["validate-markdown"]).toEqual(["src/**/*.md"]);
@@ -1957,7 +1970,15 @@ describe("createLibrarySteps() — options", () => {
   it("defaults lint to src/ and tests the whole project", () => {
     const steps = libraryRows({ root: "/nowhere", pkg: PKG });
 
-    expect(steps.find((step) => step.label === "lint")?.cmd).toEqual(["oxlint", "--deny-warnings", "src/"]);
+    expect(steps.find((step) => step.label === "lint")?.cmd).toEqual([
+      "bun",
+      "lint",
+      "--no-script",
+      "-c",
+      ".oxlintrc.json",
+      "--max-warnings=0",
+      "src/",
+    ]);
     expect(steps.find((step) => step.label === "format")?.cmd).toEqual(["bun", "fmt", "--no-script", "--check", "src/"]);
     expect(steps.find((step) => step.label === "test")?.cmd).toEqual(["bun", "test", "--randomize"]);
   });
@@ -1965,7 +1986,16 @@ describe("createLibrarySteps() — options", () => {
   it("threads sources and tests to the two steps that take them", () => {
     const steps = libraryRows({ root: "/nowhere", pkg: PKG, sources: ["src/", "scripts/"], tests: ["tests/"] });
 
-    expect(steps.find((step) => step.label === "lint")?.cmd).toEqual(["oxlint", "--deny-warnings", "src/", "scripts/"]);
+    expect(steps.find((step) => step.label === "lint")?.cmd).toEqual([
+      "bun",
+      "lint",
+      "--no-script",
+      "-c",
+      ".oxlintrc.json",
+      "--max-warnings=0",
+      "src/",
+      "scripts/",
+    ]);
     expect(steps.find((step) => step.label === "test")?.cmd).toEqual(["bun", "test", "--randomize", "tests/"]);
   });
 

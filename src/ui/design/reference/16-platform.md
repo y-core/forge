@@ -8,8 +8,7 @@ description: "What the browser now does in one declaration that the surrounding 
 Each rule here pairs a hand-written pattern with the platform feature that replaced it. Tier A (§1) is Floor. Tier B (§2), behavior the platform now
 implements, and Tier C (§3), how a stylesheet is written, are Defaults.
 
-Where a rule is wrong for one line, state the departure at that line with a reason. `forge-suppression-needs-reason` requires one on an
-`oxlint-disable`, and `validate-modern-css` accepts `modern-css-allow` only with one.
+Where a rule is wrong for one line, suppress it at that line.
 
 ## 1. Tier A — the older spelling
 

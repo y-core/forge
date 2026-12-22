@@ -30,7 +30,7 @@ export async function applyTestMigrations(db: D1Database, migrations: readonly {
   for (const migration of migrations) {
     const statements = cutSqlStatements(migration.sql);
     if (statements.length === 0) continue;
-    // oxlint-disable-next-line forge/sql-in-loop -- each migration applies atomically, in order
+    // eslint-disable-next-line forge/sql-in-loop -- each migration applies atomically, in order
     await db.batch(statements.map((statement) => db.prepare(statement))).catch((error: unknown) => {
       throw new Error(`${caller}: ${migration.name} failed to apply: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     });

@@ -63,8 +63,7 @@ The `validate-doc-fences` row compiles each `ts` fence in the markdown its `fenc
 
 ## Other commands
 
-`warden catalogue` prints the canon catalog. `warden natives` places the editor's prebuilt native bindings into `node_modules`, and
-`warden show --zed` prints example Zed settings to merge by hand.
+`warden catalogue` prints the canon catalog, and `warden show --zed` prints example Zed settings to merge by hand.
 
 ## See also
 

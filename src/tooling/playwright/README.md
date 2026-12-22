@@ -23,7 +23,7 @@ import { createChromiumProject, createCrossEngineProjects, createWorkerdProject,
 import { readPlaywrightServers, readTestServer } from "@y-core/forge/tooling/playwright";
 
 const { maxClients, compat } = readPlaywrightServers(process.env);
-const { command, port, ...siteUse } = readTestServer();
+const { command, port, reuseExistingServer, ...siteUse } = readTestServer();
 const BROWSER_SET = { testDir: "tests/browser", testMatch: "**/*.browser.ts" };
 
 export default defineConfig({
@@ -34,7 +34,7 @@ export default defineConfig({
     ...createCrossEngineProjects(compat, siteUse, BROWSER_SET),
     createWorkerdProject(),
   ],
-  ...(isWorkerdOnlyRun(process.argv) ? {} : { webServer: { command: `bun run build:assets && ${command}`, port } }),
+  ...(isWorkerdOnlyRun(process.argv) ? {} : { webServer: { command: `bun run build:assets && ${command}`, port, reuseExistingServer } }),
 });
 ```
 
@@ -54,10 +54,14 @@ such as one that starts other servers than the browser set.
 
 ## Starting the test server
 
-`readTestServer(root)` returns the `command` that runs `forge cf dev --tests` from the root's own `node_modules/.bin/forge`, the `port` the
-`webServer` probes, and the `baseURL` and `ignoreHTTPSErrors` to spread into a project's `use`. The values come from forge's `tests` profile and
-the `tests` section of `.forge/settings.json` ([`src/tooling/cf/README.md`][cf-fixtures]). Append `--origin … --port …` to `command` to serve
-one origin of a multi-Worker run.
+`readTestServer(root)` returns the `command` that runs `forge cf dev --tests` from the root's own `node_modules/.bin/forge`. It also returns
+the `port` the `webServer` probes, `reuseExistingServer: false` for the `webServer`, and the `baseURL` and `ignoreHTTPSErrors` to spread into a
+project's `use`. The values come from forge's `tests` profile, the `tests` section of `.forge/settings.json`
+([`src/tooling/cf/README.md`][cf-fixtures]) and the wrangler config's `dev` block beside `root`. It throws where `forge cf dev --tests` would
+refuse, such as a `tests` port the `dev` profile holds. To serve one origin of a multi-Worker run, pass `{ origin, port }` as the second
+argument: `command` carries them as `--origin` and `--port`, and the port is checked as `forge cf dev --tests` checks it.
+
+Pass `reuseExistingServer` through as it is ([`TESTING.md`][t-6d] §6d).
 
 For a root other than the config's directory, pass the same absolute path to `readTestServer` and as the `webServer`'s or `LocalOrigin`'s
 `cwd`. A relative path resolves against different directories in the two places.
@@ -94,14 +98,14 @@ import { readPlaywrightServers, readTestServer } from "@y-core/forge/tooling/pla
 const { maxClients } = readPlaywrightServers(process.env);
 const appRoot = fileURLToPath(new URL(".", import.meta.url));
 const authRoot = fileURLToPath(new URL("../auth", import.meta.url));
-const app = readTestServer(appRoot).command;
-const auth = readTestServer(authRoot).command;
+const app = { origin: "https://app.localhost:8788", port: 8788 };
+const auth = { origin: "https://auth.localhost:8790", port: 8790 };
 const origins = [
-  { origin: "https://app.localhost:8788", command: `${app} --origin https://app.localhost:8788 --port 8788` },
-  { origin: "https://auth.localhost:8790", command: `${auth} --origin https://auth.localhost:8790 --port 8790`, cwd: authRoot },
+  { origin: app.origin, command: readTestServer(appRoot, app).command },
+  { origin: auth.origin, command: readTestServer(authRoot, auth).command, cwd: authRoot },
 ];
 const local = enableLocalOrigins(process.env, origins, { registry: true });
-const siteUse = { baseURL: "https://app.localhost:8788", ignoreHTTPSErrors: true };
+const siteUse = { baseURL: app.origin, ignoreHTTPSErrors: true };
 
 export default defineConfig({
   workers: maxClients,
@@ -129,6 +133,7 @@ stale entry ([`src/tooling/cf/README.md`][cf-run-override]).
 - [`TEST_RUNNERS.md`][tr-1c] §1c, [§1f][tr-1f] and [§1h][tr-1h] — the browser set, the workerd set and several Workers on `*.localhost`
 - [`src/tooling/gate/README.md`][gate-readme] — the gate rows that select these projects
 
+[t-6d]: ../../../warden/canon/apps/TESTING.md#6d-port-slots-declare-a-port-and-address
 [cf-fixtures]: ../cf/README.md#serving-the-committed-fixtures
 [cf-run-override]: ../cf/README.md#overriding-the-address-for-one-run
 [gate-readme]: ../gate/README.md

@@ -226,13 +226,13 @@ export interface ErrorPageOptions<Bindings = Record<string, unknown>> {
 }
 
 /** The handler a builder returns for `R`, typed so `createController` refuses it on a route whose params differ. @internal */
-// oxlint-disable-next-line typescript/no-explicit-any -- any method and any pattern are both route shapes
+// eslint-disable-next-line typescript/no-explicit-any -- any method and any pattern are both route shapes
 export type RouteHandler<R extends Route<any, any>> = RequestHandler<RequestContext<RouteParams<R>>>;
 
 /** Pre-bound `definePage`/`defineAction` pair returned by `createHandlerFactory`. @public */
 export interface HandlerFactory<Bindings = Record<string, unknown>, ConfigData = unknown> {
   definePage: <
-    // oxlint-disable-next-line typescript/no-explicit-any -- any method and any pattern are both route shapes
+    // eslint-disable-next-line typescript/no-explicit-any -- any method and any pattern are both route shapes
     R extends Route<any, any>,
     LoaderData = unknown,
     ActionData = unknown,
@@ -242,7 +242,7 @@ export interface HandlerFactory<Bindings = Record<string, unknown>, ConfigData =
     route: R,
     def: PageDefinition<Bindings, RouteParams<R>, ConfigData, LoaderData, ActionData, S, Q>,
   ) => RouteHandler<R>;
-  // oxlint-disable-next-line typescript/no-explicit-any -- any method and any pattern are both route shapes
+  // eslint-disable-next-line typescript/no-explicit-any -- any method and any pattern are both route shapes
   defineAction: <R extends Route<any, any>, S extends v.GenericSchema>(
     route: R,
     def: ActionDefinition<S, Bindings, RouteParams<R>, ConfigData>,

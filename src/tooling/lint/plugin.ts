@@ -1,5 +1,3 @@
-// The `.ts` extensions are load-bearing: oxlint loads a plugin through Node's ESM resolver, which
-// does not resolve an extensionless specifier.
 import { a11yAriaBesideData } from "./rules/a11y-aria-beside-data.ts";
 import { a11yHeadingSizeByClass } from "./rules/a11y-heading-size-by-class.ts";
 import { a11yLabelAssociation } from "./rules/a11y-label-association.ts";
@@ -13,6 +11,7 @@ import { colorThemeNoRawUtility } from "./rules/color-theme-no-raw-utility.ts";
 import { colorTokenOnly } from "./rules/color-token-only.ts";
 import { controlOneBarrel } from "./rules/control-one-barrel.ts";
 import { dataSlotBeforeSpread } from "./rules/data-slot-before-spread.ts";
+import { directiveEslintSpelling } from "./rules/directive-eslint-spelling.ts";
 import { exactMarkupAssertion } from "./rules/exact-markup-assertion.ts";
 import { focusRing } from "./rules/focus-ring.ts";
 import { formScopeConsistent } from "./rules/form-scope-consistent.ts";
@@ -36,7 +35,7 @@ import { sqlExplicitTransaction } from "./rules/sql-explicit-transaction.ts";
 import { sqlInLoop } from "./rules/sql-in-loop.ts";
 import { sqlTagCalledDirectly } from "./rules/sql-tag-called-directly.ts";
 import { suiteNesting } from "./rules/suite-nesting.ts";
-import { suppressionNeedsReason } from "./rules/suppression-needs-reason.ts";
+import { suppressionNamesRule } from "./rules/suppression-names-rule.ts";
 import { typeImportExternal } from "./rules/type-import-external.ts";
 import { typeImportSeparation } from "./rules/type-import-separation.ts";
 import { vouchedMessageEnvKey } from "./rules/vouched-message-env-key.ts";
@@ -59,6 +58,7 @@ export const lintPlugin: ForgeLintPlugin = {
     "color-token-only": colorTokenOnly,
     "control-one-barrel": controlOneBarrel,
     "data-slot-before-spread": dataSlotBeforeSpread,
+    "directive-eslint-spelling": directiveEslintSpelling,
     "exact-markup-assertion": exactMarkupAssertion,
     "focus-ring": focusRing,
     "form-scope-consistent": formScopeConsistent,
@@ -82,7 +82,7 @@ export const lintPlugin: ForgeLintPlugin = {
     "sql-in-loop": sqlInLoop,
     "sql-tag-called-directly": sqlTagCalledDirectly,
     "suite-nesting": suiteNesting,
-    "suppression-needs-reason": suppressionNeedsReason,
+    "suppression-names-rule": suppressionNamesRule,
     "type-import-external": typeImportExternal,
     "type-import-separation": typeImportSeparation,
     "vouched-message-env-key": vouchedMessageEnvKey,

@@ -1,24 +1,24 @@
 import { describe, expect, it } from "bun:test";
 
-// oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
+// eslint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
 import { applyMiddlewareChain, Forge } from "@y-core/forge/app";
-// oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
+// eslint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
 import type { MiddlewareContribution } from "@y-core/forge/app";
-// oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
+// eslint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
 import { authGrantCtx, createAuthRelying, defineAuthRelyingRoutes } from "@y-core/forge/auth/relying";
-// oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
+// eslint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
 import { authCtx } from "@y-core/forge/auth/web";
-// oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
+// eslint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
 import { importKeyRing } from "@y-core/forge/crypto/keyring";
-// oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
+// eslint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
 import type { RateLimit } from "@y-core/forge/security";
-// oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
+// eslint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
 import { createAnonymousSession } from "@y-core/forge/session";
-// oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
+// eslint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
 import { createD1Client } from "@y-core/forge/storage/db";
-// oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
+// eslint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
 import { createFakeAuthBackChannel, createFakeD1, mapHandler, nullLogger } from "@y-core/forge/testing";
-// oxlint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
+// eslint-disable-next-line eslint/no-restricted-imports -- the subject is the published surface a relying app imports: only the package specifier proves the seam works through the export map
 import type { FakeAuthBackChannel } from "@y-core/forge/testing";
 
 interface Env extends Record<string, unknown> {

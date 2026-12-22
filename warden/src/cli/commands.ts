@@ -9,7 +9,6 @@ import { applySyncPlan, buildSyncPlan } from "../sync/sync";
 import { createCatalogueCommand } from "./catalogue"; // warden-allow plain-language-us-spelling-code — names the `warden catalogue` command or its `CATALOGUE.md`
 import { createCheckCommand } from "./check";
 import { KIND_FLAG, ROOT_FLAG } from "./flags";
-import { DEFAULT_ARCH, installNativeBindings } from "./natives";
 import { createRulesCommand } from "./rules";
 import { printExample, SUBJECTS, type Subject } from "./show";
 
@@ -58,18 +57,6 @@ export function createWardenCommands(): CommandBase {
           for (const { file, outcome } of writeSeedFiles(repo, listSeedFiles(claudeRoot, kind), plan.slug))
             console.log(`${outcome.padEnd(9)} ${file}`);
         console.log(`✓ warden synced — ${kind}`);
-      },
-    }),
-  );
-
-  addCommand(
-    root,
-    createCommand({
-      name: "natives",
-      description: "Place the editor architecture's prebuilt native bindings into node_modules",
-      flags: { arch: { type: "string", description: `Platform-arch to fetch (default: ${DEFAULT_ARCH})` }, root: ROOT_FLAG },
-      run: async (_args, flags) => {
-        await installNativeBindings(resolveRepoRoot(flags.root), flags.arch ?? DEFAULT_ARCH);
       },
     }),
   );

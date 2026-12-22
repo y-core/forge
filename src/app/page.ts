@@ -71,7 +71,7 @@ function refuseQuery(issues: readonly v.BaseIssue<unknown>[]): Response {
 
 /** Wraps a view/loader into a RequestHandler with query validation, caching, custom headers, and error recovery. @internal */
 export function definePage<
-  // oxlint-disable-next-line typescript/no-explicit-any -- any method and any pattern are both route shapes
+  // eslint-disable-next-line typescript/no-explicit-any -- any method and any pattern are both route shapes
   R extends Route<any, any>,
   Bindings = Record<string, unknown>,
   ConfigData = unknown,

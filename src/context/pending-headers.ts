@@ -4,7 +4,7 @@ import { createContextVar } from "./accessor";
 
 const pendingHeadersCtx = createContextVar<Headers>("__pendingResponseHeaders");
 
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
 function pendingHeaders(context: RequestContext<any, any>): Headers {
   const existing = pendingHeadersCtx.getOptional(context);
   if (existing) return existing;
@@ -14,7 +14,7 @@ function pendingHeaders(context: RequestContext<any, any>): Headers {
 }
 
 /** Queues a response header for this request, for `mergePendingHeaders` to fold in. @internal */
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
 export function setPendingHeader(context: RequestContext<any, any>, name: string, value: string, options?: { append?: boolean }): void {
   const headers = pendingHeaders(context);
   if (options?.append) {
@@ -25,13 +25,13 @@ export function setPendingHeader(context: RequestContext<any, any>, name: string
 }
 
 /** Whether a header named `name` is queued for this request, for `mergePendingHeaders` to set at the flush. @internal */
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
 export function hasPendingHeader(context: RequestContext<any, any>, name: string): boolean {
   return pendingHeadersCtx.getOptional(context)?.has(name) ?? false;
 }
 
 /** The value of the last `Set-Cookie` queued for `name` this request, or `null` when none is. @internal */
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
 export function pendingCookieValue(context: RequestContext<any, any>, name: string): string | null {
   const headers = pendingHeadersCtx.getOptional(context);
   if (!headers) return null;
@@ -42,7 +42,7 @@ export function pendingCookieValue(context: RequestContext<any, any>, name: stri
 }
 
 /** Queues `setCookie` in place of every `Set-Cookie` already queued for the same cookie name this request. @internal */
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
 export function replacePendingCookie(context: RequestContext<any, any>, setCookie: string): void {
   const name = setCookie.slice(0, setCookie.indexOf("="));
   const headers = pendingHeaders(context);
@@ -72,7 +72,7 @@ function appendVaryTokens(headers: Headers, queued: string): void {
 }
 
 /** The response's headers with this request's queued ones folded in, or `null` when none are queued. @internal */
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant
 export function mergePendingHeaders(context: RequestContext<any, any>, response: Response): Headers | null {
   const pending = pendingHeadersCtx.getOptional(context);
   if (!pending) return null;

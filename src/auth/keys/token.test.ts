@@ -340,10 +340,10 @@ describe("the imported key is cached, not just the derived bytes", () => {
     const warm = await encodeAuthToken(ring, "verify", "a", 60_000);
     await deriveAuthNonceKey(ring, warm);
 
-    // oxlint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a counter
+    // eslint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a counter
     const original = (crypto.subtle as any).importKey;
     let imports = 0;
-    // oxlint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a counter
+    // eslint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a counter
     (crypto.subtle as any).importKey = (...args: unknown[]) => {
       imports++;
       return original.apply(crypto.subtle, args);
@@ -354,7 +354,7 @@ describe("the imported key is cached, not just the derived bytes", () => {
       await deriveAuthNonceKey(ring, warm);
       expect(imports).toBe(0);
     } finally {
-      // oxlint-disable-next-line typescript/no-explicit-any -- restoring the platform method
+      // eslint-disable-next-line typescript/no-explicit-any -- restoring the platform method
       (crypto.subtle as any).importKey = original;
     }
   });
@@ -379,7 +379,7 @@ describe("deriveAuthNonceTtlSeconds", () => {
 });
 
 async function withImportKeyRejectingOnce(run: () => Promise<void>): Promise<void> {
-  // oxlint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a one-shot failure
+  // eslint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a one-shot failure
   const subtle = crypto.subtle as any;
   const original = subtle.importKey;
   let failed = false;
@@ -459,7 +459,7 @@ describe("encodeAuthToken and decodeAuthToken — purposes reserved to forge", (
 
   it("refuses before deriving or importing the reserved subkey", async () => {
     const ring = await ringOf(SECRET_B);
-    // oxlint-disable-next-line typescript/no-explicit-any -- swapping the platform methods for counters
+    // eslint-disable-next-line typescript/no-explicit-any -- swapping the platform methods for counters
     const subtle = crypto.subtle as any;
     const original = { importKey: subtle.importKey, sign: subtle.sign };
     const calls = { importKey: 0, sign: 0 };

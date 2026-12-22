@@ -14,7 +14,7 @@ import { renderMetaTags } from "./meta";
 import type { MetaOptions, PageShell, ShellDocument, ShellSlot } from "./types";
 
 /** Set by `Forge` for an app built with a shell; `renderShell` falls back to the bare shell where it is unset. @internal */
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are the app's, not this slot's
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are the app's, not this slot's
 export const shellCtx = createContextVar<PageShell<any>>("pageShell");
 
 const COLOR_SCHEMES: Readonly<Record<ThemePref, string>> = { light: "light", dark: "dark", system: "light dark" };
@@ -34,7 +34,7 @@ function hrefs(value: string | readonly string[] | undefined): readonly string[]
   return typeof value === "string" ? [value] : value;
 }
 
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for nonce access
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for nonce access
 function metaOptions(c: RequestContext<any, any>): MetaOptions {
   const nonce = getNonce(c);
   return nonce === "" ? {} : { nonce };
@@ -70,7 +70,7 @@ const bareShell = createPageShell();
 
 /** Renders content as a full document through the app's shell — the one place `<html>` is written. @public */
 export async function renderShell(
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings and params are the mount's, not this seam's
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings and params are the mount's, not this seam's
   c: RequestContext<any, any>,
   content: JSXNode,
   slot: ShellSlot,

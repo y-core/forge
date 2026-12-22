@@ -42,7 +42,7 @@ function endsCleanly(bytes: Uint8Array<ArrayBuffer>, offset: number, hasExtensio
 export function parseAuthData(bytes: Uint8Array<ArrayBuffer>): Result<AuthData, AuthDataReason> {
   if (bytes.byteLength < HEADER_BYTES) return err("malformed");
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  // oxlint-disable-next-line typescript/no-non-null-assertion -- the length check above puts this index in range
+  // eslint-disable-next-line typescript/no-non-null-assertion -- the length check above puts this index in range
   const flagsByte = bytes[FLAGS_OFFSET]!;
   const flags = readFlags(flagsByte);
   const hasExtensions = (flagsByte & EXTENSION_DATA_FLAG) !== 0;

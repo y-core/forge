@@ -13,7 +13,7 @@ export const FLASH_MAX_AGE_SECONDS_DEFAULT = 60;
 
 const flashQueue = createContextVar<Promise<unknown>>("__flashQueue");
 
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
+// eslint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
 function inTurn<T>(c: RequestContext<any, any>, step: () => Promise<T>): Promise<T> {
   const run = (flashQueue.getOptional(c) ?? Promise.resolve()).then(step);
   flashQueue.set(
@@ -34,7 +34,7 @@ export function createFlash<Bindings = Record<string, unknown>>(options: FlashCo
   const resolveRing = createKeyRingResolver(ringResolver);
   const cookies = new WeakMap<KeyRing, SignedCookie>();
 
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
   async function cookieFor(c: RequestContext<any, any>): Promise<SignedCookie> {
     const ring = await resolveRing(c);
     const known = cookies.get(ring);
@@ -54,7 +54,7 @@ export function createFlash<Bindings = Record<string, unknown>>(options: FlashCo
     }
   }
 
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
   function set(c: RequestContext<any, any>, messages: FlashMessage[]): Promise<void> {
     return inTurn(c, async () => {
       const cookie = await cookieFor(c);
@@ -73,7 +73,7 @@ export function createFlash<Bindings = Record<string, unknown>>(options: FlashCo
     });
   }
 
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
   async function get(c: RequestContext<any, any>): Promise<FlashMessage[]> {
     const cookie = await cookieFor(c);
     const reading = await cookie.read(c.request.headers.get("cookie") ?? null);
@@ -85,7 +85,7 @@ export function createFlash<Bindings = Record<string, unknown>>(options: FlashCo
   }
 
   function convenience(type: FlashType) {
-    // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
+    // eslint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
     return (c: RequestContext<any, any>, text: string) => set(c, [{ type, text }]);
   }
 

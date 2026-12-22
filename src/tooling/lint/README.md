@@ -1,12 +1,13 @@
 ---
 title: The Lint Plugin and Rule Catalogs
-description: "Forge's oxlint plugin of AST-anchored rules, and the modern-CSS catalog the gate reads."
+description: "Forge's lint plugin of AST-anchored rules, and the modern-CSS catalog the gate reads."
 audience: consumer
 ---
 
 # `@y-core/forge/tooling/lint`
 
-Use this subpath to give oxlint forge's rules under the `forge/` prefix, and to look up the platform-CSS rule behind a gate finding.
+Use this subpath to give `bun lint` forge's rules under the `forge/` prefix, and to look up the platform-CSS rule
+behind a gate finding.
 
 ```ts
 import { lintPlugin, getModernCssRule } from "@y-core/forge/tooling/lint";
@@ -23,7 +24,7 @@ Name the plugin subpath in `.oxlintrc.json`, and turn on each rule you want; eve
   "rules": {
     "forge/color-token-only": "error",
     "forge/spacing-scale-only": "error",
-    "forge/suppression-needs-reason": "error",
+    "forge/suppression-names-rule": "error",
   },
 }
 ```
@@ -66,10 +67,10 @@ await db.execute(sql`DELETE FROM sessions WHERE expires_at < ${now}`);
 
 ## Suppressing a finding
 
-Name the rule, and append ` -- <reason>` to the directive, or `suppression-needs-reason` reports it:
+Name the rule in the directive, or `suppression-names-rule` reports it; a reason after ` -- ` is optional:
 
 ```ts
-// oxlint-disable-next-line forge/color-token-only -- brand lockup, fixed by the trademark guidelines
+// eslint-disable-next-line forge/color-token-only -- brand lockup, fixed by the trademark guidelines
 ```
 
 ## Reading a platform-CSS rule

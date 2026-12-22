@@ -101,10 +101,10 @@ describe("createKeyRingResolver()", () => {
     const request = { domain: KEY_RING_DOMAIN, kid: first.activeKeyId, purpose: "p" };
     await resolveKeyRingKey(first, request, "hmac");
 
-    // oxlint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a counter
+    // eslint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a counter
     const original = (crypto.subtle as any).importKey;
     let imports = 0;
-    // oxlint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a counter
+    // eslint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a counter
     (crypto.subtle as any).importKey = (...args: unknown[]) => {
       imports++;
       return original.apply(crypto.subtle, args);
@@ -113,7 +113,7 @@ describe("createKeyRingResolver()", () => {
       await resolveKeyRingKey(await resolveRing(contextUnder(env)), request, "hmac");
       expect(imports).toBe(0);
     } finally {
-      // oxlint-disable-next-line typescript/no-explicit-any -- restoring the platform method
+      // eslint-disable-next-line typescript/no-explicit-any -- restoring the platform method
       (crypto.subtle as any).importKey = original;
     }
   });

@@ -190,7 +190,7 @@ function renderChildren(nodes: readonly unknown[]): string | Promise<string> {
     else if (typeof part === "string") html += part;
     else pending = [html, part];
   }
-  // oxlint-disable-next-line typescript/await-thenable -- pending is a mixed string/Promise array by design; Promise.all resolves plain values through unchanged
+  // eslint-disable-next-line typescript/await-thenable -- pending is a mixed string/Promise array by design; Promise.all resolves plain values through unchanged
   return pending === null ? html : Promise.all(pending).then((parts) => parts.join(""));
 }
 

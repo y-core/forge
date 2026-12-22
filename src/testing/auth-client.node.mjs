@@ -856,7 +856,7 @@ function createContextVar(name) {
   const key = createContextKey();
   return {
     key,
-    // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
+    // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
     get(c, message) {
       const value = requestScope.read(c, key);
       if (value === void 0) {
@@ -864,11 +864,11 @@ function createContextVar(name) {
       }
       return value;
     },
-    // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
+    // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
     set(c, value) {
       requestScope.write(c, key, value);
     },
-    // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
+    // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
     getOptional(c) {
       return requestScope.read(c, key);
     }

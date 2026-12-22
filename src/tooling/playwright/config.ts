@@ -1,12 +1,12 @@
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 
 import { devices } from "@playwright/test";
 
-import { composeDevProfile, describeDevSettingsProblem, readDevSettings } from "../cf/dev/settings";
+import { readDevOverride, readServedConfig, resolveDevProfile } from "../cf/dev/settings";
 import { shellQuote } from "../cli/proc";
 import { preloadNodeDomain } from "./node-domain";
-import type { BrowserProject, CompatConnect, ProjectFields, ProjectUse, TestServer } from "./types";
+import type { BrowserProject, CompatConnect, ProjectFields, ProjectUse, TestServer, TestServerOverride } from "./types";
 
 export { enableLocalOrigins } from "./local-origins";
 export { isPlaywrightProbe } from "./probe";
@@ -24,6 +24,7 @@ export type {
   ProjectFields,
   ProjectUse,
   TestServer,
+  TestServerOverride,
 } from "./types";
 
 // Playwright loads the config in every worker before its browser connects. Loaded later, as wrangler loads it, node:domain's patched emit
@@ -79,15 +80,25 @@ export function isWorkerdOnlyRun(argv: readonly string[]): boolean {
 
 const TEST_SERVER_ARGS = "cf dev --tests";
 
-/** Reads the server `forge cf dev --tests` starts, run by the `forge` `root` installs in its own `node_modules/.bin`, from forge's tests profile and the `.forge/settings.json` under `root`, throwing on a settings file `forge cf dev` would refuse; the port clash with the dev profile is refused by the server it starts. @public */
-export function readTestServer(root: string = process.cwd()): TestServer {
-  const settings = readDevSettings(root);
-  if (!settings.ok) throw new Error(describeDevSettingsProblem(settings.error));
-  const profile = composeDevProfile("tests", settings.data);
+/** Reads the server `forge cf dev --tests` starts, run by the `forge` `root` installs in its own `node_modules/.bin`, from forge's tests profile, the `.forge/settings.json` under `root`, the wrangler config beside it and `flags`, which `command` passes as `--origin` and `--port`, throwing where `forge cf dev --tests` with those flags would refuse a flag, its config, settings, `dev` block, port or `env.test`. @public */
+export function readTestServer(root: string = process.cwd(), flags: TestServerOverride = {}): TestServer {
+  const checked = readDevOverride({ ip: undefined, port: flags.port === undefined ? undefined : String(flags.port), origin: flags.origin });
+  if (!checked.ok) throw new Error(checked.error.join("\n"));
+  const override = checked.data;
+  const served = readServedConfig(root);
+  if (!served.ok) throw new Error(served.error);
+  const resolved = resolveDevProfile(dirname(served.data.path), served.data.config, "tests", override);
+  if (!resolved.ok) throw new Error(resolved.error);
+  const profile = resolved.data;
+  const passed = [
+    ...(override.origin === undefined ? [] : ["--origin", shellQuote(override.origin)]),
+    ...(override.port === undefined ? [] : ["--port", String(override.port)]),
+  ];
   return {
-    command: `${shellQuote(join(resolve(root), "node_modules", ".bin", "forge"))} ${TEST_SERVER_ARGS}`,
+    command: [shellQuote(join(resolve(root), "node_modules", ".bin", "forge")), TEST_SERVER_ARGS, ...passed].join(" "),
     port: profile.port,
     baseURL: profile.origin,
     ignoreHTTPSErrors: true,
+    reuseExistingServer: false,
   };
 }

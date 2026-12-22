@@ -14,17 +14,17 @@ export interface FlashCookieOptions<Bindings = Record<string, unknown>> {
 
 /** Reads and writes flash messages on a signed, single-read cookie. @public */
 export interface Flasher {
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant for cookie operations
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings irrelevant for cookie operations
   set(c: RequestContext<any, any>, messages: FlashMessage[]): Promise<void>;
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
   get(c: RequestContext<any, any>): Promise<FlashMessage[]>;
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
   success(c: RequestContext<any, any>, text: string): Promise<void>;
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
   info(c: RequestContext<any, any>, text: string): Promise<void>;
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
   warning(c: RequestContext<any, any>, text: string): Promise<void>;
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings irrelevant
   error(c: RequestContext<any, any>, text: string): Promise<void>;
 }
 

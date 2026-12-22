@@ -164,7 +164,7 @@ describe("findPublicSymbols() — TSDoc block extent", () => {
   it("skips an intervening lint-suppression comment line", () => {
     const source = [
       "/** Reads a field. @public */",
-      "// oxlint-disable-next-line typescript/no-explicit-any -- fixture",
+      "// eslint-disable-next-line typescript/no-explicit-any -- fixture",
       "export const readField = (value: any): string => value;",
       "",
     ].join("\n");

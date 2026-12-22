@@ -318,7 +318,7 @@ describe("renderToString — function components", () => {
 
   it("awaits a component that returns a non-Promise thenable", async () => {
     function Deferred() {
-      // oxlint-disable-next-line unicorn/no-thenable -- the case proves a non-Promise thenable is awaited, so it must build one.
+      // eslint-disable-next-line unicorn/no-thenable -- the case proves a non-Promise thenable is awaited, so it must build one.
       return { then: (resolve: (value: unknown) => void) => resolve(createElement("b", { id: "t" })) };
     }
 
@@ -331,7 +331,7 @@ describe("renderToString — function components", () => {
     }
     function Deferred({ to }: { to: unknown }) {
       return {
-        // oxlint-disable-next-line unicorn/no-thenable -- the case proves a non-Promise thenable is awaited, so it must build one.
+        // eslint-disable-next-line unicorn/no-thenable -- the case proves a non-Promise thenable is awaited, so it must build one.
         then(resolve: (value: unknown) => void): void {
           queueMicrotask(() => resolve(to));
         },
@@ -910,9 +910,9 @@ describe("renderToString — attribute fast path", () => {
 
   it("renders a sparse children array with its holes empty, sync and async", async () => {
     const Later: ComponentFn = async () => "a";
-    // oxlint-disable-next-line no-sparse-arrays -- the hole is the case under test
+    // eslint-disable-next-line no-sparse-arrays -- the hole is the case under test
     expect(String(await renderToString(["a", , "b"]))).toBe("ab");
-    // oxlint-disable-next-line no-sparse-arrays -- the hole is the case under test
+    // eslint-disable-next-line no-sparse-arrays -- the hole is the case under test
     expect(String(await renderToString([createElement(Later, null), , "b"]))).toBe("ab");
   });
 

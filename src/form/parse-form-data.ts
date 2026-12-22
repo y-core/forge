@@ -69,7 +69,7 @@ async function parseWithByteLimit(req: Request, maxBytes: number): Promise<Parse
 
 /** Reads the request body as form data once per request, capped at `maxBytes`. @public */
 export function parseFormData(
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for form-data parsing
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for form-data parsing
   context: RequestContext<any, any>,
   options: ParseFormDataOptions = {},
 ): Promise<ReadonlyFormData> {

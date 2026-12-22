@@ -56,7 +56,7 @@ function runFoucScript(options: { stored?: string | null; getItemThrows?: boolea
     },
   };
   const window = options.matchMedia === false ? {} : { matchMedia: () => ({ matches: options.prefersDark === true }) };
-  // oxlint-disable-next-line typescript/no-implied-eval -- runs the shipped inline-script string against stub globals, as a page would
+  // eslint-disable-next-line typescript/no-implied-eval -- runs the shipped inline-script string against stub globals, as a page would
   new Function("localStorage", "document", "window", FOUC_SCRIPT)(localStorage, document, window);
   return { pref: attrs.get(THEME_ATTR) ?? null, dark: classes.has(DARK_CLASS) };
 }

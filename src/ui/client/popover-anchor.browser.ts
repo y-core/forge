@@ -47,7 +47,7 @@ async function sizeIt(page: Page): Promise<void> {
 
 async function openAt(page: Page, x: number, y: number): Promise<void> {
   await page.evaluate(
-    // oxlint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshaled argument
+    // eslint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshaled argument
     ({ x, y }) => {
       const el = document.querySelector<HTMLElement>("#ctx");
       if (el) window.forgePopoverAnchor.openPopoverAt(el, x, y);
@@ -200,7 +200,7 @@ test.describe("openPopoverAt with flip", { tag: "@cross-engine" }, () => {
 
   async function openFlipped(page: Page, x: number, y: number): Promise<void> {
     await page.evaluate(
-      // oxlint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshaled argument
+      // eslint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshaled argument
       ({ x, y }) => {
         const el = document.querySelector<HTMLElement>("#ctx");
         if (el) window.forgePopoverAnchor.openPopoverAt(el, x, y, { flip: true });
@@ -394,7 +394,7 @@ test.describe("openPopoverAt under forge's own CSS and default motion", { tag: "
     const { w, h } = await viewport(page);
 
     await page.evaluate(
-      // oxlint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshaled argument
+      // eslint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshaled argument
       ({ w, h }) => {
         const el = document.querySelector<HTMLElement>("#ctx");
         if (el) window.forgePopoverAnchor.openPopoverAt(el, w - 10, h - 10, { margin: 8, flip: true });
@@ -476,7 +476,7 @@ test.describe("openPopoverAt's marker and origin under forge's own CSS", { tag: 
     const { w, h } = await viewport(page);
 
     await page.evaluate(
-      // oxlint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshaled argument
+      // eslint-disable-next-line eslint/no-shadow -- the callback runs in the browser realm and cannot close over the Node-side binding; the matching name is what documents the marshaled argument
       ({ w, h }) => {
         const el = document.querySelector<HTMLElement>("#ctx");
         if (el) window.forgePopoverAnchor.openPopoverAt(el, w - 10, h - 10, { flip: true });

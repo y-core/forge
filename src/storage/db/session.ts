@@ -12,7 +12,7 @@ import type { D1DatabaseLike, D1DatabaseSession, D1PreparedStatement, D1Queryabl
 const sessionsCtx = createContextVar<Map<D1DatabaseLike, D1DatabaseSession>>("__d1Sessions");
 
 /** What this request's queries for `db` go through: its session where `createD1Sessions` opened one, else the binding itself. @internal */
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to which session a binding maps to
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to which session a binding maps to
 export function resolveQueryable(c: RequestContext<any, any>, db: D1DatabaseLike): D1Queryable {
   return sessionsCtx.getOptional(c)?.get(db) ?? db;
 }

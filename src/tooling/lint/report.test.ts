@@ -14,7 +14,7 @@ function capture(): { context: RuleContext; reported: { message: string; loc?: S
 }
 
 describe("defineLintRule()", () => {
-  it("prints `[id] detail` at the location, and neither plugin nor key — oxlint prints those", () => {
+  it("prints `[id] detail` at the location, and neither plugin nor key — the linter prints those", () => {
     const { context, reported } = capture();
     const rule = defineLintRule("forge-ui-spacing-scale-only", {
       create: (_context, report) => ({ Program: () => report("arbitrary value `p-[3px]` where a scale value exists", LOC) }),
@@ -28,13 +28,11 @@ describe("defineLintRule()", () => {
   it("reports at a node when handed one rather than a location", () => {
     const { context, reported } = capture();
     const node = { kind: "directive" };
-    const rule = defineLintRule("forge-suppression-needs-reason", {
-      create: (_context, report) => ({ Program: () => report("detail", { node }) }),
-    });
+    const rule = defineLintRule("forge-suppression-names-rule", { create: (_context, report) => ({ Program: () => report("detail", { node }) }) });
 
     rule.create(context).Program?.({ type: "Program", loc: LOC });
 
-    expect(reported).toEqual([{ message: "[forge-suppression-needs-reason] detail", node }]);
+    expect(reported).toEqual([{ message: "[forge-suppression-names-rule] detail", node }]);
   });
 
   it("carries the id and the spec's meta, and hands the spec the linter's context", () => {

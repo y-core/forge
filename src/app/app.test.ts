@@ -172,7 +172,7 @@ describe("createApp", () => {
     const app = createApp<AppBindings>({ config: createConfig({ dbUrl: { __env: "DB_URL" } }, v.object({ dbUrl: v.string() })) });
 
     mapHandler(app, "GET", "/config-test", (context) => {
-      // oxlint-disable-next-line typescript/no-explicit-any -- config accessed via context property
+      // eslint-disable-next-line typescript/no-explicit-any -- config accessed via context property
       const config = (context as any).config as { dbUrl: string };
       return new Response(config.dbUrl);
     });

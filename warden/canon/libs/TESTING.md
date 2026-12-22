@@ -74,7 +74,7 @@ config.
 <!-- rule:libs-testing-concrete-import --> Importing through the barrel masks the re-export bugs the export gate exists to catch.
 
 The exceptions: a test-fixture namespace is imported by subpath, because consumer tests sit outside the source tree. A test whose subject _is_
-the export surface imports it, with the lint rule suppressed at that one import and a reason.
+the export surface imports it, with the lint rule suppressed at that one import.
 
 ## 3. Rules for what a test asserts
 

@@ -61,7 +61,7 @@ export const Switch: FC<PropsWithChildren<SwitchProps>> = ({
         labelPlacement === "before" && "flex-row-reverse",
         cls,
       )}>
-      {/* oxlint-disable-next-line jsx-a11y/role-has-required-aria-props -- a native checkbox supplies `aria-checked` from its own checkedness; writing it would desync on toggle. */}
+      {/* eslint-disable-next-line jsx-a11y/role-has-required-aria-props -- a native checkbox supplies `aria-checked` from its own checkedness; writing it would desync on toggle. */}
       <input data-slot={slotToken("switch-input", inherited)} type='checkbox' role='switch' class='peer sr-only' {...resolved} {...state} />
       <span data-slot='switch-track' aria-hidden='true' class={cn(switchTrack, TRACK_SIZE[size])}>
         <span data-slot='switch-thumb' class={cn(SWITCH_THUMB, THUMB_SIZE[size])} />

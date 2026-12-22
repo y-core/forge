@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join, normalize } from "node:path";
+import { isAbsolute, join, normalize, resolve } from "node:path";
 
 import { err, ok } from "../../../result/result";
 import type { Result } from "../../../result/types";
 import { v } from "../../../validation/validation";
-import { DEV_ENVIRONMENT, TEST_ENVIRONMENT } from "../config/environment";
+import { declaresEnvironment, DEV_ENVIRONMENT, TEST_ENVIRONMENT } from "../config/environment";
 import type { WranglerConfig } from "../types";
 import type {
   DevBlock,
@@ -17,6 +17,7 @@ import type {
   DevSettings,
   DevSettingsProblem,
 } from "./types";
+import { locateWorkerConfig } from "./unarmed";
 
 /** Where `forge cf dev` reads a developer's own settings, beside the wrangler config. @internal */
 export const DEV_SETTINGS_FILE = ".forge/settings.json";
@@ -281,4 +282,31 @@ export function composeDevProfile(name: DevProfileName, settings: DevSettings, o
     vars: name === "dev" ? (settings.dev?.vars ?? {}) : {},
     origin: override.origin ?? section.origin ?? `${LOCAL_PROTOCOL}://${ip === ANY_ADDRESS ? LOOPBACK : ip}:${port}`,
   };
+}
+
+const MISSING_TEST_ENVIRONMENT =
+  "`forge cf dev --tests` serves `env.test`, which the wrangler config does not declare: declare `env.test` with the bindings and `vars` a test run needs, each root's selector among them, and a `secrets.required` listing every declared secret, the optional ones included";
+
+/** The profile `forge cf dev` serves under `name` from the wrangler config in `configDir`, refusing, as the message it prints, settings it cannot read, a `dev` block it cannot serve, `dev` and `tests` on one port, and a tests profile the config declares no `env.test` for. @internal */
+export function resolveDevProfile(
+  configDir: string,
+  config: WranglerConfig,
+  name: DevProfileName,
+  override: DevOverride = {},
+): Result<DevProfile, string> {
+  const settings = readDevSettings(configDir);
+  if (!settings.ok) return err(describeDevSettingsProblem(settings.error));
+  const block = readDevBlock(config);
+  if (!block.ok) return err(block.error.join("\n"));
+  const clash = findPortClash(name, settings.data, block.data, override);
+  if (clash !== undefined) return err(describePortClash(clash));
+  if (name === "tests" && !declaresEnvironment(config, TEST_ENVIRONMENT)) return err(MISSING_TEST_ENVIRONMENT);
+  return ok(composeDevProfile(name, settings.data, override, block.data));
+}
+
+/** The wrangler config `forge cf dev` serves from `root`, found and refused as every forge verb finds it, the refusal as the lines it prints. @internal */
+export function readServedConfig(root: string, named?: string): Result<{ path: string; config: WranglerConfig }, string> {
+  const located = locateWorkerConfig(root, named);
+  if ("message" in located) return err([located.message, ...located.detail].join("\n"));
+  return ok({ path: resolve(root, located.file), config: located.config });
 }

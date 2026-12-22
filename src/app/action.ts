@@ -20,7 +20,7 @@ function genericFailure(): Response {
 }
 
 /** Wires a read → guard → validate → handle pipeline into a POST handler with structured error responses. @internal */
-// oxlint-disable-next-line typescript/no-explicit-any -- any method and any pattern are both route shapes
+// eslint-disable-next-line typescript/no-explicit-any -- any method and any pattern are both route shapes
 export function defineAction<R extends Route<any, any>, S extends v.GenericSchema, Bindings = Record<string, unknown>, ConfigData = unknown>(
   route: R,
   def: ActionDefinition<S, Bindings, RouteParams<R>, ConfigData>,

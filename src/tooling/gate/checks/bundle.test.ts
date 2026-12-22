@@ -19,7 +19,6 @@ const fixedPackage = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), 
 const DECLARED = { ...fixedPackage.dependencies, ...fixedPackage.peerDependencies };
 const fixedBundles = listNodeBundles(repoRoot, fixedPackage);
 const configs: readonly BundleCheckOptions[] = fixedBundles.map(({ entry, bundle }) => ({ root: repoRoot, entry, bundle, fixer: BUNDLE_FIXER }));
-const PLUGIN_BUNDLE = "src/tooling/lint/plugin.node.mjs";
 const WRANGLER_BUNDLE = "src/tooling/cf/wrangler.node.mjs";
 const REQUEST_BOUND = ["src/context/accessor.ts", "src/context/types.ts"];
 const NODE_SCOPE = "src/context/request-scope.node.ts";
@@ -36,12 +35,6 @@ afterAll(() => {
 });
 
 describe("the committed bundles", () => {
-  it("resolves nothing at all at load time, so a consumer's `node_modules` layout cannot break the plugin", () => {
-    const source = readFileSync(resolve(repoRoot, PLUGIN_BUNDLE), "utf-8");
-
-    expect(source.match(/^\s*(?:import|require)\b/m)).toBeNull();
-  });
-
   it("keeps a package dependency as an import rather than inlining it", () => {
     const source = readFileSync(resolve(repoRoot, WRANGLER_BUNDLE), "utf-8");
 
@@ -76,12 +69,6 @@ describe("the committed bundles", () => {
       await expect(import(resolve(repoRoot, bundle))).resolves.toBeDefined();
     });
   }
-
-  it("default-exports the plugin oxlint reads, under the `forge` prefix its rule ids carry", async () => {
-    const loaded = (await import(resolve(repoRoot, PLUGIN_BUNDLE))) as { default: { meta: { name: string } } };
-
-    expect(loaded.default.meta.name).toBe("forge");
-  });
 });
 
 const NODE_PAIR = { types: "./src/a.ts", import: "./src/a.mjs" };

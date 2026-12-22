@@ -63,7 +63,7 @@ function assertRingUsable(ring: KeyRing): void {
   }
 }
 
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to key resolution
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to key resolution
 async function buildAuthServices<Bindings>(context: RequestContext<any, any>, options: AuthOptions<Bindings>): Promise<AuthServices> {
   const algorithms = resolvePasskeyAlgorithms("resolveAuthServices", options.algorithms);
   await assertAlgorithmsAvailable(algorithms);
@@ -74,7 +74,7 @@ async function buildAuthServices<Bindings>(context: RequestContext<any, any>, op
 
 /** Resolves the auth capabilities for this request, caching them per `env` and options set, and failing closed on an unusable configuration. @public */
 export async function resolveAuthServices<Bindings = Record<string, unknown>>(
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to key resolution
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to key resolution
   context: RequestContext<any, any>,
   options: AuthOptions<Bindings>,
 ): Promise<AuthServices> {

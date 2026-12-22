@@ -10,7 +10,7 @@ export function createContextVar<T>(name: string): ContextVar<T> {
   const key: ContextKey<T> = createContextKey<T>();
   return {
     key,
-    // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
+    // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
     get(c: RequestContext<any, any>, message?) {
       const value = requestScope.read(c, key);
       if (value === undefined) {
@@ -18,11 +18,11 @@ export function createContextVar<T>(name: string): ContextVar<T> {
       }
       return value;
     },
-    // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
+    // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
     set(c: RequestContext<any, any>, value: T) {
       requestScope.write(c, key, value);
     },
-    // oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
+    // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
     getOptional(c: RequestContext<any, any>) {
       return requestScope.read(c, key);
     },

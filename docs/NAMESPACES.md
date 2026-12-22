@@ -30,13 +30,14 @@ importer imports the file that holds what it takes (`NAMESPACE_DESIGN.md` §2). 
 ### 3c. A surface Node loads is published prebuilt
 
 **A surface that a consumer's Node process loads ships as a committed bundle under its own subpath.** Node refuses to strip types under
-`node_modules` (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`), so oxlint loads `@y-core/forge/tooling/lint/plugin`. A consumer installs the
-committed tree and runs no `prepare` hook, so only a committed artifact reaches it unbuilt. `forge.node` lists the bundles (`BUILD_TOOLING.md` §2n).
+`node_modules` (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`). A consumer installs the committed tree and runs no `prepare` hook, so only a
+committed artifact reaches it unbuilt. `forge.node` lists the bundles (`BUILD_TOOLING.md` §2n).
 
-**Playwright is the second such host**: forge cannot make a consumer run it under bun, so a Playwright config and a browser or workerd spec load
-bundles too. A bundle carries only what its host needs, and a symbol a bun suite also wants stays on its barrel as well.
+**Playwright is such a host**: forge cannot make a consumer run it under bun, so a Playwright config and a browser or workerd spec load bundles.
+The lint plugin is not one: `bun lint` strips types under `node_modules`, so `@y-core/forge/tooling/lint/plugin` and the lint base name
+`plugin.ts` itself. A bundle carries only what its host needs, and a symbol a bun suite also wants stays on its barrel as well.
 
-<!-- rule:forge-published-no-oxlint-import --> **The plugin restates oxlint's types in `types.ts`**, because oxlint is a devDependency.
+<!-- rule:forge-published-no-oxlint-import --> **The plugin restates oxlint's types in `types.ts`**, because forge does not depend on oxlint.
 
 ### 3d. Publishing non-module files and asset families
 

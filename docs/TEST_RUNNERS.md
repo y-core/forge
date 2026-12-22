@@ -155,7 +155,7 @@ fast-forward.
 **It never reports an absence claim**, because "appears nowhere" is the one thing no exact match can state. **It reads one file**, so markup
 arriving as a parameter or an import escapes it; the canon rule binds regardless.
 
-**Suppress a site with `// oxlint-disable-next-line forge/exact-markup-assertion -- <reason>`**, only for a closed-world coverage sweep whose
+**Suppress a site with `// eslint-disable-next-line forge/exact-markup-assertion`**, only for a closed-world coverage sweep whose
 substring looks an item up rather than claiming where it landed.
 
 ## 5. Security test requirements

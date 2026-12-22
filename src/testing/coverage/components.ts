@@ -1,7 +1,7 @@
-// oxlint-disable-next-line eslint/no-restricted-imports -- the list names the components each published barrel exports, and validate-namespace-graph forbids the reverse edge
+// eslint-disable-next-line eslint/no-restricted-imports -- the list names the components each published barrel exports, and validate-namespace-graph forbids the reverse edge
 import { Dock, Navbar, ThemeToggle, Toolbar as ChromeToolbar } from "../../ui/chrome/mod"; // warden-allow code-rules-import-alias — `ui/core` exports a `Toolbar` too
-// oxlint-disable forge/control-one-barrel -- this list names both variants of each shadowed control and renders neither
-// oxlint-disable-next-line eslint/no-restricted-imports -- the list names the components each published barrel exports, and validate-namespace-graph forbids the reverse edge
+// eslint-disable forge/control-one-barrel -- this list names both variants of each shadowed control and renders neither
+// eslint-disable-next-line eslint/no-restricted-imports -- the list names the components each published barrel exports, and validate-namespace-graph forbids the reverse edge
 import {
   CheckboxGroup as ControlsCheckboxGroup,
   FileInput as ControlsFileInput,
@@ -16,7 +16,7 @@ import {
   Toggle as ControlsToggle,
   ToggleGroup as ControlsToggleGroup,
 } from "../../ui/controls/mod";
-// oxlint-disable-next-line eslint/no-restricted-imports -- the list names the components each published barrel exports, and validate-namespace-graph forbids the reverse edge
+// eslint-disable-next-line eslint/no-restricted-imports -- the list names the components each published barrel exports, and validate-namespace-graph forbids the reverse edge
 import {
   Accordion,
   Alert,
@@ -78,8 +78,8 @@ import {
   Tooltip,
   Turnstile,
 } from "../../ui/core/mod";
-// oxlint-enable forge/control-one-barrel -- the shadowed pairs end with the core import
-// oxlint-disable-next-line eslint/no-restricted-imports -- the list names the components each published barrel exports, and validate-namespace-graph forbids the reverse edge
+// eslint-enable forge/control-one-barrel -- the shadowed pairs end with the core import
+// eslint-disable-next-line eslint/no-restricted-imports -- the list names the components each published barrel exports, and validate-namespace-graph forbids the reverse edge
 import { Flash, FlashContainer, FlashOob, Resumable } from "../../ui/server/mod";
 import type { CoverageBarrel, CoverageComponent } from "./types";
 

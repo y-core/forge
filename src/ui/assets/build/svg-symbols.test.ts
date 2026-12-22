@@ -24,7 +24,7 @@ const XML_NAME = "[A-Za-z_:][A-Za-z0-9_.:-]*";
 const XML_TAG = new RegExp(`<(/?)(${XML_NAME})((?:\\s+${XML_NAME}="[^"<]*")*)\\s*(/?)>`, "y");
 const XML_ATTR = new RegExp(`\\s+(${XML_NAME})="[^"<]*"`, "g");
 const XML_REF = /&(?:amp|lt|gt|quot|apos|#([0-9]+)|#x([0-9a-fA-F]+));/g;
-// oxlint-disable-next-line eslint/no-control-regex -- deliberately matching the C0 controls XML forbids
+// eslint-disable-next-line eslint/no-control-regex -- deliberately matching the C0 controls XML forbids
 const XML_FORBIDDEN_CHAR = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/;
 
 function isXmlCharCode(code: number): boolean {

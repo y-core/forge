@@ -81,7 +81,7 @@ function groupVerifies<Bindings>(group: MiddlewareGuardGroup<Bindings>): boolean
   return group.origin !== undefined || groupRateLimits(group).length > 0 || (group.guards?.length ?? 0) > 0;
 }
 
-// oxlint-disable-next-line typescript/no-explicit-any -- groups of every bindings shape publish here
+// eslint-disable-next-line typescript/no-explicit-any -- groups of every bindings shape publish here
 const csrfRefuseHookCtx = createContextVar<RefuseHook<any>>("csrfRefuseHook");
 
 function guardPreStages<Bindings extends object>(group: MiddlewareGuardGroup<Bindings>): Middleware[] {
@@ -117,7 +117,7 @@ function unboundTargets(unboundPaths: readonly string[] | undefined): (target: U
   return (target) => matcher === null || matcher.match(target) !== null;
 }
 
-// oxlint-disable-next-line typescript/no-explicit-any -- context shape varies
+// eslint-disable-next-line typescript/no-explicit-any -- context shape varies
 const sessionSubject = (context: RequestContext<any, any>): string => sessionCtx.get(context).id;
 
 function assertCsrfPolicyChecksAPath<Bindings>(policy: MiddlewareCsrfPolicy<Bindings>): void {

@@ -10,8 +10,7 @@ export function readKind(manifest: unknown): Kind | undefined {
   return declared === "libs" || declared === "apps" ? declared : undefined;
 }
 
-/** Parses `file` as JSON, a parse failure reported against the file rather than raised as a `SyntaxError`. */
-export function parseManifest(file: string): unknown {
+function parseManifest(file: string): unknown {
   try {
     return JSON.parse(readFileSync(file, "utf-8"));
   } catch (error) {

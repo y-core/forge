@@ -11,7 +11,7 @@ import type { Logger, LogLevel, RequestLoggerOptions } from "./types";
 export const requestLog = createContextVar<Logger>("logger");
 
 /** The context's request logger bound to `source`, or `fallback` when no request logger is set. @internal */
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
 export function loggerFor(c: RequestContext<any, any>, source: string, fallback: Logger): Logger {
   return requestLog.getOptional(c)?.child({ source }) ?? fallback;
 }

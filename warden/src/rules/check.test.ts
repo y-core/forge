@@ -416,7 +416,8 @@ const PLANTS = [
   'bun test && echo "EXIT:$?"',
   "let current = null;",
   "export function makeClient() {}",
-  "// oxlint-disable-next-line no-shadow -- see the note above",
+  "// eslint-disable-next-line no-shadow -- see the note above",
+  "  debugger; // eslint-disable-line",
   'logger.info("signed in", { email: user.email });',
   "logger.error(`failed for ${id}`);",
   "const store = resolveKVStore(c, { required: false });",
@@ -522,7 +523,7 @@ const PLANTS = [
   "export default createApp<Bindings>({ config: appConfig });",
   'import { appConfig } from "../app/config";',
   '  "overrides": [',
-  '    "oxlint": "^1.94.0",',
+  '    "@playwright/test": "^1.66.1",',
   '    "wrangler": "4.164.0",',
   'return { ok: false, reason: "timeout" };',
   "const contact = parsed.data as Contact;",
@@ -821,7 +822,7 @@ describe("narrowed detectors", () => {
       hits: [["src/ui/controls/select.tsx", 'import { Select as CoreSelect } from "../core/select";']],
       misses: [
         ["src/tooling/gate/checks/paths.test.ts", "  const source = 'import { Select as CoreSelect } from \"./select\";';"],
-        ["src/tooling/lint/plugin.node.mjs", 'import { Select as CoreSelect } from "./select";'],
+        ["src/tooling/playwright/config.node.mjs", 'import { Select as CoreSelect } from "./select";'],
       ],
     },
     {

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import process, { exit } from "node:process";
@@ -10,8 +10,6 @@ import { runUnchecked } from "../../cli/proc";
 import type { CliContext, CommandBase, FlagDefs, SpawnSync } from "../../cli/types";
 import { stylePlain } from "../../term/color";
 import { isLocalEnvironment, localServeCommand, readDeployment } from "../config/environment";
-import { findWranglerConfig } from "../config/locate";
-import { loadWranglerConfig } from "../config/parse";
 import { SECRETS_MODULE_DEFAULT } from "../secrets/fixtures";
 import { loadDeclaredSecrets, readRemoteSecretStatus, resolveSecretsTargets } from "../secrets/remote";
 import { BUILD_DEPLOY_STEP, renderSecretStatus } from "../secrets/status";
@@ -19,7 +17,7 @@ import type { CfCredentialEnv, DeployHazard, ForgeDeployVerb, WranglerConfig } f
 import { ARMED_MARKER, hasArmedBanner, isArmedFile } from "./armed";
 import { isDevModule } from "./conditions";
 import type { JudgedRemoteDeps, JudgedRun } from "./types";
-import { configHazards, envFileSelectorHazards, environmentHazards, UNARMED_DETAIL } from "./unarmed";
+import { configHazards, envFileSelectorHazards, environmentHazards, hazard, locateWorkerConfig, UNARMED_DETAIL } from "./unarmed";
 
 const ARMED_RULE = "forge-cf-armed-never-deployed";
 const ARGS_RULE = "forge-cf-wrangler-args-forge-owned";
@@ -45,8 +43,6 @@ function localUploadHazard(word: string): DeployHazard {
 function wranglerFlag(name: string, value: string | undefined): string[] {
   return value ? [`--${name}=${value}`] : [];
 }
-
-const hazard = (message: string, detail: readonly string[] = [UNARMED_DETAIL]): DeployHazard => ({ message, detail, rule: ARMED_RULE });
 
 function ciOverrideHazards(file: string, config: WranglerConfig, env: string | null, override: string | undefined): DeployHazard[] {
   if (!override) return [];
@@ -80,30 +76,6 @@ function localEnvironmentHazards(file: string, env: string | undefined): DeployH
       detail: ["deploy the top level or a deployed environment's --env"],
     },
   ];
-}
-
-/** The worker config wrangler deploys from `root`, or why forge cannot judge it. @internal */
-export function locateWorkerConfig(root: string, named: string | undefined): { file: string; config: WranglerConfig } | DeployHazard {
-  if (existsSync(join(root, ".wrangler", "deploy", "config.json"))) {
-    return hazard("`.wrangler/deploy/config.json` redirects wrangler to a config a build tool generated, which forge cf deploy does not judge", [
-      "delete it, or deploy the Worker's own config",
-    ]);
-  }
-  const file = findWranglerConfig(root, named);
-  if (file === null) {
-    return hazard("no `wrangler.json`, `wrangler.jsonc` or `wrangler.toml` here, so there is no deploy config to judge", [
-      "run it from the Worker's directory, or name the config with `--config <path>` where the command takes one",
-    ]);
-  }
-  if (!existsSync(resolve(root, file))) return hazard(`\`${file}\` not found`, []);
-  if (file.endsWith(".toml")) {
-    return hazard(`\`${file}\` is a TOML config, which forge does not read`, ["convert it to `wrangler.jsonc`, which every forge command reads"]);
-  }
-  try {
-    return { file, config: loadWranglerConfig(resolve(root, file)).config };
-  } catch (error) {
-    return hazard(`\`${file}\` is not parseable: ${error instanceof Error ? error.message : String(error)}`, []);
-  }
 }
 
 interface Metafile {

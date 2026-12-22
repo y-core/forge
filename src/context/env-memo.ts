@@ -18,7 +18,7 @@ export function cachePendingUntilRejected<K, T>(
 /** Computes `compute(env)` once per `env` object, retrying after a rejection. @public */
 export function memoizePerEnv<Bindings, T>(
   compute: (env: Bindings) => T | Promise<T>,
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings vary per consumer
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings vary per consumer
 ): (c: RequestContext<any, any>) => Promise<T> {
   const cache = new WeakMap<object, Promise<T>>();
   return async (c) => {

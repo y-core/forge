@@ -183,7 +183,7 @@ export class FakeElement {
   }
 
   closest(selector: string): FakeElement | null {
-    // oxlint-disable-next-line typescript/no-this-alias -- the loop variable walks up from this node; it is a cursor, not an alias
+    // eslint-disable-next-line typescript/no-this-alias -- the loop variable walks up from this node; it is a cursor, not an alias
     for (let node: FakeElement | null = this; node; node = node.parent) {
       if (node.matches(selector)) return node;
     }
@@ -225,7 +225,7 @@ export class FakeElement {
   /** Bubbles `event` from here to every ancestor; only a `FakeEvent` is retargeted, a real `Event`'s `target` being readonly. */
   dispatchEvent(event: FakeEvent | Event): void {
     if (event instanceof FakeEvent) event.target ??= this;
-    // oxlint-disable-next-line typescript/no-this-alias -- the loop variable walks up from this node; it is a cursor, not an alias
+    // eslint-disable-next-line typescript/no-this-alias -- the loop variable walks up from this node; it is a cursor, not an alias
     for (let node: FakeElement | null = this; node; node = node.parent) {
       for (const listener of [...(node.listeners.get(event.type) ?? [])]) listener(event as FakeEvent);
     }

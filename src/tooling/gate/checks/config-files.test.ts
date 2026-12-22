@@ -496,7 +496,7 @@ describe("checkConfigFiles() — baseline", () => {
     ]);
   });
 
-  it("names a base rule a local `overrides` entry sets, since oxlint applies it after the base's", () => {
+  it("names a base rule a local `overrides` entry sets, since the linter applies it after the base's", () => {
     const rule = "eslint/no-shadow";
     const oxlint = {
       extends: [OXLINT_BASE],
@@ -557,7 +557,7 @@ describe("checkConfigFiles() — baseline", () => {
     ]);
   });
 
-  it("reads comments and trailing commas, as oxlint and tsc do", () => {
+  it("reads comments and trailing commas, as `bun lint` and tsc do", () => {
     expect(baseline({ "tsconfig.json": `{\n  // the base\n  "extends": "${TSCONFIG_BASE}",\n  "include": ["src/**/*.ts"],\n}\n` })).toEqual([]);
   });
 });
@@ -1324,43 +1324,22 @@ describe("checkConfigFiles() — the manifest", () => {
       packageManager: string;
       devDependencies: Record<string, string>;
     };
-    const TOOLCHAIN = {
-      oxlint: FORGE.devDependencies["oxlint"],
-      "oxlint-tsgolint": FORGE.devDependencies["oxlint-tsgolint"],
-      "@playwright/test": FORGE.devDependencies["@playwright/test"],
-    };
+    const TOOLCHAIN = { "@playwright/test": FORGE.devDependencies["@playwright/test"] };
     const APP = { ...SCHEDULED, packageManager: FORGE.packageManager, devDependencies: TOOLCHAIN };
-    const withOxlint = (peer: string): Record<string, string> => ({
-      ...CONFIGS,
-      "node_modules/oxlint/package.json": JSON.stringify({ name: "oxlint", peerDependencies: { "oxlint-tsgolint": peer } }),
+
+    it("passes an app pinning forge's toolchain with neither oxlint nor oxlint-tsgolint", () => {
+      expect(manifestFindings(APP, CONFIGS, true)).toEqual([]);
     });
 
-    it("passes a toolchain that matches the installed forge's pins and the linter's peer floor", () => {
-      expect(manifestFindings(APP, withOxlint(`>=${TOOLCHAIN["oxlint-tsgolint"]}`), true)).toEqual([]);
-    });
-
-    it("fails a manifest with no type-aware linter", () => {
-      expect(manifestFindings({ ...APP, devDependencies: { oxlint: TOOLCHAIN.oxlint } }, CONFIGS, true)).toEqual([
-        ["package.json", "has no `oxlint-tsgolint` devDependency — the preset's `lint:types` row runs it"],
-      ]);
-    });
-
-    it("fails a type-aware linter off the version the installed `oxlint` peer-requires", () => {
-      expect(manifestFindings(APP, withOxlint(">=999.0.0"), true)).toEqual([
-        ["package.json", `pins \`oxlint-tsgolint\` at \`${TOOLCHAIN["oxlint-tsgolint"]}\`, but the installed \`oxlint\` peer-requires \`999.0.0\``],
-      ]);
-    });
-
-    it("fails a toolchain pin or a Bun that differs from the installed forge's", () => {
-      const app = { ...APP, packageManager: "bun@0.0.1", devDependencies: { ...TOOLCHAIN, oxlint: "0.0.1" } };
-      expect(manifestFindings(app, CONFIGS, true)).toEqual([
-        ["package.json", `pins \`oxlint\` at \`0.0.1\`, where forge pins \`${TOOLCHAIN.oxlint}\``],
+    it("fails a Bun that differs from the installed forge's", () => {
+      expect(manifestFindings({ ...APP, packageManager: "bun@0.0.1" }, CONFIGS, true)).toEqual([
         ["package.json", `\`packageManager\` is \`bun@0.0.1\`, where forge's is \`${FORGE.packageManager}\``],
       ]);
     });
 
-    it("reads no peer floor where `oxlint` is not installed", () => {
-      expect(manifestFindings(APP, CONFIGS, true)).toEqual([]);
+    it("passes an app still pinning oxlint and oxlint-tsgolint at any version, since forge pins neither", () => {
+      const app = { ...APP, devDependencies: { ...TOOLCHAIN, oxlint: "0.0.1", "oxlint-tsgolint": "0.0.1" } };
+      expect(manifestFindings(app, CONFIGS, true)).toEqual([]);
     });
 
     it("fails a Playwright pin that differs from the installed forge's", () => {

@@ -102,7 +102,7 @@ const secureHeadersCsp = createContextVar<readonly HeaderEntry[]>("secureHeaders
 const secureHeadersFormActionAdded = createContextVar<readonly string[]>("secureHeadersFormActionAdded");
 
 /** Returns the CSP nonce `createSecurityHeaders` set for the current request, or `""` when it has not run. @public */
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for nonce access
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for nonce access
 export function getNonce(c: RequestContext<any, any>): string {
   return secureHeadersNonce.getOptional(c) ?? "";
 }
@@ -475,7 +475,7 @@ export function createRouteSecurityHeaders(extra: CspOptions): Middleware {
 }
 
 /** Adds one https origin to this request's `form-action`, re-queuing the CSP family under the request's nonce. @public */
-// oxlint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for header queuing
 export function addFormActionOrigin(c: RequestContext<any, any>, origin: string): void {
   const entries = secureHeadersCsp.getOptional(c);
   const nonce = secureHeadersNonce.getOptional(c);

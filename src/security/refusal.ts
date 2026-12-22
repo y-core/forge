@@ -38,7 +38,7 @@ function createCollapsingWindows(): (key: string) => number | null {
   };
 }
 
-// oxlint-disable-next-line typescript/no-explicit-any -- hooks of every bindings shape compose here
+// eslint-disable-next-line typescript/no-explicit-any -- hooks of every bindings shape compose here
 const constituentsOf = new WeakMap<RefuseHook<any>, readonly RefuseHook<any>[]>();
 
 function flattenConstituents<Bindings>(hooks: readonly (RefuseHook<Bindings> | undefined)[]): RefuseHook<Bindings>[] {

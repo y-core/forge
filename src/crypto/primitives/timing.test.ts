@@ -85,7 +85,7 @@ describe("timingSafeEqualBytes", () => {
 });
 
 describe("timingSafeEqualBytes — JS fallback (no native crypto.subtle.timingSafeEqual)", () => {
-  // oxlint-disable-next-line typescript/no-explicit-any -- swap the native method out to exercise the fallback path
+  // eslint-disable-next-line typescript/no-explicit-any -- swap the native method out to exercise the fallback path
   const subtleAny = crypto.subtle as any;
   let saved: unknown;
 

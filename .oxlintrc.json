@@ -1,5 +1,4 @@
 {
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "promise", "jsx-a11y"],
   // forge's own rules, loaded as raw TypeScript. A consuming app names the published subpath
   // "@y-core/forge/tooling/lint/plugin" here instead of this relative path.
@@ -13,8 +12,10 @@
   "rules": {
     // AST-anchored, and it covers every rule rather than only `design-allow`. `lint:types` already
     // passes --report-unused-disable-directives-severity error, so a stale suppression is a failure
-    // there; this states the other half — a live suppression says why it is one.
-    "forge/suppression-needs-reason": "error",
+    // there; this states the other half — a live suppression names what it suppresses.
+    "forge/suppression-names-rule": "error",
+    // `docs/FORGE_REVIEW.md` §7d states the rule.
+    "forge/directive-eslint-spelling": "error",
     // The JSX contract's ordering half, read off the AST; `docs/STATE_ATTRIBUTES.md` states the rule.
     "forge/data-slot-before-spread": "error",
     // An icon trigger's box comes from `shape`, read across a tag's lines; `docs/UI_SSR_COMPONENTS.md` §3c states the rule.
@@ -704,7 +705,7 @@
       "rules": { "import/no-nodejs-modules": "off" }
     },
     {
-      // Defaults an outside runtime or tool reads: Workers entries, the oxlint `jsPlugins` module (`lint.js` reads `.default`), and Playwright's config and
+      // Defaults an outside runtime or tool reads: Workers entries, the `jsPlugins` module (the linter reads `.default`), and Playwright's config and
       // `globalSetup` — the only exceptions `docs/FORGE_STRUCTURE.md` §11 allows.
       "files": [
         "tests/fixtures/**/worker.ts",

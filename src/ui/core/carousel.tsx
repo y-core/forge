@@ -49,7 +49,7 @@ const CarouselRoot: FC<CarouselRootProps> = ({ label, stripLabel, class: cls, ch
     {...(label !== undefined ? { role: "region", "aria-roledescription": LABEL_DEFAULTS.carouselRoleDescription, "aria-label": label } : {})}
     class={cn("relative", cls)}
     {...rest}>
-    {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WCAG 2.1.1 requires a scrollable region to be a keyboard tab stop; the rule does not model overflow. */}
+    {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WCAG 2.1.1 requires a scrollable region to be a keyboard tab stop; the rule does not model overflow. */}
     <div data-slot={CAROUSEL_STRIP_SLOT} role='group' aria-label={stripLabel ?? LABEL_DEFAULTS.carouselStrip} tabindex={0} class={STRIP}>
       {children}
     </div>

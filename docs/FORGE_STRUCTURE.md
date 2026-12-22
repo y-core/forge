@@ -132,9 +132,9 @@ is what a later reader needs to judge whether the waiver still holds.
 `import/no-default-export`**, which `lint:types` runs.
 
 <!-- rule:forge-default-export-tool-loaded --> The files the lint lets off are the rule's exceptions, so the list holds only defaults forge cannot
-rename. Those are a Workers entry, the oxlint `jsPlugins` module, and Playwright's config and global setup. A config module exports the name its
-`define*` loader reads ([`CONFIG_BASELINE.md`](../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules-under-config) §6), so a loader that misses
-the export can name it.
+rename. Those are a Workers entry, the lint config's `jsPlugins` module, and Playwright's config and global setup. A config module exports the
+name its `define*` loader reads ([`CONFIG_BASELINE.md`](../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules-under-config) §6), so a loader
+that misses the export can name it.
 
 <!-- rule:forge-no-namespace-import --> A namespace import hides which names a module takes, and `validate-unused-exports` counts every export of
 the target as used once the binding is used bare. A test may import a barrel whole, because what the barrel publishes is its subject.

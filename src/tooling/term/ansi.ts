@@ -28,7 +28,7 @@ export function stripAnsi(input: string): string {
   return hasAnsi(input) ? input.replace(RE_ANSI, "") : input;
 }
 
-// oxlint-disable-next-line no-control-regex -- matching the control characters is the point
+// eslint-disable-next-line no-control-regex -- matching the control characters is the point
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
 /** Spells every control character but tab and newline as a visible `\uXXXX`, so text from outside forge cannot drive the terminal it prints to. @public */

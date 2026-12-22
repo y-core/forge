@@ -36,9 +36,14 @@ function serverCommand(dir: string): string {
   return `'${join(dir, "node_modules", ".bin", "forge")}' cf dev --tests`;
 }
 
-function appRoot(settings?: unknown): string {
+function writeWranglerConfig(dir: string, dev?: Record<string, unknown>): void {
+  writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify({ name: "app", env: { test: {} }, ...(dev === undefined ? {} : { dev }) }));
+}
+
+function appRoot(settings?: unknown, dev?: Record<string, unknown>): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "forge-test-server-")));
   roots.push(dir);
+  writeWranglerConfig(dir, dev);
   if (settings !== undefined) {
     mkdirSync(join(dir, ".forge"));
     writeFileSync(join(dir, ".forge", "settings.json"), typeof settings === "string" ? settings : JSON.stringify(settings));
@@ -158,17 +163,35 @@ describe("isWorkerdOnlyRun", () => {
 describe("readTestServer", () => {
   it("reports forge's tests profile when no settings file exists", () => {
     const dir = appRoot();
-    expect(readTestServer(dir)).toEqual({ command: serverCommand(dir), port: 8788, baseURL: "https://127.0.0.1:8788", ignoreHTTPSErrors: true });
+    expect(readTestServer(dir)).toEqual({
+      command: serverCommand(dir),
+      port: 8788,
+      baseURL: "https://127.0.0.1:8788",
+      ignoreHTTPSErrors: true,
+      reuseExistingServer: false,
+    });
   });
 
   it("reports the port and host a tests section sets", () => {
     const dir = appRoot({ tests: { port: 9100, ip: "localhost" } });
-    expect(readTestServer(dir)).toEqual({ command: serverCommand(dir), port: 9100, baseURL: "https://localhost:9100", ignoreHTTPSErrors: true });
+    expect(readTestServer(dir)).toEqual({
+      command: serverCommand(dir),
+      port: 9100,
+      baseURL: "https://localhost:9100",
+      ignoreHTTPSErrors: true,
+      reuseExistingServer: false,
+    });
   });
 
   it("ignores a dev section", () => {
     const dir = appRoot({ dev: { origin: "https://app.devbox.test", liveReload: false } });
-    expect(readTestServer(dir)).toEqual({ command: serverCommand(dir), port: 8788, baseURL: "https://127.0.0.1:8788", ignoreHTTPSErrors: true });
+    expect(readTestServer(dir)).toEqual({
+      command: serverCommand(dir),
+      port: 8788,
+      baseURL: "https://127.0.0.1:8788",
+      ignoreHTTPSErrors: true,
+      reuseExistingServer: false,
+    });
   });
 
   it("runs each root's own forge, by its absolute path", () => {
@@ -192,6 +215,7 @@ describe("readTestServer", () => {
     const root = join(appRoot(), "my app's root");
     const bin = join(root, "node_modules", ".bin", "forge");
     mkdirSync(dirname(bin), { recursive: true });
+    writeWranglerConfig(root);
     writeFileSync(bin, '#!/bin/sh\necho "ran $*"\n');
     chmodSync(bin, 0o755);
     const run = spawnSync("sh", ["-c", readTestServer(root).command], { encoding: "utf-8" });
@@ -255,6 +279,88 @@ describe("readTestServer", () => {
           "fix them, or delete the file to serve forge's defaults",
         ].join("\n"),
       ),
+    );
+  });
+
+  it("throws forge cf dev's refusal on a tests port that forge's default dev port holds", () => {
+    expect(() => readTestServer(appRoot({ tests: { port: 8787 } }))).toThrow(
+      new Error(
+        "`dev` and `tests` would both serve port 8787 (`dev` from forge's default, `tests` from `.forge/settings.json`): give one of them another port, so `forge cf dev` and `forge cf dev --tests` can run side by side",
+      ),
+    );
+  });
+
+  it("serves an override's port and origin past a `dev` block holding the default tests port, and passes them in `command`", () => {
+    const dir = appRoot(undefined, { port: 8788, local_protocol: "https" });
+    expect(() => readTestServer(dir)).toThrow("`dev` and `tests` would both serve port 8788");
+    expect(readTestServer(dir, { origin: "https://auth.localhost:8790", port: 8790 })).toEqual({
+      command: `${serverCommand(dir)} --origin 'https://auth.localhost:8790' --port 8790`,
+      port: 8790,
+      baseURL: "https://auth.localhost:8790",
+      ignoreHTTPSErrors: true,
+      reuseExistingServer: false,
+    });
+  });
+
+  it("throws forge cf dev's `--port` and `--origin` refusals for flags it would refuse", () => {
+    expect(() => readTestServer(appRoot(), { origin: "http://a.localhost:8790/path", port: 70000 })).toThrow(
+      "`--port` must be a whole number from 1 to 65535\n`--origin` must be an https origin, with no path, query, fragment or userinfo",
+    );
+  });
+
+  it("normalizes an override origin, as forge cf dev does, for `baseURL` and `--origin`", () => {
+    const dir = appRoot();
+    const server = readTestServer(dir, { origin: "https://a.localhost:8790/", port: 8790 });
+    expect([server.baseURL, server.command]).toEqual([
+      "https://a.localhost:8790",
+      `${serverCommand(dir)} --origin 'https://a.localhost:8790' --port 8790`,
+    ]);
+  });
+
+  it("throws forge cf dev's refusal on an override port the `dev` block holds", () => {
+    expect(() => readTestServer(appRoot(undefined, { port: 8790, local_protocol: "https" }), { port: 8790 })).toThrow(
+      "`dev` and `tests` would both serve port 8790",
+    );
+  });
+
+  it("throws forge cf dev's refusal on a tests port the wrangler config's `dev` block holds", () => {
+    expect(() => readTestServer(appRoot({ tests: { port: 9100 } }, { port: 9100, local_protocol: "https" }))).toThrow(
+      new Error(
+        "`dev` and `tests` would both serve port 9100 (`dev` from the wrangler config's `dev` block, `tests` from `.forge/settings.json`): give one of them another port, so `forge cf dev` and `forge cf dev --tests` can run side by side",
+      ),
+    );
+  });
+
+  it("throws forge cf dev's refusal on an http `dev` block", () => {
+    expect(() => readTestServer(appRoot(undefined, { port: 8787, local_protocol: "http" }))).toThrow(
+      new Error(
+        'the wrangler config\'s `dev.local_protocol` must be `"https"`: forge cf dev serves only https, and devctl dials the scheme the block names',
+      ),
+    );
+  });
+
+  it("throws forge cf dev's refusal on a wrangler config that declares no env.test", () => {
+    const dir = appRoot();
+    writeFileSync(join(dir, "wrangler.jsonc"), JSON.stringify({ name: "app" }));
+    expect(() => readTestServer(dir)).toThrow(
+      new Error(
+        "`forge cf dev --tests` serves `env.test`, which the wrangler config does not declare: declare `env.test` with the bindings and `vars` a test run needs, each root's selector among them, and a `secrets.required` listing every declared secret, the optional ones included",
+      ),
+    );
+  });
+
+  it("throws forge cf dev's refusal on a wrangler config a build tool redirects to", () => {
+    const dir = appRoot();
+    mkdirSync(join(dir, ".wrangler", "deploy"), { recursive: true });
+    writeFileSync(join(dir, ".wrangler", "deploy", "config.json"), "{}");
+    expect(() => readTestServer(dir)).toThrow("`.wrangler/deploy/config.json` redirects wrangler");
+  });
+
+  it("throws forge cf dev's refusal on a root with no wrangler config", () => {
+    const dir = appRoot();
+    rmSync(join(dir, "wrangler.jsonc"));
+    expect(() => readTestServer(dir)).toThrow(
+      "no `wrangler.json`, `wrangler.jsonc` or `wrangler.toml` here, so there is no deploy config to judge",
     );
   });
 

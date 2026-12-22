@@ -105,9 +105,9 @@ export interface FakeD1Options {
 
 /** A route action for the test helper, whose context carries the params `P` declares: a bare handler or a `{ middleware, handler }` object. @public */
 export type TestAction<P extends string = string> =
-  // oxlint-disable-next-line typescript/no-explicit-any -- the method plays no part in the params
+  // eslint-disable-next-line typescript/no-explicit-any -- the method plays no part in the params
   | RequestHandler<RequestContext<RouteParams<Route<any, P>>>>
-  // oxlint-disable-next-line typescript/no-explicit-any -- the method plays no part in the params
+  // eslint-disable-next-line typescript/no-explicit-any -- the method plays no part in the params
   | { middleware: readonly Middleware[]; handler: RequestHandler<RequestContext<RouteParams<Route<any, P>>>> };
 
 /** The codes an authenticator app would show either side of one step boundary. @public */

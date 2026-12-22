@@ -106,9 +106,6 @@ const bundles = listNodeBundles(repoRoot, pkg as NodeManifest);
 
 const LINT_SOURCES = ["src/", "config/", "warden/", "tests/", "playwright.config.ts"];
 
-// A fixture app's own `.oxlintrc.json` extends the published base, which registers the `forge` plugin a second time.
-const LINT_FLAGS = ["--disable-nested-config"];
-
 const typeAwareLint = createTypeAwareLintStep({ sources: LINT_SOURCES });
 
 const CORPUS_WATCHES = ["**/*.md", "warden/**"];
@@ -216,8 +213,8 @@ const TIERS: StepTiers = {
     { label: "typecheck:tests", tail: 20, cmd: ["bun", "check", "--no-script", "--no-pretty", "-p", "tests/tsconfig.json"] },
     // `bun fmt` ignores `**/*.md`, so this step is what holds markdown to a house layout.
     createMarkdownStep({ root: repoRoot, ...MARKDOWN }),
-    // The one oxlint pass: `type-aware-superset.test.ts` shows it reports all a plain `createLintStep` would, so the plain fixer rides here.
-    { ...typeAwareLint, cmd: [...typeAwareLint.cmd, ...LINT_FLAGS], fix: ["oxlint", "--fix", ...LINT_FLAGS, ...LINT_SOURCES] },
+    // The one lint pass: `type-aware-superset.test.ts` shows it reports all a plain `createLintStep` would, so the plain fixer rides here.
+    { ...typeAwareLint, fix: ["bun", "lint", "--no-script", "-c", ".oxlintrc.json", "--fix", ...LINT_SOURCES] },
     createFormatStep({ sources: ["."] }),
     createExportsStep({
       root: repoRoot,

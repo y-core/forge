@@ -170,7 +170,7 @@ describe("builders — the tool steps", () => {
   });
 
   it("defaults lint to src/ alone", () => {
-    expect(createLintStep().cmd).toEqual(["oxlint", "--deny-warnings", "src/"]);
+    expect(createLintStep().cmd).toEqual(["bun", "lint", "--no-script", "-c", ".oxlintrc.json", "--max-warnings=0", "src/"]);
   });
 
   it("defaults format to src/ alone", () => {
@@ -180,8 +180,33 @@ describe("builders — the tool steps", () => {
   it("fails lint on a warning, without letting the fixer inherit the flag", () => {
     const lint = createLintStep();
 
-    expect(lint.cmd).toContain("--deny-warnings");
-    expect(lint.fix).not.toContain("--deny-warnings");
+    expect({ cmd: lint.cmd.includes("--max-warnings=0"), fix: lint.fix?.includes("--max-warnings=0") }).toEqual({ cmd: true, fix: false });
+  });
+
+  const configured = (argv: readonly string[] | undefined): { config: string | undefined; noScript: boolean } => ({
+    config: argv?.[argv.indexOf("-c") + 1],
+    noScript: argv?.includes("--no-script") ?? false,
+  });
+
+  const linterRuns: { name: string; argv: () => readonly string[] | undefined }[] = [
+    { name: "the lint command", argv: () => createLintStep().cmd },
+    { name: "the lint fixer", argv: () => createLintStep().fix },
+    { name: "the type-aware lint command", argv: () => createTypeAwareLintStep().cmd },
+  ];
+
+  for (const { name, argv } of linterRuns) {
+    it(`points ${name} at the root .oxlintrc.json and runs no package.json script of the same name`, () => {
+      expect(configured(argv())).toEqual({ config: ".oxlintrc.json", noScript: true });
+    });
+  }
+
+  it("reports a stale suppression directive only on the type-aware run, the superset that can tell one apart", () => {
+    const flag = "--report-unused-disable-directives-severity";
+
+    expect({ typeAware: createTypeAwareLintStep().cmd.includes(flag), plain: createLintStep().cmd.includes(flag) }).toEqual({
+      typeAware: true,
+      plain: false,
+    });
   });
 
   it("checks formatting without writing, and lets only the fixer write", () => {
@@ -194,8 +219,8 @@ describe("builders — the tool steps", () => {
   it("threads sources through both the lint command and its fixer, so the two cannot diverge", () => {
     const lint = createLintStep({ sources: ["src/", "scripts/"] });
 
-    expect(lint.cmd).toEqual(["oxlint", "--deny-warnings", "src/", "scripts/"]);
-    expect(lint.fix).toEqual(["oxlint", "--fix", "src/", "scripts/"]);
+    expect(lint.cmd).toEqual(["bun", "lint", "--no-script", "-c", ".oxlintrc.json", "--max-warnings=0", "src/", "scripts/"]);
+    expect(lint.fix).toEqual(["bun", "lint", "--no-script", "-c", ".oxlintrc.json", "--fix", "src/", "scripts/"]);
   });
 
   it("threads sources through both the format command and its fixer, so the two cannot diverge", () => {
@@ -274,9 +299,13 @@ describe("builders — the tool steps", () => {
 describe("createTypeAwareLintStep()", () => {
   it("reports unused suppression directives as errors", () => {
     expect(createTypeAwareLintStep().cmd).toEqual([
-      "oxlint",
+      "bun",
+      "lint",
+      "--no-script",
+      "-c",
+      ".oxlintrc.json",
       "--type-aware",
-      "--deny-warnings",
+      "--max-warnings=0",
       "--report-unused-disable-directives-severity",
       "error",
       "src/",
@@ -784,7 +813,7 @@ describe("builders — derived watches", () => {
       [createAssetManifestStep({ root: "/nowhere", assetConfig: "assets.ts" }), undefined],
       [createContrastStep(CONTRAST), undefined],
       [createBundleStep("validate-bundle", BUNDLE), undefined],
-      [createLintStep(), ["src", "src/**", ".oxlintrc*", ".oxlintignore", ".gitignore"]],
+      [createLintStep(), ["src", "src/**", ".oxlintrc*", ".eslintignore", ".gitignore"]],
       [createFormatStep({ sources: ["."] }), ["**", ".oxfmtrc*", ".prettierignore", ".gitignore"]],
       [createJsxStep({ root: "/nowhere" }), ["src", "src/**"]],
       [createMenuNamingStep({ root: "/nowhere", sources: ["app/"] }), ["app", "app/**"]],

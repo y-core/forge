@@ -147,7 +147,7 @@ describe("checkRules() — the four required failures", () => {
   });
 
   it.each([["off"], ["allow"], [0], [["off"]], [["allow", { strict: true }]], [[0]]])(
-    "fails a lint key the oxlint config sets to %p, which oxlint reads as disabled",
+    "fails a lint key the oxlint config sets to %p, which the linter reads as disabled",
     (level) => {
       const result = run({ ".oxlintrc.json": JSON.stringify({ rules: { "forge/a-rule": level } }) });
 

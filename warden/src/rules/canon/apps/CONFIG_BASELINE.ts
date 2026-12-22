@@ -63,31 +63,63 @@ export const rules = defineRules([
     ],
   },
   {
+    id: "config-baseline-lint-directive-names-rule",
+    statement: "A lint disable directive in an application shall name the rules it suppresses.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`(?:(?://|/\*)|^\s*\*?)\s*(?:es|ox)lint-disable(?:-line|-next-line)?\s*(?:--.*?)?(?:\*/.*)?$`,
+        pcre: true,
+        paths: ["src/", "tests/", "config/", "playwright.config.ts"],
+        exclude: ["*.md"],
+        level: "fail",
+        examples: {
+          hits: [
+            ["src/worker.ts", "  debugger; // eslint-disable-line"],
+            ["src/worker.ts", "  debugger; // oxlint-disable-line"],
+            ["src/worker.ts", "/* eslint-disable */"],
+            ["src/worker.ts", "/* oxlint-disable */"],
+            ["src/worker.ts", "  // eslint-disable-next-line -- generated"],
+            ["src/worker.ts", "  // oxlint-disable-next-line -- generated"],
+            ["src/worker.ts", "  debugger; // eslint-disable-line -- see a*b"],
+            ["src/worker.ts", "  debugger; // oxlint-disable-line -- see a*b"],
+            ["src/worker.ts", " * eslint-disable"],
+            ["src/worker.ts", " * oxlint-disable"],
+          ],
+          passes: [
+            ["src/worker.ts", "  debugger; // eslint-disable-line no-debugger"],
+            ["src/worker.ts", "  debugger; // oxlint-disable-line no-debugger"],
+            ["src/worker.ts", "/* eslint-disable typescript/no-explicit-any */"],
+            ["src/worker.ts", "  // eslint-disable-next-line no-console -- the CLI writes to stdout"],
+            ["src/worker.ts", "  // oxlint-disable-next-line no-console -- the CLI writes to stdout"],
+            ["src/worker.ts", "  debugger; // eslint-disable-line no-debugger -- see a*b"],
+            ["src/worker.ts", " * eslint-disable no-console"],
+          ],
+        },
+      },
+    ],
+  },
+  {
     id: "config-baseline-oxfmt-copy",
     statement: "`.oxfmtrc.json` shall hold every key of the oxfmt base with the base's value, and every entry of the base's `ignorePatterns`.",
     detectors: [{ kind: "step", label: "validate-config-files" }],
   },
   {
     id: "config-baseline-toolchain-exact-pin",
-    statement:
-      "`oxlint`, `oxlint-tsgolint`, `@playwright/test` and the `packageManager` Bun shall each be pinned to one exact version, with no range.",
+    statement: "`@playwright/test` and the `packageManager` Bun shall each be pinned to one exact version, with no range.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`"(?:oxlint(?:-tsgolint)?|@playwright/test)"\s*:\s*"(?!\d+\.\d+\.\d+")|"packageManager"\s*:\s*"bun@(?!\d+\.\d+\.\d+")`,
+        pattern: String.raw`"@playwright/test"\s*:\s*"(?!\d+\.\d+\.\d+")|"packageManager"\s*:\s*"bun@(?!\d+\.\d+\.\d+")`,
         paths: ["package.json"],
         pcre: true,
         level: "fail",
         examples: {
           hits: [
-            ["package.json", '    "oxlint": "^1.94.0",'],
-            ["package.json", '    "oxlint-tsgolint": "~7.0.2007",'],
             ["package.json", '    "@playwright/test": "^1.65.1",'],
             ["package.json", '  "packageManager": "bun@^1.4.4",'],
           ],
           passes: [
-            ["package.json", '    "oxlint": "1.94.0",'],
-            ["package.json", '    "oxlint-tsgolint": "7.0.2007",'],
             ["package.json", '    "@playwright/test": "1.65.1",'],
             ["package.json", '  "packageManager": "bun@1.4.4",'],
           ],
@@ -137,13 +169,8 @@ export const rules = defineRules([
     detectors: [{ kind: "step", label: "validate-config-files" }],
   },
   {
-    id: "config-baseline-type-aware-linter-pinned",
-    statement: "`oxlint-tsgolint` shall be a devDependency pinned at the version the installed `oxlint` peer-requires.",
-    detectors: [{ kind: "step", label: "validate-config-files" }],
-  },
-  {
     id: "config-baseline-fleet-toolchain-pin",
-    statement: "An application shall pin `oxlint`, `oxlint-tsgolint` and the `packageManager` Bun at the versions the installed forge pins.",
+    statement: "An application shall pin each toolchain package the installed forge pins, and the `packageManager` Bun, at forge's versions.",
     detectors: [{ kind: "step", label: "validate-config-files" }],
   },
 ]);

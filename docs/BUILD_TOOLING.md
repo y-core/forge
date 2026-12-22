@@ -202,9 +202,6 @@ list; an unlisted export still passes, because the declaration is the claim.
 `mod.ts`. Forge's own modules would then load the bundle while their siblings load the source, splitting module state such as `createVouchedCheck`'s
 registry in two.
 
-<!-- rule:forge-lint-plugin-ts-extensions --> oxlint loads `src/tooling/lint/plugin.ts` unbundled through Node's ESM resolver, which does not
-resolve an extensionless specifier. Outside `node_modules` Node strips the types, so only the extension stands between the source and a failed load.
-
 ## 3. The compatibility-flag posture every forge app states
 
 <!-- rule:forge-worker-compat-posture --> forge targets the pure Workers surface, so a dependency that reaches for a Node built-in is refused rather

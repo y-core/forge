@@ -20,7 +20,7 @@ function ring(overrides: Partial<KeyRing> = {}): KeyRing {
   return { activeKeyId: "k1", keys: { k1: key1 }, ...overrides };
 }
 
-// oxlint-disable-next-line typescript/no-explicit-any -- the test only needs `env` off the context
+// eslint-disable-next-line typescript/no-explicit-any -- the test only needs `env` off the context
 function contextFor(env: object): any {
   return createTestContext(buildRequest("https://app.example/auth/signin"), { env });
 }
@@ -236,17 +236,17 @@ describe("resolveAuthServices — with Ed25519 import unavailable", () => {
   const original = crypto.subtle.importKey.bind(crypto.subtle);
 
   beforeAll(() => {
-    // oxlint-disable-next-line typescript/no-explicit-any -- replacing a platform method for one describe block
+    // eslint-disable-next-line typescript/no-explicit-any -- replacing a platform method for one describe block
     (crypto.subtle as any).importKey = (format: string, keyData: unknown, algorithm: unknown, ...rest: unknown[]) => {
       const name = typeof algorithm === "string" ? algorithm : (algorithm as { name?: string })?.name;
       if (name === "Ed25519") return Promise.reject(new Error("Unrecognized name."));
-      // oxlint-disable-next-line typescript/no-explicit-any -- pass-through to the real implementation
+      // eslint-disable-next-line typescript/no-explicit-any -- pass-through to the real implementation
       return (original as any)(format, keyData, algorithm, ...rest);
     };
   });
 
   afterAll(() => {
-    // oxlint-disable-next-line typescript/no-explicit-any -- restoring the platform method
+    // eslint-disable-next-line typescript/no-explicit-any -- restoring the platform method
     (crypto.subtle as any).importKey = original;
   });
 
@@ -283,16 +283,16 @@ function refuseImportOf(refused: (name: string) => boolean) {
   // workerd refuses these algorithms without `webcrypto_modern_algorithms`.
   const original = crypto.subtle.importKey.bind(crypto.subtle);
   beforeAll(() => {
-    // oxlint-disable-next-line typescript/no-explicit-any -- replacing a platform method for one describe block
+    // eslint-disable-next-line typescript/no-explicit-any -- replacing a platform method for one describe block
     (crypto.subtle as any).importKey = (format: string, keyData: unknown, algorithm: unknown, ...rest: unknown[]) => {
       const name = typeof algorithm === "string" ? algorithm : (algorithm as { name?: string })?.name;
       if (name !== undefined && refused(name)) return Promise.reject(new Error("Unrecognized name."));
-      // oxlint-disable-next-line typescript/no-explicit-any -- pass-through to the real implementation
+      // eslint-disable-next-line typescript/no-explicit-any -- pass-through to the real implementation
       return (original as any)(format, keyData, algorithm, ...rest);
     };
   });
   afterAll(() => {
-    // oxlint-disable-next-line typescript/no-explicit-any -- restoring the platform method
+    // eslint-disable-next-line typescript/no-explicit-any -- restoring the platform method
     (crypto.subtle as any).importKey = original;
   });
 }

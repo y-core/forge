@@ -5,7 +5,7 @@ import type { OtpauthTotpUri } from "../../html/otpauth";
 export type JSXNode = JSXElement | SafeHtml | string | number | boolean | null | undefined | JSXNode[];
 
 /** Component function — accepts any props object, returns a (possibly async) node. @internal */
-// oxlint-disable-next-line typescript/no-explicit-any -- JSX runtime must accept any component signature at the type-erasure level
+// eslint-disable-next-line typescript/no-explicit-any -- JSX runtime must accept any component signature at the type-erasure level
 export type ComponentFn = (...args: any[]) => unknown | Promise<unknown>;
 
 declare const kJsxElement: unique symbol;
@@ -588,12 +588,12 @@ export declare namespace JSX {
   type Element = JSXElement;
 
   interface ElementChildrenAttribute {
-    // oxlint-disable-next-line typescript/no-empty-object-type -- TypeScript JSX convention — {} is required by the spec to declare the children slot
+    // eslint-disable-next-line typescript/no-empty-object-type -- TypeScript JSX convention — {} is required by the spec to declare the children slot
     children: {};
   }
 
   interface ElementAttributesProperty {
-    // oxlint-disable-next-line typescript/no-empty-object-type -- TypeScript JSX convention — {} is required by the spec to declare the props slot
+    // eslint-disable-next-line typescript/no-empty-object-type -- TypeScript JSX convention — {} is required by the spec to declare the props slot
     props: {};
   }
 

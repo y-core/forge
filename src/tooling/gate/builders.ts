@@ -138,6 +138,8 @@ function deriveMarkdownWatches(entries: readonly string[]): string[] {
 
 const STYLESHEET_WATCHES = "**/*.css";
 
+const LINT_CONFIG = ".oxlintrc.json";
+
 /** Wraps a check function as a step, applying the prerequisite and watches an option table overrides. @public */
 export function createCheckStep(
   label: string,
@@ -159,16 +161,16 @@ export function createTypecheckStep(options: StepOptions = {}): CommandStep {
   return { label: "typecheck", tail: 20, cmd: ["bun", "check", "--no-script", "--no-pretty"], ...resolveWatches(options.watches) };
 }
 
-/** `oxlint` over `sources` (default `src/`), with `--fix` as its fixer. @public */
+/** `bun lint` over `sources` (default `src/`), with `--fix` as its fixer. @public */
 export function createLintStep(options: SourceStepOptions = {}): CommandStep {
   const sources = options.sources ?? ["src/"];
   return {
     label: "lint",
     tail: 20,
-    // oxlint exits 0 on `warn`, so without this a green gate would not mean a clean tree.
-    cmd: ["oxlint", "--deny-warnings", ...sources],
-    fix: ["oxlint", "--fix", ...sources],
-    ...resolveWatches(options.watches, [...deriveSourceWatches(sources), ".oxlintrc*", ".oxlintignore", ".gitignore"]),
+    // `bun lint` exits 0 on a warning, so without this a green gate would not mean a clean tree.
+    cmd: ["bun", "lint", "--no-script", "-c", LINT_CONFIG, "--max-warnings=0", ...sources],
+    fix: ["bun", "lint", "--no-script", "-c", LINT_CONFIG, "--fix", ...sources],
+    ...resolveWatches(options.watches, [...deriveSourceWatches(sources), ".oxlintrc*", ".eslintignore", ".gitignore"]),
   };
 }
 
@@ -184,7 +186,7 @@ export function createFormatStep(options: SourceStepOptions = {}): CommandStep {
   };
 }
 
-/** `oxlint --type-aware` over `sources` (default `src/`). @public */
+/** `bun lint --type-aware` over `sources` (default `src/`). @public */
 export function createTypeAwareLintStep(options: SourceStepOptions = {}): CommandStep {
   const sources = options.sources ?? ["src/"];
   return {
@@ -192,7 +194,18 @@ export function createTypeAwareLintStep(options: SourceStepOptions = {}): Comman
     tail: 40,
     // The unused-directive check rides here, not on `lint`: this run is a superset, so it is the only
     // one that can tell a stale directive from one that only a type-aware rule redeems.
-    cmd: ["oxlint", "--type-aware", "--deny-warnings", "--report-unused-disable-directives-severity", "error", ...sources],
+    cmd: [
+      "bun",
+      "lint",
+      "--no-script",
+      "-c",
+      LINT_CONFIG,
+      "--type-aware",
+      "--max-warnings=0",
+      "--report-unused-disable-directives-severity",
+      "error",
+      ...sources,
+    ],
     ...resolveWatches(options.watches),
   };
 }
@@ -822,7 +835,7 @@ export function createClassGroupsStep(config: ClassGroupsCheckOptions, options: 
   });
 }
 
-/** Regenerates the design-scale data forge's oxlint plugin reads and fails on any drift from the committed copy. @public */
+/** Regenerates the design-scale data forge's lint plugin reads and fails on any drift from the committed copy. @public */
 export function createDesignScaleStep(config: DesignScaleCheckOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep("validate-design-scale", () => checkDesignScale(config), options, {
     requires: tailwindRequired(),

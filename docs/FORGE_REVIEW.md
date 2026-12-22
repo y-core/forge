@@ -1,6 +1,6 @@
 ---
 title: Code Review Standards
-description: "What forge adds to the fleet review standard: its blocking invariants, the reasons behind its review patterns, its judgment items, its valid patterns and its oxlint rule set."
+description: "What forge adds to the fleet review standard: its blocking invariants, the reasons behind its review patterns, its judgment items, its valid patterns and its lint rule set."
 audience: internal
 defers:
   - warden/canon/libs/CODE_REVIEW.md
@@ -31,7 +31,7 @@ These reasons back forge's register patterns where the triage note alone does no
   valibot from the consumer's install by design ([`NAMESPACES.md`](NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt) §3c).
 - <!-- rule:forge-sibling-barrel-import --> The exemptions are
   [`NAMESPACE_DESIGN.md`](../warden/canon/libs/NAMESPACE_DESIGN.md#2c-granting-an-exemption) §2c's; a published-surface assertion importing a
-  sibling barrel on purpose carries an `oxlint-disable-next-line` and its reason.
+  sibling barrel on purpose carries an `eslint-disable-next-line`.
 - <!-- rule:forge-no-own-specifier --> The package specifier resolves through the export map to a namespace's barrel, so inside forge it is the
   sibling-barrel import under another spelling, with the same cycle risk. A string that emits the specifier into a generated module is no import.
 - <!-- rule:forge-runtime-web-apis-only --> `src/tooling/` is the build-time container ([`NAMESPACES.md`](NAMESPACES.md#4a-leaf-namespace-rules)
@@ -102,13 +102,13 @@ These extend [`CODE_REVIEW.md`](../warden/canon/libs/CODE_REVIEW.md) §6's table
 | A URL-valued `hx-*` attribute rendered verbatim beside an `href` collapsed to `"#"` | `"#"` is a live same-origin request once htmx fetches it; only a `js:` or `javascript:` URL is dropped ([`HTMX.md`](HTMX.md#7a-url-valued-hx-attributes-are-never-rewritten) §7a) |
 | A British spelling in a rule id or canon term, such as `forge-sql-delete-authorised` or `CATALOGUE.md` | A rule id is permanent and warden's vocabulary is a fleet decision ([`PLAIN_LANGUAGE.md`](../warden/canon/shared/PLAIN_LANGUAGE.md#11a-spelling-is-us-english) §11a) |
 
-## 7. The oxlint rule set
+## 7. The lint rule set
 
 ### 7a. Only `correctness` is enabled as a category
 
 **`.oxlintrc.json` enables `correctness` and names every other rule individually**, because a category is a standing subscription to oxc's judgment.
 Every consumer extends the shipped base, `@y-core/forge/tooling/oxlint.base.json`
-([`CONFIG_BASELINE.md`](../warden/canon/apps/CONFIG_BASELINE.md#2a-the-shared-oxlint-base) §2a). A rule oxc moved into a category would therefore
+([`CONFIG_BASELINE.md`](../warden/canon/apps/CONFIG_BASELINE.md#2a-the-shared-lint-base) §2a). A rule oxc moved into a category would therefore
 fail each consumer's gate on the next install with no forge changelog entry. `eslint/no-shadow`'s one sanctioned exception is the `page.evaluate`
 case in §6.
 
@@ -133,3 +133,8 @@ bad input.
 `settings["jsx-a11y"].attributes` is left out, because it changes no finding and an inert setting reads as coverage. **jsx-a11y owns ARIA vocabulary
 validity on forge's own markup**, such as a misspelled `aria-labeledby`. Forge's published a11y rules are the design gate's, and the ids neither
 proves are §3c's review items.
+
+### 7d. A lint directive is spelled `eslint-`
+
+<!-- rule:forge-lint-directive-eslint-spelling --> `bun lint` honors an `oxlint-` directive as a suppression but hands only the `eslint-` spelling
+to plugins, so `forge/suppression-names-rule` never sees an `oxlint-` directive.

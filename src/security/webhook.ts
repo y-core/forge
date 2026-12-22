@@ -179,7 +179,7 @@ export function createWebhookSigning(options: WebhookSigningOptions): WebhookSig
 /** Wraps `resolve` so its signer is built once per `env` object, retrying after a rejection. @public */
 export function createWebhookSigningResolver<Bindings>(
   resolve: (env: Bindings) => WebhookSigningOptions,
-  // oxlint-disable-next-line typescript/no-explicit-any -- bindings vary per consumer
+  // eslint-disable-next-line typescript/no-explicit-any -- bindings vary per consumer
 ): (c: RequestContext<any, any>) => Promise<WebhookSigning> {
   return memoizePerEnv((env: Bindings) => createWebhookSigning(resolve(env)));
 }
