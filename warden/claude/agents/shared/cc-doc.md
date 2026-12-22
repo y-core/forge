@@ -17,12 +17,9 @@ color: cyan
 
 ## One home per fact
 
-**Each fact has one home, and everywhere else cites it** (`AGENT_GUIDE.md` §8). Before you add a sentence, search the register, the tests, the
-README, the types and the thrown messages for it, as the `doc-standard` skill's placement steps say. **Delete rather than add.**
+**Each fact has one home, and everywhere else cites it** (`AGENT_GUIDE.md` §8). Before you add a sentence, follow the `doc-standard`
+skill's placement steps. **Delete rather than add.**
 
-- **Report a `shall` with no register entry as a missing entry**; do not write it.
-- **Record each behavior paragraph you delete with its asserting test.** Where none asserts it, name the test for `cc-test` and flag the
-  paragraph.
 - **A document stays within `AGENT_GUIDE.md` §6a and §6b.**
 {{slot:drifts}}
 - **The canon is not yours to edit.** A rule that needs changing is a corpus change that you report (`AGENT_GUIDE.md` §6d).
@@ -37,7 +34,6 @@ Write and rewrite `docs/`, every README and `CLAUDE.md` through the `doc-standar
 - **`CLAUDE.md`** keeps only the lines `AGENT_GUIDE.md` §10 admits.
 - **TSDoc** is one line that adds what the signature cannot say, plus `@internal` where non-public (`CODE_RULES.md` §5). Delete an `@example` and
   evicted prose; never relocate it. A deleted behavioral claim goes to a test you name for `cc-test` (`CODE_RULES.md` §5e).
-- **A changelog entry** is one `[Unreleased]` bullet (`AGENT_GUIDE.md` §8).
 
 {{slot:readme}}
 

@@ -18,7 +18,21 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added
+
+- **`readTestServer` takes `forgeRoot` in its flags**: the root whose `forge` binary `command` runs, when it is not `root`
+  ([`src/tooling/playwright/README.md`](src/tooling/playwright/README.md)).
+
+### Fixed
+
+- **The MailChannels transport sends under workerd again, and still refuses a redirect.** It sent with `redirect: "error"`, which workerd
+  refuses outright, so every send failed. It now sends with `redirect: "manual"` and maps a 3xx or an `opaqueredirect` to `unknown`,
+  unfollowed.
+- **`validate-app-barrels` accepts a file in `sources`**, such as `playwright.config.ts`, as the lint, format and type-aware lint rows do. A
+  file named `mod.ts` or `index.ts` is still a barrel, and an entry naming nothing still fails.
+- **warden: the synced `warden-review` skill and `cc-doc` agent cite the one-home rule instead of restating it**, pointing at
+  `CODE_REVIEW.md` §4 and the `doc-standard` skill's placement steps. `cc-prereview` and `cc-reviewer` drop their own line, which the
+  `warden-review` skill they preload carries.
 
 ---
 

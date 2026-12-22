@@ -33,6 +33,23 @@ function createUnreadableBody(): ReadableStream<Uint8Array> {
   });
 }
 
+class LocationTrap extends Headers {
+  constructor() {
+    super({ location: "https://elsewhere.example.test/" });
+  }
+
+  override get(name: string): string | null {
+    if (name.toLowerCase() === "location") throw new Error("the redirect's Location was read");
+    return super.get(name);
+  }
+}
+
+function createRedirect(status: number): Response {
+  const res = new Response(status === 304 ? null : createUnreadableBody(), { status });
+  Object.defineProperty(res, "headers", { value: new LocationTrap() });
+  return res;
+}
+
 describe("createMailChannelsTransport", () => {
   it("posts the exact payload: text, html, cc, bcc, reply_to, headers and attachments", async () => {
     const { fetch, calls } = createFetch(() => new Response(null, { status: 202 }));
@@ -56,7 +73,7 @@ describe("createMailChannelsTransport", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe(MAILCHANNELS_API_URL);
     expect(calls[0]!.init.method).toBe("POST");
-    expect(calls[0]!.init.redirect).toBe("error");
+    expect(calls[0]!.init.redirect).toBe("manual");
     expect(calls[0]!.init.headers).toEqual({ "content-type": "application/json", "x-api-key": "mc-key" });
     expect(JSON.parse(calls[0]!.init.body as string)).toEqual({
       personalizations: [
@@ -120,6 +137,34 @@ describe("createMailChannelsTransport", () => {
     const { fetch } = createFetch(() => new Response(null, { status: 429, headers: { "retry-after": "30" } }));
     const result = await createMailChannelsTransport(CONFIG, { fetch, logger: quietLogger }).send(MESSAGE);
     expect(result.ok ? null : [result.error.failure, result.error.retryAfterMs]).toEqual(["unavailable", 30_000]);
+  });
+
+  it.each([
+    ["a 301", () => createRedirect(301), 301],
+    ["a 302", () => createRedirect(302), 302],
+    ["a 303", () => createRedirect(303), 303],
+    ["a 307", () => createRedirect(307), 307],
+    ["a 308", () => createRedirect(308), 308],
+    ["an opaqueredirect", () => ({ type: "opaqueredirect", status: 0, ok: false, body: null, headers: new LocationTrap() }) as Response, 0],
+  ] as const)("refuses %s as unknown without following it or reading its Location or body", async (_, answer, status) => {
+    const logs = captureLogs();
+    const { fetch, calls } = createFetch(answer);
+    const result = await createMailChannelsTransport(CONFIG, { fetch, logger: logs.logger }).send(MESSAGE);
+
+    expect(calls.map((call) => call.url)).toEqual([MAILCHANNELS_API_URL]);
+    expect(result.ok ? null : { failure: result.error.failure, status: result.error.status }).toEqual({ failure: "unknown", status });
+    expect(logs.records.map((record) => [record.message, record.data])).toEqual([
+      ["mail.send.failed", { provider: "mailchannels", failure: "unknown", status, code: null }],
+    ]);
+  });
+
+  it.each([300, 304] as const)("maps HTTP %i, neither an acceptance nor a rejection, to unknown", async (status) => {
+    const { fetch, calls } = createFetch(() => createRedirect(status));
+    const result = await createMailChannelsTransport(CONFIG, { fetch, logger: quietLogger }).send(MESSAGE);
+    expect([calls.length, result.ok ? null : { failure: result.error.failure, status: result.error.status }]).toEqual([
+      1,
+      { failure: "unknown", status },
+    ]);
   });
 
   it("maps a network failure to unknown", async () => {

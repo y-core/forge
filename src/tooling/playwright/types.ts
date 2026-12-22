@@ -37,10 +37,12 @@ export interface TestServer {
   readonly reuseExistingServer: false;
 }
 
-/** The `--origin` and `--port` one Worker of a multi-Worker run is served on, which `readTestServer` checks and appends to `command`. @public */
+/** What a `readTestServer` caller overrides: the `--origin` and `--port` it checks and appends to `command`, and the unchecked root of the `forge` that `command` runs. @public */
 export interface TestServerOverride {
   readonly origin?: string;
   readonly port?: number;
+  /** The root whose `node_modules/.bin/forge` runs, for a served root with no install of its own; defaults to `root`. */
+  readonly forgeRoot?: string;
 }
 
 /** A Worker served on its own `https://*.localhost:<port>` origin, and the command that starts it. @public */

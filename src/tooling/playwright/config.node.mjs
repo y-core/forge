@@ -729,7 +729,7 @@ function readTestServer(root = process3.cwd(), flags = {}) {
     ...override.port === void 0 ? [] : ["--port", String(override.port)]
   ];
   return {
-    command: [shellQuote(join5(resolve4(root), "node_modules", ".bin", "forge")), TEST_SERVER_ARGS, ...passed].join(" "),
+    command: [shellQuote(join5(resolve4(flags.forgeRoot ?? root), "node_modules", ".bin", "forge")), TEST_SERVER_ARGS, ...passed].join(" "),
     port: profile.port,
     baseURL: profile.origin,
     ignoreHTTPSErrors: true,

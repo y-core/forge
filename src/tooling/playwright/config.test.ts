@@ -211,6 +211,57 @@ describe("readTestServer", () => {
     }
   });
 
+  it("runs forgeRoot's forge for a fixture root with no install, still reading and refusing the fixture's own config", () => {
+    const app = appRoot();
+    const fixture = join(app, "tests", "fixture");
+    mkdirSync(fixture, { recursive: true });
+    writeWranglerConfig(fixture);
+    expect(readTestServer(fixture, { forgeRoot: app }).command).toBe(serverCommand(app));
+
+    const clashing = join(app, "tests", "clashing");
+    mkdirSync(clashing, { recursive: true });
+    writeWranglerConfig(clashing, { port: 8788, local_protocol: "https" });
+    expect(() => readTestServer(clashing, { forgeRoot: app })).toThrow("`dev` and `tests` would both serve port 8788");
+
+    const insecure = appRoot({ tests: { origin: "http://app.devbox.test" } });
+    expect(() => readTestServer(insecure, { forgeRoot: app })).toThrow("`tests.origin` must be an https origin");
+  });
+
+  it("serves the fixture's own tests profile and the override's flags while running forgeRoot's forge", () => {
+    const app = appRoot({ tests: { port: 9200 } });
+    const fixture = join(app, "tests", "relying");
+    mkdirSync(join(fixture, ".forge"), { recursive: true });
+    writeWranglerConfig(fixture);
+    writeFileSync(join(fixture, ".forge", "settings.json"), JSON.stringify({ tests: { port: 9100, ip: "localhost" } }));
+    expect([
+      readTestServer(fixture, { forgeRoot: app }),
+      readTestServer(fixture, { forgeRoot: app, origin: "https://rp.localhost:8791", port: 8791 }),
+    ]).toEqual([
+      { command: serverCommand(app), port: 9100, baseURL: "https://localhost:9100", ignoreHTTPSErrors: true, reuseExistingServer: false },
+      {
+        command: `${serverCommand(app)} --origin 'https://rp.localhost:8791' --port 8791`,
+        port: 8791,
+        baseURL: "https://rp.localhost:8791",
+        ignoreHTTPSErrors: true,
+        reuseExistingServer: false,
+      },
+    ]);
+  });
+
+  it("names a relative forgeRoot's forge by its absolute path", () => {
+    const app = appRoot();
+    const fixture = join(app, "tests", "fixture");
+    mkdirSync(fixture, { recursive: true });
+    writeWranglerConfig(fixture);
+    const before = process.cwd();
+    try {
+      process.chdir(dirname(app));
+      expect(readTestServer(fixture, { forgeRoot: basename(app) }).command).toBe(serverCommand(app));
+    } finally {
+      process.chdir(before);
+    }
+  });
+
   it("quotes a root holding a space and a single quote, so the shell runs that root's forge whole", () => {
     const root = join(appRoot(), "my app's root");
     const bin = join(root, "node_modules", ".bin", "forge");

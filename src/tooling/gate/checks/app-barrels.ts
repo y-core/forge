@@ -24,7 +24,7 @@ function reportBarrel(file: string): Finding {
 export function checkAppBarrels(config: AppBarrelsCheckOptions): CheckResult {
   const files = resolveSources(config.root, config.sources, () => true);
   if (files.length === 0) return createEmptyScanResult(`\`${config.sources.join("`, `")}\` matched no file`, "app-barrels");
-  const unresolved = unresolvedSourceEntries(config.root, config.sources);
+  const unresolved = unresolvedSourceEntries(config.root, config.sources, "file or directory");
   if (unresolved.length > 0) return createCheckResult(unresolved, "");
   const findings = files.filter((file) => BARREL_FILE.test(posix.basename(file))).map(reportBarrel);
   return createCheckResult(findings, `${files.length} files under \`${config.sources.join("`, `")}\` hold no \`mod\` or \`index\` module`);

@@ -1331,7 +1331,7 @@ export interface DevBundleCheckOptions {
 export interface AppBarrelsCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
-  /** Directories walked, relative to `root`, a `!` entry excluding one. */
+  /** Files and directories to scan, relative to `root`; a `!`-prefixed entry excludes a subtree. */
   sources: readonly string[];
 }
 

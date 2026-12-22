@@ -134,7 +134,7 @@ export interface CloudflareWorkerDesignOptions {
 
 /** What `createCloudflareWorkerSteps` builds a Worker's table from. @public */
 export interface CloudflareWorkerStepOptions {
-  /** Directories linted and type-checked. Defaults to `["src/", "tests/"]`. */
+  /** Directories and files linted and type-checked. Defaults to `["src/", "tests/"]`. */
   sources?: readonly string[];
   /** Test paths passed to `bun test`. Defaults to `["tests/"]`, and is ignored when `testSets` is set. */
   tests?: readonly string[];

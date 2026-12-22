@@ -64,7 +64,8 @@ argument: `command` carries them as `--origin` and `--port`, and the port is che
 Pass `reuseExistingServer` through as it is ([`TESTING.md`][t-6d] §6d).
 
 For a root other than the config's directory, pass the same absolute path to `readTestServer` and as the `webServer`'s or `LocalOrigin`'s
-`cwd`. A relative path resolves against different directories in the two places.
+`cwd`. A relative path resolves against different directories in the two places. For an in-app fixture with no install of its own, also pass
+`{ forgeRoot }` naming the app's root: `command` runs that root's `forge`, while the config and settings are still read beside the fixture.
 
 Declare each var a spec needs under `env.test.vars` of your wrangler config. The server starts on a cleared state directory, so seed it from a
 `globalSetup` that runs `forge db … --tests`.

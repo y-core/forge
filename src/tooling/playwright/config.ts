@@ -80,7 +80,7 @@ export function isWorkerdOnlyRun(argv: readonly string[]): boolean {
 
 const TEST_SERVER_ARGS = "cf dev --tests";
 
-/** Reads the server `forge cf dev --tests` starts, run by the `forge` `root` installs in its own `node_modules/.bin`, from forge's tests profile, the `.forge/settings.json` under `root`, the wrangler config beside it and `flags`, which `command` passes as `--origin` and `--port`, throwing where `forge cf dev --tests` with those flags would refuse a flag, its config, settings, `dev` block, port or `env.test`. @public */
+/** Reads the server `forge cf dev --tests` starts, run by the `forge` that `flags.forgeRoot`, or else `root`, installs in its `node_modules/.bin`, from forge's tests profile, the `.forge/settings.json` under `root`, the wrangler config beside it and `flags`, which `command` passes as `--origin` and `--port`, throwing where `forge cf dev --tests` with those flags would refuse a flag, its config, settings, `dev` block, port or `env.test`. @public */
 export function readTestServer(root: string = process.cwd(), flags: TestServerOverride = {}): TestServer {
   const checked = readDevOverride({ ip: undefined, port: flags.port === undefined ? undefined : String(flags.port), origin: flags.origin });
   if (!checked.ok) throw new Error(checked.error.join("\n"));
@@ -95,7 +95,7 @@ export function readTestServer(root: string = process.cwd(), flags: TestServerOv
     ...(override.port === undefined ? [] : ["--port", String(override.port)]),
   ];
   return {
-    command: [shellQuote(join(resolve(root), "node_modules", ".bin", "forge")), TEST_SERVER_ARGS, ...passed].join(" "),
+    command: [shellQuote(join(resolve(flags.forgeRoot ?? root), "node_modules", ".bin", "forge")), TEST_SERVER_ARGS, ...passed].join(" "),
     port: profile.port,
     baseURL: profile.origin,
     ignoreHTTPSErrors: true,

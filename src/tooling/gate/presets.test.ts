@@ -379,6 +379,32 @@ describe("createCloudflareWorkerSteps() — the dev-boundary row", () => {
   });
 });
 
+describe("createCloudflareWorkerSteps() — a file entry in `sources`", () => {
+  const sources = ["src/", "tests/", "playwright.config.ts"];
+
+  it("passes it to the lint, format and lint:types rows", () => {
+    const rows = workerRows({ sources });
+    const commandOf = (label: string): readonly string[] => {
+      const row = rows.find((step) => step.label === label);
+      return row === undefined || isCheckStep(row) ? [] : row.cmd;
+    };
+    expect(["lint", "format", "lint:types"].map((label) => commandOf(label).slice(-sources.length))).toEqual([sources, sources, sources]);
+  });
+
+  it("is scanned, not refused, by the app-barrels row", async () => {
+    const root = gateFixtureRoot(
+      { "src/worker.ts": "export default {};\n", "tests/app.test.ts": "export {};\n", "playwright.config.ts": "export {};\n" },
+      "forge-presets-",
+    );
+    try {
+      const result = await runRow(workerRows({ root, sources, configFiles: false }), "validate-app-barrels");
+      expect([result.ok, result.findings]).toEqual([true, []]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("createCloudflareWorkerSteps() — the browser row", () => {
   it("puts test:browser last, on the scheduled tier and behind the Playwright server", () => {
     const tiers = appSteps({ browser: true, assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" });

@@ -49,9 +49,21 @@ describe("checkAppBarrels — what it fails", () => {
     expect(rows(result)).toEqual([["src/views/index.ts", RULE, "`src/views/index.ts` is a barrel inside the application", [FIX, ENTRY]]]);
   });
 
-  it("refuses a source entry that names no directory", () => {
+  it("refuses a source entry that names no file or directory", () => {
     const result = checkAppBarrels({ root: root(APP), sources: ["src", "tests"] });
-    expect(result.findings.map((finding) => finding.message)).toEqual([expect.stringContaining("`tests`")]);
+    expect(result.findings.map((finding) => finding.message)).toEqual(["`sources` entry `tests` names no file or directory under the root"]);
+  });
+
+  it("refuses a misspelled file entry as unresolved", () => {
+    const result = checkAppBarrels({ root: root(APP), sources: ["src", "playwright.confg.ts"] });
+    expect(result.findings.map((finding) => finding.message)).toEqual([
+      "`sources` entry `playwright.confg.ts` names no file or directory under the root",
+    ]);
+  });
+
+  it("fails a barrel listed as a file entry", () => {
+    const result = checkAppBarrels({ root: root({ ...APP, "config/mod.ts": "export {};\n" }), sources: ["src", "config/mod.ts"] });
+    expect(rows(result)).toEqual([["config/mod.ts", RULE, "`config/mod.ts` is a barrel inside the application", [FIX]]]);
   });
 
   it("refuses to pass a walk that matched no file", () => {
@@ -76,6 +88,11 @@ describe("checkAppBarrels — what it passes", () => {
       "src/model/modal.ts": "export {};\n",
     };
     expect(checkAppBarrels({ root: root(files), sources: ["src"] }).findings).toEqual([]);
+  });
+
+  it("passes a root file listed beside a directory", () => {
+    const result = checkAppBarrels({ root: root({ ...APP, "playwright.config.ts": "export {};\n" }), sources: ["src", "playwright.config.ts"] });
+    expect(result).toEqual({ ok: true, findings: [], summary: "3 files under `src`, `playwright.config.ts` hold no `mod` or `index` module" });
   });
 
   it("passes a barrel under an excluded entry", () => {

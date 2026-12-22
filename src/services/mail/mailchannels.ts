@@ -33,7 +33,7 @@ export function createMailChannelsTransport(config: MailChannelsConfig, options:
       try {
         res = await send(apiUrl, {
           method: "POST",
-          redirect: "error",
+          redirect: "manual",
           signal,
           headers: { "content-type": "application/json", "x-api-key": config.apiKey },
           body: JSON.stringify(createMailChannelsPayload(resolved)),
