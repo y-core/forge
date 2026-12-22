@@ -148,20 +148,20 @@ describe("definePage", () => {
   });
 
   for (const { name, own, expected } of [
-    { name: "a response stating no Vary", own: {}, expected: "hx-request, hx-request-type" },
+    { name: "a response stating no Vary", own: {}, expected: "HX-Request, HX-Request-Type" },
     {
       name: "a response's own Vary, merged rather than replaced",
       own: { vary: "Accept-Encoding" },
-      expected: "accept-encoding, hx-request, hx-request-type",
+      expected: "Accept-Encoding, HX-Request, HX-Request-Type",
     },
     {
       name: "a response that already names one of them, without repeating it",
       own: { vary: "HX-Request" },
-      expected: "hx-request, hx-request-type",
+      expected: "HX-Request, HX-Request-Type",
     },
     { name: "a response that varies on everything, left as it is", own: { vary: "*" }, expected: "*" },
   ]) {
-    it(`keys a cached page on the htmx request headers that choose page or fragment, lowercased, for ${name}`, async () => {
+    it(`keys a cached page on the htmx request headers that choose page or fragment for ${name}`, async () => {
       const app = makeApp(definePage(pageRoute, { cache: { maxAge: 300 }, view: () => new Response("ok", { headers: own }) }));
 
       const res = await app.request("/test");
@@ -190,8 +190,8 @@ describe("definePage", () => {
       vary: res.headers.get("vary"),
     });
     expect([await answer(fragment), await answer(page)]).toEqual([
-      { body: "frag", cacheControl: null, vary: "hx-request, hx-request-type" },
-      { body: "page", cacheControl: null, vary: "hx-request, hx-request-type" },
+      { body: "frag", cacheControl: null, vary: "HX-Request, HX-Request-Type" },
+      { body: "page", cacheControl: null, vary: "HX-Request, HX-Request-Type" },
     ]);
   });
 
@@ -201,7 +201,7 @@ describe("definePage", () => {
     const res = await app.request("/test", { headers: { "HX-Request": "true", "HX-Request-Type": "partial" } });
     expect({ cacheControl: res.headers.get("cache-control"), vary: res.headers.get("vary") }).toEqual({
       cacheControl: "private, max-age=300",
-      vary: "hx-request, hx-request-type",
+      vary: "HX-Request, HX-Request-Type",
     });
   });
 
@@ -236,7 +236,7 @@ describe("definePage", () => {
       status: 403,
       body: "refused fragment",
       cacheControl: "no-store",
-      vary: "hx-request",
+      vary: "HX-Request",
     });
   });
 

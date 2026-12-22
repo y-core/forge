@@ -99,6 +99,11 @@ export const CO_LOCATION_EXEMPT: ReadonlyMap<string, string> = new Map([
     "src/tooling/config/build-time.d.ts",
     "a declaration file — forge's own program and `typecheck:build-time-consumer` hold it against the tooling's calls",
   ],
+  ["src/tooling/config/types/node/index.d.ts", "an empty declaration file — `bases.test.ts` holds it empty and compiles a program through it"],
+  [
+    "src/tooling/config/types/@y-core/forge/tooling/build-time/index.d.ts",
+    "a declaration file — `build-time.test.ts` compiles an installed app's config program through it",
+  ],
   ["src/testing/bun.d.ts", "a declaration file — `typecheck:testing-stubs-consumer` holds it against the apps' `bun:test` and `bun:sqlite` calls"],
 ]);
 

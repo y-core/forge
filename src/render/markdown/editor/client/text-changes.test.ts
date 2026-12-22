@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { computeTextChanges } from "./text-changes";
 import type { TextChange } from "./types";
@@ -15,8 +15,8 @@ const TOKENS = ["\n", "\r\n", "a", "b", " ", "# ", "😀", "😁"] as const;
 const text = fc.string({ unit: fc.constantFrom(...TOKENS), maxLength: 40 });
 
 describe("computeTextChanges", () => {
-  it("turns any text into any other, with changes in order that never overlap", () => {
-    fc.assert(
+  it("turns any text into any other, with changes in order that never overlap", async () => {
+    await fc.assert(
       fc.property(text, text, (before, after) => {
         const changes = computeTextChanges(before, after);
         const ordered = changes.every((change, index) => index === 0 || (changes[index - 1] as TextChange).to <= change.from);

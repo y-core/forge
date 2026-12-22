@@ -49,8 +49,8 @@ describe("isHxRequest Vary", () => {
       { body: await htmx.text(), vary: htmx.headers.get("vary") },
       { body: await plain.text(), vary: plain.headers.get("vary") },
     ]).toEqual([
-      { body: "fragment", vary: "hx-request" },
-      { body: "page", vary: "hx-request" },
+      { body: "fragment", vary: "HX-Request" },
+      { body: "page", vary: "HX-Request" },
     ]);
   });
 

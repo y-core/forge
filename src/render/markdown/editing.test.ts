@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import gfm from "../../../tests/fixtures/markdown/gfm.json";
 import spec from "../../../tests/fixtures/markdown/spec.json";
@@ -75,8 +75,8 @@ describe("reviseMarkdownDraft() — a draft kept current", () => {
     expect(reviseMarkdownDraft(createMarkdownDraft(before), after).units).toEqual(createMarkdownDraft(after).units);
   });
 
-  it("answers the bounds a fresh scan gives after any splice", () => {
-    fc.assert(
+  it("answers the bounds a fresh scan gives after any splice", async () => {
+    await fc.assert(
       fc.property(fc.oneof(blockMarkdown, mixedMarkdown), markdownEdit, (before, { at, remove, insert }) => {
         const start = Math.floor(at * before.length);
         const after = before.slice(0, start) + insert + before.slice(Math.min(before.length, start + remove));
@@ -493,8 +493,8 @@ describe("wrapSelection() — judging only the markers just outside the selectio
 describe("the editing commands — never a no-op edit", () => {
   const WRAPS: readonly MarkdownWrap[] = ["strong", "emphasis", "inlineCode", "link"];
 
-  it("changes the text whenever a command answers an edit", () => {
-    fc.assert(
+  it("changes the text whenever a command answers an edit", async () => {
+    await fc.assert(
       fc.property(fc.oneof(blockMarkdown, mixedMarkdown), fc.nat(), fc.nat(), fc.constantFrom(...WRAPS), (text, first, second, wrap) => {
         const caret = first % (text.length + 1);
         const end = caret + (second % (text.length + 1 - caret));

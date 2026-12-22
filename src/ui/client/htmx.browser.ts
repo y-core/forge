@@ -94,6 +94,22 @@ async function clickWithinSettle(page: Page, answered: string): Promise<void> {
   await page.clock.resume();
 }
 
+async function interruptWithinSettle(page: Page, interrupt: () => unknown): Promise<void> {
+  await page.evaluate(() => {
+    window.htmxDone = new Promise((resolve) => document.addEventListener("htmx:finally:request", () => resolve(), { once: true }));
+  });
+  await page.clock.install();
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + PAUSE_HORIZON_MS);
+  await page.evaluate(() => {
+    window.htmxAnswered = new Promise((resolve) => document.addEventListener("htmx:before:request", () => resolve(), { once: true }));
+    document.querySelector<HTMLElement>("#load")?.click();
+  });
+  await page.evaluate(() => window.htmxAnswered);
+  await page.evaluate(interrupt);
+  await page.evaluate(() => window.htmxDone);
+  await page.clock.resume();
+}
+
 async function loadAndSettle(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.htmxDone = new Promise((resolve) => document.addEventListener("htmx:after:swap", () => resolve(), { once: true }));
@@ -112,7 +128,7 @@ async function requestAndFinish(page: Page): Promise<void> {
 
 async function politeWritesSettled(page: Page): Promise<string[]> {
   await page.evaluate(() => window.forgeAnnounce.announce("probe", { channel: "probe" }));
-  await expect(page.locator(POLITE)).toHaveText("probe");
+  await expect(page.locator(POLITE)).toContainText("probe");
   return page.evaluate(() => window.politeWrites);
 }
 
@@ -145,6 +161,50 @@ test.describe("htmx — a request's busy indicator", () => {
 
     expect(await politeWritesSettled(page)).toEqual(["probe"]);
   });
+
+  test("never speaks the spinner when the request is aborted before the settle", async ({ page }) => {
+    await mountPage(page, await markup());
+    await answer(page, () => new Promise(() => {}));
+
+    await interruptWithinSettle(page, () => document.querySelector("#load")?.dispatchEvent(new CustomEvent("htmx:abort")));
+
+    expect(await politeWritesSettled(page)).toEqual(["probe"]);
+  });
+
+  for (const { name, spinner, spoken } of [
+    { name: "speaks only the replacing request's spinner", spinner: Spinner({ icon, label: "Loading more" }), spoken: ["Loading more", "probe"] },
+    { name: "speaks nothing where the replacing request shows no spinner", spinner: "", spoken: ["probe"] },
+  ]) {
+    test(`${name} when hx-sync replaces a request before the settle`, async ({ page }) => {
+      const button = (id: string, indicator: string) =>
+        jsx("button", {
+          id,
+          "hx-get": "/results",
+          "hx-target": "#out",
+          "hx-sync": "closest section:replace",
+          "hx-indicator": indicator,
+          children: id,
+        });
+      const html = await render(
+        jsx("section", {
+          children: [
+            button("load", "#busy"),
+            button("more", "#more-busy"),
+            jsx("span", { id: "busy", class: "htmx-indicator", children: Spinner({ icon, label: "Loading results" }) }),
+            jsx("span", { id: "more-busy", class: "htmx-indicator", children: spinner }),
+            jsx("div", { id: "out" }),
+            Announcer({}),
+          ],
+        }),
+      );
+      await mountPage(page, html);
+      await answer(page, () => new Promise(() => {}));
+
+      await interruptWithinSettle(page, () => document.querySelector<HTMLElement>("#more")?.click());
+
+      expect(await politeWritesSettled(page)).toEqual(spoken);
+    });
+  }
 
   test("speaks the indicator's spinner label while a slow request is still waiting", async ({ page }) => {
     await mountPage(page, await markup());

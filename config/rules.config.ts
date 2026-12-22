@@ -1541,18 +1541,22 @@ export const rules = defineRules([
   },
   {
     id: "forge-busy-cancel-events",
-    statement: "The htmx entry shall cancel the busy channel on `htmx:after:request` and `htmx:error`, not on `htmx:finally:request`.",
+    statement:
+      "The htmx entry shall cancel the busy channel on `htmx:after:request` and `htmx:error`, and on `htmx:finally:request` only where the announced spinner is gone.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`["']htmx:finally:request["']`,
+        pattern: String.raw`["']htmx:finally:request["'].*\b(?:clearBusy|cancel)\b`,
         paths: ["src/ui/client/"],
         include: ["htmx.ts"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
           hits: [["src/ui/client/htmx.ts", 'document.addEventListener("htmx:finally:request", cancel);']],
-          passes: [["src/ui/client/htmx.ts", 'document.addEventListener("htmx:after:request", cancel);']],
+          passes: [
+            ["src/ui/client/htmx.ts", 'document.addEventListener("htmx:after:request", cancel);'],
+            ["src/ui/client/htmx.ts", 'document.addEventListener("htmx:finally:request", () => {'],
+          ],
         },
       },
     ],

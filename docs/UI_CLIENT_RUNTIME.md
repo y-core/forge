@@ -177,7 +177,8 @@ events.
 a wait long enough to notice.
 
 <!-- rule:forge-busy-cancel-events --> `htmx:after:request` fires before the swap and `htmx:error` covers a network failure, while
-`htmx:finally:request` fires after the swap, where a cancel would silence the spinner the swapped content had just queued.
+`htmx:finally:request` fires after the swap, where an unconditional cancel would silence the spinner the swapped content had just queued. An aborted
+request fires only `htmx:finally:request`, so there the entry cancels a label only where its spinner is hidden.
 
 **An open nav drawer leaves the Announcer out of its `inert`**, so announcements still reach the accessibility tree. A native modal `<dialog>`
 inerts it, and forge does not move the regions into the dialog.

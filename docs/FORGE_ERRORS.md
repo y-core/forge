@@ -144,8 +144,8 @@ The router installs an error boundary at two depths, so a route needs no `try/ca
   CSP never stacks under the consumer's.
 - **The `404` and an advertised `405`** are not errors, but they carry the same baseline
   ([`ROUTING_AND_MIDDLEWARE.md`](./ROUTING_AND_MIDDLEWARE.md#1e-the-unmatched-url) §1e).
-- **A canceled request** is not an error. The boundary answers a bodyless `499`, calls no `onError` and logs nothing, because no client is left to
-  read a page.
+- **A canceled request** is not an error. Once the running handler settles, the boundary answers a bodyless `499`, calls no `onError` and logs
+  nothing, because no client is left to read a page. The router waits for that handler, so pass `request.signal` to work that should stop.
 
 **The client never receives a stack trace.** The error message reaches the page only in an armed Worker, through `#relax/error-page`
 ([`NAMESPACES.md`](./NAMESPACES.md#5i-dev-only-relaxations-live-in-relax) §5i). Both error pages quote the request id where

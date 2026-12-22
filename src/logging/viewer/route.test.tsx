@@ -212,8 +212,8 @@ describe("loadLogViewer — HTMX filter submit (no cursor)", () => {
       }),
     );
     expect(answers).toEqual([
-      { body: EMPTY_TBODY_HTML, vary: "hx-request, hx-request-type" },
-      { body: PAGE_HTML, vary: "hx-request, hx-request-type" },
+      { body: EMPTY_TBODY_HTML, vary: "HX-Request, HX-Request-Type" },
+      { body: PAGE_HTML, vary: "HX-Request, HX-Request-Type" },
     ]);
   });
 

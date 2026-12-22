@@ -17,6 +17,7 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
     "types": [],
+    "typeRoots": ["./types"],
     "jsx": "react-jsx",
     "jsxImportSource": "@y-core/forge/render/jsx"
   }

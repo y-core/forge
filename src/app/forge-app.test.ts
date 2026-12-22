@@ -41,6 +41,11 @@ function capturingLogger(records: Partial<LogRecord>[]): Logger {
   return logger;
 }
 
+const untilAborted = (signal: AbortSignal): Promise<Response> =>
+  new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+
 const probe = (label: string, order: string[]): Middleware => {
   return (_context, next) => {
     order.push(label);
@@ -754,7 +759,7 @@ describe("Forge — an abort mid-request", () => {
     const records: Partial<LogRecord>[] = [];
     const app = new Forge(capturingLogger(records));
     const controller = new AbortController();
-    mapHandler(app, "GET", "/slow", () => new Promise<Response>(() => {}));
+    mapHandler(app, "GET", "/slow", (c) => untilAborted(c.request.signal));
 
     const pending = app.fetch(new Request("http://test/slow", { signal: controller.signal }), {}, ctx());
     controller.abort();
@@ -763,6 +768,26 @@ describe("Forge — an abort mid-request", () => {
     expect(res.status).toBe(499);
     expect(res.body).toBe(null);
     expect(records).toEqual([]);
+  });
+
+  it("waits for a handler that ignores the abort, then answers 499 with no record and drops its response", async () => {
+    const records: Partial<LogRecord>[] = [];
+    const app = new Forge(capturingLogger(records));
+    const controller = new AbortController();
+    const work = Promise.withResolvers<Response>();
+    mapHandler(app, "GET", "/slow", () => work.promise);
+
+    let settled = false;
+    const pending = app.fetch(new Request("http://test/slow", { signal: controller.signal }), {}, ctx()).finally(() => {
+      settled = true;
+    });
+    controller.abort();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(settled).toBe(false);
+
+    work.resolve(new Response("late"));
+    const res = await pending;
+    expect({ status: res.status, body: res.body, records }).toEqual({ status: 499, body: null, records: [] });
   });
 });
 
@@ -934,7 +959,7 @@ describe("Forge — the matched route pattern", () => {
     mapHandler(app, "GET", "/n/:nb", (c) => {
       stamped = matchedRoutePattern.getOptional(c);
       entered();
-      return new Promise<Response>(() => {});
+      return untilAborted(c.request.signal);
     });
 
     const pending = app.fetch(new Request("http://test/n/abc", { signal: controller.signal }), {}, ctx());
@@ -1476,8 +1501,8 @@ describe("Forge — a Vary the pending headers extend", () => {
       { body: await fragment.text(), vary: fragment.headers.get("vary") },
       { body: await page.text(), vary: page.headers.get("vary") },
     ]).toEqual([
-      { body: "frag", vary: "origin, hx-request, hx-request-type" },
-      { body: "page", vary: "origin, hx-request, hx-request-type" },
+      { body: "frag", vary: "Origin, HX-Request, HX-Request-Type" },
+      { body: "page", vary: "Origin, HX-Request, HX-Request-Type" },
     ]);
   });
 
@@ -1487,7 +1512,7 @@ describe("Forge — a Vary the pending headers extend", () => {
     mapHandler(app, "GET", "/x", (c) => Response.json([isHxRequest(c), isPartial(c), readHxRequest(c)]));
 
     const res = await app.request("/x", { headers: { Origin: "https://a.example", "HX-Request": "true" } });
-    expect(res.headers.get("vary")).toBe("origin, hx-request, hx-request-type, hx-boosted, hx-source, hx-target, hx-current-url");
+    expect(res.headers.get("vary")).toBe("Origin, HX-Request, HX-Request-Type, HX-Boosted, HX-Source, HX-Target, HX-Current-URL");
   });
 
   it("names a header the response varies on in lower case once beside the queued one", async () => {
@@ -1503,7 +1528,7 @@ describe("Forge — a Vary the pending headers extend", () => {
     mapHandler(app, "GET", "/", (c) => new Response(isPartial(c) ? "frag" : "page", { headers: { vary: "HX-Request" } }));
 
     const res = await app.request("/", { headers: { "HX-Request": "true", "HX-Request-Type": "partial" } });
-    expect(res.headers.get("vary")).toBe("hx-request, hx-request-type");
+    expect(res.headers.get("vary")).toBe("HX-Request, HX-Request-Type");
   });
 
   it("collapses to * when the response already varies on everything", async () => {

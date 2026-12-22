@@ -126,8 +126,9 @@ export function announceFailure(root: Element | Document): void {
     });
 }
 
-/** Announces the label of the first spinner at or below `root` that `shown` accepts, on the busy channel. @internal */
-export function announceSpinner(root: Element | Document, shown: (spinner: Element) => boolean): void {
+/** Announces the label of the first spinner at or below `root` that `shown` accepts, on the busy channel, and returns that spinner. @internal */
+export function announceSpinner(root: Element | Document, shown: (spinner: Element) => boolean): Element | undefined {
   const spinner = matchesAt(root, SPINNER_SELECTOR).find(shown);
   if (spinner) announce(spinner.textContent ?? "", { channel: ANNOUNCE_BUSY_CHANNEL, repeat: true, within: root });
+  return spinner;
 }

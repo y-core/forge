@@ -18,7 +18,29 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Changed
+
+- **Dependencies updated**: `@remix-run/fetch-router` 1.1.1, `@remix-run/headers` 1.1.2, `@remix-run/route-pattern` 1.1.0,
+  `@remix-run/session` 1.0.2, `htmx.org` 4.0.2 and `valibot` 1.6.0. For development: `@codemirror/commands` 6.11.2,
+  `@codemirror/lang-markdown` 6.5.3, `@codemirror/view` 6.44.3, `fast-check` 5.0.1, `sharp` 0.35.6 and `wrangler` 4.176.0.
+- **The `wrangler` peer floor is `>=4.176.0`**, up from `>=4.164.0`.
+- **`tsconfig.app.json` sets `typeRoots`**, which keeps the `@types/node` that `wrangler` now installs from conflicting with
+  `@y-core/forge/testing/node`. Of the packages a `types` array can name, only `@y-core/forge/tooling/build-time` resolves; load any other
+  with `/// <reference types="…" />` ([`src/testing/README.md`](src/testing/README.md#gotchas)).
+- **`applyD1Migrations` on a served Worker checks the binding against wrangler's own `D1Database`**, which forge's `D1Database` type does not
+  satisfy. Where `getWorker<Env>()` types the binding with forge's, call `harness.getWorker().applyD1Migrations("DB")`.
+- **`Vary` keeps the casing each header name was given**, such as `Origin, HX-Request`, instead of lowercasing it. Names are still
+  de-duplicated without regard to case, and a `*` member now collapses the whole value to `*`.
+- **`Accept` lets the most specific range decide**, so `text/html;q=0, */*` now refuses `text/html`, and an exact type's `q` outranks a
+  wildcard's in `getPreferred`. Check any route that negotiates content.
+- **htmx fires no `htmx:error` for an aborted request**, only for a timeout or another failure. Move a listener's cleanup on abort to
+  `htmx:finally:request`.
+- **An aborted request settles only after its handler does.** The router no longer rejects the moment the client disconnects, so pass
+  `request.signal` to work that should stop.
+- **`createHref` throws on a path parameter that is `.` or `..`**, which URL normalization would otherwise remove.
+- **An htmx swap skips the settle step where a matched element has an inline `style`**, because htmx 4.0.2 copies that `style` in a way a
+  `style-src` CSP refuses. Other swaps still settle their class transitions.
+- **valibot's `uuid`, `isbn` and `base64` checks are stricter**, so a value they accepted before may now be refused.
 
 ---
 

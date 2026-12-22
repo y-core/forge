@@ -57,7 +57,7 @@ describe("http/headers facade", () => {
   });
 
   it("constructs a Vary header value", () => {
-    expect(new Vary("Accept-Encoding").toString()).toBe("accept-encoding");
+    expect(new Vary("Accept-Encoding").toString()).toBe("Accept-Encoding");
   });
 
   it("constructs an Accept header value", () => {

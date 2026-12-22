@@ -214,7 +214,8 @@ export const RATELIMITS = {
 
 ### Typing a binding `gen env` leaves out
 
-An `unsafe.bindings` or `logfwdr` binding is on `env` but untyped, so add its type yourself:
+An `unsafe.bindings`, `logfwdr`, `realtimekit`, `otlp`, `oidc_tokens` or `federated_credentials` binding is on `env` but untyped, so add its type
+yourself:
 
 ```ts
 import type { RateLimit } from "@y-core/forge/security";

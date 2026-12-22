@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import spec from "../../../tests/fixtures/markdown/spec.json";
 import { blockMarkdown, markdownEdit, mixedMarkdown } from "./arbitraries.fixture";
@@ -245,8 +245,8 @@ describe("scanBlocks neutrality", () => {
 describe("rescanUnitBounds", () => {
   const boundsOf = (source: string): MarkdownUnitBounds[] => scanBlocks(source).units.map(({ start, end, neutral }) => ({ start, end, neutral }));
 
-  test("returns the bounds scanBlocks gives the edited source", () => {
-    fc.assert(
+  test("returns the bounds scanBlocks gives the edited source", async () => {
+    await fc.assert(
       fc.property(fc.oneof(blockMarkdown, mixedMarkdown), markdownEdit, (before, { at, remove, insert }) => {
         const start = Math.floor(at * before.length);
         const end = Math.min(before.length, start + remove);

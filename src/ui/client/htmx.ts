@@ -19,23 +19,39 @@ document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => {
   return !(first instanceof CSSStyleRule && first.selectorText === `.${htmx.config.indicatorClass}`);
 });
 
+const isRequesting = (spinner: Element) => spinner.closest(`.${htmx.config.requestClass}`) !== null;
+
+let requestSpinner: Element | undefined;
+
 document.addEventListener("htmx:after:process", (event) => {
   const el = convertToElement(readEventTarget(event));
   if (!el) return;
   resumeEagerScopesIn(el);
   announceFieldError(el);
   announceFailure(el);
-  announceSpinner(el, (spinner) => spinner.closest(`.${htmx.config.indicatorClass},[hidden]`) === null);
+  if (announceSpinner(el, (spinner) => spinner.closest(`.${htmx.config.indicatorClass},[hidden]`) === null)) requestSpinner = undefined;
 });
 
 document.addEventListener("htmx:before:request", () => {
-  announceSpinner(document, (spinner) => spinner.closest(`.${htmx.config.requestClass}`) !== null);
+  requestSpinner = announceSpinner(document, isRequesting) ?? requestSpinner;
 });
 
-const clearBusy = () => announce("", { channel: ANNOUNCE_BUSY_CHANNEL, within: document });
-// Not `htmx:finally:request`: htmx 4 fires it after the swap, so it would cancel a spinner the swapped content just queued.
+const clearBusy = () => {
+  requestSpinner = undefined;
+  announce("", { channel: ANNOUNCE_BUSY_CHANNEL, within: document });
+};
 document.addEventListener("htmx:after:request", clearBusy);
 document.addEventListener("htmx:error", clearBusy);
+
+// An aborted request fires only this event, before htmx hides its indicators, so the check waits for that. It fires after a swap too, so it
+// cancels only a label whose spinner is gone, never one the swapped content or a replacing request queued.
+document.addEventListener("htmx:finally:request", () => {
+  queueMicrotask(() => {
+    if (!requestSpinner || isRequesting(requestSpinner)) return;
+    clearBusy();
+    requestSpinner = announceSpinner(document, isRequesting);
+  });
+});
 
 interface HtmxResponseContext {
   swap?: string;
@@ -73,6 +89,34 @@ document.addEventListener("htmx:after:request", (event) => {
   if (!ctx?.response || !suppressesSwap(ctx.response.status, ctx.response.headers)) return;
   ctx.swap = "none";
   if (ctx.hx) delete ctx.hx.reswap;
+});
+
+interface HtmxSwapTask {
+  fragment?: DocumentFragment;
+  target?: Element | null;
+  swapSpec?: { settle?: number | string; strip?: boolean };
+}
+
+function insertedRoot({ fragment, swapSpec }: HtmxSwapTask): DocumentFragment | undefined {
+  const wrapper = fragment?.firstElementChild;
+  return swapSpec?.strip && wrapper instanceof HTMLTemplateElement ? wrapper.content : fragment;
+}
+
+function pairsStyledElement(target: Element, fragment: DocumentFragment): boolean {
+  const outgoing = new Map([...target.querySelectorAll("[id]")].map((el) => [el.id, el]));
+  return [...fragment.querySelectorAll("[id]")].some((el) => {
+    const existing = outgoing.get(el.id);
+    return existing?.tagName === el.tagName && (existing.hasAttribute("style") || el.hasAttribute("style"));
+  });
+}
+
+// htmx's settle copies `style` with `setAttribute`, which a `style-src` CSP refuses, and `morphIgnore` stops it from putting the new one back.
+document.addEventListener("htmx:before:swap", (event) => {
+  for (const task of (event as CustomEvent<{ tasks?: HtmxSwapTask[] }>).detail?.tasks ?? []) {
+    const inserted = insertedRoot(task);
+    // A copy, because htmx hands every target of one selector the same `swapSpec`.
+    if (task.target && inserted && pairsStyledElement(task.target, inserted)) task.swapSpec = { ...task.swapSpec, settle: 0 };
+  }
 });
 
 document.addEventListener("htmx:finally:swap", () => sweepDetachedScopes());

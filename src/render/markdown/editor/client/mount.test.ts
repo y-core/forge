@@ -5,7 +5,7 @@ import { EditorSelection, EditorState } from "@codemirror/state";
 import type { Transaction } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import type { WidgetType } from "@codemirror/view";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { continueListCommand, readDraft, viewportKeymap } from "./commands";
 import { buildDecorations } from "./decorations";
@@ -135,8 +135,8 @@ describe("createViewportState", () => {
     expect(opened(STATES[0] as Viewport).doc.toString()).toBe(ROUND_TRIP_MARKDOWN);
   });
 
-  it("edits applied to the viewport's state equal the same edits applied to a plain string, byte for byte", () => {
-    fc.assert(
+  it("edits applied to the viewport's state equal the same edits applied to a plain string, byte for byte", async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: fc.constantFrom(...EDIT_TOKENS), maxLength: 40 }), fc.array(edit, { maxLength: 20 }), (doc, edits) => {
         let state = opened({ mode: "edit", rendering: "styled" }, doc);
         let expected = doc;
@@ -257,8 +257,8 @@ describe("createReplaceTransaction", () => {
     return state.update({ selection: EditorSelection.single(anchor, head) }).state;
   }
 
-  it("leaves any text it is given in the viewport byte for byte", () => {
-    fc.assert(
+  it("leaves any text it is given in the viewport byte for byte", async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: fc.constantFrom(...EDIT_TOKENS), maxLength: 40 }), editText, editText, (doc, a, b) => {
         for (const next of [`${a}${doc}${b}`, `${b}${doc}`, a, ""]) {
           expect(replaced(opened(EDIT, doc), next, true).doc.toString()).toBe(next);

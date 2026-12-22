@@ -111,7 +111,7 @@ describe("isPartial Vary", () => {
       const app = new Forge();
       mapHandler(app, "GET", "/", (c) => new Response(isPartial(c) ? "fragment" : "page"));
       const res = await app.request("/", { headers });
-      expect({ body: await res.text(), vary: res.headers.get("vary") }).toEqual({ body, vary: "hx-request, hx-request-type" });
+      expect({ body: await res.text(), vary: res.headers.get("vary") }).toEqual({ body, vary: "HX-Request, HX-Request-Type" });
     });
   }
 
@@ -119,16 +119,16 @@ describe("isPartial Vary", () => {
     const app = new Forge();
     mapHandler(app, "GET", "/", (c) => new Response(String([isPartial(c), isPartial(c), isHxRequest(c)])));
     const res = await app.request("/", { headers: { "HX-Request": "true", "HX-Request-Type": "partial" } });
-    expect(res.headers.get("vary")).toBe("hx-request, hx-request-type");
+    expect(res.headers.get("vary")).toBe("HX-Request, HX-Request-Type");
   });
 });
 
 describe("htmx accessor Vary", () => {
   const accessors: Array<{ name: string; read: (c: Parameters<typeof isBoosted>[0]) => unknown; vary: string }> = [
-    { name: "isBoosted", read: isBoosted, vary: "hx-boosted" },
-    { name: "readHxSource", read: readHxSource, vary: "hx-source" },
-    { name: "readHxTarget", read: readHxTarget, vary: "hx-target" },
-    { name: "readHxCurrentUrl", read: readHxCurrentUrl, vary: "hx-current-url" },
+    { name: "isBoosted", read: isBoosted, vary: "HX-Boosted" },
+    { name: "readHxSource", read: readHxSource, vary: "HX-Source" },
+    { name: "readHxTarget", read: readHxTarget, vary: "HX-Target" },
+    { name: "readHxCurrentUrl", read: readHxCurrentUrl, vary: "HX-Current-URL" },
   ];
 
   for (const { name, read, vary } of accessors) {
@@ -141,11 +141,11 @@ describe("htmx accessor Vary", () => {
   }
 
   const plainRequestCases: Array<{ name: string; read: (c: Parameters<typeof isBoosted>[0]) => unknown; vary: string }> = [
-    { name: "isBoosted", read: isBoosted, vary: "hx-boosted" },
-    { name: "readHxSource", read: readHxSource, vary: "hx-source" },
-    { name: "readHxTarget", read: readHxTarget, vary: "hx-target" },
-    { name: "readHxCurrentUrl", read: readHxCurrentUrl, vary: "hx-current-url" },
-    { name: "readHxRequest", read: readHxRequest, vary: "hx-request, hx-boosted, hx-source, hx-target, hx-request-type, hx-current-url" },
+    { name: "isBoosted", read: isBoosted, vary: "HX-Boosted" },
+    { name: "readHxSource", read: readHxSource, vary: "HX-Source" },
+    { name: "readHxTarget", read: readHxTarget, vary: "HX-Target" },
+    { name: "readHxCurrentUrl", read: readHxCurrentUrl, vary: "HX-Current-URL" },
+    { name: "readHxRequest", read: readHxRequest, vary: "HX-Request, HX-Boosted, HX-Source, HX-Target, HX-Request-Type, HX-Current-URL" },
   ];
 
   for (const { name, read, vary } of plainRequestCases) {
@@ -161,7 +161,7 @@ describe("htmx accessor Vary", () => {
     const app = new Forge();
     mapHandler(app, "GET", "/", (c) => Response.json(readHxRequest(c)));
     const res = await app.request("/", { headers: { "HX-Request": "true", "HX-Request-Type": "partial" } });
-    expect(res.headers.get("vary")).toBe("hx-request, hx-boosted, hx-source, hx-target, hx-request-type, hx-current-url");
+    expect(res.headers.get("vary")).toBe("HX-Request, HX-Boosted, HX-Source, HX-Target, HX-Request-Type, HX-Current-URL");
   });
 
   it("names each header once when isHxRequest, isPartial and readHxRequest are all asked", async () => {
@@ -169,7 +169,7 @@ describe("htmx accessor Vary", () => {
     mapHandler(app, "GET", "/", (c) => Response.json([isHxRequest(c), isPartial(c), readHxRequest(c), readHxCurrentUrl(c)]));
     const res = await app.request("/", { headers: { "HX-Request": "true" } });
     const tokens = (res.headers.get("vary") ?? "").split(", ");
-    expect(tokens).toEqual(["hx-request", "hx-request-type", "hx-boosted", "hx-source", "hx-target", "hx-current-url"]);
+    expect(tokens).toEqual(["HX-Request", "HX-Request-Type", "HX-Boosted", "HX-Source", "HX-Target", "HX-Current-URL"]);
   });
 });
 

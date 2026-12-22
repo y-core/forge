@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import type { MigrationFinding } from "../../src/tooling/db/migrate/types";
 import type { DbRunContext } from "../../src/tooling/db/types";
@@ -316,9 +316,16 @@ function rebuiltTables(written: string): { table: string; columns: string[]; sta
   }));
 }
 
-const pairs = SEEDS.flatMap((seed) =>
-  fc.sample(schemaPairArbitrary(), { seed, numRuns: RUNS_PER_SEED }).map((pair, index) => ({ pair, label: `seed ${seed} #${index}` })),
-);
+async function samplePairs(): Promise<{ pair: SchemaPair; label: string }[]> {
+  const sampled = await Promise.all(
+    SEEDS.map(async (seed) => {
+      const pairs = await fc.sample(schemaPairArbitrary(), { seed, numRuns: RUNS_PER_SEED });
+      return pairs.map((pair, index) => ({ pair, label: `seed ${seed} #${index}` }));
+    }),
+  );
+  return sampled.flat();
+}
+
 let outcomes: Outcome[] = [];
 const accepted = () => outcomes.filter((outcome) => outcome.status === "accepted");
 const describe = (outcome: Outcome, lines: readonly string[]) =>
@@ -336,7 +343,7 @@ test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {
   test.setTimeout(900_000);
   forge = await loadForge();
-  outcomes = await pooled(pairs, CASE_CONCURRENCY, ({ pair, label }) => runPair(pair, label));
+  outcomes = await pooled(await samplePairs(), CASE_CONCURRENCY, ({ pair, label }) => runPair(pair, label));
 });
 
 test.afterAll(() => {

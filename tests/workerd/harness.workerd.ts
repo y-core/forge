@@ -166,7 +166,8 @@ test("applies the config's D1 migrations under an entry, reading migrations_dir 
     const { harness } = await serveWorker({ config: join(root, "wrangler.jsonc"), entry: entryUrl });
     try {
       const worker = harness.getWorker<{ DB: D1Database }>();
-      await worker.applyD1Migrations("DB");
+      // wrangler matches the binding against its own `D1Database`, which forge's structural type does not satisfy.
+      await harness.getWorker().applyD1Migrations("DB");
       const env = await worker.getEnv();
       expect((await env.DB.prepare("SELECT name FROM sqlite_master WHERE name = 'migrated'").all()).results).toEqual([{ name: "migrated" }]);
     } finally {

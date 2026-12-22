@@ -403,6 +403,8 @@ Every program references `./testing/bun`, and `tests/` references `./testing/nod
 - A Worker under `serveWorker` carries `FORGE_HARNESS_GENERATION` in its env; allow it when comparing a whole `getEnv()` result.
 - A workerd or Playwright spec imports only forge's `forge.node` subpaths, so a shared helper importing `@y-core/forge/testing` breaks it.
 - A program that loads both `@y-core/forge/testing/node` and `@types/node` sees two conflicting `Buffer` types. Reference one of them.
+- Under `tsconfig.app.json`, a `types` array resolves only `@y-core/forge/tooling/build-time`, because the base's `typeRoots` keep
+  `@types/node` out. Load any other package with `/// <reference types="…" />` in a `.d.ts` file the program includes.
 
 ## See also
 

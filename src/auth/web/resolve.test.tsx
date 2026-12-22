@@ -1371,8 +1371,8 @@ describe("the factors page served as an htmx fragment", () => {
       }),
     );
     expect(levels).toEqual([
-      { level: 2, vary: "hx-request, hx-request-type" },
-      { level: null, vary: "hx-request, hx-request-type" },
+      { level: 2, vary: "HX-Request, HX-Request-Type" },
+      { level: null, vary: "HX-Request, HX-Request-Type" },
     ]);
   });
 });

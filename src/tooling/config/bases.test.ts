@@ -53,6 +53,26 @@ describe("the exported config bases", () => {
     });
   });
 
+  it("keep a hoisted @types/node out of a program that imports wrangler", () => {
+    const dir = mkdtempSync(join(tmpdir(), "forge-type-roots-"));
+    try {
+      symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
+      writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({ extends: join(import.meta.dir, "tsconfig.app.json"), include: ["harness.ts"] }));
+      writeFileSync(join(dir, "harness.ts"), 'import type { TestHarness } from "wrangler";\nexport type Harness = TestHarness;\n');
+      const run = spawnSync("bun", ["check", "--no-script", "--no-pretty", "--listFiles", "-p", "tsconfig.json"], { cwd: dir, encoding: "utf8" });
+      const files = run.stdout.split("\n");
+      expect(files.some((file) => file.includes("/wrangler/wrangler-dist/cli.d.ts"))).toBe(true);
+      expect(files.filter((file) => file.includes("/@types/node/"))).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("answer a dependency's node type reference with a stub that declares nothing", () => {
+    const stub = readFileSync(resolve(import.meta.dir, "types/node/index.d.ts"), "utf-8");
+    expect(stub.replace(/^\/\/.*$/gm, "").trim()).toBe("export {};");
+  });
+
   it("leave `paths` and `include` to the repository", () => {
     // `paths` resolves against the file that declares it, which for a base is inside `node_modules`.
     const tsconfig = read("tsconfig.app.json") as { compilerOptions: Record<string, unknown> };

@@ -280,8 +280,8 @@ describe("requireAuth", () => {
       }),
     );
     expect(answers).toEqual([
-      { status: 204, vary: "hx-request, hx-current-url" },
-      { status: 302, vary: "hx-request" },
+      { status: 204, vary: "HX-Request, HX-Current-URL" },
+      { status: 302, vary: "HX-Request" },
     ]);
   });
 
@@ -294,7 +294,7 @@ describe("requireAuth", () => {
       status: 204,
       location: null,
       redirect: "/auth/signin?next=%2Faccount%2Fpasskeys%3Ftab%3Dall",
-      vary: "hx-request, hx-current-url",
+      vary: "HX-Request, HX-Current-URL",
     });
   });
 

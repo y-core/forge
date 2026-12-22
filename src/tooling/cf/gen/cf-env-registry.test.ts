@@ -56,7 +56,7 @@ const NOT_A_BINDING = [
 
 const COVERED_BY_VARS = ["vars", "secrets"];
 
-const UNCOVERED = ["logfwdr", "unsafe"];
+const UNCOVERED = ["logfwdr", "unsafe", "federated_credentials", "oidc_tokens", "otlp", "realtimekit"];
 
 const FIXTURE: Record<string, Record<string, unknown>> = {
   kv_namespaces: { id: "kv-one" },

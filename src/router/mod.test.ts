@@ -44,6 +44,12 @@ describe("createHref re-export", () => {
     expect(createHref("/*path", { path: "/docs/readme.md" })).toBe("/docs/readme.md");
   });
 
+  for (const id of [".", ".."]) {
+    it(`refuses \`${id}\` as a path param, which URL normalization would remove`, () => {
+      expect(() => createHref("/users/:id", { id })).toThrow("cannot produce a dot segment");
+    });
+  }
+
   it("refuses a wildcard value with a dot segment, naming the segment", () => {
     let thrown: unknown;
     try {

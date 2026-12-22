@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { undo } from "@codemirror/commands";
 import { EditorSelection, EditorState, StateEffect } from "@codemirror/state";
 import type { SelectionRange, StateCommand, Transaction } from "@codemirror/state";
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { createMarkdownDraft } from "../../editing";
 import { continueListCommand, readDraft, createEditTransaction, viewportDraft, viewportKeymap, wrapCommand } from "./commands";
@@ -45,8 +45,8 @@ describe("readDraft", () => {
     expect(readDraft(opened("- a\n\n1. b", EditorSelection.cursor(0)))).toEqual(createMarkdownDraft("- a\n\n1. b"));
   });
 
-  it("revises the draft through any run of edits to equal a fresh draft of the resulting text", () => {
-    fc.assert(
+  it("revises the draft through any run of edits to equal a fresh draft of the resulting text", async () => {
+    await fc.assert(
       fc.property(fc.string({ unit: fc.constantFrom(...EDIT_TOKENS), maxLength: 40 }), fc.array(edit, { maxLength: 20 }), (doc, edits) => {
         let state = opened(doc, EditorSelection.cursor(0));
         for (const { from, to, insert } of edits) {

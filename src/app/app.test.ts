@@ -893,7 +893,7 @@ describe("createApp — matcher resource limits", () => {
     const app = createApp();
     mapHandler(app, "GET", "/users/:id/edit", () => new Response("real route"));
 
-    const res = await app.request(`/users/${"a".repeat(128 * 1024)}/edit`);
+    const res = await app.request(`/users/${"a".repeat(250_000)}/edit`);
     expect(res.status).toBe(500);
     expect(await res.text()).toBe(boundary(UNEXPECTED));
   });

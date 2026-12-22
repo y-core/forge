@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 
 import { mixedMarkdown, structuredMarkdown } from "./arbitraries.fixture";
 import { scanBlocks } from "./block";
@@ -55,8 +55,8 @@ function createLoggingCache(): { cache: UnitCache; parsed: string[] } {
 }
 
 describe("units", () => {
-  test("scan alone to the block structure they have inside the whole document", () => {
-    fc.assert(
+  test("scan alone to the block structure they have inside the whole document", async () => {
+    await fc.assert(
       fc.property(markdown, (source) => {
         for (const unit of scanBlocks(source).units) {
           if (unit.interrupting || (unit.start > 0 && source.charCodeAt(unit.start) === BYTE_ORDER_MARK)) continue;
@@ -114,8 +114,8 @@ describe("parseMarkdown with a unit cache", () => {
     }
   });
 
-  test("gives the same document after a random edit as parsing without one", () => {
-    fc.assert(
+  test("gives the same document after a random edit as parsing without one", async () => {
+    await fc.assert(
       fc.property(markdown, edit, (before, change) => {
         const cache = createUnitCache();
         parseMarkdown(before, commonmark, cache);
@@ -254,11 +254,11 @@ describe("parseMarkdown — raw HTML is text", () => {
     ]);
   });
 
-  test("writes raw HTML in arbitrary markdown as text, so every tag written is one of the engine's own elements", () => {
+  test("writes raw HTML in arbitrary markdown as text, so every tag written is one of the engine's own elements", async () => {
     const schema: HtmlSchema = { elements: MARKDOWN_ELEMENTS, url: (candidate) => (isSafeUrl(candidate) ? candidate.value : null) };
     const writtenTags = (md: string): string[] =>
       [...renderMarkdownHtml(parseMarkdown(md), { schema }).matchAll(/<\/?([^\s/>]+)/g)].map((match) => match[1] ?? "");
-    fc.assert(
+    await fc.assert(
       fc.property(mixedMarkdown, (md) => writtenTags(md).every((tag) => Object.hasOwn(MARKDOWN_ELEMENTS, tag))),
       { numRuns: 2000 },
     );
