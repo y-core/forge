@@ -244,13 +244,22 @@ Run `forge cf dev` wherever you would have run `wrangler dev`; it takes no wrang
 
 | Profile | Started by | Environment | Origin | State |
 | --- | --- | --- | --- | --- |
-| `dev` | `forge cf dev` | `dev` | `https://127.0.0.1:8787` | `.wrangler/state` |
+| `dev` | `forge cf dev` | `dev` | The wrangler `dev` block's, else `https://127.0.0.1:8787` | `.wrangler/state` |
 | `tests` | `forge cf dev --tests` | `test` | `https://127.0.0.1:8788` | `.wrangler/test-state`, cleared at start |
 
 It serves your declared secrets itself, so a `.dev.vars` or `.env` supplies nothing ([`CLOUDFLARE_TOOLING.md`][ct-1i] §1i). Keep `.wrangler/` in
 `.gitignore`. The build is armed: rate limiting, the origin guards (`FORGE_DEV_ORIGINS`, [`src/security/README.md`][security-origins]), Turnstile
 ([`src/auth/web/README.md`][web-turnstile]) and the 500 page relax; put your own relaxations on `#app/relax`
 ([`src/relax/README.md`][relax-readme]).
+
+### Setting the dev address in the wrangler `dev` block
+
+The dev profile listens on the address in the wrangler config's top-level `dev` block, the home devctl routes by
+([`CLOUDFLARE_TOOLING.md`][ct-1k] §1k):
+
+```jsonc
+{ "dev": { "ip": "0.0.0.0", "port": 8787, "local_protocol": "https" } }
+```
 
 ### Overriding a profile in `.forge/settings.json`
 
@@ -259,7 +268,8 @@ It serves your declared secrets itself, so a `.dev.vars` or `.env` supplies noth
 | Key | Overrides |
 | --- | --- |
 | `env`, `vars` | `dev` only: the environment served, and non-secret vars over the config's |
-| `port`, `ip`, `origin` | The address served, and the public `https://` origin passed as `SITE_ORIGIN` |
+| `port`, `ip` | `tests` only: the address served |
+| `origin` | The public `https://` origin passed as `SITE_ORIGIN`, the served address by default |
 | `liveReload`, `persistTo` | Live reload, and the state directory inside `.wrangler/` |
 | `with` | Other Workers' configs, served beside the app's and reached through its service bindings |
 
@@ -274,7 +284,8 @@ const issuer = vars["AUTH_ISSUER"]; // `unknown`: a wrangler var may be any JSON
 
 ### Overriding the address for one run
 
-Pass `--ip`, `--port` or `--origin`, as in `forge cf dev --tests --port 8790 --origin https://auth.localhost:8790`.
+Pass `--ip`, `--port` or `--origin`, which win over the `dev` block and the settings, as in
+`forge cf dev --tests --port 8790 --origin https://auth.localhost:8790`.
 
 ### Serving the committed fixtures
 
@@ -377,6 +388,7 @@ The engine beneath them is `@internal` ([`CLOUDFLARE_TOOLING.md`][ct-1h] §1h).
 [ct-1h]: ../../../docs/CLOUDFLARE_TOOLING.md#1h-the-env-schema-is-generated-never-assembled
 [ct-1i]: ../../../docs/CLOUDFLARE_TOOLING.md#1i-local-secrets-have-fixed-paths-and-one-delivery
 [ct-1j]: ../../../docs/CLOUDFLARE_TOOLING.md#1j-forge-calls-the-cloudflare-api-itself
+[ct-1k]: ../../../docs/CLOUDFLARE_TOOLING.md#1k-the-wrangler-dev-block-holds-the-dev-address
 [ct-2]: ../../../docs/CLOUDFLARE_TOOLING.md#2-an-armed-build-is-never-deployed
 [db-scripts]: ../db/README.md#wiring-it-into-scripts-and-ci
 [gate-secrets]: ../gate/README.md#holding-secrets-to-the-declaration

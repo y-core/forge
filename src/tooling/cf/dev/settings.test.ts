@@ -3,8 +3,17 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { composeDevProfile, describeDevSettingsProblem, readDevOverride, readDevSettings } from "./settings";
-import type { DevOverride, DevOverrideFlags, DevProfile, DevSettings } from "./types";
+import type { WranglerConfig } from "../types";
+import {
+  composeDevProfile,
+  describeDevSettingsProblem,
+  describePortClash,
+  findPortClash,
+  readDevBlock,
+  readDevOverride,
+  readDevSettings,
+} from "./settings";
+import type { DevBlock, DevOverride, DevOverrideFlags, DevProfile, DevSettings } from "./types";
 
 const roots: string[] = [];
 
@@ -43,8 +52,6 @@ describe("readDevSettings — what it accepts", () => {
     const settings = {
       dev: {
         env: "staging",
-        port: 9001,
-        ip: "localhost",
         liveReload: false,
         persistTo: ".wrangler/mine",
         with: ["../auth/wrangler.jsonc"],
@@ -56,16 +63,16 @@ describe("readDevSettings — what it accepts", () => {
     expect(readDevSettings(planted(settings))).toEqual({ ok: true, data: settings });
   });
 
-  const accepted: { key: string; value: string }[] = [
-    { key: "ip", value: "localhost" },
-    { key: "ip", value: "0.0.0.0" },
-    { key: "ip", value: "255.255.255.255" },
+  const accepted: { key: string; value: string; section?: "dev" | "tests" }[] = [
+    { key: "ip", value: "localhost", section: "tests" },
+    { key: "ip", value: "0.0.0.0", section: "tests" },
+    { key: "ip", value: "255.255.255.255", section: "tests" },
     { key: "persistTo", value: "./.wrangler/x" },
     { key: "persistTo", value: ".wrangler/a/b" },
   ];
-  for (const { key, value } of accepted) {
-    it(`accepts \`dev.${key}\` ${JSON.stringify(value)}`, () => {
-      expect(readDevSettings(planted({ dev: { [key]: value } }))).toEqual({ ok: true, data: { dev: { [key]: value } } });
+  for (const { key, value, section = "dev" } of accepted) {
+    it(`accepts \`${section}.${key}\` ${JSON.stringify(value)}`, () => {
+      expect(readDevSettings(planted({ [section]: { [key]: value } }))).toEqual({ ok: true, data: { [section]: { [key]: value } } });
     });
   }
 
@@ -155,15 +162,15 @@ describe("readDevSettings — each value it refuses", () => {
   const WITH = "must be a list of paths to wrangler configs";
   const ORIGIN = "must be an https origin, with no path, query, fragment or userinfo";
 
-  const refused: { key: string; value: unknown; issue: string }[] = [
+  const refused: { key: string; value: unknown; section?: "dev" | "tests"; issue: string }[] = [
     { key: "env", value: "", issue: `\`dev.env\` ${ENV}` },
-    { key: "port", value: "8788", issue: `\`dev.port\` ${PORT}` },
-    { key: "port", value: 0, issue: `\`dev.port\` ${PORT}` },
-    { key: "port", value: 65536, issue: `\`dev.port\` ${PORT}` },
-    { key: "port", value: 87.5, issue: `\`dev.port\` ${PORT}` },
-    { key: "ip", value: "::1", issue: `\`dev.ip\` ${IP}` },
-    { key: "ip", value: "256.0.0.1", issue: `\`dev.ip\` ${IP}` },
-    { key: "ip", value: "", issue: `\`dev.ip\` ${IP}` },
+    { key: "port", value: "8788", section: "tests", issue: `\`tests.port\` ${PORT}` },
+    { key: "port", value: 0, section: "tests", issue: `\`tests.port\` ${PORT}` },
+    { key: "port", value: 65536, section: "tests", issue: `\`tests.port\` ${PORT}` },
+    { key: "port", value: 87.5, section: "tests", issue: `\`tests.port\` ${PORT}` },
+    { key: "ip", value: "::1", section: "tests", issue: `\`tests.ip\` ${IP}` },
+    { key: "ip", value: "256.0.0.1", section: "tests", issue: `\`tests.ip\` ${IP}` },
+    { key: "ip", value: "", section: "tests", issue: `\`tests.ip\` ${IP}` },
     { key: "liveReload", value: "yes", issue: "`dev.liveReload` must be `true` or `false`" },
     { key: "persistTo", value: ".", issue: `\`dev.persistTo\` ${PERSIST}` },
     { key: "persistTo", value: ".wrangler", issue: `\`dev.persistTo\` ${PERSIST}` },
@@ -190,18 +197,20 @@ describe("readDevSettings — each value it refuses", () => {
     { key: "origin", value: "", issue: `\`dev.origin\` ${ORIGIN}` },
     { key: "origin", value: 443, issue: `\`dev.origin\` ${ORIGIN}` },
   ];
-  for (const { key, value, issue } of refused) {
-    it(`refuses \`dev.${key}\` ${JSON.stringify(value)}`, () => {
-      expect(readDevSettings(planted({ dev: { [key]: value } }))).toEqual(invalid(issue));
+  for (const { key, value, section = "dev", issue } of refused) {
+    it(`refuses \`${section}.${key}\` ${JSON.stringify(value)}`, () => {
+      expect(readDevSettings(planted({ [section]: { [key]: value } }))).toEqual(invalid(issue));
     });
   }
 
   it("reports every fault across both sections, one issue each", () => {
-    const settings = { dev: { port: 0, ip: "x" }, tests: { liveReload: "y", extra: 1 } };
+    const settings = { dev: { liveReload: 0, origin: "x" }, tests: { port: 0, ip: "x", liveReload: "y", extra: 1 } };
     expect(readDevSettings(planted(settings))).toEqual(
       invalid(
-        `\`dev.port\` ${PORT}`,
-        `\`dev.ip\` ${IP}`,
+        "`dev.liveReload` must be `true` or `false`",
+        `\`dev.origin\` ${ORIGIN}`,
+        `\`tests.port\` ${PORT}`,
+        `\`tests.ip\` ${IP}`,
         "`tests.liveReload` must be `true` or `false`",
         "`tests.extra` is not a setting forge cf dev reads",
       ),
@@ -228,19 +237,20 @@ describe("readDevSettings — no value is printed", () => {
 
   it("names each wrong-typed key and none of the values", () => {
     const root = planted({
-      dev: { port: SENTINEL, ip: SENTINEL, liveReload: SENTINEL, persistTo: SENTINEL, with: SENTINEL, vars: { A: 44174417 }, unknown: SENTINEL },
+      dev: { liveReload: SENTINEL, persistTo: SENTINEL, with: SENTINEL, vars: { A: 44174417 }, unknown: SENTINEL },
+      tests: { port: SENTINEL, ip: SENTINEL },
     });
     const read = readDevSettings(root);
     const text = read.ok ? "" : describeDevSettingsProblem(read.error);
     expect(read).toEqual(
       invalid(
-        "`dev.port` must be a whole number from 1 to 65535",
-        "`dev.ip` must be an IPv4 address or `localhost`",
         "`dev.liveReload` must be `true` or `false`",
         "`dev.persistTo` must be a relative path inside `.wrangler/`",
         "`dev.with` must be a list of paths to wrangler configs",
         "`dev.vars.A` must be a string",
         "`dev.unknown` is not a setting forge cf dev reads",
+        "`tests.port` must be a whole number from 1 to 65535",
+        "`tests.ip` must be an IPv4 address or `localhost`",
       ),
     );
     expect([
@@ -259,59 +269,148 @@ describe("readDevSettings — no value is printed", () => {
   });
 });
 
-describe("readDevSettings — dev and tests on one port", () => {
-  const clash = (port: number, dev: string, tests: string) => ({ ok: false, error: { kind: "port-clash", port, dev, tests } });
+describe("readDevSettings — the dev profile's address", () => {
+  for (const key of ["port", "ip"]) {
+    it(`refuses \`dev.${key}\`, naming the wrangler config's \`dev\` block`, () => {
+      expect(readDevSettings(planted({ dev: { [key]: key === "port" ? 8787 : "0.0.0.0" } }))).toEqual(
+        invalid(`\`dev.${key}\` is not a setting: set \`${key}\` in the wrangler config's \`dev\` block, which devctl routes by`),
+      );
+    });
+  }
 
-  const cases: { name: string; root: () => string; flags: { dev?: number; tests?: number }; expected: unknown }[] = [
+  it("still reads `tests.port` and `tests.ip`", () => {
+    expect(readDevSettings(planted({ tests: { port: 9100, ip: "0.0.0.0" } }))).toEqual({
+      ok: true,
+      data: { tests: { port: 9100, ip: "0.0.0.0" } },
+    });
+  });
+});
+
+const config = (dev?: unknown): WranglerConfig => (dev === undefined ? { name: "app" } : ({ name: "app", dev } as WranglerConfig));
+
+describe("readDevBlock", () => {
+  const PROTOCOL =
+    'the wrangler config\'s `dev.local_protocol` must be `"https"`: forge cf dev serves only https, and devctl dials the scheme the block names';
+
+  it("reads nothing from a config with no `dev` block", () => {
+    expect(readDevBlock(config())).toEqual({ ok: true, data: {} });
+  });
+
+  it("reads the block's ip and port, ignoring wrangler's other keys", () => {
+    expect(readDevBlock(config({ ip: "0.0.0.0", port: 9000, local_protocol: "https", upstream_protocol: "http" }))).toEqual({
+      ok: true,
+      data: { ip: "0.0.0.0", port: 9000 },
+    });
+  });
+
+  it("reads a block that states only the protocol", () => {
+    expect(readDevBlock(config({ local_protocol: "https" }))).toEqual({ ok: true, data: {} });
+  });
+
+  const refused: { name: string; dev: unknown; issues: string[] }[] = [
+    { name: "an http block", dev: { ip: "0.0.0.0", port: 8787, local_protocol: "http" }, issues: [PROTOCOL] },
+    { name: "a block with no protocol", dev: { ip: "0.0.0.0", port: 8787 }, issues: [PROTOCOL] },
+    { name: "an empty block", dev: {}, issues: [PROTOCOL] },
     {
-      name: "file dev.port 8788 against the tests default",
-      root: () => planted({ dev: { port: 8788 } }),
-      flags: {},
-      expected: clash(8788, "file", "default"),
+      name: "an ip forge cannot serve",
+      dev: { ip: "::", local_protocol: "https" },
+      issues: ["the wrangler config's `dev.ip` must be an IPv4 address or `localhost`"],
     },
     {
-      name: "file tests.port 8787 against the dev default",
-      root: () => planted({ tests: { port: 8787 } }),
-      flags: {},
-      expected: clash(8787, "default", "file"),
+      name: "a port out of range",
+      dev: { port: 70000, local_protocol: "https" },
+      issues: ["the wrangler config's `dev.port` must be a whole number from 1 to 65535"],
     },
     {
-      name: "both ports equal in the file",
-      root: () => planted({ dev: { port: 9000 }, tests: { port: 9000 } }),
-      flags: {},
-      expected: clash(9000, "file", "file"),
-    },
-    { name: "a dev flag of 8788 with no file", root: fresh, flags: { dev: 8788 }, expected: clash(8788, "flag", "default") },
-    {
-      name: "a tests flag equal to the file's dev.port",
-      root: () => planted({ dev: { port: 9100 } }),
-      flags: { tests: 9100 },
-      expected: clash(9100, "file", "flag"),
+      name: "a port as a string",
+      dev: { port: "8787", local_protocol: "https" },
+      issues: ["the wrangler config's `dev.port` must be a whole number from 1 to 65535"],
     },
     {
-      name: "a dev flag moving off the file's clashing dev.port",
-      root: () => planted({ dev: { port: 8788 } }),
-      flags: { dev: 9000 },
-      expected: { ok: true, data: { dev: { port: 8788 } } },
+      name: "every fault at once",
+      dev: { ip: 1, port: 0 },
+      issues: [
+        "the wrangler config's `dev.ip` must be an IPv4 address or `localhost`",
+        "the wrangler config's `dev.port` must be a whole number from 1 to 65535",
+        PROTOCOL,
+      ],
     },
-    { name: "forge's defaults", root: fresh, flags: {}, expected: { ok: true, data: {} } },
+    { name: "a block that is not an object", dev: [], issues: ["the wrangler config's `dev` must be an object"] },
   ];
-  for (const { name, root, flags, expected } of cases) {
+  for (const { name, dev, issues } of refused) {
+    it(`refuses ${name}`, () => {
+      expect(readDevBlock(config(dev))).toEqual({ ok: false, error: issues });
+    });
+  }
+});
+
+describe("findPortClash", () => {
+  const cases: { name: string; served: "dev" | "tests"; settings: DevSettings; block: DevBlock; override: DevOverride; expected: unknown }[] = [
+    {
+      name: "the block's port 8788 against the tests default",
+      served: "dev",
+      settings: {},
+      block: { port: 8788 },
+      override: {},
+      expected: { port: 8788, dev: "block", tests: "default" },
+    },
+    {
+      name: "the file's tests.port 8787 against the dev default",
+      served: "dev",
+      settings: { tests: { port: 8787 } },
+      block: {},
+      override: {},
+      expected: { port: 8787, dev: "default", tests: "file" },
+    },
+    {
+      name: "the block and the file on one port",
+      served: "tests",
+      settings: { tests: { port: 9000 } },
+      block: { port: 9000 },
+      override: {},
+      expected: { port: 9000, dev: "block", tests: "file" },
+    },
+    {
+      name: "a dev flag of 8788",
+      served: "dev",
+      settings: {},
+      block: {},
+      override: { port: 8788 },
+      expected: { port: 8788, dev: "flag", tests: "default" },
+    },
+    {
+      name: "a tests flag equal to the block's port",
+      served: "tests",
+      settings: {},
+      block: { port: 9100 },
+      override: { port: 9100 },
+      expected: { port: 9100, dev: "block", tests: "flag" },
+    },
+    {
+      name: "a dev flag moving off the block's clashing port",
+      served: "dev",
+      settings: {},
+      block: { port: 8788 },
+      override: { port: 9000 },
+      expected: undefined,
+    },
+    { name: "forge's defaults", served: "dev", settings: {}, block: {}, override: {}, expected: undefined },
+  ];
+  for (const { name, served, settings, block, override, expected } of cases) {
     it(`answers ${JSON.stringify(expected)} for ${name}`, () => {
-      expect(readDevSettings(root(), flags)).toEqual(expected);
+      expect(findPortClash(served, settings, block, override)).toEqual(expected);
     });
   }
 
   it("names the port and where each profile took it from", () => {
-    const read = readDevSettings(planted({ dev: { port: 9100 } }), { tests: 9100 });
-    expect(read.ok ? "" : describeDevSettingsProblem(read.error)).toBe(
-      "`dev` and `tests` would both serve port 9100 (`dev` from `.forge/settings.json`, `tests` from `--port`): give one of them another port, so `forge cf dev` and `forge cf dev --tests` can run side by side",
+    expect(describePortClash({ port: 9100, dev: "block", tests: "flag" })).toBe(
+      "`dev` and `tests` would both serve port 9100 (`dev` from the wrangler config's `dev` block, `tests` from `--port`): give one of them another port, so `forge cf dev` and `forge cf dev --tests` can run side by side",
     );
   });
 
-  it("names forge's default as a source", () => {
-    expect(describeDevSettingsProblem({ kind: "port-clash", port: 8788, dev: "flag", tests: "default" })).toBe(
-      "`dev` and `tests` would both serve port 8788 (`dev` from `--port`, `tests` from forge's default): give one of them another port, so `forge cf dev` and `forge cf dev --tests` can run side by side",
+  it("names the settings file and forge's default as sources", () => {
+    expect(describePortClash({ port: 8788, dev: "default", tests: "file" })).toBe(
+      "`dev` and `tests` would both serve port 8788 (`dev` from forge's default, `tests` from `.forge/settings.json`): give one of them another port, so `forge cf dev` and `forge cf dev --tests` can run side by side",
     );
   });
 });
@@ -434,8 +533,6 @@ describe("composeDevProfile", () => {
 
   const overrides: { settings: DevSettings["dev"]; expected: DevProfile }[] = [
     { settings: { env: "staging" }, expected: { ...DEV, env: "staging" } },
-    { settings: { port: 9001 }, expected: { ...DEV, port: 9001, origin: "https://127.0.0.1:9001" } },
-    { settings: { ip: "10.0.0.2" }, expected: { ...DEV, ip: "10.0.0.2", origin: "https://10.0.0.2:8787" } },
     { settings: { liveReload: false }, expected: { ...DEV, liveReload: false } },
     { settings: { persistTo: ".wrangler/mine" }, expected: { ...DEV, persistTo: ".wrangler/mine" } },
     { settings: { with: ["../auth/wrangler.jsonc"] }, expected: { ...DEV, with: ["../auth/wrangler.jsonc"] } },
@@ -456,14 +553,23 @@ describe("composeDevProfile", () => {
     expect([profile.ip, profile.origin]).toEqual(["0.0.0.0", "https://127.0.0.1:9100"]);
   });
 
-  it("defaults the origin to the served one", () => {
-    const profile = composeDevProfile("dev", { dev: { ip: "10.0.0.2", port: 9001 } });
+  it("serves the dev profile on the block's ip and port, deriving the origin from them", () => {
+    const profile = composeDevProfile("dev", {}, {}, { ip: "10.0.0.2", port: 9001 });
     expect([profile.ip, profile.port, profile.origin]).toEqual(["10.0.0.2", 9001, "https://10.0.0.2:9001"]);
   });
 
-  it("reports a section's origin while serving on its own ip and port", () => {
-    const profile = composeDevProfile("dev", { dev: { ip: "0.0.0.0", port: 9001, origin: "https://app.devbox.test" } });
+  it("listens on the block's 0.0.0.0 and reports the loopback origin", () => {
+    const profile = composeDevProfile("dev", {}, {}, { ip: "0.0.0.0", port: 9000 });
+    expect([profile.ip, profile.port, profile.origin]).toEqual(["0.0.0.0", 9000, "https://127.0.0.1:9000"]);
+  });
+
+  it("reports a section's origin while serving on the block's ip and port", () => {
+    const profile = composeDevProfile("dev", { dev: { origin: "https://app.devbox.test" } }, {}, { ip: "0.0.0.0", port: 9001 });
     expect([profile.ip, profile.port, profile.origin]).toEqual(["0.0.0.0", 9001, "https://app.devbox.test"]);
+  });
+
+  it("serves the tests profile on its own section, never the block", () => {
+    expect(composeDevProfile("tests", {}, {}, { ip: "0.0.0.0", port: 9000 })).toEqual(TESTS);
   });
 
   it("takes neither interactive nor clearState from a section that slipped past the reader", () => {
@@ -473,22 +579,28 @@ describe("composeDevProfile", () => {
 });
 
 describe("composeDevProfile — a run's override", () => {
-  const SECTION = { ip: "10.0.0.2", port: 9001, origin: "https://app.devbox.test" };
+  const LAYER = { ip: "10.0.0.2", port: 9001, origin: "https://app.devbox.test" };
   const OVERRIDE = { ip: "localhost", port: 9300, origin: "https://auth.localhost:9300" };
   const keys = ["ip", "port", "origin"] as const;
   type Key = (typeof keys)[number];
   const DEFAULT: Record<Key, string | number> = { ip: DEV.ip, port: DEV.port, origin: DEV.origin };
 
   for (const key of keys) {
-    const layers: { name: string; section: DevSettings["dev"]; override: DevOverride; expected: string | number }[] = [
-      { name: "the default with neither", section: {}, override: {}, expected: DEFAULT[key] },
-      { name: "the section over the default", section: { [key]: SECTION[key] }, override: {}, expected: SECTION[key] },
-      { name: "the override over the section", section: { [key]: SECTION[key] }, override: { [key]: OVERRIDE[key] }, expected: OVERRIDE[key] },
-      { name: "the override over the default", section: {}, override: { [key]: OVERRIDE[key] }, expected: OVERRIDE[key] },
+    // The dev profile's ip and port come from the wrangler config's `dev` block, its origin from the settings section.
+    const layer = (on: boolean): [DevSettings, DevBlock] => {
+      if (!on) return [{}, {}];
+      return key === "origin" ? [{ dev: { origin: LAYER.origin } }, {}] : [{}, { [key]: LAYER[key] }];
+    };
+    const layers: { name: string; on: boolean; override: DevOverride; expected: string | number }[] = [
+      { name: "the default with neither", on: false, override: {}, expected: DEFAULT[key] },
+      { name: "its home over the default", on: true, override: {}, expected: LAYER[key] },
+      { name: "the override over its home", on: true, override: { [key]: OVERRIDE[key] }, expected: OVERRIDE[key] },
+      { name: "the override over the default", on: false, override: { [key]: OVERRIDE[key] }, expected: OVERRIDE[key] },
     ];
-    for (const { name, section, override, expected } of layers) {
+    for (const { name, on, override, expected } of layers) {
       it(`serves ${key} from ${name}`, () => {
-        expect(composeDevProfile("dev", { dev: section }, override)[key]).toBe(expected);
+        const [settings, block] = layer(on);
+        expect(composeDevProfile("dev", settings, override, block)[key]).toBe(expected);
       });
     }
   }
@@ -499,7 +611,7 @@ describe("composeDevProfile — a run's override", () => {
   });
 
   it("keeps the file's origin when only the port is overridden", () => {
-    const profile = composeDevProfile("dev", { dev: { port: 9001, origin: "https://app.devbox.test" } }, { port: 9300 });
+    const profile = composeDevProfile("dev", { dev: { origin: "https://app.devbox.test" } }, { port: 9300 }, { port: 9001 });
     expect([profile.port, profile.origin]).toEqual([9300, "https://app.devbox.test"]);
   });
 

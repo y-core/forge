@@ -293,6 +293,8 @@ export interface WranglerEnvironmentConfig {
 /** A wrangler config as forge reads it: the top-level deployment, its named environments, and every binding block. @public */
 export interface WranglerConfig extends WranglerEnvironmentConfig {
   name: string;
+  /** `wrangler dev`'s local server, stated at the top level only. */
+  dev?: { ip?: string; port?: number; local_protocol?: string; [key: string]: unknown };
   pages_build_output_dir?: string;
   env?: Record<string, WranglerEnvironmentConfig>;
   ratelimits?: RateLimitConfig[];

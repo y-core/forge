@@ -173,6 +173,12 @@ across `tooling/cf`, `tooling/db` and the gate, not its subprocesses.
 
 **Cloudflare's `cf` CLI does not replace wrangler here**, because it refuses to load `cloudflare.config.ts` under Bun.
 
+### 1k. The wrangler `dev` block holds the dev address
+
+**The committed `dev` block is the one home of the dev profile's address and scheme**, because devctl routes Caddy by its `ip`, `port` and
+`local_protocol`, and its doctor judges the bind address there. A second copy in the gitignored settings could serve one address while devctl dials
+another, so the settings hold none. The tests profile keeps its address in the settings, since devctl never routes it.
+
 ## 2. An armed build is never deployed
 
 An armed build is one built under the `forge-dev` condition with `__FORGE_DEV__` defined

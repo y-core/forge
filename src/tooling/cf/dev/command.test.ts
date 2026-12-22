@@ -200,10 +200,43 @@ describe("createDevCommand — the profiles", () => {
     expect([spawned().args.at(-1), spawned().opts.env.SITE_ORIGIN]).toEqual(["--var=SITE_ORIGIN:https://127.0.0.1:8787", "https://127.0.0.1:8787"]);
   });
 
-  it("serves https over a config whose dev.local_protocol is http", async () => {
-    const root = plainApp({ dev: { local_protocol: "http" } });
+  const PROTOCOL_REFUSAL =
+    'Error: the wrangler config\'s `dev.local_protocol` must be `"https"`: forge cf dev serves only https, and devctl dials the scheme the block names';
+
+  for (const dev of [
+    { ip: "0.0.0.0", port: 8787, local_protocol: "http" },
+    { ip: "0.0.0.0", port: 8787 },
+  ]) {
+    it(`refuses a \`dev\` block ${JSON.stringify(dev)}, which devctl would dial over http, spawning nothing`, async () => {
+      const run = await runDev([], plainApp({ dev }));
+      expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([[1], [PROTOCOL_REFUSAL], 0]);
+    });
+  }
+
+  it("refuses an http `dev` block under --tests too", async () => {
+    const run = await runDev(["--tests"], plainApp({ ...TEST_ENV, dev: { local_protocol: "http" } }));
+    expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([[1], [PROTOCOL_REFUSAL], 0]);
+  });
+
+  it("serves the `dev` block's ip and port, as wrangler and devctl read them", async () => {
+    const root = plainApp({ dev: { ip: "0.0.0.0", port: 9000, local_protocol: "https" } });
+    const { exits } = await runDev([], root);
+    expect([exits, spawned().args.filter((arg) => /^--(ip|port|local-protocol|var)=/.test(arg))]).toEqual([
+      [],
+      ["--ip=0.0.0.0", "--port=9000", "--local-protocol=https", "--var=SITE_ORIGIN:https://127.0.0.1:9000"],
+    ]);
+  });
+
+  it("serves forge's default address with no `dev` block", async () => {
+    const root = plainApp();
     await runDev([], root);
     expect(spawned().args.slice(5)).toEqual(devTail(root));
+  });
+
+  it("serves --tests on its own address under a `dev` block", async () => {
+    const root = plainApp({ ...TEST_ENV, dev: { ip: "0.0.0.0", port: 9000, local_protocol: "https" } });
+    await runDev(["--tests"], root);
+    expect(spawned().args.slice(5)).toEqual(testsTail(root));
   });
 });
 
@@ -1104,12 +1137,10 @@ describe("createDevCommand — env.test under --tests", () => {
 
 describe("createDevCommand — .forge/settings.json", () => {
   it("serves every override a dev section sets, each as one token", async () => {
-    const root = plainApp({ env: { staging: {} } });
+    const root = plainApp({ env: { staging: {} }, dev: { ip: "localhost", port: 9001, local_protocol: "https" } });
     settings(root, {
       dev: {
         env: "staging",
-        port: 9001,
-        ip: "localhost",
         liveReload: false,
         persistTo: ".wrangler/mine",
         with: ["../auth/wrangler.jsonc", "b.jsonc"],
@@ -1138,9 +1169,9 @@ describe("createDevCommand — .forge/settings.json", () => {
     ]);
   });
 
-  it("passes a dev section's origin as SITE_ORIGIN while serving on its own ip and port", async () => {
-    const root = plainApp();
-    settings(root, { dev: { ip: "0.0.0.0", port: 9001, origin: "https://app.devbox.test" } });
+  it("passes a dev section's origin as SITE_ORIGIN while serving on the `dev` block's ip and port", async () => {
+    const root = plainApp({ dev: { ip: "0.0.0.0", port: 9001, local_protocol: "https" } });
+    settings(root, { dev: { origin: "https://app.devbox.test" } });
     const { exits } = await runDev([], root);
     const args = spawned().args;
     expect([exits, args.filter((arg) => /^--(ip|port|var)=/.test(arg)), spawned().opts.env.SITE_ORIGIN]).toEqual([
@@ -1165,7 +1196,7 @@ describe("createDevCommand — .forge/settings.json", () => {
 
   it("leaves --tests at its defaults under a dev section, and a plain run at its defaults under a tests section", async () => {
     const root = plainApp({ env: { dev: {}, test: {} } });
-    settings(root, { dev: { port: 9001, liveReload: false } });
+    settings(root, { dev: { persistTo: ".wrangler/mine", liveReload: false } });
     await runDev(["--tests"], root);
     const tests = spawned().args.slice(5);
     spawn.mockClear();
@@ -1189,17 +1220,41 @@ describe("createDevCommand — .forge/settings.json", () => {
   });
 
   it("refuses a port that spells a wrangler flag, spawning nothing", async () => {
-    const root = plainApp();
-    settings(root, { dev: { port: "--inspector-port=1" } });
-    const run = await runDev([], root);
+    const root = plainApp(TEST_ENV);
+    settings(root, { tests: { port: "--inspector-port=1" } });
+    const run = await runDev(["--tests"], root);
     expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([
       [1],
       [
-        "Error: `.forge/settings.json` holds settings forge cf dev cannot use:\n  `dev.port` must be a whole number from 1 to 65535\nfix them, or delete the file to serve forge's defaults",
+        "Error: `.forge/settings.json` holds settings forge cf dev cannot use:\n  `tests.port` must be a whole number from 1 to 65535\nfix them, or delete the file to serve forge's defaults",
       ],
       0,
     ]);
   });
+
+  it("refuses a `dev` block's port that spells a wrangler flag, spawning nothing", async () => {
+    const run = await runDev([], plainApp({ dev: { port: "--inspector-port=1", local_protocol: "https" } }));
+    expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([
+      [1],
+      ["Error: the wrangler config's `dev.port` must be a whole number from 1 to 65535"],
+      0,
+    ]);
+  });
+
+  for (const key of ["ip", "port"]) {
+    it(`refuses \`dev.${key}\` in the file, naming the wrangler config's \`dev\` block`, async () => {
+      const root = plainApp();
+      settings(root, { dev: { [key]: key === "ip" ? "0.0.0.0" : 8787 } });
+      const run = await runDev([], root);
+      expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([
+        [1],
+        [
+          `Error: \`.forge/settings.json\` holds settings forge cf dev cannot use:\n  \`dev.${key}\` is not a setting: set \`${key}\` in the wrangler config's \`dev\` block, which devctl routes by\nfix them, or delete the file to serve forge's defaults`,
+        ],
+        0,
+      ]);
+    });
+  }
 
   const owned = (section: string, names: string): string =>
     `Error: \`.forge/settings.json\` \`${section}.vars\` names ${names}, which forge cf dev sets itself: SITE_ORIGIN to the profile's origin, and each secret, slot and selector from the secrets declaration and the wrangler config`;
@@ -1243,8 +1298,8 @@ describe("createDevCommand — .forge/settings.json", () => {
     },
     {
       name: "a port of the wrong type",
-      value: { dev: { port: PASSTHROUGH_VALUE } },
-      expected: invalid("`dev.port` must be a whole number from 1 to 65535"),
+      value: { tests: { port: PASSTHROUGH_VALUE } },
+      expected: invalid("`tests.port` must be a whole number from 1 to 65535"),
     },
     {
       name: "a tests state directory that is dev's",
@@ -1289,9 +1344,8 @@ describe("createDevCommand — .forge/settings.json", () => {
 describe("createDevCommand — --ip, --port and --origin", () => {
   const addressOf = (args: string[]): string[] => args.filter((arg) => /^--(ip|port|var)=/.test(arg));
 
-  it("serves --port and --origin over the file's dev.port, passing the origin as the last --var and in the child's env", async () => {
-    const root = plainApp();
-    settings(root, { dev: { port: 8790 } });
+  it("serves --port and --origin over the `dev` block's port, passing the origin as the last --var and in the child's env", async () => {
+    const root = plainApp({ dev: { port: 8790, local_protocol: "https" } });
     const { exits } = await runDev(["--port", "9100", "--origin", "https://auth.localhost:9100"], root);
     expect([exits, addressOf(spawned().args), spawned().args.at(-1), spawned().opts.env.SITE_ORIGIN]).toEqual([
       [],
@@ -1363,16 +1417,30 @@ describe("createDevCommand — --ip, --port and --origin", () => {
     ]);
   });
 
-  it("refuses a settings file whose dev.port takes the tests default, with no flag", async () => {
-    const root = plainApp();
-    settings(root, { dev: { port: 8788 } });
+  it("refuses a `dev` block whose port takes the tests default, with no flag", async () => {
+    const root = plainApp({ dev: { port: 8788, local_protocol: "https" } });
     const run = await runDev([], root);
     expect([run.exits, run.err, spawn.mock.calls.length]).toEqual([
       [1],
       [
-        "Error: `dev` and `tests` would both serve port 8788 (`dev` from `.forge/settings.json`, `tests` from forge's default): give one of them another port, so `forge cf dev` and `forge cf dev --tests` can run side by side",
+        "Error: `dev` and `tests` would both serve port 8788 (`dev` from the wrangler config's `dev` block, `tests` from forge's default): give one of them another port, so `forge cf dev` and `forge cf dev --tests` can run side by side",
       ],
       0,
+    ]);
+  });
+
+  it("refuses --tests while the file's tests.port is the `dev` block's port, before clearing the tests state", async () => {
+    const root = plainApp({ ...TEST_ENV, dev: { ip: "0.0.0.0", port: 9100, local_protocol: "https" } });
+    settings(root, { tests: { port: 9100 } });
+    plantState(root, ".wrangler/test-state");
+    const run = await runDev(["--tests"], root);
+    expect([run.exits, run.err, spawn.mock.calls.length, existsSync(join(root, ".wrangler", "test-state", "marker"))]).toEqual([
+      [1],
+      [
+        "Error: `dev` and `tests` would both serve port 9100 (`dev` from the wrangler config's `dev` block, `tests` from `.forge/settings.json`): give one of them another port, so `forge cf dev` and `forge cf dev --tests` can run side by side",
+      ],
+      0,
+      true,
     ]);
   });
 });
@@ -1776,11 +1844,23 @@ describe("buildDevProfile", () => {
   });
 
   it("lays dev.vars over the served environment's vars, and the profile's origin over both as SITE_ORIGIN", async () => {
-    writeSettings({ dev: { ip: "0.0.0.0", origin: "https://app.devbox.test", vars: { AUTH_ISSUER: "https://auth.mine.test" } } });
+    writeSettings({ dev: { origin: "https://app.devbox.test", vars: { AUTH_ISSUER: "https://auth.mine.test" } } });
     expect(await buildDevProfile(app)).toEqual({
       vars: { AUTH_ISSUER: "https://auth.mine.test", MODE: "dev", SITE_ORIGIN: "https://app.devbox.test" },
-      ip: "0.0.0.0",
+      ip: "127.0.0.1",
       origin: "https://app.devbox.test",
+    });
+  });
+
+  it("reports the `dev` block's ip and the origin derived from it", async () => {
+    writeFileSync(
+      join(app, "wrangler.jsonc"),
+      JSON.stringify({ name: "profile-fixture", dev: { ip: "0.0.0.0", port: 9000, local_protocol: "https" }, env: ENVS }),
+    );
+    expect(await buildDevProfile(app)).toEqual({
+      vars: { AUTH_ISSUER: "https://auth.dev.test", MODE: "dev", SITE_ORIGIN: "https://127.0.0.1:9000" },
+      ip: "0.0.0.0",
+      origin: "https://127.0.0.1:9000",
     });
   });
 
@@ -1806,8 +1886,13 @@ describe("buildDevProfile", () => {
   it("rejects what forge cf dev refuses: an environment the config does not declare, and settings it cannot use", async () => {
     writeSettings({ dev: { env: "nowhere" } });
     await expect(buildDevProfile(app)).rejects.toThrow("`nowhere` is not an environment the wrangler config declares");
-    writeSettings({ dev: { ip: "not-an-ip" } });
-    await expect(buildDevProfile(app)).rejects.toThrow("`dev.ip` must be an IPv4 address or `localhost`");
+    writeSettings({ tests: { ip: "not-an-ip" } });
+    await expect(buildDevProfile(app)).rejects.toThrow("`tests.ip` must be an IPv4 address or `localhost`");
+  });
+
+  it("rejects a `dev` block forge cf dev refuses", async () => {
+    writeFileSync(join(app, "wrangler.jsonc"), JSON.stringify({ name: "profile-fixture", dev: { local_protocol: "http" }, env: ENVS }));
+    await expect(buildDevProfile(app)).rejects.toThrow('the wrangler config\'s `dev.local_protocol` must be `"https"`');
   });
 
   const ownedRefusal = (names: string): string =>

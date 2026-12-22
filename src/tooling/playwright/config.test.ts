@@ -167,7 +167,7 @@ describe("readTestServer", () => {
   });
 
   it("ignores a dev section", () => {
-    const dir = appRoot({ dev: { port: 9100, ip: "localhost" } });
+    const dir = appRoot({ dev: { origin: "https://app.devbox.test", liveReload: false } });
     expect(readTestServer(dir)).toEqual({ command: serverCommand(dir), port: 8788, baseURL: "https://127.0.0.1:8788", ignoreHTTPSErrors: true });
   });
 
@@ -232,10 +232,10 @@ describe("readTestServer", () => {
     );
   });
 
-  it("throws forge cf dev's refusal on a dev.port equal to the tests default", () => {
+  it("throws forge cf dev's refusal on a dev.port, which the wrangler config's `dev` block holds", () => {
     expect(() => readTestServer(appRoot({ dev: { port: 8788 } }))).toThrow(
       new Error(
-        "`dev` and `tests` would both serve port 8788 (`dev` from `.forge/settings.json`, `tests` from forge's default): give one of them another port, so `forge cf dev` and `forge cf dev --tests` can run side by side",
+        "`.forge/settings.json` holds settings forge cf dev cannot use:\n  `dev.port` is not a setting: set `port` in the wrangler config's `dev` block, which devctl routes by\nfix them, or delete the file to serve forge's defaults",
       ),
     );
   });

@@ -46,6 +46,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **Breaking: an app defines no barrel of its own.** `createCloudflareWorkerSteps` adds `validate-app-barrels` (`createAppBarrelsStep`,
   `checkAppBarrels`, `AppBarrelsCheckOptions`), and `forge-consumption-internal-path` now fails a `node_modules/` import. Import each symbol from
   the file that declares it, and delete every `mod` or `index` module under `src/`, `tests/` and `config/`.
+- **Breaking: `forge cf dev` takes the dev profile's address from wrangler's own `dev` block**, which devctl routes by, and listens on
+  `127.0.0.1:8787` without one ([`src/tooling/cf/README.md`](src/tooling/cf/README.md#setting-the-dev-address-in-the-wrangler-dev-block)). Move `dev.ip` and `dev.port` from `.forge/settings.json` to the block, and give it
+  `local_protocol: "https"`.
 
 ---
 

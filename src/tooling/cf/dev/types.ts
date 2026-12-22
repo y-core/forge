@@ -4,8 +4,6 @@ import type { CfCredentialEnv } from "../types";
 export type DevProfileName = "dev" | "tests";
 
 interface ProfileSettingsSection {
-  readonly port?: number | undefined;
-  readonly ip?: string | undefined;
   readonly liveReload?: boolean | undefined;
   readonly persistTo?: string | undefined;
   readonly with?: readonly string[] | undefined;
@@ -13,15 +11,26 @@ interface ProfileSettingsSection {
   readonly origin?: string | undefined;
 }
 
+interface TestsSettingsSection extends ProfileSettingsSection {
+  readonly port?: number | undefined;
+  readonly ip?: string | undefined;
+}
+
 interface DevSettingsSection extends ProfileSettingsSection {
   readonly env?: string | undefined;
   readonly vars?: Readonly<Record<string, string>> | undefined;
 }
 
-/** `.forge/settings.json` as read: an optional section per profile. @internal */
+/** `.forge/settings.json` as read: an optional section per profile, the dev profile's address held by the wrangler config's `dev` block instead. @internal */
 export interface DevSettings {
   readonly dev?: DevSettingsSection | undefined;
-  readonly tests?: ProfileSettingsSection | undefined;
+  readonly tests?: TestsSettingsSection | undefined;
+}
+
+/** The dev profile's address as the wrangler config's top-level `dev` block states it, checked, each key absent when the block omits it. @internal */
+export interface DevBlock {
+  readonly ip?: string;
+  readonly port?: number;
 }
 
 /** What `forge cf dev` serves a profile with: forge's defaults under the developer's settings, and the public origin passed as `SITE_ORIGIN`. @internal */
@@ -68,17 +77,18 @@ export interface DevOverride {
   readonly origin?: string;
 }
 
-/** A port a flag gives a profile, over its settings section and the default. @internal */
-export type DevPortFlags = Readonly<Partial<Record<DevProfileName, number>>>;
+/** Where a profile's port came from: a flag, the wrangler config's `dev` block, `.forge/settings.json` or forge's default. @internal */
+export type DevPortSource = "flag" | "block" | "file" | "default";
 
-/** Where a profile's port came from: a flag, `.forge/settings.json` or forge's default. @internal */
-export type DevPortSource = "flag" | "file" | "default";
+/** Both profiles on one port, and where each took it from. @internal */
+export interface DevPortClash {
+  readonly port: number;
+  readonly dev: DevPortSource;
+  readonly tests: DevPortSource;
+}
 
-/** Why `.forge/settings.json` cannot be used: not readable as JSON, holding settings `forge cf dev` refuses, or giving both profiles one port. @internal */
-export type DevSettingsProblem =
-  | { kind: "unreadable" }
-  | { kind: "invalid"; issues: readonly string[] }
-  | { kind: "port-clash"; port: number; dev: DevPortSource; tests: DevPortSource };
+/** Why `.forge/settings.json` cannot be used: not readable as JSON, or holding settings `forge cf dev` refuses. @internal */
+export type DevSettingsProblem = { kind: "unreadable" } | { kind: "invalid"; issues: readonly string[] };
 
 /** How a judged verb reaches Cloudflare for its secrets pre-check, each defaulting to the process's own. @internal */
 export interface JudgedRemoteDeps {

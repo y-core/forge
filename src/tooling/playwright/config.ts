@@ -79,7 +79,7 @@ export function isWorkerdOnlyRun(argv: readonly string[]): boolean {
 
 const TEST_SERVER_ARGS = "cf dev --tests";
 
-/** Reads the server `forge cf dev --tests` starts, run by the `forge` `root` installs in its own `node_modules/.bin`, from forge's tests profile and the `.forge/settings.json` under `root`, throwing on a settings file `forge cf dev` would refuse. @public */
+/** Reads the server `forge cf dev --tests` starts, run by the `forge` `root` installs in its own `node_modules/.bin`, from forge's tests profile and the `.forge/settings.json` under `root`, throwing on a settings file `forge cf dev` would refuse; the port clash with the dev profile is refused by the server it starts. @public */
 export function readTestServer(root: string = process.cwd()): TestServer {
   const settings = readDevSettings(root);
   if (!settings.ok) throw new Error(describeDevSettingsProblem(settings.error));

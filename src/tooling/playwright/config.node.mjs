@@ -91,9 +91,9 @@ var notArray = (schema) => v.pipe(
   v.check((value) => !Array.isArray(value)),
   schema
 );
+var PortSchema = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_PORT));
+var IpSchema = v.pipe(v.string(), v.check(isServableIp));
 var ProfileSectionShape = {
-  port: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(MAX_PORT))),
-  ip: v.optional(v.pipe(v.string(), v.check(isServableIp))),
   liveReload: v.optional(v.boolean()),
   persistTo: v.optional(v.pipe(v.string(), v.check(isStateDirectory))),
   with: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
@@ -112,7 +112,7 @@ var DevSectionSchema = notArray(
     vars: v.optional(notArray(v.record(v.pipe(v.string(), v.regex(BINDING_NAME)), v.string())))
   })
 );
-var TestsSectionSchema = notArray(v.strictObject(ProfileSectionShape));
+var TestsSectionSchema = notArray(v.strictObject({ port: v.optional(PortSchema), ip: v.optional(IpSchema), ...ProfileSectionShape }));
 var DevSettingsSchema = notArray(
   v.strictObject({ dev: v.optional(DevSectionSchema), tests: v.optional(TestsSectionSchema) })
 );
@@ -136,13 +136,19 @@ var PHRASES = {
   vars: "must be an object of var names to string values",
   origin: "must be an https origin, with no path, query, fragment or userinfo"
 };
+var BLOCK_KEYS = new Map(
+  ["port", "ip"].map((key) => [
+    key,
+    `\`dev.${key}\` is not a setting: set \`${key}\` in the wrangler config's \`dev\` block, which devctl routes by`
+  ])
+);
 function describeIssue(issue) {
   const path = issue.path ?? [];
   const keys = path.map((item) => String(item.key));
   const at = `\`${keys.join(".")}\``;
   if (path.at(-1)?.origin === "key") {
-    const devOnly = keys.length === 2 && keys[0] === "tests" ? DEV_ONLY_KEYS.get(keys[1] ?? "") : void 0;
-    if (devOnly !== void 0) return devOnly;
+    const moved = keys.length === 2 ? (keys[0] === "tests" ? DEV_ONLY_KEYS : BLOCK_KEYS).get(keys[1] ?? "") : void 0;
+    if (moved !== void 0) return moved;
     return issue.type === "strict_object" ? `${at} is not a setting forge cf dev reads` : `${at} is not a binding name`;
   }
   if (keys.length === 0) return "the file must be a JSON object whose keys are `dev` and `tests`";
@@ -150,7 +156,7 @@ function describeIssue(issue) {
   if (keys[1] === "vars" && keys.length === 3) return `${at} must be a string`;
   return `${at} ${PHRASES[keys[1] ?? ""] ?? "is not valid"}`;
 }
-function readSettingsFile(configDir) {
+function readDevSettings(configDir) {
   const path = join(configDir, DEV_SETTINGS_FILE);
   if (!existsSync(path)) return ok({});
   let parsed;
@@ -171,43 +177,26 @@ function readSettingsFile(configDir) {
   }
   return ok(result.output);
 }
-function resolvePort(name, settings, flagPorts) {
-  const flag = flagPorts[name];
-  if (flag !== void 0) return { port: flag, source: "flag" };
-  const file = settings[name]?.port;
-  if (file !== void 0) return { port: file, source: "file" };
-  return { port: DEFAULTS[name].port, source: "default" };
-}
-function readDevSettings(configDir, flagPorts = {}) {
-  const settings = readSettingsFile(configDir);
-  if (!settings.ok) return settings;
-  const dev = resolvePort("dev", settings.data, flagPorts);
-  const tests = resolvePort("tests", settings.data, flagPorts);
-  if (dev.port === tests.port) return err({ kind: "port-clash", port: dev.port, dev: dev.source, tests: tests.source });
-  return settings;
-}
 var PORT_SOURCE_LABELS = {
   flag: "`--port`",
+  block: "the wrangler config's `dev` block",
   file: `\`${DEV_SETTINGS_FILE}\``,
   default: "forge's default"
 };
 function describeDevSettingsProblem(problem) {
   if (problem.kind === "unreadable") return `\`${DEV_SETTINGS_FILE}\` cannot be read as JSON: fix it, or delete it to serve forge's defaults`;
-  if (problem.kind === "port-clash") {
-    const { port, dev, tests } = problem;
-    return `\`dev\` and \`tests\` would both serve port ${port} (\`dev\` from ${PORT_SOURCE_LABELS[dev]}, \`tests\` from ${PORT_SOURCE_LABELS[tests]}): give one of them another port, so \`forge cf dev\` and \`forge cf dev --tests\` can run side by side`;
-  }
   return [
     `\`${DEV_SETTINGS_FILE}\` holds settings forge cf dev cannot use:`,
     ...problem.issues.map((issue) => `  ${issue}`),
     "fix them, or delete the file to serve forge's defaults"
   ].join("\n");
 }
-function composeDevProfile(name, settings, override = {}) {
+function composeDevProfile(name, settings, override = {}, block = {}) {
   const section = settings[name] ?? {};
+  const address = name === "dev" ? block : settings.tests ?? {};
   const base = DEFAULTS[name];
-  const ip = override.ip ?? section.ip ?? base.ip;
-  const port = override.port ?? section.port ?? base.port;
+  const ip = override.ip ?? address.ip ?? base.ip;
+  const port = override.port ?? address.port ?? base.port;
   return {
     name,
     env: name === "dev" ? settings.dev?.env ?? base.env : base.env,
