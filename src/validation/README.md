@@ -62,7 +62,8 @@ const EnvSchema = v.object({
 
 - If you show `issue.message` to a caller, you echo the rejected value. Use `describeValidationIssue` ([`INPUT_VALIDATION.md`][iv-1b] §1b).
 - If a field's value depends on a leading `+`, an extension's `x` or a letter, `createFormDigits()` drops it. Use `createFormText()` there.
-- If you compose a character-class `v.regex` after `createFormDigits()`, it can never fail. A length bound after it counts digits only.
+- `createFormDigits()` reduces a separators-only value to `""`, so a required field needs `v.minLength(1)` or a `+`-quantified `v.regex`;
+  `/^\d*$/` accepts `""`. A length bound after it counts digits only.
 
 ## See also
 

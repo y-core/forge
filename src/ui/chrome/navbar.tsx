@@ -15,9 +15,9 @@ import { renderSection } from "./navbar-items";
 import type { NavCollapsible, NavDrawerEdge, NavPlacement, NavRenderCtx, NavSectionItem } from "./types";
 import type { NavbarProps } from "./types";
 
-const PIN_BASE = "z-40";
+const pinBase = cn("z-40");
 
-const BAR_CLASS = "group bg-background/95 backdrop-blur";
+const barClass = cn("group bg-background/95 backdrop-blur");
 
 const PLACEMENT_PIN_CLASS: Record<NavPlacement, string> = {
   top: "sticky inset-y-0 left-0 md:inset-x-0 md:top-0 md:right-auto md:bottom-auto",
@@ -40,15 +40,15 @@ const NARROW_EDGE: Record<NavCollapsible, Partial<Record<NavPlacement, NavBlockE
   always: { top: "top", bottom: "bottom" },
 };
 
-const RAIL_HEIGHT_CHAIN = "h-full";
+const railHeightChain = cn("h-full");
 
-const BAR_ROW_CLASS = "h-(--forge-navbar-row)";
+const barRowClass = cn("h-(--forge-navbar-row)");
 
-const BAR_ROW_DESKTOP_CLASS = "md:h-(--forge-navbar-row)";
+const barRowDesktopClass = cn("md:h-(--forge-navbar-row)");
 
-const DRAWER_BAR_CLASS = "max-md:bg-transparent max-md:backdrop-blur-none";
+const drawerBarClass = cn("max-md:bg-transparent max-md:backdrop-blur-none");
 
-const drawerRailClass = cn(`${DRAWER_BAR_CLASS} max-md:max-h-none max-md:overflow-visible`);
+const drawerRailClass = cn(`${drawerBarClass} max-md:max-h-none max-md:overflow-visible`);
 
 const drawerPanelBase = cn(
   "max-md:invisible max-md:fixed max-md:inset-y-0 max-md:z-40 max-md:flex max-md:w-72 max-md:max-w-[85vw] max-md:flex-col max-md:overflow-y-auto max-md:border-border max-md:bg-background max-md:p-4 max-md:shadow-lg max-md:transition-[translate,opacity,visibility] max-md:duration-(--forge-motion-exit) max-md:ease-out max-md:group-open:visible max-md:group-open:transition-[translate,opacity] max-md:group-open:duration-(--forge-motion-enter) motion-safe:max-md:group-open:translate-x-0 motion-reduce:max-md:opacity-0 motion-reduce:max-md:group-open:opacity-100",
@@ -72,7 +72,7 @@ const drawerBackdropClass = cn(
 );
 
 // Lifted above the scrim and the panel, which start at the same edge and would otherwise cover the one control that shuts them.
-const DRAWER_SUMMARY_CLASS = "max-md:relative max-md:z-50 max-md:h-(--forge-navbar-row)";
+const drawerSummaryClass = cn("max-md:relative max-md:z-50 max-md:h-(--forge-navbar-row)");
 
 const SUMMARY_CLASS: Record<NavCollapsible, string> = {
   mobile: "flex cursor-pointer list-none items-center justify-end p-3 focus-ring md:hidden",
@@ -163,24 +163,24 @@ export const Navbar: FC<NavbarProps> = (props) => {
     disclosureSeq: { n: 0 },
     collapsible,
   };
-  const pinClass = cn(PIN_BASE, collapsible === "always" ? RAIL_PIN_CLASS[resolvedPlacement] : PLACEMENT_PIN_CLASS[resolvedPlacement]);
+  const pinClass = cn(pinBase, collapsible === "always" ? RAIL_PIN_CLASS[resolvedPlacement] : PLACEMENT_PIN_CLASS[resolvedPlacement]);
   const pinsBar = collapsible === "always" && (resolvedPlacement === "left" || resolvedPlacement === "right");
-  const heightLink: { class?: string | undefined } = collapsible === "always" ? { class: RAIL_HEIGHT_CHAIN } : {};
+  const heightLink: { class?: string | undefined } = collapsible === "always" ? { class: railHeightChain } : {};
   const drawer = collapsedAs === "drawer";
   const horizontal = resolvedPlacement === "top" || resolvedPlacement === "bottom";
   const narrowEdge = NARROW_EDGE[collapsible][resolvedPlacement];
-  const rowDesktop = horizontal && collapsible === "mobile" ? BAR_ROW_DESKTOP_CLASS : undefined;
+  const rowDesktop = horizontal && collapsible === "mobile" ? barRowDesktopClass : undefined;
   const edge =
     (collapsible === "always" ? undefined : drawerEdge) ??
     (resolvedPlacement === "right" || resolvedPlacement === "bottom" ? "trailing" : "leading");
-  const drawerBar = collapsible === "always" ? drawerRailClass : DRAWER_BAR_CLASS;
+  const drawerBar = collapsible === "always" ? drawerRailClass : drawerBarClass;
   return (
     <Resumable name={NAVBAR_SCOPE} state={{ filters: activeFilters }} class={cn(pinsBar ? undefined : pinClass, heightLink.class)}>
       <nav aria-label={ariaLabel} aria-labelledby={ariaLabelledby} {...heightLink}>
         <details
           data-slot={slotToken("navbar", inherited)}
           {...createStateAttrs({ side: resolvedPlacement })}
-          class={cn(BAR_CLASS, pinsBar ? pinClass : undefined, drawer ? drawerBar : undefined, cls)}
+          class={cn(barClass, pinsBar ? pinClass : undefined, drawer ? drawerBar : undefined, cls)}
           id={id}
           {...(defaultOpen ? { open: true } : {})}
           {...(drawer ? { [NAVBAR_DRAWER_ATTR]: true } : {})}
@@ -189,7 +189,7 @@ export const Navbar: FC<NavbarProps> = (props) => {
           <summary
             data-slot='navbar-toggle'
             aria-label={toggleLabel}
-            class={cn(SUMMARY_CLASS[collapsible], narrowEdge !== undefined ? BAR_ROW_CLASS : undefined, drawer ? DRAWER_SUMMARY_CLASS : undefined)}>
+            class={cn(SUMMARY_CLASS[collapsible], narrowEdge !== undefined ? barRowClass : undefined, drawer ? drawerSummaryClass : undefined)}>
             {renderToggleGlyphs(props, edge)}
           </summary>
           {drawer ? (

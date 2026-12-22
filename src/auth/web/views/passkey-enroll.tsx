@@ -58,6 +58,7 @@ export const PasskeyEnrollView: FC<PasskeyEnrollViewProps> = ({
   contract,
   exit,
   csrfHeader,
+  csrfField,
   email,
   error,
   appName,
@@ -77,7 +78,7 @@ export const PasskeyEnrollView: FC<PasskeyEnrollViewProps> = ({
       exit.kind === "signout" ? (
         <div class='flex flex-wrap items-baseline justify-center gap-1 text-pretty text-muted-foreground'>
           <span>{AUTH_COPY.passkeyEnroll.notNow}</span>
-          <AuthSignout action={exit.path} csrfToken={exit.csrfToken} csrfHeader={csrfHeader} appearance='ghost' size='sm' />
+          <AuthSignout action={exit.path} csrfToken={exit.csrfToken} csrfHeader={csrfHeader} csrfField={csrfField} appearance='ghost' size='sm' />
           <span>{AUTH_COPY.passkeyEnroll.finishLater}</span>
         </div>
       ) : (

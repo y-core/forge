@@ -88,7 +88,7 @@ describe("PasskeyEnrollView markup", () => {
   it("gives the nickname field a label and an accessible name derived from the field helpers", async () => {
     const html = await enroll();
     expect(tagOf(html, `data-ref="${PASSKEY.nickname}"`)).toBe(
-      '<input data-slot="input" data-size="md" class="state-busy state-disabled state-invalid field-chrome focus-ring h-control-md text-sm" ' +
+      '<input data-slot="input" data-size="md" class="state-busy state-disabled field-chrome state-invalid focus-ring h-control-md text-sm" ' +
         `data-ref="${PASSKEY.nickname}" autocomplete="off" id="field-nickname" name="nickname" aria-describedby="field-nickname-description">`,
     );
     expect(elementOf(html, "label", 'for="field-nickname"')).toBe(

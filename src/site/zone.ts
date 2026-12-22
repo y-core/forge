@@ -1,6 +1,5 @@
 import { isDynamicRoute } from "./dynamic-route";
-import type { RedirectSpec, ZonePatternRefusal, ZoneRule, ZoneSurface } from "./types";
-import type { AllowRuleOptions } from "./types";
+import type { AllowRuleOptions, RedirectSpec, ZonePatternRefusal, ZoneRule, ZoneSurface } from "./types";
 
 /** Path prefixes the platform reserves, unioned into every allow-list whether a caller asks for them or not. @public */
 export const RESERVED_PREFIXES: readonly string[] = ["/cdn-cgi/", "/.well-known/"];

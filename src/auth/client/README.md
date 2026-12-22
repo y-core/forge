@@ -32,8 +32,7 @@ resume();
 
 - **Take attribute names from the `PASSKEY_*` constants** in `@y-core/forge/auth`.
 - **Mint a CSRF token per endpoint**, since a ceremony spans two ([`AUTH_FLOWS.md`][af] §3).
-- **Listen for `PASSKEY_OUTCOME_EVENT` on the scope root.** Its `detail` is a `PasskeyOutcomeDetail`: no `reason` means success, and `status`
-  carries a guard's refusal status, such as 429.
+- **Listen for `PASSKEY_OUTCOME_EVENT` on the scope root.** Its `detail` is a `PasskeyOutcomeDetail`.
 
 ## Deriving an in-page key from a passkey
 
@@ -58,8 +57,8 @@ registerPasskeyPrfHandler(async ({ credentialId, output }) => {
 });
 ```
 
-A salt is any non-empty `Uint8Array`. `registration` returning `null`, or a credential id `stepUp` leaves out, asks for nothing. Test `output` for
-`null` ([`AUTH_FLOWS.md`][af] §3d). Only the last handler registered is called, and `registerPasskeyPrfHandler` returns its remover.
+Test `output` for `null` ([`AUTH_FLOWS.md`][af] §3d). Which salts `prf` accepts is its TSDoc's, and which handler runs is
+`registerPasskeyPrfHandler`'s.
 
 ## Carrying the page's theme to the auth host
 

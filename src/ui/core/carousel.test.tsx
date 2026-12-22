@@ -22,7 +22,7 @@ describe("Carousel", () => {
     expect(await render(<Carousel data-note={`R&D's "n" <x>`} />)).toBe(
       '<div data-slot="carousel" class="relative" data-note="R&amp;D&#39;s &quot;n&quot; &lt;x&gt;">' +
         '<div data-slot="carousel-strip" role="group" aria-label="Slides" tabindex="0"' +
-        ' class="flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain rounded-box [scrollbar-width:thin] motion-safe:scroll-smooth">' +
+        ' class="flex snap-x snap-mandatory [scrollbar-width:thin] gap-4 overflow-x-auto overscroll-x-contain rounded-box motion-safe:scroll-smooth">' +
         "</div></div>",
     );
   });

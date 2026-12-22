@@ -6,6 +6,7 @@ import type { CfApiClientError, CfClient } from "../cf/api/types";
 import type { CfAuth } from "../cf/types";
 import { CliError } from "../cli/errors";
 import { isReadOnlyBatch } from "./sql";
+import { databaseIdField } from "./target";
 import type { D1RestoreAnswer, DbIo, Home } from "./types";
 
 /** How long one D1 REST request may take. @internal */
@@ -67,7 +68,7 @@ function describeD1Failure(e: CfApiClientError, home: Home): string {
     case "auth":
       return `Cloudflare refused CLOUDFLARE_API_TOKEN — it is invalid, or lacks ${D1_WRITE_PERMISSION}${code === undefined ? "" : ` · code ${code}`}`;
     case "not-found":
-      return `no D1 database ${home.databaseId} in the account ${home.auth?.accountId ?? "resolved"} — check ${home.place === "preview" ? "preview_database_id" : "database_id"}`;
+      return `no D1 database ${home.databaseId} in the account ${home.auth?.accountId ?? "resolved"} — check ${databaseIdField(home.place)}`;
     case "network":
     case "other":
       return describeCfApiFailure(e);
@@ -127,7 +128,7 @@ export async function executeDeployed(io: DbIo, home: Home, sql: string, what: s
   if (unsuccessful !== -1) throw refusedDeployed(what, home, `D1 reported statement ${unsuccessful + 1} unsuccessful`);
 }
 
-const CALENDAR = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+const TIMESTAMP = /^(?:\d{1,10}|(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?)$/;
 
 function zoneOffsetMinutes(zone: string): number {
   if (zone === "Z") return 0;
@@ -136,10 +137,8 @@ function zoneOffsetMinutes(zone: string): number {
   return digits.startsWith("-") ? -minutes : minutes;
 }
 
-function holdsTypedFields(text: string, instant: Date): boolean {
+function holdsTypedFields(typed: RegExpExecArray, instant: Date): boolean {
   // `Date` rolls a field that does not exist over into the next one, so 2026-02-30 would restore 2 March.
-  const typed = CALENDAR.exec(text);
-  if (typed === null) return true;
   const [, year, month, day, hours, minutes, seconds, zone] = typed;
   const inZone = hours === undefined || zone !== undefined;
   const at = zone === undefined ? instant : new Date(instant.getTime() + zoneOffsetMinutes(zone) * 60_000);
@@ -149,10 +148,17 @@ function holdsTypedFields(text: string, instant: Date): boolean {
   return [year, month, day, hours, minutes, seconds].every((field, index) => field === undefined || Number(field) === read[index]);
 }
 
-/** The ISO 8601 instant a `--timestamp` names, refused when it names no real date-time. @internal */
+/** The ISO 8601 instant a `--timestamp` names, refused when it is not one or names no real date-time. @internal */
 export function convertTimestampToIso(text: string): string {
-  const instant = /^\d{1,10}$/.test(text) ? new Date(Number(text) * 1000) : new Date(text);
-  if (Number.isNaN(instant.getTime()) || !holdsTypedFields(text, instant)) {
+  const typed = TIMESTAMP.exec(text);
+  if (typed === null) {
+    throw new CliError(
+      "invalid-args",
+      `--timestamp ${JSON.stringify(text)} is not a timestamp — an ISO 8601 date-time, or seconds since the epoch`,
+    );
+  }
+  const instant = typed[1] === undefined ? new Date(Number(text) * 1000) : new Date(text);
+  if (Number.isNaN(instant.getTime()) || !holdsTypedFields(typed, instant)) {
     throw new CliError("invalid-args", `--timestamp ${JSON.stringify(text)} is not a date-time`);
   }
   return instant.toISOString();
@@ -175,7 +181,7 @@ function describeRateLimit(io: DbIo, retryAfter: string | undefined): string {
 }
 
 function readRestoreFailure(io: DbIo, home: Home, e: CfApiClientError): D1RestoreAnswer {
-  if (e.kind === "network") return { kind: "unknown", reason: e.message };
+  if (e.kind === "network") return { kind: "unknown", reason: describeCfApiFailure(e) };
   const accepted = e.statusCode !== undefined && e.statusCode >= 200 && e.statusCode < 300;
   if (accepted && (e.kind === "parse" || e.kind === "schema")) return { kind: "unreadable" };
   if (accepted) return { kind: "unknown", reason: `D1 answered HTTP ${e.statusCode} with a failure envelope` };

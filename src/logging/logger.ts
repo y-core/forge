@@ -18,7 +18,10 @@ interface LoggerCore {
 }
 
 function reportLoggerFailure(error: unknown, message: LoggerFailure): void {
-  console.error(JSON.stringify({ thrown: serializeError(error), level: "error", prefix: "logger", message, timestamp: new Date().toISOString() }));
+  const serialized = serializeError(error);
+  // A redaction failure's message and stack can quote the value the pass could not mask (STRUCTURED_LOGGING.md §2f).
+  const thrown = message === "log record redaction failed" ? { type: serialized.type } : serialized;
+  console.error(JSON.stringify({ thrown, level: "error", prefix: "logger", message, timestamp: new Date().toISOString() }));
 }
 
 /** Creates a structured logger that dispatches log records to one or more channels. @public */
@@ -44,18 +47,16 @@ function makeLogger(prefix: string, bindings: Record<string, unknown>, core: Log
       if (core.onChannelError === undefined) reportLoggerFailure(error, message);
       else core.onChannelError(error);
     } catch {
-      // A failing report must not become a second failure on the request path.
+      // A logging call never fails the work it describes (STRUCTURED_LOGGING.md §2f).
     }
   }
 
-  // Both steps run caller-supplied code — the spread invokes getters, and the walk `toJSON` — so
-  // both are inside the guard: a logging call may not fail the work it describes.
+  // The spread runs getters and the walk runs `toJSON`, both caller code (STRUCTURED_LOGGING.md §2f).
   function safeData(data?: Record<string, unknown>): { data?: Record<string, unknown> } {
     if (Object.keys(bindings).length === 0 && !data) return {};
     try {
       const merged = { ...bindings, ...data };
-      // Once, ahead of the fan-out: every channel gets the same redacted clone, so no channel can be
-      // dirtier than another and a `withRedaction` wrapper downstream can only redact further.
+      // Once, ahead of the fan-out, so no channel is dirtier than another (STRUCTURED_LOGGING.md §2h).
       return { data: core.redact === null ? merged : applyLogRedaction(merged, core.redact) };
     } catch (error) {
       notifyFailure(error, "log record redaction failed");

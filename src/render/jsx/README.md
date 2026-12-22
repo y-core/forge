@@ -24,8 +24,8 @@ Components are plain functions that use HTML attribute names, such as `class`.
 
 ## Returning a page from a handler
 
-`renderPage` adds `<!DOCTYPE html>` and returns an HTML `Response`. The optional second argument sets the status and adds headers, except
-`content-type`.
+`renderPage` adds `<!DOCTYPE html>` and returns an HTML `Response`. The optional second argument sets the status and adds headers. A
+`content-type` among them throws, because the HTML type is fixed.
 
 ```tsx
 import { renderPage } from "@y-core/forge/render/jsx";
@@ -103,9 +103,11 @@ import "@y-core/forge/render/jsx/register";
   ([`HTMX.md` §7b](../../../docs/HTMX.md#7b-evaluated-htmx-attributes-run-as-script)).
 - If you write an `on*` or `hx-on` attribute, it does not render. Put a handler you wrote inside `markSafeHtml` markup.
 - If a tag name comes from a variable, any well-formed name renders, `script` included. Never take it from request data.
-- If you pass `aria-*` a boolean, it renders as `"true"` or `"false"`; other boolean attributes render only when `true`.
-- If a URL attribute such as `href` or `src` is unsafe, the renderer sanitizes it, but it leaves `hx-*` URLs as written
-  ([`SECURITY_HARDENING.md` §2d](../../../docs/SECURITY_HARDENING.md#2d-getnonce-and-automatic-url-sanitization)).
+- If you pass `aria-*` or an enumerated attribute such as `spellcheck` a boolean, it renders as a keyword, `"true"` or `"false"` for most. Other
+  boolean attributes render only when `true`.
+- If a URL attribute such as `href` or `src` is unsafe, the renderer sanitizes it
+  ([`SECURITY_HARDENING.md` §2d](../../../docs/SECURITY_HARDENING.md#2d-getnonce-and-automatic-url-sanitization)). It leaves `hx-*` URLs as
+  written, except a script URL on a request verb, which it drops ([`HTMX.md` §7a](../../../docs/HTMX.md#7a-url-valued-hx-attributes-are-never-rewritten)).
 
 ## See also
 

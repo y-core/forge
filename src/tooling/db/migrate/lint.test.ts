@@ -603,7 +603,6 @@ describe("lintMigration() — auth-key-blocks-delete", () => {
       "a CHECK conjunct joined by OR",
       setNull(`id INTEGER PRIMARY KEY, sid TEXT, n INTEGER, CHECK (sid IS NOT NULL AND n > 0 OR n = 0), ${SID_KEY}`),
     ],
-    // A CHECK refusing NULL another way is out of the lint's reach: the purge's runtime `blocked` floor reports it.
     ["a CHECK refusing NULL through typeof()", setNull(`id INTEGER PRIMARY KEY, sid TEXT, CHECK (typeof(sid) = 'text'), ${SID_KEY}`)],
   ];
 

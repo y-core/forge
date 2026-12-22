@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
 import { CSRF_FIELD_DEFAULT } from "../../form/constants";
+import { csrfFieldCtx } from "../../form/csrf-context";
+import { createTestContext } from "../../testing/context";
 import { readAttribute, readAttributes, readClasses, findTag } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { Form } from "./form";
@@ -102,6 +104,12 @@ describe("Form component", () => {
 
   it("an explicit csrfField overrides the default", async () => {
     expect(readAttribute(await render(<Form csrfToken='abc123' csrfField='authenticity_token' />), "name", CSRF_FIELD)).toBe("authenticity_token");
+  });
+
+  it("names the hidden field after a policy's renamed tokenField when given csrfFieldCtx", async () => {
+    const c = createTestContext(new Request("https://example.test/contact"));
+    csrfFieldCtx.set(c, "my_csrf");
+    expect(readAttribute(await render(<Form csrfToken='abc123' csrfField={csrfFieldCtx.getOptional(c)} />), "name", CSRF_FIELD)).toBe("my_csrf");
   });
 
   it("passes through hx-disable and novalidate, the selector's quotes escaped", async () => {

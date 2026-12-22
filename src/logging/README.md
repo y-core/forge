@@ -76,8 +76,8 @@ app.use(
 requestLog.get(c).info("listing orders", { count: 12 }); // in a handler
 ```
 
-The summary is `request.completed`, at a level set by the status, or `request.failed` when a throw escaped. It carries `method`, `path`,
-`routePattern` and `duration`.
+The summary is `request.completed`, at a level set by the status, or `request.failed` when a throw escaped. `request-logger.test.ts` pins its
+fields.
 
 To log requests without the ids in their URLs, pass `redact: defineLogRedaction({ also: ["path"] })` and read `routePattern`, which is `null` on a
 404 or 405.

@@ -1,5 +1,6 @@
 import type { Config } from "./config";
 
+// warden-allow code-rules-module-state — keyed by the host object a store is registered on, never by a request
 const registry = new WeakMap<object, unknown>();
 
 /** Associates a `Config` store with a host object via a `WeakMap`, with no shared import. @public */

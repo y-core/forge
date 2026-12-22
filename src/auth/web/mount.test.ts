@@ -258,7 +258,7 @@ describe("the AUTH_MOUNTING.md §1 mount, compiled", () => {
     expect(html).toBe(`<!DOCTYPE html>${elementOf(html, "html", 'lang="en"')}`);
     expect(/<title>([^<]*)<\/title>/.exec(html)?.[1]).toBe("Sign in");
     expect(attrsOf(html, 'rel="stylesheet"')).toEqual({ rel: "stylesheet", href: "/assets/app.css" });
-    expect(attrsOf(html, 'type="module"')).toEqual({ type: "module", src: "/assets/auth.js" });
+    expect(attrsOf(html, 'type="module"')).toEqual({ type: "module", src: "/assets/auth.js", nonce: expect.any(String) });
   });
 
   it("sends an anonymous request for a guarded page to sign-in, carrying its return-to", async () => {

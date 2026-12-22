@@ -4,7 +4,7 @@ import { createInterface } from "node:readline/promises";
 
 import { cutSqlStatements } from "./backup/split";
 import { cfEnvelope, cfRefusal, createFakeDbIo, minimalWranglerConfig, onStdin, REMOTE_AUTH, REMOTE_ENV } from "./db.fixture";
-import type { Home } from "./types";
+import type { DbIo, Home } from "./types";
 
 describe("createFakeDbIo()", () => {
   it("reads back what it wrote and reports a missing path as absent", () => {
@@ -215,8 +215,8 @@ describe("minimalWranglerConfig()", () => {
 });
 
 describe("onStdin()", () => {
-  const readLine = async () => {
-    const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const readLine = async (terminal: NonNullable<DbIo["terminal"]>) => {
+    const rl = createInterface(terminal);
     try {
       return await rl.question("");
     } finally {
@@ -225,21 +225,25 @@ describe("onStdin()", () => {
   };
 
   for (const tty of [true, false]) {
-    it(`hands the body a stdin ${tty ? "that is" : "that is not"} a terminal, holding the answer, and returns what it wrote to stdout`, async () => {
-      const { prompted, value } = await onStdin(tty, "y", async () => {
-        process.stdout.write("Continue? [y/N] ");
-        return [process.stdin.isTTY, await readLine()];
+    it(`hands the body a terminal ${tty ? "that is" : "that is not"} a TTY, holding the answer, and returns what was written to it`, async () => {
+      const io = createFakeDbIo();
+      const { prompted, value } = await onStdin(io, tty, "y", async () => {
+        const terminal = io.terminal;
+        if (terminal === undefined) throw new Error("no terminal injected");
+        terminal.output.write("Continue? [y/N] ");
+        return [terminal.input.isTTY, await readLine(terminal)];
       });
 
       expect([value, prompted]).toEqual([[tty, "y"], "Continue? [y/N] "]);
     });
   }
 
-  it("puts the real streams back after the body, a body that throws included", async () => {
+  it("leaves process.stdin and process.stdout alone and removes the terminal after the body, a body that throws included", async () => {
+    const io = createFakeDbIo();
     const [stdin, stdout] = [process.stdin, process.stdout];
 
-    await expect(onStdin(true, "", () => Promise.reject(new Error("body failed")))).rejects.toThrow("body failed");
+    await expect(onStdin(io, true, "", () => Promise.reject(new Error("body failed")))).rejects.toThrow("body failed");
 
-    expect([process.stdin === stdin, process.stdout === stdout]).toEqual([true, true]);
+    expect([process.stdin === stdin, process.stdout === stdout, io.terminal]).toEqual([true, true, undefined]);
   });
 });

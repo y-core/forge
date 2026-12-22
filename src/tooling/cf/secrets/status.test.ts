@@ -9,6 +9,7 @@ import { v } from "../../../validation/validation";
 import { CliError } from "../../cli/errors";
 import { gitWorkTree } from "../../cli/worktree.fixture";
 import type { WranglerConfig } from "../types";
+import { assessSecretsConfig } from "./config";
 import { planSecrets } from "./remote";
 import { assessLocalSecrets, describeSecretStatus, pruneFlag, assessRemoteSecrets, renderSecretStatus } from "./status";
 import type { SecretStatusReport, SecretStatusRow, ServedSecrets } from "./types";
@@ -746,7 +747,6 @@ const REMOTE_DEFINITIONS: SecretDefinitions = {
   API_KEY: { kind: "provided", source: "the provider's dashboard", schema: v.pipe(v.string(), v.minLength(1)) },
 };
 const SETTLED_BLOCK = { secrets: { required: ["APP_KEY_A", "APP_KEY_B", "API_KEY"] }, vars: { APP_KEY_ACTIVE: "A" } };
-// The top level carries no `secrets` block, so a staging report that showed top-level drift would read it in.
 const REMOTE_CONFIG: WranglerConfig = { name: "app", env: { staging: SETTLED_BLOCK } };
 const STAGING = { env: "staging", prefix: "env.staging.", scriptName: "app-staging", compatibilityDate: undefined, accountId: undefined };
 const TOP = { env: null, prefix: "", scriptName: "app", compatibilityDate: undefined, accountId: undefined };
@@ -941,6 +941,16 @@ describe("assessRemoteSecrets — the rows and the ordered steps before a deploy
       });
     });
   }
+
+  it("leaves out the drift of a block it does not target: the top level's missing `secrets` block and selector under a staging report", () => {
+    const plan = planSecrets({ definitions: REMOTE_DEFINITIONS, target: STAGING, remote: ["APP_KEY_A", "APP_KEY_B", "API_KEY"] });
+    const report = assessRemoteSecrets({ plan, definitions: REMOTE_DEFINITIONS, config: REMOTE_CONFIG });
+    const topLevel = assessSecretsConfig(REMOTE_CONFIG, REMOTE_DEFINITIONS).filter((problem) => problem.prefix === "");
+    expect([topLevel.map((problem) => problem.kind), report.rows.filter((row) => row.kind === "config")]).toEqual([
+      ["no-secrets-block", "bad-selector"],
+      [],
+    ]);
+  });
 
   it("names the top-level Worker with --remote and the bare sync command and the Workers Builds deploy", () => {
     const config: WranglerConfig = { name: "app", ...SETTLED_BLOCK };

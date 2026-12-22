@@ -1,4 +1,7 @@
-/** A `@y-core/forge/…` reference found in a document. */
+import { parseSubpathPatterns } from "../../../src/tooling/gate/checks/exports";
+import type { ExportsMap } from "../../../src/tooling/gate/checks/types";
+
+/** A `@y-core/forge/…` reference found in a document. @public */
 export interface SubpathCitation {
   /** What the citation does: a table row *lists* a subpath, prose *binds* it. */
   kind: "prose" | "table";
@@ -52,7 +55,7 @@ export function parseDeferrals(source: string): { entries: Deferral[]; problem?:
 
 const IMPORT_POSITION = /\b(?:from|import)\s*\(?\s*["']/;
 
-/** Finds every `packageName/…` reference in `source`, scanning prose as well when `strict`. */
+/** Finds every `packageName/…` reference in `source`, scanning prose as well when `strict`. @public */
 export function findSubpathCitations(source: string, packageName: string, opts: { strict: boolean }): SubpathCitation[] {
   const re = new RegExp(`${packageName.replace("/", "\\/")}(\\/[A-Za-z0-9._\\-\\/]*)`, "g");
   const found: SubpathCitation[] = [];
@@ -72,4 +75,19 @@ export function findSubpathCitations(source: string, packageName: string, opts: 
     }
   }
   return found;
+}
+
+/** Builds the lookup of the file an exports-map subpath names: its exact key, else the one-`*` pattern with the longest prefix that matches it, as Node resolves. @internal */
+export function createSubpathResolver(exports: ExportsMap): (subpath: string) => string | undefined {
+  const patterns = parseSubpathPatterns(exports).patterns.toSorted((a, b) => b.keyPrefix.length - a.keyPrefix.length);
+  return (subpath) => {
+    const entry = exports[subpath];
+    if (entry !== undefined) return typeof entry === "string" ? entry : (entry.import ?? entry.types);
+    const match = patterns.find(
+      ({ keyPrefix, keySuffix }) =>
+        subpath.startsWith(keyPrefix) && subpath.endsWith(keySuffix) && subpath.length > keyPrefix.length + keySuffix.length,
+    );
+    if (match === undefined) return undefined;
+    return `${match.targetPrefix}${subpath.slice(match.keyPrefix.length, subpath.length - match.keySuffix.length)}${match.targetSuffix}`;
+  };
 }

@@ -59,7 +59,7 @@ describe("VerifyView", () => {
   it("renders a six-cell numeric code field wired to the `code` field id", async () => {
     expect(tagOf(await verify(), 'id="field-code"')).toBe(
       '<input data-slot="otp-input" type="text" inputmode="numeric" autocomplete="one-time-code" data-size="md" ' +
-        'class="state-busy otp-editor -my-(--border-width) h-[calc(100%+2*var(--border-width))] shrink-0 border-0 bg-transparent font-mono text-foreground outline-none tabular-nums text-base" ' +
+        'class="state-busy -my-(--border-width) otp-editor h-[calc(100%+2*var(--border-width))] shrink-0 border-0 bg-transparent font-mono text-foreground tabular-nums outline-none text-base" ' +
         'autofocus id="field-code" name="code" aria-describedby="field-code-description">',
     );
   });
@@ -143,9 +143,9 @@ describe("VerifyView per factor", () => {
   it("draws exactly one primary control per factor, so the resend never competes with the submit", async () => {
     const primary =
       "state-busy state-disabled inline-flex items-center justify-center gap-2 rounded-field border-field font-medium whitespace-nowrap " +
-      "focus-ring motion-safe:transition-colors h-control-md px-4 text-sm [--tone:var(--color-primary)] " +
-      "[--tone-fg:var(--color-primary-foreground)] [--tone-text:var(--color-primary-text)] [--tone-soft:var(--color-primary-soft)] " +
-      "[--tone-soft-fg:var(--color-primary-soft-foreground)] [--tone-soft-border:var(--color-primary-soft-border)] border-transparent " +
+      "focus-ring motion-safe:transition-colors h-control-md px-4 text-sm [--tone-fg:var(--color-primary-foreground)] " +
+      "[--tone-soft-border:var(--color-primary-soft-border)] [--tone-soft-fg:var(--color-primary-soft-foreground)] [--tone-soft:var(--color-primary-soft)] " +
+      "[--tone-text:var(--color-primary-text)] [--tone:var(--color-primary)] border-transparent " +
       "bg-(--tone) text-(--tone-fg) [--focus-ring:var(--tone-fg)] hover:bg-[color-mix(in_oklab,var(--tone),var(--color-background)_12%)]";
     for (const factor of ["email-otp", "totp-app", "passkey", "recovery-code"] as AuthFactorKind[]) {
       const html = await verify({ factor, passkey: PASSKEY_CONTRACT });
@@ -169,18 +169,22 @@ describe("VerifyView per factor", () => {
     expect({ submit: tokenOf("/auth/verify"), resend: tokenOf("/auth/verify/resend") }).toEqual({ submit: "csrf-1", resend: "csrf-resend" });
   });
 
-  it("says nothing about a resend nobody asked for, and leaves the control live", async () => {
+  it("says nothing about a resend nobody asked for, and leaves the control live and undescribed", async () => {
     const html = await verify();
     expect(tagOf(html, 'data-ref="verify-resent"')).toBe("");
     expect(attrsOf(html, 'data-ref="verify-resend"')["disabled"]).toBe(undefined);
+    expect(attrsOf(html, 'data-ref="verify-resend"')["aria-describedby"]).toBe(undefined);
   });
 
-  it("marks a requested resend with the factor's own wait, and holds the control for it", async () => {
+  it("marks a requested resend with the factor's own wait, and leaves the control live, described by that notice", async () => {
     const html = await verify({ resent: true, resendWaitMs: 60_000 });
     expect(textOf(html, "div", 'data-slot="alert-description"')).toBe(
       "If another code was due, it is on its way — check your inbox. You can ask again in a minute.",
     );
-    expect(attrsOf(html, 'data-ref="verify-resend"')["disabled"]).toBe("");
+    const resend = attrsOf(html, 'data-ref="verify-resend"');
+    expect(resend["disabled"]).toBe(undefined);
+    expect(resend["aria-describedby"]).toBe(attrsOf(html, 'data-ref="verify-resent"')["id"]);
+    expect(resend["aria-describedby"]).not.toBe(undefined);
   });
 
   it("names a sub-minute wait in seconds rather than rounding it away", async () => {
@@ -190,7 +194,7 @@ describe("VerifyView per factor", () => {
     );
   });
 
-  it("rounds a wait up, so it never names a shorter one than the held control keeps, and counts one second as one", async () => {
+  it("rounds a wait up, so it never names a shorter one than the reissue window leaves, and counts one second as one", async () => {
     const waits: Record<string, string> = {};
     for (const ms of [400, 1_000, 1_001, 59_500, 60_001]) {
       const html = await verify({ resent: true, resendWaitMs: ms });
@@ -206,11 +210,6 @@ describe("VerifyView per factor", () => {
       59500: "You can ask again in a minute.",
       60001: "You can ask again in 2 minutes.",
     });
-  });
-
-  it("holds the control for a sub-minute wait too", async () => {
-    const html = await verify({ resent: true, resendWaitMs: 30_000 });
-    expect(attrsOf(html, 'data-ref="verify-resend"')["disabled"]).toBe("");
   });
 
   it("promises no wait and leaves the control live after a resend whose window has elapsed", async () => {

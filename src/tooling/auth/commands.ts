@@ -220,7 +220,7 @@ function createRotateCommand(overrides: DbContextOverrides): CommandBase {
   return createCommand({
     name: "rotate",
     description:
-      "Give a client a fresh secret, set on the app, while its previous secret stays valid until --retire-previous. With --retire-previous, stop accepting the previous secret instead. Asks first",
+      "Give a client a fresh secret, set on the app, while its previous secret stays valid until --retire-previous. With --retire-previous, stop accepting the previous secret instead, asking first",
     args: { kind: "exact", count: 1 },
     flags: {
       ...SHARED_DB_FLAGS,

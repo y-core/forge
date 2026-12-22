@@ -7,7 +7,6 @@ declare global {
   interface Window {
     forgeViewportCollapse: typeof import("./viewport-collapse");
     forgeDispose: () => void;
-    /** Every `toggle` the rail has actually dispatched. See {@link toggleCount}. */
     forgeToggles: number;
   }
 }
@@ -91,8 +90,6 @@ test.describe("mountViewportCollapse", { tag: "@cross-engine" }, () => {
   test("stops driving the rail once the user has opened it", async ({ page }) => {
     await mountRail(page, NARROW);
     await expect.poll(() => isOpen(page)).toBe(false);
-    // Waits for the controller's close to be *delivered*: clicking before it lands lets the two
-    // changes coalesce into one, which the controller would charge to itself. See `toggleCount`.
     await expect.poll(() => toggleCount(page)).toBe(1);
 
     await page.click("#rail summary");

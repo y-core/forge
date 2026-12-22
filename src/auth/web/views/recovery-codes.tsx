@@ -12,6 +12,7 @@ import { Form } from "../../../ui/core/form";
 import { Input } from "../../../ui/core/input";
 import { PrintButton } from "../../../ui/core/print-button";
 import type { ForgeIcon } from "../../../ui/core/types";
+import { cn } from "../../../ui/core/utils/cn";
 import { AUTH_COPY } from "../content";
 import { AuthFormErrors } from "./form-errors";
 import { AuthJourneyLine } from "./journey";
@@ -23,7 +24,7 @@ const SAVED_FIELD = "saved";
 // A cap below the 235 characters that leave `-recovery-codes` inside the 250 DownloadButton allows before `.txt`.
 const FILENAME_STEM_MAX = 200;
 
-const CODE_GRID = "grid gap-2 rounded-field border-field border-border p-4 font-mono text-sm tracking-wide text-foreground";
+const codeGrid = cn("grid gap-2 rounded-field border-field border-border p-4 font-mono text-sm tracking-wide text-foreground");
 
 /** The single field a recovery code is typed into on the verify page. @internal */
 export const RecoveryCodeField: FC<{ fieldError: string | undefined; icon: ForgeIcon<"alert"> }> = ({ fieldError, icon: AppIcon }) => (
@@ -52,7 +53,7 @@ export function recoveryCodesFilename(host: string | undefined): string {
 
 const CodeSet: FC<{ readonly codes: readonly string[]; readonly host: string | undefined }> = ({ codes, host }) => (
   <div class='flex flex-col gap-3'>
-    <ul data-ref='recovery-codes' class={CODE_GRID}>
+    <ul data-ref='recovery-codes' class={codeGrid}>
       {codes.map((code) => (
         <li key={code}>{code}</li>
       ))}
@@ -103,6 +104,7 @@ export const RecoveryCodesView: FC<RecoveryCodesViewProps> = ({
   confirmPath,
   confirmToken,
   csrfHeader,
+  csrfField,
   fieldError,
   error,
   host,
@@ -126,7 +128,7 @@ export const RecoveryCodesView: FC<RecoveryCodesViewProps> = ({
     ),
   };
   const generate = (
-    <Form action={generatePath} csrfToken={generateToken} csrfHeader={csrfHeader} data-ref='recovery-generate'>
+    <Form action={generatePath} csrfToken={generateToken} csrfHeader={csrfHeader} csrfField={csrfField} data-ref='recovery-generate'>
       <Button type='submit' class='w-full' tone={saving ? "neutral" : "primary"} appearance={saving ? "ghost" : "solid"}>
         {remaining === null && !saving ? AUTH_COPY.recoveryCodes.generate : AUTH_COPY.recoveryCodes.regenerate}
       </Button>
@@ -152,7 +154,13 @@ export const RecoveryCodesView: FC<RecoveryCodesViewProps> = ({
     <AuthViewFrame {...frame} description={<span data-ref='recovery-keep-safe'>{AUTH_COPY.recoveryCodes.keepSafe}</span>}>
       <AuthFormErrors title={AUTH_COPY.recoveryCodes.failed} error={error} fields={[{ name: SAVED_FIELD, message: fieldError }]} icon={AppIcon} />
       {issued === undefined ? null : <CodeSet codes={issued} host={host} />}
-      <Form action={confirmPath} csrfToken={confirmToken} csrfHeader={csrfHeader} class='flex flex-col gap-6' data-ref='recovery-confirm'>
+      <Form
+        action={confirmPath}
+        csrfToken={confirmToken}
+        csrfHeader={csrfHeader}
+        csrfField={csrfField}
+        class='flex flex-col gap-6'
+        data-ref='recovery-confirm'>
         <input type='hidden' name='code' value={stagedCode} />
         <SavedField replacing={remaining !== null} fieldError={fieldError} icon={AppIcon} />
         <Button type='submit' class='w-full' data-ref='recovery-continue'>

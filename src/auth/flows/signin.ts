@@ -76,6 +76,7 @@ export function createSigninFlow(options: AuthSigninOptions): AuthSigninFlow {
     },
 
     async complete(email, presented, at, caller) {
+      if (caller.binding === null) return err("unavailable");
       const found = await options.users.findByEmailKey(normalizeEmail(email));
       if (!found.ok) return err("unavailable");
       const user = found.data;

@@ -64,6 +64,7 @@ function createBookmarkCommands(overrides: DbContextOverrides): CommandBase {
               "Every write since that point is discarded. Capture the current point first with `forge db bookmark info` if you may want it back.",
             yes: run.yes,
             print: resolveConfirmPrinter(run),
+            ...run.io.terminal,
             cancelMessage: "Restore canceled; the database is unchanged.",
           });
           const undo = await restoreTimeTravelBookmark(run.io, run.home, point, run.config);
@@ -90,7 +91,6 @@ function createStandbyCommands(overrides: DbContextOverrides): CommandBase {
       description: "Empty the standby database, apply every migration, then apply every seed, or with --empty stop after emptying it. Asks first",
       flags: {
         ...SHARED_DB_FLAGS,
-        // The verb refuses every other place, so the shared `local` default would only ever be a typo.
         target: { ...SHARED_DB_FLAGS.target, default: "standby" },
         dir: { type: "string" as const, description: "Seed just this one of the directories `config/db.config.ts` names" },
         "no-seed": { type: "boolean" as const, description: "Stop after the migrations, leaving every table empty" },
@@ -111,6 +111,7 @@ function createStandbyCommands(overrides: DbContextOverrides): CommandBase {
               : "Every row in it is discarded; what it holds afterwards comes from the migrations and the seeds alone.",
             yes: run.yes,
             print: resolveConfirmPrinter(run),
+            ...run.io.terminal,
             cancelMessage: "Reset canceled; the standby database is unchanged.",
           });
           const outcome = await runStandbyReset(run, options);

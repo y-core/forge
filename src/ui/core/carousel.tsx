@@ -37,8 +37,10 @@ interface CarouselDotsProps extends Omit<JSX.IntrinsicElements["nav"], "children
   landmark?: boolean | undefined;
 }
 
-const STRIP = "flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain rounded-box [scrollbar-width:thin] motion-safe:scroll-smooth";
-const ITEM = "w-full shrink-0";
+const stripClass = cn(
+  "flex snap-x snap-mandatory [scrollbar-width:thin] gap-4 overflow-x-auto overscroll-x-contain rounded-box motion-safe:scroll-smooth",
+);
+const itemClass = cn("w-full shrink-0");
 const SNAP: Record<CarouselSnap, string> = { start: "snap-start", center: "snap-center" };
 
 const CarouselRoot: FC<CarouselRootProps> = ({ label, stripLabel, class: cls, children, "data-slot": inherited, ...rest }) => (
@@ -50,7 +52,7 @@ const CarouselRoot: FC<CarouselRootProps> = ({ label, stripLabel, class: cls, ch
     class={cn("relative", cls)}
     {...rest}>
     {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WCAG 2.1.1 requires a scrollable region to be a keyboard tab stop; the rule does not model overflow. */}
-    <div data-slot={CAROUSEL_STRIP_SLOT} role='group' aria-label={stripLabel ?? LABEL_DEFAULTS.carouselStrip} tabindex={0} class={STRIP}>
+    <div data-slot={CAROUSEL_STRIP_SLOT} role='group' aria-label={stripLabel ?? LABEL_DEFAULTS.carouselStrip} tabindex={0} class={stripClass}>
       {children}
     </div>
   </div>
@@ -61,7 +63,7 @@ const CarouselItem: FC<CarouselItemProps> = ({ snap = "start", label, class: cls
     data-slot={slotToken("carousel-item", inherited)}
     role='group'
     {...(label !== undefined ? { "aria-roledescription": LABEL_DEFAULTS.carouselSlideRoleDescription, "aria-label": label } : {})}
-    class={cn(ITEM, SNAP[snap], cls)}
+    class={cn(itemClass, SNAP[snap], cls)}
     {...rest}>
     {children}
   </div>

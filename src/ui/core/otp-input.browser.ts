@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { render } from "../../testing/render";
-import { classesOf, compiledCss, mount, paintedHex, pasteText, SECURE_ORIGIN } from "../client/browser.fixture";
+import { classesOf, compiledCss, mount, paintedRgb, pasteText, pixelAt, screenshotPixels, SECURE_ORIGIN } from "../client/browser.fixture";
 import { OtpInput } from "./otp-input";
 
 interface Editor {
@@ -48,36 +48,26 @@ function frameWidth(page: Page): Promise<number> {
 }
 
 async function ruleRuns(page: Page): Promise<{ runs: number[]; expected: number[] }> {
-  const hex = await paintedHex(page, "var(--color-input)");
-  const rgb = [1, 3, 5].map((index) => Number.parseInt(hex.slice(index, index + 2), 16)).join(",");
-  const png = Array.from(await page.screenshot({ type: "png" }));
-  return page.evaluate(
-    async ({ shot, rule }) => {
-      const bitmap = await createImageBitmap(new Blob([new Uint8Array(shot)], { type: "image/png" }));
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const context = canvas.getContext("2d") as OffscreenCanvasRenderingContext2D;
-      context.drawImage(bitmap, 0, 0);
-      const data = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-      const scale = bitmap.width / document.documentElement.clientWidth;
-      const wrapper = document.querySelector("[data-slot~='otp-input-wrapper']") as HTMLElement;
-      const frame = wrapper.getBoundingClientRect();
-      const border = parseFloat(getComputedStyle(wrapper).borderLeftWidth);
-      const length = Number(getComputedStyle(wrapper).getPropertyValue("--otp-length") || 6);
-      const cell = (frame.width - 2 * border) / length;
-      const y = Math.round((frame.top + frame.height / 2) * scale);
-      const runs: number[] = [];
-      let inside = false;
-      for (let x = Math.floor(frame.left * scale) - 2; x < Math.ceil(frame.right * scale) + 2; x++) {
-        const i = (y * bitmap.width + x) * 4;
-        const on = `${data[i]},${data[i + 1]},${data[i + 2]}` === rule;
-        if (on && !inside) runs.push(Math.round(x / scale - frame.left));
-        inside = on;
-      }
-      const interior = Array.from({ length: length - 1 }, (_, k) => Math.round(border + (k + 1) * cell));
-      return { runs, expected: [0, ...interior, Math.round(frame.width - border)] };
-    },
-    { shot: png, rule: rgb },
-  );
+  const rule = await paintedRgb(page, "var(--color-input)");
+  const frame = await page.evaluate(() => {
+    const wrapper = document.querySelector("[data-slot~='otp-input-wrapper']") as HTMLElement;
+    const { left, top, width, height } = wrapper.getBoundingClientRect();
+    const style = getComputedStyle(wrapper);
+    return { left, top, width, height, border: parseFloat(style.borderLeftWidth), length: Number(style.getPropertyValue("--otp-length") || 6) };
+  });
+  const clip = { x: Math.floor(frame.left) - 2, y: Math.floor(frame.top), width: Math.ceil(frame.width) + 4, height: Math.ceil(frame.height) };
+  const pixels = await screenshotPixels(page, clip);
+  const y = Math.round((frame.top - clip.y + frame.height / 2) * pixels.scale);
+  const runs: number[] = [];
+  let inside = false;
+  for (let x = 0; x < pixels.width; x++) {
+    const on = pixelAt(pixels, x, y) === rule;
+    if (on && !inside) runs.push(Math.round(clip.x + x / pixels.scale - frame.left));
+    inside = on;
+  }
+  const cell = (frame.width - 2 * frame.border) / frame.length;
+  const interior = Array.from({ length: frame.length - 1 }, (_, k) => Math.round(frame.border + (k + 1) * cell));
+  return { runs, expected: [0, ...interior, Math.round(frame.width - frame.border)] };
 }
 
 test.describe("OtpInput", { tag: "@cross-engine" }, () => {
@@ -115,8 +105,6 @@ test.describe("OtpInput", { tag: "@cross-engine" }, () => {
   });
 
   test("a container that sizes its children cannot stretch the frame past its grid", async ({ page }) => {
-    // The frame's width is a function of length and cell, never of its container: stretched, the slack
-    // would land after the last rule and paint a wider final cell.
     await mountOtp(page);
     const intrinsic = await frameWidth(page);
 

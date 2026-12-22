@@ -29,6 +29,14 @@ describe("defaultLogRedaction — one case per BOUNDARIES.md §4a field class", 
   }
 });
 
+describe("defaultLogRedaction — the compound key names a bare `key` stem would leave out", () => {
+  for (const key of ["apiKey", "accessKey", "privateKey", "signingKey", "encryptionKey", "masterKey"]) {
+    it(`masks \`${key}\``, () => {
+      expect(masked({ [key]: "live" })).toStrictEqual({ [key]: LOG_REDACTED });
+    });
+  }
+});
+
 describe("defaultLogRedaction — a long stem matches by substring over a normalized key", () => {
   const spellings = ["email", "emailAddress", "user_email", "USER-EMAIL", "userEmail", "EmailAddress"];
 

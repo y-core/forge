@@ -11,7 +11,7 @@ import type { PanelAppearance } from "./types";
 import type { ToastPosition } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
-import { DISMISS_BUTTON } from "./utils/recipes";
+import { dismissButton } from "./utils/recipes";
 import { resolveToneSurfaceClasses } from "./utils/tone";
 
 type ToastContainerProps = JSX.IntrinsicElements["section"] & {
@@ -90,7 +90,7 @@ const ToastRoot: FC<ToastProps> = ({
           data-slot={TOAST_SLOTS.close}
           aria-label={dismissLabel}
           {...createScopeAttrs<"dismiss">({ onClick: "dismiss" })}
-          class={DISMISS_BUTTON}>
+          class={dismissButton}>
           <span aria-hidden='true' class='text-sm leading-none'>
             ×
           </span>

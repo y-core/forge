@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
-import { convertOklchToSrgb, parseColor, convertRgbToHex } from "./color";
+import { convertOklchToSrgb } from "../../contracts/theme/color";
+import { parseColor, convertRgbToHex } from "./color";
 
 describe("convertOklchToSrgb()", () => {
   it("converts emerald-600 to a green-ish sRGB hex", () => {
@@ -108,6 +109,16 @@ describe("parseColor()", () => {
     const rgba = parseColor("color-mix(in srgb, rgb(0 0 0 / 0) 50%, #000000)");
     expect(rgba).not.toBeNull();
     expect(rgba![3]).toBeCloseTo(0.5, 6);
+  });
+
+  it("premultiplies alpha in the srgb path, so a transparent operand lends no hue", () => {
+    const mixed = parseColor("color-mix(in srgb, rgb(255 0 0 / 0) 50%, rgb(0 0 255))");
+    expect(mixed?.map((c) => Number(c.toFixed(6)))).toEqual([0, 0, 1, 0.5]);
+  });
+
+  it("premultiplies alpha in the oklch path, so a transparent operand lends no lightness", () => {
+    const mixed = parseColor("color-mix(in oklch, oklch(1 0 0 / 0) 50%, oklch(0 0 0))");
+    expect(mixed?.map((c) => Number(c.toFixed(6)))).toEqual([0, 0, 0, 0.5]);
   });
 
   it("color-mix interpolates alpha in the oklch path", () => {

@@ -39,36 +39,24 @@ function heldBy(region: FakeElement): string[] {
   return region.children.map((node) => node.textContent);
 }
 
-const originals = { create: URL.createObjectURL, revoke: URL.revokeObjectURL, warn: console.warn };
-let blobs: Blob[] = [];
-let revoked: string[] = [];
+const originalWarn = console.warn;
 
 beforeEach(() => {
-  blobs = [];
-  revoked = [];
   console.warn = () => {};
-  URL.createObjectURL = (blob: Blob) => {
-    blobs.push(blob);
-    return `blob:https://forge.test/${blobs.length}`;
-  };
-  URL.revokeObjectURL = (url: string) => {
-    revoked.push(url);
-  };
 });
 
 afterEach(() => {
-  URL.createObjectURL = originals.create;
-  URL.revokeObjectURL = originals.revoke;
-  console.warn = originals.warn;
+  console.warn = originalWarn;
 });
 
 describe("downloadValue", () => {
   it("clicks a hidden blob link named for the file, holding the text as the given type, then removes it", async () => {
-    const { doc, button, clicks } = page();
+    const { doc, win, button, clicks } = page();
 
     downloadValue(button);
+    const blob = win.objectUrls.created[0];
 
-    expect({ clicks, blob: { text: await blobs[0]?.text(), type: blobs[0]?.type }, linksLeft: doc.body.children.length }).toEqual({
+    expect({ clicks, blob: { text: await blob?.text(), type: blob?.type }, linksLeft: doc.body.children.length }).toEqual({
       clicks: [{ href: "blob:https://forge.test/1", download: "recovery-codes.txt", hidden: true, inBody: true }],
       blob: { text: "AAAA-BBBB\nCCCC-DDDD", type: "text/plain;charset=utf-8" },
       linksLeft: 0,
@@ -79,10 +67,10 @@ describe("downloadValue", () => {
     const { win, button } = page();
 
     downloadValue(button);
-    const before = [...revoked];
+    const before = [...win.objectUrls.revoked];
     win.flush();
 
-    expect({ before, after: revoked }).toEqual({ before: [], after: ["blob:https://forge.test/1"] });
+    expect({ before, after: win.objectUrls.revoked }).toEqual({ before: [], after: ["blob:https://forge.test/1"] });
   });
 
   it("speaks the started message, and again on a second press", () => {
@@ -103,10 +91,10 @@ describe("downloadValue", () => {
   });
 
   it("speaks the failed message and clicks nothing when the browser cannot build the file", () => {
-    URL.createObjectURL = () => {
+    const { win, polite, button, clicks } = page();
+    win.URL.createObjectURL = () => {
       throw new DOMException("Blob URLs are disabled.", "SecurityError");
     };
-    const { win, polite, button, clicks } = page();
 
     downloadValue(button);
     win.flush();

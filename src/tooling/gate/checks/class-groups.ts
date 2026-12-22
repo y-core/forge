@@ -1,10 +1,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import { createCheckResult, createFailure } from "../finding";
 import type { CheckResult } from "../types";
 import { deriveClassGroups, renderClassGroups } from "./class-groups-parse";
-import { canonicalizeModuleSource, convertFileUrlToPath, loadDesignSystem } from "./design-system";
+import { canonicalizeModuleSource, loadDesignSystem } from "./design-system";
 import type { ClassGroupTable } from "./types";
 import type { ClassGroupsCheckOptions } from "./types";
 
@@ -60,16 +60,4 @@ export function checkClassGroupsAgainst(config: ClassGroupsCheckOptions, table: 
 /** Writes the derived table over the committed module. @public */
 export async function writeClassGroups(config: ClassGroupsCheckOptions): Promise<void> {
   writeFileSync(resolve(config.root, config.table), renderClassGroups(await deriveTable(config), config), "utf-8");
-}
-
-if (import.meta.main) {
-  const root = resolve(dirname(convertFileUrlToPath(import.meta.url)), "../../../..");
-  await writeClassGroups({
-    root,
-    stylesheet: "src/ui/assets/css/tailwind.css",
-    table: "src/ui/core/utils/class-groups.ts",
-    fixer: "bun run gen:class-groups",
-    stateRecipes: FORGE_STATE_RECIPES,
-  });
-  console.log("wrote src/ui/core/utils/class-groups.ts");
 }

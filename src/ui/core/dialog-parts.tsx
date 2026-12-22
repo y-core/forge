@@ -9,7 +9,7 @@ import type { DialogRootOwnProps } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { mergeIdRefs } from "./utils/id-refs";
-import { PANEL_FOOTER, PANEL_HEADER } from "./utils/recipes";
+import { panelFooter, panelHeader } from "./utils/recipes";
 
 interface DialogDescriptionProps extends Omit<JSX.IntrinsicElements["p"], "children" | "id"> {
   /** id of the `<dialog>` root this message describes — the root's `aria-describedby` target is derived from it. */
@@ -128,7 +128,7 @@ export function createDialogParts(
   );
 
   const Header: FC<DialogSectionProps> = ({ class: cls, children, "data-slot": inherited, ...rest }) => (
-    <div data-slot={slotToken(`${prefix}-header`, inherited)} class={cn(PANEL_HEADER, cls)} {...rest}>
+    <div data-slot={slotToken(`${prefix}-header`, inherited)} class={cn(panelHeader, cls)} {...rest}>
       {children}
     </div>
   );
@@ -140,7 +140,7 @@ export function createDialogParts(
   );
 
   const Footer: FC<DialogSectionProps> = ({ class: cls, children, "data-slot": inherited, ...rest }) => (
-    <div data-slot={slotToken(`${prefix}-footer`, inherited)} class={cn(PANEL_FOOTER, cls)} {...rest}>
+    <div data-slot={slotToken(`${prefix}-footer`, inherited)} class={cn(panelFooter, cls)} {...rest}>
       {children}
     </div>
   );

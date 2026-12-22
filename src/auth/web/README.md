@@ -131,8 +131,8 @@ app.use("/reports/*", requireApproval(approval));
 `createAuthGuards` builds every group's stack from `AUTH_ROUTE_GROUPS` ([`AUTH_MOUNTING.md`][am] §2). For a page you route yourself, use
 `resolveAuth`, `requireAuth`, `requireAdmin`, `requireEnrollment`, `requirePendingEnrollment` and `requireFreshStepUp`, with `requireAuth` first.
 
-- **Key `rateLimit` by a group's dotted path**, such as `account.passkeyCeremony`. A keyless group spends its nearest keyed ancestor's limit, per
-  route. `false` leaves a group and its keyless children unlimited.
+- **Key `rateLimit` by a group's dotted path**, such as `account.passkeyCeremony`. How a keyless group inherits is
+  [`SECURITY_HARDENING.md`][sh-4e] §4e.
 - **Give each map that holds a route a group** in the table or your `groups`, or `createAuthGuards` throws. An admin page goes in a nested map,
   such as `["admin", "reports"]`, with `require-admin`, or `admitsNonAdmins: true` where non-administrators reach it.
 - **Keep `resolve-auth` on `auth` and `auth.verify` in a `groups` table of your own.** Without it the sign-in pages stop forwarding a signed-in
@@ -336,7 +336,7 @@ const env = { DB: createFakeAuthD1([{ id: ADA, email: "ada@example.com", isAdmin
 - **Carry the cookie from the page `GET` to the `POST`**, so the CSRF token matches.
 - **Hand the ceremony its own `ChallengeStore`** where a challenge has to survive a round trip.
 - **Stub siteverify**: give `turnstile.keys` ordinary keys, and replace `fetch` with one answering `{ success: true, hostname, action }`.
-- **Expect CSRF to answer first**: a tokenless `POST` to a ceremony endpoint answers a plain-text 403, not the group's 401.
+- **Expect CSRF to answer first**: a tokenless `POST` to a ceremony endpoint is refused before the group's 401.
 
 ## Gotchas
 

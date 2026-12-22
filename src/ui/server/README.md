@@ -49,7 +49,8 @@ Build the flasher at module scope. Render `FlashOob` for an htmx fragment, or `F
 
 ## Route an invoker command into a scope
 
-Spread `createCommandAttrs("reset", "editor")` on a button outside the scope to run the `reset` action of the scope whose root has `id='editor'`.
+Spread `createCommandAttrs({ action: "reset", target: "editor" })` on a button outside the scope to run the `reset` action of the scope whose root
+has `id='editor'`.
 
 ## See also
 

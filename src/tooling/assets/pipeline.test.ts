@@ -13,7 +13,8 @@ import { createPdfRenderer } from "../../render/pdf/renderer";
 import type { PdfArtwork, PdfLetterhead } from "../../render/pdf/types";
 import type { SpawnOptions, SpawnOutcome } from "../cli/types";
 import { validateCommentBudget } from "../gate/checks/comment-budget-parse";
-import { buildAll, generateAssetsTypes, readEmittedManifest, structuralSignature } from "./pipeline";
+import { buildAll, buildAllWith, generateAssetsTypes, readEmittedManifest, structuralSignature } from "./pipeline";
+import { createFakeSharp } from "./sharp.fixture";
 import type { FontPackData, ResolvedConfig, ServiceWorkerRecord } from "./types";
 
 function parseEmittedObject(source: string, opening: string): Record<string, string> {
@@ -427,21 +428,7 @@ describe("buildAll() — emitHeaders", () => {
 
 describe("buildAll() — rasters", () => {
   it("writes a configured raster under publicDir, which no immutable rule covers on a hashed build", async () => {
-    // `sharp` is an optional peer, so a test that loads it for real passes or fails on the platform.
-    const resizes: Record<string, number>[] = [];
-    await mock.module("sharp", () => ({
-      default: () => ({
-        resize: (resize: Record<string, number>) => ({
-          png: () => ({
-            toFile: async (dest: string) => {
-              resizes.push(resize);
-              writeFileSync(dest, "PNG");
-            },
-            toBuffer: async () => new TextEncoder().encode("PNG"),
-          }),
-        }),
-      }),
-    }));
+    const sharp = createFakeSharp();
     const tmpDir = join(tmpdir(), `forge-pipeline-rasters-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const publicDir = join(tmpDir, "public", "assets");
     mkdirSync(publicDir, { recursive: true });
@@ -453,7 +440,7 @@ describe("buildAll() — rasters", () => {
         `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 315 95" width="315" height="95"><rect width="315" height="95"/></svg>`,
       );
 
-      await buildAll(
+      await buildAllWith(
         {
           root: tmpDir,
           paths: { sourceDir: tmpDir, publicDir, publicPrefix: "/assets" },
@@ -470,11 +457,13 @@ describe("buildAll() — rasters", () => {
           securityHeaders: {},
         },
         { minify: true, assetsPath: join(tmpDir, ".forge", "assets.ts") },
+        undefined,
+        sharp.loadRasterizer,
       );
 
       const dest = join(publicDir, "email", "logo@2x.png");
       expect(existsSync(dest)).toBe(true);
-      expect(resizes).toEqual([{ width: 360 }]);
+      expect(sharp.runs.map((run) => run.resize)).toEqual([{ width: 360 }]);
 
       expect(readFileSync(join(tmpDir, "public", "_headers"), "utf-8")).toBe(securityRule("/assets/*"));
     } finally {
@@ -1444,8 +1433,6 @@ describe("buildAll() — the mark conversion stage", () => {
         if (!rendered.ok) throw new Error(rendered.error.message);
         return [...new TextDecoder("latin1").decode(rendered.data).matchAll(/ f\n/g)].length;
       };
-      // Each shape the SVG declares is one more filled path on the page than the same letterhead
-      // draws without it, which is the artifact reaching the renderer rather than merely parsing.
       expect(mark.paths.length).toBeGreaterThan(0);
       expect((await fills({ ...plain, mark })) - (await fills(plain))).toBe(mark.paths.length);
     } finally {

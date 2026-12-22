@@ -7,6 +7,7 @@ import type { CfAuth } from "../../cf/types";
 import { CliError } from "../../cli/errors";
 import { D1_REQUEST_TIMEOUT_MS, describeCfRefusal } from "../remote";
 import type { DbIo } from "../types";
+import { BACKUP_IDLE_TIMEOUT_MS } from "./meter";
 import type { RestBucketTimeouts, WritableBackupBucket } from "./types";
 
 /** The largest body Cloudflare's REST object endpoint takes, the cap `wrangler r2 object put` holds too. @internal */
@@ -24,7 +25,7 @@ export function restPutRefusal(key: string, size: number | null): CliError {
 }
 
 /** How long a request may go without an answer or an upload's progress, and a download between two chunks. @internal */
-export const REST_BUCKET_TIMEOUTS: RestBucketTimeouts = { requestMs: D1_REQUEST_TIMEOUT_MS, idleMs: 60_000 };
+export const REST_BUCKET_TIMEOUTS: RestBucketTimeouts = { requestMs: D1_REQUEST_TIMEOUT_MS, idleMs: BACKUP_IDLE_TIMEOUT_MS };
 
 /** A timer that fails `stalled`, and aborts `signal`, once `ms` pass without a `touch`, naming `what` and the wait. @internal */
 export function watchdog(ms: number, what: string): { signal: AbortSignal; stalled: Promise<never>; touch(): void; stop(): void } {

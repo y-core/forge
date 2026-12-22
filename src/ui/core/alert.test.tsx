@@ -12,8 +12,8 @@ describe("Alert", () => {
   it("renders the whole callout exactly, forwarded attributes and children escaped", async () => {
     expect(await render(<Alert id='a1' data-note='a&b'>{`R&D's`}</Alert>)).toBe(
       '<div data-slot="alert" data-tone="neutral" data-appearance="soft" class="relative grid gap-1.5 rounded-box border-field py-3 ps-4' +
-        " pe-4 text-sm [--tone:var(--color-foreground)] [--tone-fg:var(--color-background)] [--tone-text:var(--color-foreground)]" +
-        " [--tone-soft:var(--color-muted)] [--tone-soft-fg:var(--color-foreground)] [--tone-soft-border:var(--color-border)]" +
+        " pe-4 text-sm [--tone-fg:var(--color-background)] [--tone-soft-border:var(--color-border)] [--tone-soft-fg:var(--color-foreground)]" +
+        " [--tone-soft:var(--color-muted)] [--tone-text:var(--color-foreground)] [--tone:var(--color-foreground)]" +
         " border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" +
         '" id="a1" data-note="a&amp;b">R&amp;D&#39;s</div>',
     );
@@ -24,10 +24,9 @@ describe("Alert", () => {
   });
 
   it("carries no role at any tone, because the page's `<Announcer />` is its one live region", async () => {
-    const tones = ["neutral", "primary", "destructive", "success", "warning", "info"] as const;
-    const rendered = await Promise.all(tones.map((tone) => callout({ tone })));
+    const rendered = await Promise.all(TONES.map((tone) => callout({ tone })));
 
-    expect(rendered.map((html) => readAttribute(html, "role"))).toEqual(tones.map(() => ""));
+    expect(rendered.map((html) => readAttribute(html, "role"))).toEqual(TONES.map(() => ""));
   });
 
   it("takes a caller's role, which is how a callout that must announce gets to", async () => {
@@ -42,20 +41,20 @@ describe("Alert", () => {
   it("swaps the whole tone palette rather than overlaying a second one", async () => {
     expect(diffClasses(await callout({ tone: "destructive" }), await callout())).toEqual({
       added: [
-        "[--tone:var(--color-destructive)]",
         "[--tone-fg:var(--color-destructive-foreground)]",
-        "[--tone-text:var(--color-destructive-text)]",
-        "[--tone-soft:var(--color-status-danger-subtle)]",
-        "[--tone-soft-fg:var(--color-status-danger-subtle-foreground)]",
         "[--tone-soft-border:var(--color-status-danger-border)]",
+        "[--tone-soft-fg:var(--color-status-danger-subtle-foreground)]",
+        "[--tone-soft:var(--color-status-danger-subtle)]",
+        "[--tone-text:var(--color-destructive-text)]",
+        "[--tone:var(--color-destructive)]",
       ],
       dropped: [
-        "[--tone:var(--color-foreground)]",
         "[--tone-fg:var(--color-background)]",
-        "[--tone-text:var(--color-foreground)]",
-        "[--tone-soft:var(--color-muted)]",
-        "[--tone-soft-fg:var(--color-foreground)]",
         "[--tone-soft-border:var(--color-border)]",
+        "[--tone-soft-fg:var(--color-foreground)]",
+        "[--tone-soft:var(--color-muted)]",
+        "[--tone-text:var(--color-foreground)]",
+        "[--tone:var(--color-foreground)]",
       ],
     });
   });

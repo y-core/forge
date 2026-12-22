@@ -221,6 +221,32 @@ try {
 }
 `;
 
+describe("Bun's resolution of an extensionless import inside `node_modules`", () => {
+  const SHADOWS: Record<string, string> = { mjs: 'export const who = "mjs";\n', js: 'export const who = "js";\n', cjs: 'exports.who = "cjs";\n' };
+
+  function loaded(shadows: readonly string[]): string {
+    const files: Record<string, string> = {
+      "package.json": JSON.stringify({ type: "module" }),
+      "node_modules/pkg/package.json": JSON.stringify({ name: "pkg", type: "module" }),
+      "node_modules/pkg/entry.ts": 'import { who } from "./x";\nconsole.log(who);\n',
+      "node_modules/pkg/x.ts": 'export const who = "ts";\n',
+      "main.ts": 'import "pkg/entry.ts";\n',
+    };
+    for (const ext of shadows) files[`node_modules/pkg/x.${ext}`] = SHADOWS[ext] ?? "";
+    const run = spawnSync("bun", ["main.ts"], { cwd: tree(files), encoding: "utf8" });
+    return run.stdout.trim();
+  }
+
+  it("loads a `.mjs`, `.js` or `.cjs` ahead of the `.ts` with its stem, in the order shadowCandidates names", () => {
+    const order = shadowCandidates("x.ts", "./x")
+      .filter((path) => !path.includes("/index."))
+      .map((path) => path.slice("x.".length));
+
+    expect(order.map((_, at) => loaded(order.slice(at)))).toEqual(order);
+    expect(loaded([])).toBe("ts");
+  });
+});
+
 describe("forge packed as `dev:forge` installs it, under bun", () => {
   it("keeps createVouchedCheck's message through createConfig, so no internal import loads a bundle in place of its source", () => {
     const root = packedConsumer();

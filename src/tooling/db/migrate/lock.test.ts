@@ -239,8 +239,7 @@ describe("acquireApplyLock()", () => {
     const bodyOfC = JSON.stringify({ pid: 6, startedAt: fixedNow.getTime() });
     const readText = io.readText;
     let interleaved = false;
-    // B has replaced the crashed mutex and judged the lock stale; A, which judged the crashed mutex too, now sets B's aside,
-    // C claims the empty path, and A's put-back of B's mutex fails.
+    // After B judges the lock stale, A sets B's mutex aside, C claims the path, and A's put-back fails.
     io.readText = (p) => {
       const text = readText(p);
       if (p === LOCK && !interleaved) {

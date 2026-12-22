@@ -15,11 +15,12 @@ import { buildCSS } from "./css";
 import { buildFontPacks, buildFontSubsets } from "./font-build";
 import { renderFacesModule } from "./font-emit";
 import { buildFonts } from "./fonts";
-import { buildIcons, listIconLinks, resolveIconTarget } from "./icons";
+import { buildIconsWith, listIconLinks, resolveIconTarget } from "./icons";
 import { buildJS } from "./js";
 import { buildMarks } from "./mark-build";
 import { assetUrlBase, deployRoot, joinWithinBase, servedPath } from "./paths";
-import { buildRasters } from "./rasters";
+import { rasterizer } from "./peers";
+import { buildRastersWith } from "./rasters";
 import {
   buildRecordedServiceWorker,
   precacheUrls,
@@ -37,6 +38,16 @@ import type { ResolvedConfig } from "./types";
 
 /** Runs every configured build step and writes the generated assets module; `minify` also enables content-hashed filenames. @public */
 export async function buildAll(config: ResolvedConfig, opts?: BuildOptions, spawn?: SpawnSync): Promise<void> {
+  await buildAllWith(config, opts, spawn, rasterizer);
+}
+
+/** {@link buildAll} with the `sharp` loader given, so a run can rasterize without the native peer. @internal */
+export async function buildAllWith(
+  config: ResolvedConfig,
+  opts: BuildOptions | undefined,
+  spawn: SpawnSync | undefined,
+  loadRasterizer: typeof rasterizer,
+): Promise<void> {
   const { publicDir, publicPrefix } = config.paths;
   const shouldHash = opts?.minify ?? false;
   if (config.js.serviceWorker !== null && assetUrlBase(publicPrefix) === "") {
@@ -61,7 +72,7 @@ export async function buildAll(config: ResolvedConfig, opts?: BuildOptions, spaw
 
   copyAssets(config.copy, publicDir);
 
-  await buildRasters(config.rasters, publicDir);
+  await buildRastersWith(config.rasters, publicDir, loadRasterizer);
 
   if (Object.keys(config.sprites).length > 0) {
     const result = await buildSprites(config.sprites, publicDir, { hash: shouldHash, cacheDir: join(config.root, spriteCacheDir) });
@@ -87,7 +98,7 @@ export async function buildAll(config: ResolvedConfig, opts?: BuildOptions, spaw
   }
 
   if (config.icons) {
-    await buildIcons(config.icons);
+    await buildIconsWith(config.icons, loadRasterizer);
   }
 
   if (config.site) {

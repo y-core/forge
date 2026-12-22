@@ -1,5 +1,5 @@
 ---
-title: Namespace Design
+title: Forge Namespace Rulings
 description: "Forge's namespace rulings: publishing a subpath, leaf and integration membership, the primitives below the split, where a new concern goes, and subpath binding."
 audience: internal
 defers:
@@ -10,7 +10,7 @@ defers:
   - config/namespaces.ts
 ---
 
-# Namespace design
+# Forge namespace rulings
 
 ## 3. Publishing a subpath
 

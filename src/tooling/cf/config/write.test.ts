@@ -35,9 +35,7 @@ const kvFetch: typeof globalThis.fetch = async (_url, init) => {
   );
 };
 
-// Real-world shape: a `https://` inside a comment and inside a string value, a
-// trailing member comment, and a bare kv_namespaces entry with no id yet.
-const INPUT = `{
+const COMMENTED_WITH_URLS_AND_A_BARE_KV_ENTRY = `{
   "name": "my-site",
   // Production deploys this binding. dev uses the workers config.
   // See https://developers.cloudflare.com/kv/ for the semantics.
@@ -72,7 +70,7 @@ const EXPECTED = `{
 
 describe("write-back round trip, which must leave every byte it did not resolve as it was", () => {
   it("inserts the resolved id and leaves every other byte identical", async () => {
-    const path = project(INPUT);
+    const path = project(COMMENTED_WITH_URLS_AND_A_BARE_KV_ENTRY);
     const loaded = loadWranglerConfig(path);
 
     const out = await syncBindings(loaded.config, { auth: AUTH }, [kvHandler], kvFetch);
@@ -86,18 +84,18 @@ describe("write-back round trip, which must leave every byte it did not resolve 
   });
 
   it("leaves the file untouched when nothing changed", () => {
-    const path = project(INPUT);
+    const path = project(COMMENTED_WITH_URLS_AND_A_BARE_KV_ENTRY);
     const loaded = loadWranglerConfig(path);
     const write = writeWranglerConfig(loaded, loaded.config);
 
     expect(write.ok).toBe(true);
     if (!write.ok) return;
     expect(write.data.written).toBe(false);
-    expect(readFileSync(path, "utf-8")).toBe(INPUT);
+    expect(readFileSync(path, "utf-8")).toBe(COMMENTED_WITH_URLS_AND_A_BARE_KV_ENTRY);
   });
 
   it("leaves no temp file behind", async () => {
-    const path = project(INPUT);
+    const path = project(COMMENTED_WITH_URLS_AND_A_BARE_KV_ENTRY);
     const loaded = loadWranglerConfig(path);
     const out = await syncBindings(loaded.config, { auth: AUTH }, [kvHandler], kvFetch);
     writeWranglerConfig(loaded, out.updatedConfig);
@@ -125,7 +123,7 @@ describe("write-back round trip, which must leave every byte it did not resolve 
   });
 
   it("reports how many values it spliced", async () => {
-    const path = project(INPUT);
+    const path = project(COMMENTED_WITH_URLS_AND_A_BARE_KV_ENTRY);
     const loaded = loadWranglerConfig(path);
     const out = await syncBindings(loaded.config, { auth: AUTH }, [kvHandler], kvFetch);
     const write = writeWranglerConfig(loaded, out.updatedConfig);
@@ -265,14 +263,17 @@ describe("prepareWranglerConfigWrite and commitWranglerConfigWrite", () => {
     expect([commitWranglerConfigWrite(prepared.data), readFileSync(path, "utf-8")]).toEqual([{ path, written: false, edits: 0 }, SOURCE]);
   });
 
-  it("refuses to prepare a change it cannot splice, with no --force path, writing nothing", () => {
+  it("refuses to prepare a change it cannot splice, naming no --force path, writing nothing", () => {
     const path = project(SOURCE);
     const loaded = loadWranglerConfig(path);
     const prepared = prepareWranglerConfigWrite(loaded, { ...loaded.config, kv_namespaces: [{ binding: "A" }] });
-    expect([prepared.ok, prepared.ok ? "" : prepared.error.message.startsWith(`Refusing to write ${path}`), readFileSync(path, "utf-8")]).toEqual([
+    const message = prepared.ok ? "" : prepared.error.message;
+    expect([prepared.ok, message.startsWith(`Refusing to write ${path}`), message.includes("--force"), readFileSync(path, "utf-8")]).toEqual([
       false,
       true,
+      false,
       SOURCE,
     ]);
+    expect(message).toEndWith("Make this change in the file by hand, then re-run.");
   });
 });

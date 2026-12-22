@@ -11,9 +11,9 @@ describe("Badge", () => {
   it("renders the whole chip exactly, caller class merged last and children escaped", async () => {
     expect(await render(<Badge class='uppercase'>{`R&D's`}</Badge>)).toBe(
       '<span data-slot="badge" data-tone="neutral" data-appearance="soft" class="inline-flex items-center rounded-selector border-field' +
-        " font-medium px-2.5 py-0.5 text-xs [--tone:var(--color-foreground)] [--tone-fg:var(--color-background)]" +
-        " [--tone-text:var(--color-foreground)] [--tone-soft:var(--color-muted)] [--tone-soft-fg:var(--color-foreground)]" +
-        " [--tone-soft-border:var(--color-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg)" +
+        " font-medium px-2.5 py-0.5 text-xs [--tone-fg:var(--color-background)] [--tone-soft-border:var(--color-border)]" +
+        " [--tone-soft-fg:var(--color-foreground)] [--tone-soft:var(--color-muted)] [--tone-text:var(--color-foreground)]" +
+        " [--tone:var(--color-foreground)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg)" +
         ' [--focus-ring:var(--color-ring)] uppercase">R&amp;D&#39;s</span>',
     );
   });
@@ -33,20 +33,20 @@ describe("Badge", () => {
   it("swaps the whole tone palette rather than overlaying a second one", async () => {
     expect(diffClasses(await chip({ tone: "primary" }), await chip())).toEqual({
       added: [
-        "[--tone:var(--color-primary)]",
         "[--tone-fg:var(--color-primary-foreground)]",
-        "[--tone-text:var(--color-primary-text)]",
-        "[--tone-soft:var(--color-primary-soft)]",
-        "[--tone-soft-fg:var(--color-primary-soft-foreground)]",
         "[--tone-soft-border:var(--color-primary-soft-border)]",
+        "[--tone-soft-fg:var(--color-primary-soft-foreground)]",
+        "[--tone-soft:var(--color-primary-soft)]",
+        "[--tone-text:var(--color-primary-text)]",
+        "[--tone:var(--color-primary)]",
       ],
       dropped: [
-        "[--tone:var(--color-foreground)]",
         "[--tone-fg:var(--color-background)]",
-        "[--tone-text:var(--color-foreground)]",
-        "[--tone-soft:var(--color-muted)]",
-        "[--tone-soft-fg:var(--color-foreground)]",
         "[--tone-soft-border:var(--color-border)]",
+        "[--tone-soft-fg:var(--color-foreground)]",
+        "[--tone-soft:var(--color-muted)]",
+        "[--tone-text:var(--color-foreground)]",
+        "[--tone:var(--color-foreground)]",
       ],
     });
   });

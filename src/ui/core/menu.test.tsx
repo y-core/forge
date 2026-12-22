@@ -55,8 +55,6 @@ describe("Menu.SubmenuTrigger — data-slot", () => {
   });
 });
 
-// APG requires a name on `role="menu"`, and the trigger is the only thing on the page that has one —
-// so the pair is wired off the single popup id, in both directions.
 describe("Menu.Popup — the name it takes from its trigger", () => {
   it("points at the trigger, which carries the matching derived id", async () => {
     const html = await render(
@@ -133,8 +131,6 @@ describe("Menu.Popup — placement attributes", () => {
   });
 });
 
-// `STATE_ATTRIBUTES.md` §1b forbids emitting `aria-checked` without `data-checked`, so each tier is
-// pinned exactly — the SSR half by a whole-element assertion, because order is part of the claim.
 describe("a checkable row carries both halves of its state, in both tiers", () => {
   it("the published client-built attributes name data-checked beside aria-checked", () => {
     expect(createMenuItemAttrs({ closes: "m", role: "menuitemcheckbox", checked: true })).toEqual({
@@ -237,6 +233,30 @@ describe("Menu — content model", () => {
       "recent",
       "Recent",
     ]);
+  });
+
+  it("names a group from a label whose text is interpolated, which arrives as an array", async () => {
+    const count = 3;
+    const html = await render(
+      <Menu.Group>
+        <Menu.GroupLabel>Recent ({count})</Menu.GroupLabel>
+        <Menu.Item for='m'>Open</Menu.Item>
+      </Menu.Group>,
+    );
+
+    expect(readAttribute(html, "aria-label", 'role="group"')).toBe("Recent (3)");
+  });
+
+  it("refuses a label it cannot read as text and that has no id, naming the id as the fix", async () => {
+    const unreadable = (
+      <Menu.Group>
+        <Menu.GroupLabel>
+          <b>Recent</b>
+        </Menu.GroupLabel>
+      </Menu.Group>
+    );
+
+    await expect(render(unreadable)).rejects.toThrow("give the label an id");
   });
 
   it("keeps a group's own name over its label's", async () => {

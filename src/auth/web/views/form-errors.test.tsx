@@ -13,9 +13,9 @@ const AppIcon = createIcon("/assets/icons.svg") as ForgeIcon<"alert">;
 
 const ALERT_OPEN =
   '<div data-slot="alert" data-tone="destructive" data-appearance="soft" class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 ' +
-  "text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] " +
-  "[--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] " +
-  "[--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) " +
+  "text-sm [--tone-fg:var(--color-destructive-foreground)] [--tone-soft-border:var(--color-status-danger-border)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] " +
+  "[--tone-soft:var(--color-status-danger-subtle)] [--tone-text:var(--color-destructive-text)] " +
+  "[--tone:var(--color-destructive)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) " +
   '[--focus-ring:var(--color-ring)]"';
 const ICON = '<svg data-slot="icon" class="size-4" aria-hidden="true"><use href="/assets/icons.svg#icon-alert"></use></svg>';
 const TITLE = '<div data-slot="alert-title" class="leading-none font-medium tracking-tight">';
@@ -39,9 +39,9 @@ describe("AuthFormErrors", () => {
   it("summarizes one refused field with its count and a link to the control its inline error sits beside", async () => {
     expect(await errors({ fields: [{ name: "email", message: HOSTILE_TEXT }] })).toBe(
       `${ALERT_OPEN} data-ref="auth-error-summary">${ICON}${TITLE}1 problem to fix</div>${DESCRIPTION}<ul class="flex flex-col gap-1"><li>` +
-        '<a data-slot="link" data-tone="primary" data-decoration="underline" class="[--tone:var(--color-primary)] [--tone-fg:var(--color-primary-foreground)] ' +
-        "[--tone-text:var(--color-primary-text)] [--tone-soft:var(--color-primary-soft)] [--tone-soft-fg:var(--color-primary-soft-foreground)] " +
-        '[--tone-soft-border:var(--color-primary-soft-border)] rounded-sm text-(--tone-text) focus-ring-outset underline underline-offset-4" href="#field-email">' +
+        '<a data-slot="link" data-tone="primary" data-decoration="underline" class="[--tone-fg:var(--color-primary-foreground)] [--tone-soft-border:var(--color-primary-soft-border)] ' +
+        "[--tone-soft-fg:var(--color-primary-soft-foreground)] [--tone-soft:var(--color-primary-soft)] [--tone-text:var(--color-primary-text)] " +
+        '[--tone:var(--color-primary)] rounded-sm text-(--tone-text) focus-ring-outset underline underline-offset-4" href="#field-email">' +
         `${HOSTILE_TEXT_ESCAPED}</a></li></ul></div></div>`,
     );
   });

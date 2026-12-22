@@ -7,7 +7,7 @@ import type { Orientation } from "../contracts/types";
 import type { Tone } from "../contracts/types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
-import { STEP_MARKER, STEP_MARKER_TONE } from "./utils/recipes";
+import { stepMarker, stepMarkerTone } from "./utils/recipes";
 import { toneTokens } from "./utils/tone";
 import type { StepState } from "./utils/types";
 
@@ -42,7 +42,7 @@ const Step: FC<StepProps> = ({ state = "upcoming", marker, stateLabel, class: cl
     {...(state === "current" ? { "aria-current": "step" } : {})}
     class={cn("flex items-center gap-2", cls)}
     {...rest}>
-    <span data-slot='steps-marker' aria-hidden='true' class={cn(STEP_MARKER, STEP_MARKER_TONE)}>
+    <span data-slot='steps-marker' aria-hidden='true' class={cn(stepMarker, stepMarkerTone)}>
       {marker}
     </span>
     <span class='sr-only'>{stateLabel ?? STEP_STATE_LABELS[state]}</span>

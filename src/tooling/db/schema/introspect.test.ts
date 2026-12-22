@@ -65,6 +65,20 @@ describe("assembleSchemaModel()", () => {
     expect(assembleSchemaModel(rows).tables.map((table) => table.name)).toEqual(["xforge_decoy"]);
   });
 
+  it("orders the model by code point rather than by UTF-16 unit", () => {
+    const tableRow = (name: string) => ({ type: "table", name, tbl_name: name, sql: `CREATE TABLE "${name}" (id INTEGER)` });
+    const idColumn = (tbl: string) => ({ tbl, cid: 0, name: "id", type: "INTEGER", notnull: 0, dflt_value: null, pk: 0, hidden: 0 });
+    const rows = {
+      ...twoTableRows(),
+      inventory: [tableRow("t\u{1F600}"), tableRow("t\u{FF5E}")],
+      columns: [idColumn("t\u{1F600}"), idColumn("t\u{FF5E}")],
+      indexList: [],
+      indexColumns: [],
+      foreignKeys: [],
+    };
+    expect(assembleSchemaModel(rows).tables.map((table) => table.name)).toEqual(["t\u{FF5E}", "t\u{1F600}"]);
+  });
+
   it("refuses a virtual table", () => {
     const rows = twoTableRows();
     rows.inventory.push({ type: "table", name: "docs", tbl_name: "docs", sql: "CREATE VIRTUAL TABLE docs USING fts5(body)" });

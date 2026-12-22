@@ -148,6 +148,24 @@ describe("checkDocSymbols()", () => {
     expect(result.summary).toContain("4 cited symbols across 1 documents");
   });
 
+  it("fails an exemption no citation needs, whether nothing cites it or something else resolves it", () => {
+    const root = fixture({ "src/a/mod.ts": BARREL, "docs/A.md": "`createWidget`\n" });
+    const result = checkDocSymbols({
+      root,
+      exports: EXPORTS,
+      docs: ["docs"],
+      documentedNonExports: new Map([
+        ["createWidget", "shadowed by the barrel"],
+        ["createNothing", "cited nowhere"],
+      ]),
+    });
+
+    expect(result.findings.map(({ message }) => message)).toEqual([
+      "`createWidget` is exempt in `documentedNonExports`, but no citation needs the exemption — delete the entry",
+      "`createNothing` is exempt in `documentedNonExports`, but no citation needs the exemption — delete the entry",
+    ]);
+  });
+
   it("does not let a fence in one document resolve a citation in another", () => {
     const root = fixture({ "src/a/mod.ts": BARREL, "docs/A.md": "```ts\nfunction defineLocal() {}\n```\n", "docs/B.md": "`defineLocal`\n" });
 

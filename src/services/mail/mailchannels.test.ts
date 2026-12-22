@@ -56,6 +56,7 @@ describe("createMailChannelsTransport", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe(MAILCHANNELS_API_URL);
     expect(calls[0]!.init.method).toBe("POST");
+    expect(calls[0]!.init.redirect).toBe("error");
     expect(calls[0]!.init.headers).toEqual({ "content-type": "application/json", "x-api-key": "mc-key" });
     expect(JSON.parse(calls[0]!.init.body as string)).toEqual({
       personalizations: [

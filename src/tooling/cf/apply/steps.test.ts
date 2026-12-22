@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -86,21 +86,10 @@ function wranglerRun(_cmd: string, args: string[], _opts: SpawnOptions): SpawnOu
 const spawn = mock(wranglerRun);
 const spawned = (): string[][] => spawn.mock.calls.map((call) => call[1]);
 
-const AMBIENT = ["WRANGLER_BUILD_CONDITIONS", "WRANGLER_CI_OVERRIDE_NAME", "CLOUDFLARE_ENV", "WORKERS_CI", "CLOUDFLARE_ZONE_ID"] as const;
-const ambient = Object.fromEntries(AMBIENT.map((name) => [name, process.env[name]]));
-
 beforeEach(() => {
   deployStatus = 0;
   spawn.mockClear();
   spawn.mockImplementation(wranglerRun);
-  for (const name of AMBIENT) delete process.env[name];
-});
-
-afterEach(() => {
-  for (const [name, value] of Object.entries(ambient)) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-  }
 });
 
 describe("createApplySteps — the steps and their order", () => {
@@ -189,7 +178,6 @@ describe("the deploy step — the dry run", () => {
 
 describe("the deploy step — under --commit in Workers Builds", () => {
   it("maps wrangler's exit code to the step's outcome", async () => {
-    process.env.WORKERS_CI = "1";
     const root = appRoot(WORKER);
     const deploy = stepNamed(createApplySteps({ spawn, remote: { env: { WORKERS_CI: "1" } } }), "deploy");
     const input = inputFor(root, { commit: true, processEnv: { WORKERS_CI: "1" }, ctx: context({ out: [], err: [] }) });
@@ -203,7 +191,6 @@ describe("the deploy step — under --commit in Workers Builds", () => {
   });
 
   it("migrates nothing when the bundle judged before the migrate step is refused", async () => {
-    process.env.WORKERS_CI = "1";
     const root = appRoot({
       ...WORKER,
       "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", build: { command: "forge cf build --dev" } }),
@@ -234,22 +221,16 @@ const SITE_BASE = `origin: "https://example.com", pages: ["/"], robots: { rules:
 
 describe("the zone step — skipped without a zone", () => {
   it("skips a site config with no `zone`, and a missing one, before any request or token check", async () => {
-    const fetchSpy = mock(globalThis.fetch);
-    const saved = globalThis.fetch;
-    globalThis.fetch = fetchSpy as unknown as typeof globalThis.fetch;
-    try {
-      const zone = stepNamed(createApplySteps({}), "zone");
-      const zoneless = appRoot({ ...WORKER, "config/site.config.ts": `export const siteConfig = { ${SITE_BASE} };\n` });
-      const missing = appRoot(WORKER);
-      const outcomes = [await zone.run(inputFor(zoneless)), await zone.run(inputFor(missing))];
-      expect([outcomes.map((outcome) => outcome.kind), fetchSpy.mock.calls.length]).toEqual([["skipped", "skipped"], 0]);
-      expect(outcomes.map((outcome) => ("reason" in outcome ? outcome.reason : undefined))).toEqual([
-        "config/site.config.ts declares no `zone`",
-        "no site config at config/site.config.ts",
-      ]);
-    } finally {
-      globalThis.fetch = saved;
-    }
+    const fetchSpy = mock((async () => Response.json({})) as unknown as typeof globalThis.fetch);
+    const zone = stepNamed(createApplySteps({ remote: { fetch: fetchSpy, env: {} } }), "zone");
+    const zoneless = appRoot({ ...WORKER, "config/site.config.ts": `export const siteConfig = { ${SITE_BASE} };\n` });
+    const missing = appRoot(WORKER);
+    const outcomes = [await zone.run(inputFor(zoneless)), await zone.run(inputFor(missing))];
+    expect([outcomes.map((outcome) => outcome.kind), fetchSpy.mock.calls.length]).toEqual([["skipped", "skipped"], 0]);
+    expect(outcomes.map((outcome) => ("reason" in outcome ? outcome.reason : undefined))).toEqual([
+      "config/site.config.ts declares no `zone`",
+      "no site config at config/site.config.ts",
+    ]);
   });
 });
 
@@ -265,7 +246,6 @@ describe("the migrate step with no runner wired", () => {
     const root = appRoot({ ...WORKER, "wrangler.jsonc": d1 });
     const steps = [passing("secrets"), passing("sync"), passing("zone"), stepNamed(real, "migrate"), stepNamed(real, "deploy")];
 
-    process.env.WORKERS_CI = "1";
     const report = await runApply(inputFor(root, { commit: true, processEnv: { WORKERS_CI: "1" }, ctx: context({ out: [], err: [] }) }), steps);
 
     expect([report.stoppedAt, report.steps.map((step) => step.status), spawned().filter((args) => !args.includes("--dry-run"))]).toEqual([
@@ -310,7 +290,7 @@ describe("the zone step — an explicit --site that names no file", () => {
 
 describe("the zone step — runs whenever the loaded site config declares a zone", () => {
   it("runs a zone declared in shorthand, which carries no literal `zone:`", async () => {
-    const zone = stepNamed(createApplySteps({}), "zone");
+    const zone = stepNamed(createApplySteps({ remote: { env: {} } }), "zone");
     const shorthand = appRoot({
       ...WORKER,
       "config/site.config.ts": `const zone = { allow: { action: "managed_challenge", paths: ["/"] } };\nexport const siteConfig = { ${SITE_BASE}, zone };\n`,
@@ -408,16 +388,8 @@ describe("the sync step — production alone, through the injected remote", () =
       requests.push(`${init?.method ?? "GET"} ${new URL(String(input)).pathname}`);
       return Response.json({ success: true, errors: [], messages: [], result: [] });
     }) as unknown as typeof globalThis.fetch;
-    const saved = { id: process.env.CLOUDFLARE_ACCOUNT_ID, token: process.env.CLOUDFLARE_API_TOKEN };
-    delete process.env.CLOUDFLARE_ACCOUNT_ID;
-    delete process.env.CLOUDFLARE_API_TOKEN;
-    try {
-      const remote = { fetch, env: { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "tok" } };
-      await stepNamed(createApplySteps({ remote }), "sync").run(inputFor(root));
-    } finally {
-      if (saved.id !== undefined) process.env.CLOUDFLARE_ACCOUNT_ID = saved.id;
-      if (saved.token !== undefined) process.env.CLOUDFLARE_API_TOKEN = saved.token;
-    }
+    const remote = { fetch, env: { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "tok" } };
+    await stepNamed(createApplySteps({ remote }), "sync").run(inputFor(root));
     expect(requests.filter((request) => request.endsWith("/secrets"))).toEqual(["GET /client/v4/accounts/acc/workers/scripts/app/secrets"]);
   });
 });
@@ -431,37 +403,24 @@ describe("the sync step — a name the project does not derive", () => {
     const root = appRoot({ "wrangler.jsonc": `${JSON.stringify(CONFIG, null, 2)}\n` });
     const before = readFileSync(join(root, "wrangler.jsonc"), "utf-8");
     const requests: string[] = [];
-    const saved = { fetch: globalThis.fetch, id: process.env.CLOUDFLARE_ACCOUNT_ID, token: process.env.CLOUDFLARE_API_TOKEN };
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const method = init?.method ?? "GET";
       const url = new URL(String(input));
       requests.push(`${method} ${url.pathname}`);
       const result = method !== "GET" ? null : url.pathname.endsWith("/d1/database") ? [{ uuid: "db-l", name: "legacy-db" }] : [];
       return new Response(JSON.stringify({ success: true, errors: [], messages: [], result }));
     }) as unknown as typeof globalThis.fetch;
-    Object.assign(process.env, { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "tok" });
-    try {
-      const sync = stepNamed(createApplySteps({}), "sync");
-      const outcome = await sync.run(inputFor(root, { commit }));
-      const report = outcome.kind === "skipped" ? undefined : (outcome.report as { results: { binding: string; action: string }[] });
-      return {
-        kind: outcome.kind,
-        reason: outcome.kind === "done" ? "" : outcome.reason,
-        db: report?.results.find((row) => row.binding === "DB")?.action,
-        posts: requests.filter((request) => request.startsWith("POST") && request.includes("/d1/")),
-        file: readFileSync(join(root, "wrangler.jsonc"), "utf-8"),
-        before,
-      };
-    } finally {
-      globalThis.fetch = saved.fetch;
-      for (const [name, value] of [
-        ["CLOUDFLARE_ACCOUNT_ID", saved.id],
-        ["CLOUDFLARE_API_TOKEN", saved.token],
-      ] as const) {
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
-      }
-    }
+    const sync = stepNamed(createApplySteps({ remote: { fetch, env: { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "tok" } } }), "sync");
+    const outcome = await sync.run(inputFor(root, { commit }));
+    const report = outcome.kind === "skipped" ? undefined : (outcome.report as { results: { binding: string; action: string }[] });
+    return {
+      kind: outcome.kind,
+      reason: outcome.kind === "done" ? "" : outcome.reason,
+      db: report?.results.find((row) => row.binding === "DB")?.action,
+      posts: requests.filter((request) => request.startsWith("POST") && request.includes("/d1/")),
+      file: readFileSync(join(root, "wrangler.jsonc"), "utf-8"),
+      before,
+    };
   }
 
   it("blocks a dry run, since apply never passes --adopt", async () => {

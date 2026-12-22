@@ -6,7 +6,7 @@ import type { Result } from "../../result/types";
 import { createFakeKV } from "../../testing/fakes";
 import { createBytesCodec, createTextCodec } from "./codec";
 import { createKVStore } from "./store";
-import type { KVListResult, KVNamespace, KVStore, KvCodec } from "./types";
+import type { KVListResult, KVNamespace, KVStore, KVCodec } from "./types";
 
 function copyOut(value: string | ArrayBuffer): string | ArrayBuffer {
   return typeof value === "string" ? value : value.slice(0);
@@ -322,6 +322,23 @@ describe("createKVStore() logging", () => {
     expect(records.map(({ message, data }) => ({ message, data }))).toEqual([{ message: "kv.decode-error", data: { thrown: "SyntaxError" } }]);
   });
 
+  for (const [read, call] of [
+    ["getWithMeta", (store: KVStore<unknown>) => store.getWithMeta("broken")],
+    ["getOrSet", (store: KVStore<unknown>) => store.getOrSet("broken", () => "unused")],
+  ] as const) {
+    it(`records a decode failure through ${read}, as through get`, async () => {
+      const records: LogRecord[] = [];
+      const logger = createLogger("storage/kv", { channels: [{ write: (record) => void records.push(record) }] });
+      const kv = createFakeCopyingKV();
+      await kv.put("broken", "{not json");
+
+      const res = await call(createKVStore(kv, { logger }));
+
+      expect(res.ok).toBe(false);
+      expect(records.map(({ message, data }) => ({ message, data }))).toEqual([{ message: "kv.decode-error", data: { thrown: "SyntaxError" } }]);
+    });
+  }
+
   it("keeps the key and every fragment of the stored value out of the miss and decode-error records", async () => {
     const sessionKey = "sess_7f3a9c2e4b1d";
     const storedValue = "{secret-token-QX81";
@@ -329,7 +346,7 @@ describe("createKVStore() logging", () => {
     const logger = createLogger("storage/kv", { channels: [{ write: (record) => void records.push(record) }] });
     const kv = createFakeCopyingKV();
     // Quotes its input in the error message, as V8's JSON.parse does and Bun's does not.
-    const quotingCodec: KvCodec<string> = {
+    const quotingCodec: KVCodec<string> = {
       type: "text",
       encode: (value) => value,
       decode: (raw) => {

@@ -2,11 +2,12 @@ import { err, ok } from "../../../result/result";
 import { MailDeliveryError } from "../errors";
 import { validateMailMessage } from "../message";
 import type { MailMessage, MailResult } from "../types";
+import { DEV_MAIL_FROM } from "./logging";
 import type { RecordedMailOutcome, RecordingMailTransport } from "./types";
 
 /** Builds a transport that records each message for a test, answering scripted outcomes and refusing what a real transport refuses. @public */
 export function createRecordingMailTransport(options: { readonly from?: string } = {}): RecordingMailTransport {
-  const from = options.from ?? "mail@forge.invalid";
+  const from = options.from ?? DEV_MAIL_FROM;
   const sent: MailMessage[] = [];
   const attempts: MailMessage[] = [];
   const queued: RecordedMailOutcome[] = [];

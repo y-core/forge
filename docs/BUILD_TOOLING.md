@@ -124,9 +124,9 @@ the other.
 
 ### 2h. Roots are stated or derived, never discovered
 
-**No function in `tooling/gate` or `tooling/release` walks the disk to find the project.** A root is either stated by the caller (forge's own
-bindings use `ROOT` in `config/paths.ts`) or derived from the first `node_modules` segment of the module's own path
-([`src/tooling/cli/README.md`](../src/tooling/cli/README.md)).
+**No function in `tooling/gate` or `tooling/release` walks the disk to find the project.** A root is either stated by the caller or derived from the
+first `node_modules` segment of the module's own path ([`src/tooling/cli/README.md`](../src/tooling/cli/README.md)). Forge's own bindings state
+`repoRoot`, which `config/paths.ts` derives from its own file path.
 
 **Not `process.cwd()` and not a walk-up**: either can land on the wrong tree, and a check walking it reports the same green as one that found
 nothing wrong. **A linked install is stated with `--root`**, because a `file:` dependency resolves to the checkout's realpath, which has no

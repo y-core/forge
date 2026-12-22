@@ -26,7 +26,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--gray-12",
     foreground: gray(11),
     background: gray(0),
-    against: { light: "--background (--gray-1)", dark: "--background (--gray-1)" },
     criterion: "1.4.3",
   },
   {
@@ -35,7 +34,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--gray-12",
     foreground: gray(11),
     background: fixed("--card"),
-    against: { light: "--card", dark: "--card" },
     criterion: "1.4.3",
   },
   {
@@ -44,7 +42,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--gray-12",
     foreground: gray(11),
     background: fixed("--popover"),
-    against: { light: "--popover", dark: "--popover" },
     criterion: "1.4.3",
   },
   {
@@ -53,7 +50,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--gray-12",
     foreground: gray(11),
     background: fixed("--secondary"),
-    against: { light: "--secondary (--gray-3)", dark: "--secondary (--gray-3)" },
     criterion: "1.4.3",
   },
   {
@@ -62,7 +58,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--gray-12",
     foreground: gray(11),
     background: fixed("--accent"),
-    against: { light: "--accent (--gray-3)", dark: "--accent (--gray-3)" },
     criterion: "1.4.3",
   },
   {
@@ -71,7 +66,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--emerald-contrast",
     foreground: fixed("--success-foreground"),
     background: fixed("--success"),
-    against: { light: "--success (--color-emerald-700)", dark: "--success (--color-emerald-700)" },
     criterion: "1.4.3",
   },
   {
@@ -80,7 +74,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--gray-11",
     foreground: gray(10),
     background: gray(2),
-    against: { light: "--muted (--gray-3)", dark: "--muted (--gray-3)" },
     criterion: "1.4.3",
   },
   {
@@ -89,7 +82,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--gray-10",
     foreground: gray(9),
     background: gray(2),
-    against: { light: "--muted (--gray-3)", dark: "--muted (--gray-3)" },
     criterion: "1.4.11",
   },
   {
@@ -98,7 +90,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--gray-10",
     foreground: gray(9),
     background: gray(0),
-    against: { light: "--background (--gray-1)", dark: "--background (--gray-1)" },
     criterion: "1.4.11",
   },
   {
@@ -107,7 +98,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--gray-10",
     foreground: gray(9),
     background: gray(0),
-    against: { light: "the thumb, --background (--gray-1)", dark: "the thumb, --background (--gray-1)" },
     criterion: "1.4.11",
   },
   {
@@ -116,7 +106,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--gray-11",
     foreground: gray(10),
     background: gray(2),
-    against: { light: "--muted (--gray-3)", dark: "--muted (--gray-3)" },
     criterion: "1.4.11",
   },
   {
@@ -125,7 +114,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--accent-contrast",
     foreground: ACCENT_CONTRAST,
     background: accent(8),
-    against: { light: "--primary (--accent-9)", dark: "--primary (--accent-9)" },
     criterion: "1.4.3",
   },
   {
@@ -134,7 +122,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--accent-11",
     foreground: accent(10),
     background: gray(2),
-    against: { light: "--muted (--gray-3)", dark: "--muted (--gray-3)" },
     criterion: "1.4.3",
   },
   {
@@ -143,7 +130,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--accent-12",
     foreground: accent(11),
     background: accent(2),
-    against: { light: "--primary-soft (--accent-3)", dark: "--primary-soft (--accent-3)" },
     criterion: "1.4.3",
   },
   {
@@ -152,7 +138,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--emerald-11",
     foreground: fixed("--success-text"),
     background: gray(2),
-    against: { light: "--muted (--gray-3)", dark: "--muted (--gray-3)" },
     criterion: "1.4.3",
   },
   {
@@ -161,7 +146,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--red-11",
     foreground: fixed("--destructive-text"),
     background: gray(2),
-    against: { light: "--muted (--gray-3)", dark: "--muted (--gray-3)" },
     criterion: "1.4.3",
   },
   {
@@ -170,7 +154,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--red-contrast",
     foreground: fixed("--destructive-foreground"),
     background: fixed("--destructive"),
-    against: { light: "--destructive (--color-red-700)", dark: "--destructive (--color-red-700)" },
     criterion: "1.4.3",
   },
   {
@@ -179,7 +162,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--blue-11",
     foreground: fixed("--info-text"),
     background: gray(2),
-    against: { light: "--muted (--gray-3)", dark: "--muted (--gray-3)" },
     criterion: "1.4.3",
   },
   {
@@ -188,7 +170,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--blue-contrast",
     foreground: fixed("--info-foreground"),
     background: fixed("--info"),
-    against: { light: "--info (--color-blue-700)", dark: "--info (--color-blue-700)" },
     criterion: "1.4.3",
   },
   {
@@ -197,7 +178,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--yellow-11",
     foreground: fixed("--warning-text"),
     background: gray(2),
-    against: { light: "--muted (--gray-3)", dark: "--muted (--gray-3)" },
     criterion: "1.4.3",
   },
   {
@@ -206,7 +186,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--yellow-contrast",
     foreground: fixed("--yellow-contrast"),
     background: fixed("--warning"),
-    against: { light: "--warning (--color-yellow-500)", dark: "--warning (--color-yellow-500)" },
     criterion: "1.4.3",
   },
 
@@ -216,7 +195,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--red-12",
     foreground: fixed("--red-12"),
     background: fixed("--status-danger-subtle"),
-    against: { light: "--status-danger-subtle (--color-red-50)", dark: "--status-danger-subtle (--color-red-950)" },
     criterion: "1.4.3",
   },
   {
@@ -225,7 +203,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--red-11",
     foreground: fixed("--red-11"),
     background: fixed("--status-danger-strong"),
-    against: { light: "--status-danger-strong (--color-red-100)", dark: "--status-danger-strong (--color-red-900)" },
     criterion: "1.4.3",
   },
   {
@@ -234,7 +211,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--yellow-12",
     foreground: fixed("--yellow-12"),
     background: fixed("--status-warning-subtle"),
-    against: { light: "--status-warning-subtle (--color-yellow-50)", dark: "--status-warning-subtle (--color-yellow-950)" },
     criterion: "1.4.3",
   },
   {
@@ -243,7 +219,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--yellow-11",
     foreground: fixed("--yellow-11"),
     background: fixed("--status-warning-strong"),
-    against: { light: "--status-warning-strong (--color-yellow-100)", dark: "--status-warning-strong (--color-yellow-900)" },
     criterion: "1.4.3",
   },
   {
@@ -252,7 +227,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--emerald-12",
     foreground: fixed("--emerald-12"),
     background: fixed("--status-success-subtle"),
-    against: { light: "--status-success-subtle (--color-emerald-50)", dark: "--status-success-subtle (--color-emerald-950)" },
     criterion: "1.4.3",
   },
   {
@@ -261,7 +235,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--emerald-11",
     foreground: fixed("--emerald-11"),
     background: fixed("--status-success-strong"),
-    against: { light: "--status-success-strong (--color-emerald-100)", dark: "--status-success-strong (--color-emerald-900)" },
     criterion: "1.4.3",
   },
   {
@@ -270,7 +243,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--blue-12",
     foreground: fixed("--blue-12"),
     background: fixed("--status-info-subtle"),
-    against: { light: "--status-info-subtle (--color-blue-50)", dark: "--status-info-subtle (--color-blue-950)" },
     criterion: "1.4.3",
   },
   {
@@ -279,7 +251,6 @@ export const CONTRAST_PAIRS: readonly ContrastPair[] = [
     step: "--blue-11",
     foreground: fixed("--blue-11"),
     background: fixed("--status-info-strong"),
-    against: { light: "--status-info-strong (--color-blue-100)", dark: "--status-info-strong (--color-blue-900)" },
     criterion: "1.4.3",
   },
 ];

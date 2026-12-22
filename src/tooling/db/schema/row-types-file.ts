@@ -5,6 +5,7 @@ import { rowTypesPath } from "../declared";
 import type { DbRunContext } from "../types";
 import { desiredSchemaModel, missingSchemas, readSchemaInputs } from "./compose";
 import { emitRowTypes } from "./row-types";
+import { withScratchLocks } from "./scratch";
 import type { RowTypesReport } from "./types";
 
 /** Generates the row types from the declared schemas, writing the file unless `check`, and reports how it stood. @internal */
@@ -16,7 +17,8 @@ export async function generateRowTypes(run: DbRunContext, options: { check: bool
   if (missing.length > 0) throw new CliError("invalid-args", missing.join("\n"));
   if (inputs.schemas.length === 0) return { path, schemas, state: "undeclared" };
 
-  const text = emitRowTypes(await desiredSchemaModel(run, inputs, options.cache));
+  const desired = await withScratchLocks(run, ["desired"], "types", () => desiredSchemaModel(run, inputs, options.cache));
+  const text = emitRowTypes(desired);
   const actual = run.io.exists(path) ? run.io.readText(path) : null;
   if (actual === text) return { path, schemas, state: "current" };
   if (options.check) return { path, schemas, state: actual === null ? "absent" : "stale" };

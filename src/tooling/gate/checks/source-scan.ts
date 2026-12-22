@@ -408,6 +408,11 @@ export function endOfCssString(source: string, start: number): number {
   return -1;
 }
 
+function opensRegexAt(source: string, i: number): boolean {
+  if (source[i] !== "/" || source[i + 1] === "/" || source[i + 1] === "*") return false;
+  return OPENS_REGEX.test(source.slice(Math.max(0, i - 16), i));
+}
+
 /** Index of the bracket closing the one at `open`, or -1 when the span is unbalanced. @public */
 export function findClosingBracket(source: string, open: number): number {
   const opener = source[open];
@@ -417,13 +422,18 @@ export function findClosingBracket(source: string, open: number): number {
   let depth = 0;
   for (let i = open; i < source.length; i++) {
     const char = source[i] ?? "";
-    // A regex literal is not lexed, so a bracket inside one unbalances the span. That fails to -1,
-    // which the callers skip — never to a fabricated literal.
     if (char === "'" || char === '"' || char === "`") {
       const end = endOfString(source, i);
       if (end === -1) return -1;
       i = end - 1;
       continue;
+    }
+    if (opensRegexAt(source, i)) {
+      const end = endOfRegex(source, i);
+      if (end !== -1) {
+        i = end - 1;
+        continue;
+      }
     }
     if (char === opener) depth++;
     else if (char === closer && --depth === 0) return i;

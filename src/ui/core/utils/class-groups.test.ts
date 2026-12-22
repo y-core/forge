@@ -241,8 +241,8 @@ const NOWRAP_THEN_NORMAL = "whitespace-nowrap whitespace-normal";
 const BUTTON_WRAPPING_NORMALLY =
   "state-busy state-disabled inline-flex items-center justify-center gap-2 rounded-field border-field font-medium focus-ring motion-safe:transition-colors " +
   "h-control-md px-4 text-sm " +
-  "[--tone:var(--color-primary)] [--tone-fg:var(--color-primary-foreground)] [--tone-text:var(--color-primary-text)] " +
-  "[--tone-soft:var(--color-primary-soft)] [--tone-soft-fg:var(--color-primary-soft-foreground)] [--tone-soft-border:var(--color-primary-soft-border)] " +
+  "[--tone-fg:var(--color-primary-foreground)] [--tone-soft-border:var(--color-primary-soft-border)] [--tone-soft-fg:var(--color-primary-soft-foreground)] " +
+  "[--tone-soft:var(--color-primary-soft)] [--tone-text:var(--color-primary-text)] [--tone:var(--color-primary)] " +
   "border-transparent bg-(--tone) text-(--tone-fg) [--focus-ring:var(--tone-fg)] hover:bg-[color-mix(in_oklab,var(--tone),var(--color-background)_12%)] whitespace-normal";
 
 describe("cn whitespace group", () => {

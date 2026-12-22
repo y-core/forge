@@ -45,7 +45,7 @@ a component rendering an `<input>` would stop being a form control.
 matching.
 
 <!-- rule:forge-idref-merged --> Each is an IDREF list, so `mergeIdRefs` in `src/ui/core/utils/id-refs.ts` keeps each id once. Under `asChild`, the
-compound merges the child's value before calling `cloneAsChild`, which still overwrites.
+`cloneAsChild` merges the child's list before the compound's.
 
 <!-- rule:forge-data-slot-token-select --> `~=` and `=` have the same specificity, so nothing in the cascade shifts, and `=` misses a composed
 element. A consumer keying on an exact `[data-slot="…"]` makes the same change.
@@ -83,6 +83,12 @@ its default, so a new option changes no existing markup.
 `data-toolbar-item`, because `Toolbar.Group` and `Toolbar.Separator` are slots that are not stops. `Menu` finds items by ARIA role, so a correctly
 roled row built in the browser is navigable at once. `ToggleGroup` emits no `role`, because a `<fieldset>` is already a `group` and `role="toolbar"`
 would announce the wrong interaction model.
+
+### 1h. A container's name is required
+
+**A container role takes its name as a required `label` or `labelledby` (`ContainerNaming`), never as an optional `aria-label`.** A `toolbar`, a
+`tablist` and a legend-less `<fieldset>` take no name from their items, so unnamed they announce only their role, and a page holding two gives a
+reader nothing to tell them apart. A prop the caller may forget would leave that to memory; a required one makes it a compile error.
 
 ### 1i. Native-input primitive decisions
 

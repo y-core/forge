@@ -4,8 +4,8 @@ import { pdfWritableInfo } from "../metadata";
 import { resolvePdfPage } from "../page";
 import { paginateWithin } from "../paginate";
 import { attachmentFaults } from "../prepare";
-import { convertToPdfElements, openPdfElement } from "../tree";
-import type { PdfBlock, PdfDocument, PdfElement, PdfRendererOptions } from "../types";
+import { convertToPdfElements, walkPdfBlocks } from "../tree";
+import type { PdfDocument, PdfRendererOptions } from "../types";
 import { resolveTypesetting } from "../typesetting";
 import type { PdfAuditFinding } from "./types";
 
@@ -79,18 +79,10 @@ function archivalFindings(document: PdfDocument, options: PdfRendererOptions): P
   return conformanceViolations(pages, options, options.archival).map((broken) => ({ rule: broken.rule, message: broken.message }));
 }
 
-function* walk(of: readonly PdfElement[]): Generator<PdfBlock> {
-  for (const element of of) {
-    const block = openPdfElement(element);
-    yield block;
-    yield* walk(block.children ?? []);
-  }
-}
-
 function structuralFindings(document: PdfDocument, options: PdfRendererOptions): PdfAuditFinding[] {
   if (!pdfTaggingOn(options)) return [];
   const findings: PdfAuditFinding[] = [];
-  const elements = [...walk(convertToPdfElements(document.content))];
+  const elements = [...walkPdfBlocks(convertToPdfElements(document.content))];
 
   if (elements.some((element) => element.audit?.table?.header === false)) {
     findings.push({

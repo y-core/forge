@@ -15,7 +15,7 @@ import type { ExportsMap } from "../../../src/tooling/gate/checks/types";
 import { createCheckResult, createFailure, createEmptyScanResult } from "../../../src/tooling/gate/finding";
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
 import { findCodeFences } from "./docs";
-import { findSubpathCitations } from "./docs-parse";
+import { createSubpathResolver, findSubpathCitations } from "./docs-parse";
 import {
   rewriteBareRelativeImports,
   compileFences,
@@ -224,26 +224,7 @@ export function checkDesign(config: DesignCheckOptions): CheckResult {
   const findings: Finding[] = [];
 
   const exact = new Set(Object.keys(config.exports).filter((key) => !key.includes("*")));
-  const patterns = Object.entries(config.exports)
-    .filter(([key]) => key.includes("*"))
-    .map(([key, value]) => {
-      const target = typeof value === "string" ? value : (value.import ?? value.types);
-      const [keyPrefix = "", keySuffix = ""] = key.split("*");
-      const [targetPrefix = "", targetSuffix = ""] = (target ?? "").split("*");
-      return { keyPrefix, keySuffix, targetPrefix, targetSuffix };
-    });
-
-  const targetForSubpath = (subpath: string): string | undefined => {
-    const entry = config.exports[subpath];
-    if (entry !== undefined) return typeof entry === "string" ? entry : (entry.import ?? entry.types);
-    for (const { keyPrefix, keySuffix, targetPrefix, targetSuffix } of patterns) {
-      if (!subpath.startsWith(keyPrefix) || !subpath.endsWith(keySuffix)) continue;
-      if (subpath.length < keyPrefix.length + keySuffix.length) continue;
-      const star = subpath.slice(keyPrefix.length, subpath.length - keySuffix.length);
-      return `${targetPrefix}${star}${targetSuffix}`;
-    }
-    return undefined;
-  };
+  const targetForSubpath = createSubpathResolver(config.exports);
 
   const isExportSubpath = (subpath: string): boolean => {
     if (exact.has(subpath)) return true;

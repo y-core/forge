@@ -7,7 +7,7 @@ import { worktreeHash } from "../cli/worktree";
 import { cloneWorktree, worktreeFixture } from "../cli/worktree.fixture";
 import { gateFixtureRoot } from "./checks/gate.fixture";
 import { createCheckResult } from "./finding";
-import { readReceipt, readStamps, receiptCovers, recordReceipt, stepTableDigest, withdrawReceipt } from "./receipt";
+import { installedForgeDigest, readReceipt, readStamps, receiptCovers, recordReceipt, stepTableDigest, withdrawReceipt } from "./receipt";
 import { createTierRef, resolveTiers } from "./tiers";
 import type { GateReceipt, Step, StepTiers } from "./types";
 
@@ -42,7 +42,8 @@ const OTHER = "b".repeat(40);
 const RECEIPT_PATH = ".git/forge-verify-receipt.json";
 const ROOT = "/repo/apps/a";
 const TABLE = "d".repeat(64);
-const PLACE = { root: ROOT, table: TABLE };
+const FORGE = "e".repeat(64);
+const PLACE = { root: ROOT, table: TABLE, forge: FORGE };
 
 function receipt(overrides: Partial<GateReceipt> = {}): GateReceipt {
   return { tree: TREE, tier: "unit", ...PLACE, labels: ["typecheck", "lint"], ...overrides };
@@ -71,14 +72,15 @@ describe("readReceipt()", () => {
   const malformed: readonly [string, string][] = [
     ["malformed JSON", "{not json"],
     ["an unknown tier", JSON.stringify({ tree: TREE, tier: "full", ...PLACE, labels: [] })],
-    ["a receipt written under the retired `mode` key", JSON.stringify({ tree: TREE, mode: "standard", ...PLACE, labels: [] })],
+    ["a `mode` key in place of `tier`", JSON.stringify({ tree: TREE, mode: "standard", ...PLACE, labels: [] })],
     ["a non-hex base", JSON.stringify({ tree: TREE, tier: "runtime", ...PLACE, base: "HEAD", labels: [] })],
     ["a non-hex tree", JSON.stringify({ tree: "z".repeat(40), tier: "unit", ...PLACE, labels: [] })],
+    ["no forge digest", JSON.stringify({ tree: TREE, tier: "unit", root: ROOT, table: TABLE, labels: [] })],
     ["a non-array labels", JSON.stringify({ tree: TREE, tier: "unit", ...PLACE, labels: "lint" })],
     ["stamps as an array", JSON.stringify({ tree: TREE, tier: "unit", ...PLACE, labels: [], stamps: ["1.0.0"] })],
     ["a stamp that is not a string", JSON.stringify({ tree: TREE, tier: "unit", ...PLACE, labels: [], stamps: { db: 1 } })],
     ["a withdrawn receipt, its stamps alone", JSON.stringify({ stamps: { db: "1.0.0" } })],
-    ["a receipt naming no root, as one written before roots were", JSON.stringify({ tree: TREE, tier: "unit", table: TABLE, labels: [] })],
+    ["a receipt naming no root", JSON.stringify({ tree: TREE, tier: "unit", table: TABLE, labels: [] })],
     ["a receipt naming no table digest", JSON.stringify({ tree: TREE, tier: "unit", root: ROOT, labels: [] })],
     ["a non-hex table digest", JSON.stringify({ tree: TREE, tier: "unit", root: ROOT, table: "z".repeat(64), labels: [] })],
   ];
@@ -319,6 +321,26 @@ describe("readStamps()", () => {
   });
 });
 
+describe("installedForgeDigest()", () => {
+  const PACKAGE = { "package.json": "{}\n", "src/a.ts": "export const a = 1;\n", "warden/b.ts": "export const b = 1;\n" };
+
+  it("is the same for the same files, and changes with a source file or the manifest", () => {
+    const digest = installedForgeDigest(fixtureRoot(PACKAGE));
+
+    expect(installedForgeDigest(fixtureRoot(PACKAGE))).toBe(digest);
+    expect(installedForgeDigest(fixtureRoot({ ...PACKAGE, "src/a.ts": "export const a = 2;\n" }))).not.toBe(digest);
+    expect(installedForgeDigest(fixtureRoot({ ...PACKAGE, "warden/c.ts": "" }))).not.toBe(digest);
+    expect(installedForgeDigest(fixtureRoot({ ...PACKAGE, "package.json": '{ "version": "2" }\n' }))).not.toBe(digest);
+  });
+
+  it("reads neither a nested node_modules nor a directory outside the package's sources", () => {
+    const digest = installedForgeDigest(fixtureRoot(PACKAGE));
+
+    expect(installedForgeDigest(fixtureRoot({ ...PACKAGE, "src/node_modules/x/i.js": "1" }))).toBe(digest);
+    expect(installedForgeDigest(fixtureRoot({ ...PACKAGE, "tests/t.ts": "1" }))).toBe(digest);
+  });
+});
+
 describe("receiptCovers()", () => {
   const wanted = { tree: TREE, tier: "unit" as const, ...PLACE, labels: ["lint"] };
 
@@ -346,6 +368,11 @@ describe("receiptCovers()", () => {
     expect(receiptCovers(receipt({ tier: "scheduled", base: OTHER }), { ...wanted, tier: "runtime", base: TREE })).toBe(true);
     expect(receiptCovers(receipt({ tier: "scheduled" }), { ...wanted, tier: "runtime", base: TREE })).toBe(true);
     expect(receiptCovers(receipt({ base: OTHER }), { ...wanted, base: TREE })).toBe(true);
+  });
+
+  it("refuses a receipt recorded under another installed forge, and covers one under the same", () => {
+    expect(receiptCovers(receipt({ forge: "f".repeat(64) }), wanted)).toBe(false);
+    expect(receiptCovers(receipt({ forge: FORGE }), wanted)).toBe(true);
   });
 
   it("refuses a different tree", () => {

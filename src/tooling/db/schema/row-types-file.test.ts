@@ -136,6 +136,17 @@ describe("generateRowTypes()", () => {
     expect(io.files.get(`${ROOT}/src/db/rows.ts`)).toBe(USERS_POSTS_TEXT);
   });
 
+  it("refuses while another run holds the desired scratch, loading nothing and writing nothing", async () => {
+    const lock = `${ROOT}/.forge/scratch/compose/desired/.forge/db-apply.lock`;
+    const held = JSON.stringify({ pid: 4242, startedAt: Date.parse("2026-09-11T09:59:00Z") });
+    const { run, io } = context({ ...SCHEMA_FILES, [lock]: held });
+
+    await expect(generateRowTypes(run, { check: false, cache: false })).rejects.toThrow(
+      `Another types holds ${lock} (pid 4242, since 2026-09-11T09:59:00.000Z)`,
+    );
+    expect([io.d1Calls, io.files.has(TYPES), io.files.get(lock)]).toEqual([[], false, held]);
+  });
+
   it("refuses a declared schema with no file, naming it", async () => {
     const { run } = context({});
 

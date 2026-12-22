@@ -22,7 +22,6 @@ afterAll(() => {
 });
 
 const echoInput = (_cmd: string, _args: string[], opts: SpawnOptions): SpawnOutcome => ({ status: 0, stdout: opts.input });
-// An injected seam, never `mock.module`: Bun never restores a module mock, so it leaks into every later file.
 const mockSpawnSync = mock(echoInput);
 
 function defaultFlags(): { wrangler: string; out: string; config?: string } {

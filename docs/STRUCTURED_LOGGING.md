@@ -63,9 +63,10 @@ propagating. A rejecting flush could therefore discard a successful response or 
 per channel, a synchronous throw included.
 
 **`onChannelError` is the only observer of a failed write**, and of a failed redaction. With no hook, the logger writes one structured
-`console.error` line, so a `LOGS_KV` outage shows in `wrangler tail` with no configuration. The hook is attached at dispatch, so it also sees a
-write evicted from the capped pending buffer, which `flush` never awaits. The cap trades that unawaited write for bounded memory on the request
-path; `logger.test.ts` pins it.
+`console.error` line, so a `LOGS_KV` outage shows in `wrangler tail` with no configuration. A failed redaction is reported there by its error type
+alone, because its message and stack can quote the value the pass could not mask. The hook is attached at dispatch, so it also sees a write evicted
+from the capped pending buffer, which `flush` never awaits. The cap trades that unawaited write for bounded memory on the request path;
+`logger.test.ts` pins it.
 
 ### 2g. Log ordering — newest first by inverted key
 

@@ -244,7 +244,7 @@ export async function renderToString(node: unknown): Promise<SafeHtml> {
   return markSafeHtml(await renderNodeSync(node));
 }
 
-/** Renders a JSX tree to a full-page HTML `Response`, prepending the HTML5 doctype. @public */
+/** Renders a JSX tree to a full-page HTML `Response` through `createHtmlResponse`. @public */
 export async function renderPage(node: JSXNode, init?: { status?: number; headers?: Record<string, string> }): Promise<Response> {
-  return createHtmlResponse(`<!DOCTYPE html>${await renderToString(node)}`, init?.status ?? 200, init?.headers);
+  return createHtmlResponse(await renderToString(node), init?.status ?? 200, init?.headers);
 }

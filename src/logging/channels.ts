@@ -7,7 +7,6 @@ export function createConsoleChannel(): LogChannel {
   return {
     write(record: LogRecord): void {
       const { data, ...rest } = record;
-      // `urlNarrowing` is redundant for a record from `dispatch` and kept for a hand-built one.
       console.log(JSON.stringify({ ...data, ...rest }, urlNarrowing));
     },
   };

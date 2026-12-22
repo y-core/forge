@@ -18,7 +18,7 @@ type InputProps = Omit<JSX.IntrinsicElements["input"], "size"> & {
   busy?: boolean | undefined;
 };
 
-const INPUT_BASE = "state-busy state-disabled state-invalid field-chrome focus-ring";
+const inputBase = cn("state-busy state-disabled field-chrome state-invalid focus-ring");
 
 /** A styled text `<input>`, wired to a `FieldDescriptor` when one is passed. @public */
 export const Input: FC<InputProps> = ({
@@ -44,7 +44,7 @@ export const Input: FC<InputProps> = ({
       data-scope={format ? INPUT_FORMAT_SCOPE : undefined}
       {...(format ? { [INPUT_FORMAT_ATTR]: format } : {})}
       {...createPresentationAttrs({ size })}
-      class={cn(INPUT_BASE, FIELD_SIZE[size], cls)}
+      class={cn(inputBase, FIELD_SIZE[size], cls)}
       {...painted}
       {...createFieldStateProps(invalid, busy)}
     />

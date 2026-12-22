@@ -1122,7 +1122,7 @@ export const UI_DESIGN_RULES = [
   {
     id: "forge-ui-nav-fouc-script",
     statement:
-      "Default: an app should embed `FOUC_SCRIPT` in an inline `<script>` in the `<head>`, and list its hash in the CSP `script-src`, unless the app renders one theme only and ships no `ThemeToggle`, where there is no stored preference to paint first.",
+      "Default: an app should embed `FOUC_SCRIPT` in an inline `<script>` in the `<head>`, admitted by CSP as `UI_CLIENT_RUNTIME.md` §2b says, unless the app renders one theme only and ships no `ThemeToggle`, where there is no stored preference to paint first.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -2024,7 +2024,7 @@ export const UI_DESIGN_RULES = [
   {
     id: "forge-ui-tell-uniform-spacing",
     statement:
-      "Default: an author should space a surface with a small set of steps at a real ratio — the outer gap at least twice the inner one per `forge-ui-layout-group-gap-ratio`, and no two steps within 25% per `forge-ui-layout-step-distance` — rather than one value for every gap, unless the surface is a single uniform run, such as a list of peer rows, where every gap separates the same kind of thing.",
+      "Default: an author should space a surface with a small set of steps per `forge-ui-layout-group-gap-ratio` and `forge-ui-layout-step-distance`, rather than one value for every gap, unless the surface is a single uniform run, such as a list of peer rows, where every gap separates the same kind of thing.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -2036,7 +2036,7 @@ export const UI_DESIGN_RULES = [
   {
     id: "forge-ui-tell-adjacent-type-steps",
     statement:
-      "Default: an author should build a type hierarchy from three or four sizes with real distance between them, per `forge-ui-type-scale-jump`, and carry emphasis by weight per `forge-ui-type-weight-over-size`, rather than from adjacent steps of the scale, unless a dense data view needs two adjacent small steps for row text and column headers.",
+      "Default: an author should build a type hierarchy per `forge-ui-type-scale-jump`, and carry emphasis by weight per `forge-ui-type-weight-over-size`, rather than from adjacent steps of the scale, unless the exception `forge-ui-type-scale-jump` names holds.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -2048,13 +2048,13 @@ export const UI_DESIGN_RULES = [
   {
     id: "forge-ui-tell-undersized-text",
     statement:
-      "Default: an author should not set text the reader is meant to read below `text-sm` — `text-xs` is for labels, badges and metadata, per `forge-ui-type-min-body-size` — unless a brief calls for a dense view where the small text is not the primary content.",
+      "Default: an author should not set text the reader is meant to read below the floor `forge-ui-type-min-body-size` sets, unless the exception that rule names holds.",
     detectors: [{ kind: "guidance" }],
   },
   {
     id: "forge-ui-tell-tracked-body",
     statement:
-      "Default: an author should give body copy no tracking utility and large text `tracking-tight`, per `forge-ui-type-tracking-body` and `forge-ui-type-tracking-large`, rather than letterspacing reading text, unless it is a short all-caps label, where `tracking-wide` compensates for the letterforms.",
+      "Default: an author should track text per `forge-ui-type-tracking-body` and `forge-ui-type-tracking-large` rather than letterspacing reading text, unless the exception `forge-ui-type-tracking-body` names holds.",
     detectors: [{ kind: "guidance" }],
   },
   {
@@ -2072,7 +2072,7 @@ export const UI_DESIGN_RULES = [
   {
     id: "forge-ui-tell-open-state-geometry",
     statement:
-      "Default: an author should put a panel's geometry on its base selector and give its open-state rule only `opacity`, `overlay` and `display`, per `forge-ui-platform-exit-geometry` and `forge-ui-interaction-transition-controller`, rather than key the geometry on the open state, unless the geometry change is itself the motion and the exit transitions it.",
+      "Default: an author should place a panel's geometry per `forge-ui-platform-exit-geometry` and `forge-ui-interaction-transition-controller` rather than key it on the open state, unless the exception `forge-ui-platform-exit-geometry` names holds.",
     detectors: [{ kind: "guidance" }],
   },
   {

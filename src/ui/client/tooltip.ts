@@ -5,6 +5,9 @@ import type { TooltipOptions } from "./types";
 
 const WARM_MS = 300;
 
+/** How long a tooltip stays open after the pointer leaves, unless `hideDelayMs` says otherwise. @internal */
+export const TOOLTIP_HIDE_DELAY_MS = 100;
+
 interface Warmth {
   open: Set<HTMLElement>;
   cooling: number;
@@ -36,7 +39,7 @@ export function mountTooltip(root: HTMLElement, options: TooltipOptions = {}): (
 
   const win = readOwnerWindow(root);
   const showDelay = options.showDelayMs ?? 400;
-  const hideDelay = options.hideDelayMs ?? 100;
+  const hideDelay = options.hideDelayMs ?? TOOLTIP_HIDE_DELAY_MS;
   let timer = 0;
   const lacksHint = () => content.popover !== "hint";
 

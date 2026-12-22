@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { render } from "../../testing/render";
-import { mount, withCompiledCss } from "../client/browser.fixture";
+import { mount, screenshotPixels, withCompiledCss } from "../client/browser.fixture";
+import type { ScreenshotPixels } from "../client/browser.fixture";
 import { Button } from "./button";
 import { CheckboxGroup } from "./checkbox-group";
 import { Filter } from "./filter";
@@ -134,28 +135,15 @@ async function focusByKey(page: Page, id: string): Promise<void> {
   expect(await page.evaluate(() => document.activeElement?.id)).toBe(id);
 }
 
-async function surround(page: Page, selector: string): Promise<number[]> {
+async function surround(page: Page, selector: string): Promise<ScreenshotPixels> {
   const box = await page.locator(selector).boundingBox();
   if (box === null) throw new Error(`${selector} has no box`);
-  return Array.from(await page.screenshot({ clip: { x: box.x - 4, y: box.y - 4, width: box.width + 8, height: box.height + 8 } }));
+  return screenshotPixels(page, { x: box.x - 4, y: box.y - 4, width: box.width + 8, height: box.height + 8 });
 }
 
-function strongestChange(page: Page, before: number[], after: number[]): Promise<number> {
-  return page.evaluate(
-    async (pngs) => {
-      const [a, b] = await Promise.all(
-        pngs.map(async (png) => {
-          const bitmap = await createImageBitmap(new Blob([new Uint8Array(png)], { type: "image/png" }));
-          const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d") as OffscreenCanvasRenderingContext2D;
-          context.drawImage(bitmap, 0, 0);
-          return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-        }),
-      );
-      if (a === undefined || b === undefined || a.length !== b.length) throw new Error("the two screenshots differ in size");
-      return a.reduce((max, channel, i) => (i % 4 === 3 ? max : Math.max(max, Math.abs(channel - (b[i] ?? 0)))), 0);
-    },
-    [before, after],
-  );
+function strongestChange(before: ScreenshotPixels, after: ScreenshotPixels): number {
+  if (before.data.length !== after.data.length) throw new Error("the two screenshots differ in size");
+  return before.data.reduce((max, channel, i) => (i % 4 === 3 ? max : Math.max(max, Math.abs(channel - (after.data[i] ?? 0)))), 0);
 }
 
 const HALF_CHANNEL_RANGE = 128;
@@ -233,7 +221,7 @@ test.describe("composite items keep a focus indicator under forced colors", { ta
       const unfocused = await surround(page, `#${id}`);
       await focusByKey(page, id);
 
-      expect(await strongestChange(page, unfocused, await surround(page, `#${id}`))).toBeGreaterThan(HALF_CHANNEL_RANGE);
+      expect(strongestChange(unfocused, await surround(page, `#${id}`))).toBeGreaterThan(HALF_CHANNEL_RANGE);
     });
   }
 
@@ -244,7 +232,7 @@ test.describe("composite items keep a focus indicator under forced colors", { ta
     const unfocused = await surround(page, "#row");
     await focusByKey(page, "row");
 
-    expect(await strongestChange(page, unfocused, await surround(page, "#row"))).toBeGreaterThan(HALF_CHANNEL_RANGE);
+    expect(strongestChange(unfocused, await surround(page, "#row"))).toBeGreaterThan(HALF_CHANNEL_RANGE);
   });
 });
 
@@ -336,7 +324,7 @@ test.describe("forced colors — a selected tab stays distinguishable from an un
     test.skip(browserName === "webkit", NO_FORCED_PALETTE);
     await forced(page, await tabSets());
 
-    expect(await strongestChange(page, await surround(page, "#p-a-tab"), await surround(page, "#p-b-tab"))).toBeGreaterThan(HALF_CHANNEL_RANGE);
+    expect(strongestChange(await surround(page, "#p-a-tab"), await surround(page, "#p-b-tab"))).toBeGreaterThan(HALF_CHANNEL_RANGE);
   });
 });
 
@@ -411,7 +399,7 @@ test.describe("forced colors — a checked menu row and a pressed toolbar item s
     test.skip(browserName === "webkit", NO_FORCED_PALETTE);
     await checkRows(page);
 
-    expect(await strongestChange(page, await surround(page, "#on"), await surround(page, "#off"))).toBeGreaterThan(HALF_CHANNEL_RANGE);
+    expect(strongestChange(await surround(page, "#on"), await surround(page, "#off"))).toBeGreaterThan(HALF_CHANNEL_RANGE);
   });
 
   test("a pressed toolbar item paints Highlight under HighlightText and an unpressed one does not", async ({ page }) => {

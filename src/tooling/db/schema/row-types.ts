@@ -1,5 +1,6 @@
 import { compareCodePoints } from "../../../storage/db/schema";
 import { CliError } from "../../cli/errors";
+import { sqlColumnAffinity } from "../sql";
 import { isRowidAlias } from "./diff";
 import type { SchemaColumn, SchemaModel, SchemaTable } from "./types";
 
@@ -11,12 +12,18 @@ const ID_START = /^[\p{ID_Start}$_]/u;
 const key = (name: string): string => (IDENTIFIER.test(name) ? name : JSON.stringify(name));
 
 function columnBaseType(table: SchemaTable, declared: string, rowidAlias: boolean): string {
-  if (table.strict && declared === "ANY") return ANY_VALUE;
-  if (declared.includes("INT")) return table.strict || rowidAlias ? "number" : "number | string";
-  if (["CHAR", "CLOB", "TEXT"].some((word) => declared.includes(word))) return "string";
-  if (declared.includes("BLOB")) return table.strict ? "number[]" : ANY_VALUE;
-  if (declared === "") return ANY_VALUE;
-  return table.strict ? "number" : "number | string";
+  if (table.strict && declared.toUpperCase() === "ANY") return ANY_VALUE;
+  switch (sqlColumnAffinity(declared)) {
+    case "INTEGER":
+      return table.strict || rowidAlias ? "number" : "number | string";
+    case "TEXT":
+      return "string";
+    case "BLOB":
+      return table.strict ? "number[]" : ANY_VALUE;
+    case "REAL":
+    case "NUMERIC":
+      return table.strict ? "number" : "number | string";
+  }
 }
 
 function capitalizeWord(word: string): string {
@@ -26,9 +33,8 @@ function capitalizeWord(word: string): string {
 
 /** The TypeScript type D1 reads one column back as, by SQLite's affinity precedence, with `| null` unless the column cannot hold one. @internal */
 export function columnRowType(table: SchemaTable, column: SchemaColumn): string {
-  const declared = column.type.toUpperCase();
   const rowidAlias = isRowidAlias(table, column);
-  const base = columnBaseType(table, declared, rowidAlias);
+  const base = columnBaseType(table, column.type, rowidAlias);
   return column.notnull || rowidAlias ? base : `${base} | null`;
 }
 

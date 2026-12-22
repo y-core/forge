@@ -534,8 +534,7 @@ function freshStepUpMaxAge(operation: string, options: Pick<AuthEnrollmentGuardO
   return maxAgeMs;
 }
 
-// Only a state-changing request is held to it: reading the page that offers the action is not the
-// action, and gating the `GET` would leave a visitor unable to reach the form that clears the demand.
+// Why only a state-changing request is held to it: AUTH_MOUNTING.md §2.
 /** Demands a step-up inside the window on every state-changing request, redirecting to `stepUpPath` unless `onRefuse` answers the `step-up` refusal in place. @public */
 export function requireFreshStepUp<Bindings = Record<string, unknown>>(options: AuthFreshStepUpOptions<Bindings>): Middleware {
   const maxAgeMs = freshStepUpMaxAge("requireFreshStepUp", options);
@@ -765,8 +764,7 @@ export function createAuthGuards<Bindings = Record<string, unknown>>(
     assertGuardOrder(group);
 
     const groupName = group.path.join(".");
-    // Every method, not only the mutating ones: an unauthenticated `GET` of the sign-in page is as
-    // cheap to flood as its `POST`, and the group's own limits are the consumer's to pick.
+    // Every method counts against the limit: SECURITY_HARDENING.md §4e.
     const ownLimit = options.rateLimit[groupName];
     const routeMap = mapAt(options.routes, group.path);
     if (routeMap === undefined) {

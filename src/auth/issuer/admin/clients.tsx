@@ -7,7 +7,7 @@ import { issueCsrfToken } from "../../../form/csrf";
 import { isClientSlug } from "../../clients/registration";
 import { generateClientSecret, hashClientSecret } from "../../clients/secret";
 import type { AuthStoreResult } from "../../types";
-import { authCsrfHeader, notFound, unavailable } from "../../web/options";
+import { authCsrfNames, notFound, unavailable } from "../../web/options";
 import { createAuthRedirect } from "../../web/redirect";
 import { renderAuthDocument } from "../../web/render";
 import type { AuthIdentity } from "../../web/types";
@@ -86,7 +86,7 @@ export function createAuthIssuerClientActions<Bindings>(
 
   async function renderNew(c: AppContext<Bindings>, values: AuthIssuerClientFields, fieldError: AuthIssuerFieldError | null, status = 200) {
     const csrfToken = await issueCsrfToken(c, routes.clients.create.href());
-    const view = <ClientNewView values={values} fieldError={fieldError} csrfToken={csrfToken} {...authCsrfHeader(c)} routes={routes} icon={icon} />;
+    const view = <ClientNewView values={values} fieldError={fieldError} csrfToken={csrfToken} {...authCsrfNames(c)} routes={routes} icon={icon} />;
     return renderAuthDocument(c, view, { page: "issuerClientNew", title: "Register an app", status });
   }
 
@@ -120,7 +120,7 @@ export function createAuthIssuerClientActions<Bindings>(
         previousSecretLive={client.previousSecretHash !== null}
         fieldError={state.fieldError ?? null}
         tokens={tokens}
-        {...authCsrfHeader(c)}
+        {...authCsrfNames(c)}
         history={history}
         historyCursor={deriveNextCursor(listed.data.map((event) => event.id))}
         routes={routes}

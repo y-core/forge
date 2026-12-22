@@ -237,7 +237,7 @@ describe("restoreTimeTravelBookmark()", () => {
     const error = await capture(() => restoreTimeTravelBookmark(io, home(), { bookmark: BOOKMARK }));
     expect([error.kind, error.message]).toEqual([
       "external",
-      `time-travel restore against remote (app-db) may have restored: Network error: connection reset. Undo with: forge db bookmark restore --target remote --bookmark ${BEFORE} — ${AFTER_GAP}`,
+      `time-travel restore against remote (app-db) may have restored: network error. Undo with: forge db bookmark restore --target remote --bookmark ${BEFORE} — ${AFTER_GAP}`,
     ]);
     expect(restoreCalls(io)).toHaveLength(1);
   });

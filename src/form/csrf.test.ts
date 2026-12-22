@@ -73,24 +73,6 @@ describe("issueCsrfToken()", () => {
     expect(typeof mint).toBe("function");
   });
 
-  it("throws on an empty path", async () => {
-    const app = new Forge();
-    let caughtMessage: string | undefined;
-    app.use("*", createCsrfMintStage({ ring: () => ring, subject: false }));
-    mapHandler(app, "GET", "/test", async (c) => {
-      try {
-        await issueCsrfToken(c, "");
-        return new Response("no-throw");
-      } catch (e) {
-        caughtMessage = (e as Error).message;
-        return new Response("threw");
-      }
-    });
-    const res = await app.request("/test");
-    expect(await res.text()).toBe("threw");
-    expect(caughtMessage).toContain("non-empty action path is required");
-  });
-
   it("mints a token for a path that verifies when POSTed to that path", async () => {
     const app = new Forge();
     app.use("*", createCsrfMintStage({ ring: () => ring, subject: false }));

@@ -104,10 +104,11 @@ function resolveToken(token: string): TokenGroup | undefined {
 
 const CACHE_LIMIT = 512;
 const MAX_CACHED_LENGTH = 2048;
+// warden-allow code-rules-module-state — a memo of class strings bounded by CACHE_LIMIT, the same for every request
 const cache = new Map<string, string>();
 
 function resolve(joined: string): string {
-  const tokens = joined.split(/\s+/).filter(Boolean);
+  const tokens = joined.split(/[\t\n\f\r ]+/).filter(Boolean);
 
   // eslint-disable-next-line unicorn/no-new-array -- a pre-sized dense buffer; Array.from would allocate a second time on this hot path
   const keep: boolean[] = new Array(tokens.length).fill(true);

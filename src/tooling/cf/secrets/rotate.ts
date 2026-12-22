@@ -1,7 +1,7 @@
-import { basename, dirname, relative, resolve } from "node:path";
+import { basename, dirname, relative } from "node:path";
 import process from "node:process";
 
-import { SECRET_ROOT_MAX_AGE_MS } from "../../../config/secrets";
+import { listRootSlots, nameRootSelector, SECRET_ROOT_MAX_AGE_MS } from "../../../config/secrets";
 import type { GuardAssertions, RootGuard, RootSecretDefinition, SecretDefinitions } from "../../../config/types";
 import { err, ok } from "../../../result/result";
 import type { Result } from "../../../result/types";
@@ -24,14 +24,13 @@ import { DEV_ENVIRONMENT } from "../config/environment";
 import { loadWranglerConfig } from "../config/parse";
 import type { LoadedWranglerConfig, PreparedConfigWrite } from "../config/types";
 import { commitWranglerConfigWrite, prepareWranglerConfigWrite } from "../config/write";
-import { locateWorkerConfig } from "../dev/unarmed";
 import type { WranglerConfig } from "../types";
 import { describeSecretsProblem, flipSelectorConfig, assessSecretsConfig, isSelectorValue } from "./config";
-import { SECRETS_MODULE_DEFAULT } from "./fixtures";
-import { localSecretPaths, rotateGeneratedSlot } from "./local";
+import { describeLocalSecretsRefusal, localSecretPaths, rotateGeneratedSlot } from "./local";
+import { findDefinition, nameRootSlot } from "./names";
 import { generateSecret } from "./random";
-import { describeSecretsTargetError, describeSecretsWriteFailure, loadDeclaredSecrets, resolveSecretsTargets, writeSecrets } from "./remote";
-import { describeLocalSecretsProblem } from "./set";
+import { describeSecretsWriteFailure, requireSecretsTarget, writeSecrets } from "./remote";
+import { isRemoteTarget, locateSecretsConfig, refuseSandboxed, requireDeclaredSecrets } from "./resolve";
 import { BUILD_DEPLOY_STEP, describeSyncCommand } from "./status";
 import type {
   DeployedRootRefusal,
@@ -70,12 +69,8 @@ function hasCode(error: CfApiClientError, codes: readonly number[]): boolean {
   return error.cfErrors?.some((entry) => codes.includes(entry.code)) ?? false;
 }
 
-function selectorOf(root: string): string {
-  return `${root}_ACTIVE`;
-}
-
 function boundSelector(bindings: readonly CfWorkerBinding[], root: string): Slot | undefined {
-  const text = bindings.find((binding) => binding.type === "plain_text" && binding.name === selectorOf(root))?.text;
+  const text = bindings.find((binding) => binding.type === "plain_text" && binding.name === nameRootSelector(root))?.text;
   return isSelectorValue(text) ? text : undefined;
 }
 
@@ -150,8 +145,8 @@ async function readDeployedRoots(
   const states = new Map<string, DeployedRootState>();
   for (const root of roots) {
     const selector = boundSelector(newest.bindings, root);
-    if (selector === undefined) return err({ kind: "no-selector", selector: selectorOf(root) });
-    const missing = [`${root}_A`, `${root}_B`].find((slot) => !hasSecret(newest.bindings, slot));
+    if (selector === undefined) return err({ kind: "no-selector", selector: nameRootSelector(root) });
+    const missing = listRootSlots(root).find((slot) => !hasSecret(newest.bindings, slot));
     if (missing !== undefined) return err({ kind: "missing-slot", slot: missing });
     const flip = await readRootFlip(deployments, root, selector, read);
     if (!flip.ok) return err({ kind: "api", error: flip.error });
@@ -320,14 +315,9 @@ interface LoadedRotation {
 }
 
 async function loadRotation(deps: SecretCommandDeps, flags: RotateFlags): Promise<LoadedRotation> {
-  const root = deps.cwd ?? process.cwd();
-  const located = locateWorkerConfig(root, flags.config);
-  if ("message" in located) refuse([located.message, ...located.detail].join("\n"));
-  const configPath = resolve(root, located.file);
+  const { configPath } = locateSecretsConfig(deps.cwd ?? process.cwd(), flags.config);
   const loaded = loadWranglerConfig(configPath);
-  const definitions = await loadDeclaredSecrets(configPath, flags.secrets);
-  if (definitions === undefined)
-    refuse(`no secrets declaration at ${flags.secrets ?? SECRETS_MODULE_DEFAULT} beside the config, so no key root is declared`);
+  const definitions = await requireDeclaredSecrets(configPath, flags.secrets, "no key root is declared");
   return { configPath, loaded, definitions };
 }
 
@@ -336,16 +326,10 @@ function rootNames(definitions: SecretDefinitions): string[] {
 }
 
 function declaredRoot(name: string, definitions: SecretDefinitions): RootSecretDefinition {
-  const definition = Object.hasOwn(definitions, name) ? definitions[name] : undefined;
+  const definition = findDefinition(definitions, name);
   if (definition?.kind === "root") return definition;
   const roots = rootNames(definitions);
   return refuse(`${name} is not a key root the declaration holds; it declares ${roots.length === 0 ? "none" : roots.join(", ")}`);
-}
-
-function resolveTarget(config: WranglerConfig, flags: RotateFlags): SecretsTarget {
-  const targets = resolveSecretsTargets(config, flags.env ?? null);
-  if (!targets.ok) return refuse(describeSecretsTargetError(flags.env ?? null, targets.error));
-  return targets.data[0] ?? refuse(describeSecretsTargetError(flags.env ?? null, "undeclared-environment"));
 }
 
 function concernsRoot(problem: SecretsConfigProblem, root: string): boolean {
@@ -355,9 +339,9 @@ function concernsRoot(problem: SecretsConfigProblem, root: string): boolean {
     case "missing-slot":
       return problem.root === root;
     case "bad-selector":
-      return problem.selector === selectorOf(root);
+      return problem.selector === nameRootSelector(root);
     case "var-shadows-secret":
-      return problem.name === `${root}_A` || problem.name === `${root}_B`;
+      return listRootSlots(root).includes(problem.name);
     case "unrequired":
     case "undeclared":
     case "optional-required":
@@ -381,7 +365,7 @@ function refuseCommittedProblems(
 
 function committedSelector(config: WranglerConfig, prefix: string, root: string): Slot | undefined {
   const block = prefix === "" ? config : config.env?.[prefix.slice("env.".length, -1)];
-  const value = (block?.vars as Readonly<Record<string, unknown>> | undefined)?.[selectorOf(root)];
+  const value = (block?.vars as Readonly<Record<string, unknown>> | undefined)?.[nameRootSelector(root)];
   return isSelectorValue(value) ? value : undefined;
 }
 
@@ -432,7 +416,7 @@ function mayHaveLanded(failure: SecretsWriteFailure): boolean {
 async function runRemoteRotate(name: string, flags: RotateFlags, deps: SecretCommandDeps, ctx: CliContext | undefined): Promise<void> {
   const { loaded, definitions } = await loadRotation(deps, flags);
   const definition = declaredRoot(name, definitions);
-  const target = resolveTarget(loaded.config, flags);
+  const target = requireSecretsTarget(loaded.config, flags.env ?? null);
   refuseCommittedProblems(loaded.config, definitions, [name], target, false);
   const auth = await resolveCfAuth({
     env: deps.env ?? process.env,
@@ -453,8 +437,8 @@ async function runRemoteRotate(name: string, flags: RotateFlags, deps: SecretCom
   const verdicts = assessRootGuards({ root: name, definition, scriptName: target.scriptName, flip: state.flip, now, force: flags.force });
   refuseUnmetGuards(name, verdicts);
   const to = other(state.selector);
-  const slot = `${name}_${to}`;
-  const selector = selectorOf(name);
+  const slot = nameRootSlot(name, to);
+  const selector = nameRootSelector(name);
   const prepared = prepareOrRefuse(loaded, flipSelectorConfig(loaded.config, [target.prefix], selector, to));
   const serving = await readServingSelector(client, auth.accountId, target.scriptName, name);
   if (serving !== state.selector) {
@@ -492,7 +476,7 @@ async function runRemoteRotate(name: string, flags: RotateFlags, deps: SecretCom
 async function runLocalRotate(name: string, flags: RotateFlags, deps: SecretCommandDeps, ctx: CliContext | undefined): Promise<void> {
   const { configPath, loaded, definitions } = await loadRotation(deps, flags);
   declaredRoot(name, definitions);
-  const selector = selectorOf(name);
+  const selector = nameRootSelector(name);
   const prefix = `env.${DEV_ENVIRONMENT}.`;
   const file = basename(loaded.path);
   const environments = loaded.config.env;
@@ -505,11 +489,11 @@ async function runLocalRotate(name: string, flags: RotateFlags, deps: SecretComm
     committedSelector(loaded.config, prefix, name) ??
     refuse(`${describeSecretsProblem({ kind: "bad-selector", prefix, selector })}; run \`forge cf sync --commit\``);
   const to = other(current);
-  const slot = `${name}_${to}`;
+  const slot = nameRootSlot(name, to);
   const prepared = prepareOrRefuse(loaded, flipSelectorConfig(loaded.config, [prefix], selector, to));
   const appDir = dirname(configPath);
   const rotated = rotateGeneratedSlot(configPath, definitions, slot);
-  if (!rotated.ok) refuse(`nothing was written: ${rotated.error.map((problem) => describeLocalSecretsProblem(problem, appDir)).join("; ")}`);
+  if (!rotated.ok) refuse(describeLocalSecretsRefusal(rotated.error, appDir));
   try {
     commitWranglerConfigWrite(prepared);
   } catch {
@@ -536,7 +520,7 @@ async function runRotateCheck(name: string | undefined, flags: RotateFlags, deps
   const roots = name === undefined ? rootNames(definitions) : [name];
   for (const root of roots) declaredRoot(root, definitions);
   if (roots.length === 0) refuse("the secrets declaration holds no key root to check");
-  const target = resolveTarget(loaded.config, flags);
+  const target = requireSecretsTarget(loaded.config, flags.env ?? null);
   refuseCommittedProblems(loaded.config, definitions, roots, target, true);
   const auth = await resolveCfAuth({
     env: deps.env ?? process.env,
@@ -546,7 +530,6 @@ async function runRotateCheck(name: string | undefined, flags: RotateFlags, deps
   });
   const deployed = await readDeployedOrRefuse(createCfClient(auth, deps.fetch), auth.accountId, target, roots);
   const now = deps.now?.() ?? Date.now();
-  let overdue = false;
   const rows = roots.map((root) => {
     const state = deployed.get(root) as DeployedRootState;
     const committed = committedSelector(loaded.config, target.prefix, root);
@@ -554,7 +537,6 @@ async function runRotateCheck(name: string | undefined, flags: RotateFlags, deps
     const age = computeRootAge(state.flip, now);
     const maxAge = (definitions[root] as RootSecretDefinition).maxAgeMs ?? SECRET_ROOT_MAX_AGE_MS;
     const late = age.ms > maxAge;
-    overdue ||= late;
     return {
       root,
       deployed: state.selector,
@@ -566,13 +548,12 @@ async function runRotateCheck(name: string | undefined, flags: RotateFlags, deps
     };
   });
   outputs(ctx).stdout(renderTable(rows, ctx === undefined ? {} : { width: ctx.width, wrap: ["age"] }));
-  if (overdue) (ctx?.io.exit ?? process.exit)(1);
+  if (rows.some((row) => row.state === "overdue")) (ctx?.io.exit ?? process.exit)(1);
 }
 
 function checkArgs(args: readonly string[], flags: RotateFlags): void {
   if (args.length > 1) refuse("`forge cf secret rotate` takes one key root");
-  if (flags.env !== undefined && flags.remote) refuse("--env names an environment's Worker and --remote the top level's; pass one");
-  const remote = flags.env !== undefined || flags.remote;
+  const remote = isRemoteTarget(flags);
   if (flags.check && flags.force) refuse("--check reads only, so --force means nothing with it");
   if (flags.check && !remote) refuse("--check judges a deployed Worker; pass --env X, or --remote for the top level");
   if (!flags.check && args[0] === undefined) refuse("name the key root to rotate");
@@ -585,10 +566,6 @@ export async function runSecretRotate(args: readonly string[], flags: RotateFlag
   if (flags.check) return runRotateCheck(args[0], flags, deps, ctx);
   const name = args[0] as string;
   if (flags.env === undefined && !flags.remote) return runLocalRotate(name, flags, deps, ctx);
-  if ((deps.env ?? process.env).IS_SANDBOX === "1") {
-    refuse(
-      "a deployed Worker's key is rotated on the host or in its pipeline, never in a workspace (IS_SANDBOX=1); here only the local `forge cf secret rotate ROOT` runs",
-    );
-  }
+  refuseSandboxed(deps.env ?? process.env, "a deployed Worker's key is rotated on the host or in its pipeline", "forge cf secret rotate ROOT");
   return runRemoteRotate(name, flags, deps, ctx);
 }

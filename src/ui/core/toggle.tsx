@@ -7,7 +7,7 @@ import { buttonBox } from "./button";
 import { createFieldStateProps } from "./field";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
-import { PRESSED_PAINT } from "./utils/recipes";
+import { pressedPaint } from "./utils/recipes";
 
 type ToggleProps = Omit<JSX.IntrinsicElements["input"], "children" | "size" | "type"> & {
   pressed?: boolean | undefined;
@@ -17,11 +17,9 @@ type ToggleProps = Omit<JSX.IntrinsicElements["input"], "children" | "size" | "t
   children?: JSXNode | undefined;
 };
 
-// Every state hook keys on `:has(:checked)` rather than on an attribute a controller would have to
-// maintain, which is what lets the paint stay truthful with no script running at all.
 const togglePaint = cn(
   "state-invalid border-input bg-transparent text-foreground hover:bg-accent hover:text-accent-foreground",
-  PRESSED_PAINT,
+  pressedPaint,
   "cursor-pointer",
 );
 

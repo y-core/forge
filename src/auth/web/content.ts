@@ -25,7 +25,6 @@ const VERIFY_PROMPT: Readonly<Record<Exclude<AuthFactorKind, "email-otp" | "totp
 
 function totpPrompt(brand: string | undefined): string {
   const shows = brand === undefined ? "the code it shows" : `the code it shows for ${brand}`;
-  // Said outright: this page otherwise reads like the emailed-code one, and a visitor waits for mail that never comes.
   return `Open your authenticator app and enter ${shows} — nothing is sent by email.`;
 }
 
@@ -256,7 +255,6 @@ export const AUTH_COPY = {
     heading: (state: TotpEnrollState) => totpHeading(state),
     about: "An authenticator app confirms it's you with a code that changes every few seconds, as a second factor.",
     replacing: "Your current app keeps working until you confirm a code from the new one.",
-    // A stale entry still shows codes, and one read from it is refused — which reads as "my app is broken" unless the page says this first.
     scan: "Scan the QR code with your authenticator app, replacing any entry it already holds for this account.",
     scanReplacing: "Scan the QR code with your new authenticator app; your current one keeps working until you confirm a code.",
     mandatory: "Your account requires an authenticator app, so it can't be removed.",

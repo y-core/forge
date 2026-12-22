@@ -28,7 +28,7 @@ import { ACTION_LABELS, resourceTypes } from "../types";
 import { loadSiteConfigModule, SITE_CONFIG_DEFAULT } from "../zone/commands";
 import { syncBindings } from "./engine";
 import { buildHandlers } from "./handlers/registry";
-import type { SyncPass, SyncReport } from "./types";
+import type { SyncAccountFlags, SyncPass, SyncReport } from "./types";
 
 interface SectionSpec {
   title: string;
@@ -178,9 +178,9 @@ export function parseResources(raw: string | readonly string[] | undefined): Res
   return [...new Set(requested.flatMap((r) => byAlias.get(r) ?? [r as ResourceType]))];
 }
 
-function resolvePrefixStrategy(flags: Record<string, unknown>): PrefixStrategy {
+function resolvePrefixStrategy(flags: SyncAccountFlags): PrefixStrategy {
   if (flags["no-prefix"]) return { kind: "none" };
-  if (flags.prefix) return { kind: "custom", prefix: flags.prefix as string };
+  if (flags.prefix) return { kind: "custom", prefix: flags.prefix };
   return { kind: "project-name" };
 }
 
@@ -241,10 +241,15 @@ export function filterPendingRows(results: SyncResult[]): SyncResult[] {
   return results.filter((r) => !settled.has(r.action) && r.remote !== undefined);
 }
 
+function writesBackOnCommit(r: SyncResult): boolean {
+  if (r.action !== "drift") return false;
+  return r.resourceType === "build_vars" || (r.resourceType === "d1_databases" && r.local === false && r.remoteId !== undefined);
+}
+
 /** Closes a status-only sync with what `--commit` would create, update, delete or adopt. @internal */
 export function summarizeCommit(results: SyncResult[]): string {
   const count = (action: SyncResult["action"]) => results.filter((r) => r.action === action).length;
-  const updates = results.filter((r) => r.action === "drift" && r.resourceType === "build_vars").length;
+  const updates = results.filter(writesBackOnCommit).length;
   const parts = [[count("would-create"), "create"] as const, [updates, "update"] as const, [count("would-delete"), "delete"] as const]
     .filter(([n]) => n > 0)
     .map(([n, verb]) => `${verb} ${n}`);
@@ -297,8 +302,6 @@ export function printResults(
   console.log(renderSections(sections, { ...options, style, wrap: ["Action", "Detail"] }));
 }
 
-type LooseFlags = Record<string, string | string[] | boolean | null | undefined>;
-
 type Declaration = Awaited<ReturnType<typeof loadDeclaredSecrets>>;
 
 function reconcileSecretsConfig(updated: WranglerConfig, definitions: Declaration, commit: boolean): { config: WranglerConfig; notes: SyncNote[] } {
@@ -338,7 +341,7 @@ function refuseLocalEnvironment(env: string | null | undefined): void {
 }
 
 /** Validates the sync flags and reconciles the account's bindings, returning the report and the config to write back. @internal */
-export async function reconcileSyncAccount(flags: LooseFlags, remote: JudgedRemoteDeps = {}): Promise<SyncPass> {
+export async function reconcileSyncAccount(flags: SyncAccountFlags, remote: JudgedRemoteDeps = {}): Promise<SyncPass> {
   const commit = Boolean(flags.commit);
   if (!commit && flags.force) {
     throw new CliError("invalid-args", "--force only means something alongside --commit, which is what permits a write.");
@@ -352,26 +355,23 @@ export async function reconcileSyncAccount(flags: LooseFlags, remote: JudgedRemo
       "--check asks whether anything is pending; --commit applies it. Asking for both is asking whether the change you just made was needed.",
     );
   }
-  refuseLocalEnvironment(flags.env as string | null | undefined);
-  const configPath = locateWranglerConfig(process.cwd(), flags.config as string | undefined);
+  refuseLocalEnvironment(flags.env);
+  const configPath = locateWranglerConfig(process.cwd(), flags.config);
 
-  const resources = parseResources(flags.resources as string[] | undefined);
+  const resources = parseResources(flags.resources);
   const loaded = loadWranglerConfig(configPath);
-  const declaration = await loadDeclaredSecrets(configPath, flags.secrets as string | undefined);
-  const env = flags.env as string | null | undefined;
+  const declaration = await loadDeclaredSecrets(configPath, flags.secrets);
+  const env = flags.env;
   if (env !== undefined && !readDeployment(loaded.config, env).ok) {
     throw new CliError("invalid-args", `\`${env}\` is not an environment the wrangler config declares`);
   }
-  const pruned = resolvePruneNames(declaration, {
-    prune: splitList(flags.prune as string[] | undefined),
-    pruneKeys: splitList(flags["prune-key"] as string[] | undefined),
-  });
+  const pruned = resolvePruneNames(declaration, { prune: splitList(flags.prune), pruneKeys: splitList(flags["prune-key"]) });
   if (!pruned.ok) throw new CliError("invalid-args", pruned.error.join("\n"));
   const prune = pruned.data;
   if (prune.length > 0 && resources !== undefined && !resources.includes("secrets")) {
     throw new CliError("invalid-args", "--prune deletes deployed secrets, and --resources leaves the secrets section out");
   }
-  const pruneResources = splitList(flags["prune-resource"] as string[] | undefined);
+  const pruneResources = splitList(flags["prune-resource"]);
   if (flags["prune-data"] && pruneResources.length === 0) {
     throw new CliError("invalid-args", "--prune-data only means something alongside --prune-resource, which names what is deleted.");
   }
@@ -439,11 +439,11 @@ export function commitSyncConfig(pass: SyncPass, force: boolean): WriteOutcome |
 }
 
 /** Runs an account-scope reconciliation, for the bare `cf sync` and `cf sync account` alike. @internal */
-export async function runSyncAccount(flags: LooseFlags, ctx?: CliContext): Promise<void> {
+export async function runSyncAccount(flags: SyncAccountFlags, ctx?: CliContext, remote: JudgedRemoteDeps = {}): Promise<void> {
   const commit = Boolean(flags.commit);
   const json = Boolean(flags.json);
   const style = ctx?.out ?? stylePlain;
-  const pass = await reconcileSyncAccount(flags);
+  const pass = await reconcileSyncAccount(flags, remote);
   const { results, scriptName, prefix, notes } = pass.report;
 
   if (!json) printResults(results, scriptName, prefix, notes, { style, ...(ctx === undefined ? {} : { width: ctx.width }) });
@@ -506,12 +506,12 @@ export async function describeUntouchedZone(root: string, siteConfigPath = SITE_
   return `${siteConfigPath} declares zone rules, which this run did not touch — reconcile them with \`forge cf sync zone\`.`;
 }
 
-/** The `forge cf sync account` subcommand. @public */
-export function createSyncAccountCommand() {
+/** The `forge cf sync account` subcommand, reading the account through `remote`'s fetch and credentials where given. @public */
+export function createSyncAccountCommand(remote: JudgedRemoteDeps = {}) {
   return createCommand({
     name: "account",
     description: SYNC_ACCOUNT_DESCRIPTION,
     flags: SYNC_ACCOUNT_FLAGS,
-    run: (_args, flags, ctx) => runSyncAccount(flags as LooseFlags, ctx),
+    run: (_args, flags, ctx) => runSyncAccount(flags, ctx, remote),
   });
 }

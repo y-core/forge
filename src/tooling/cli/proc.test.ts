@@ -1,14 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeSync } from "node:fs";
+import { closeSync, mkdtempSync, readdirSync, rmSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
 import { capture, captureBytes, captureStreams, hasTool, insertPath, isCommandRunnable, requireTools, run, runUnchecked, shellQuote } from "./proc";
 import type { SpawnOptions, SpawnOutcome, SpawnSync } from "./types";
 
-// The injected seam, not `mock.module`: a module mock is process-global and Bun never restores it,
-// so it reaches whatever loads `node:child_process` after this file and decides by load order.
 const mockSpawnSync = mock((_cmd: string, _args: string[], _opts: SpawnOptions): SpawnOutcome => ({ status: 0 }));
 
 describe("run()", () => {
@@ -107,6 +105,19 @@ describe("capture()", () => {
   }
   afterEach(() => {
     mockSpawnSync.mockReturnValue({ status: 0 });
+  });
+
+  it("closes the output descriptor when the spawner throws", () => {
+    let opened: number | undefined;
+    const throwing: SpawnSync = (_cmd, _args, opts) => {
+      const fd = (opts as SpawnOpts).stdio?.[1];
+      if (typeof fd === "number") opened = fd;
+      throw new Error("spawn refused");
+    };
+
+    expect(() => capture("oxfmt", ["--check"], undefined, throwing)).toThrow("spawn refused");
+    expect(opened).toBeNumber();
+    expect(() => closeSync(opened ?? -1)).toThrow();
   });
 
   it("returns the child's combined output interleaved in write order", () => {

@@ -4,10 +4,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { execute } from "../../cli/execute";
 import { OXLINT_BASE } from "../../gate/checks/config-files";
 import { createDbCommands } from "../commands";
-import { bufferedIO, createFakeDbIo, minimalWranglerConfig, schemaModelRows } from "../db.fixture";
+import { createFakeDbIo, minimalWranglerConfig, schemaModelRows, runDbCli } from "../db.fixture";
 import type { FakeDbIo } from "../db.fixture";
 import { sha256 } from "../digest";
 import { migrationsDigest } from "../migrate/files";
@@ -72,15 +71,7 @@ function snapshotFile(desiredText: string, migrations: readonly { name: string; 
   );
 }
 
-async function drive(io: FakeDbIo, argv: string[], host: DbHostConfig = HOST): Promise<{ out: string[]; err: string[]; code: number | null }> {
-  const buffer = bufferedIO();
-  try {
-    await execute(createDbCommands({ io, host }), argv, buffer);
-  } catch {
-    // `bufferedIO().exit` throws so an in-process run stops where the real CLI would.
-  }
-  return { out: [...buffer.out], err: [...buffer.err], code: buffer.code };
-}
+const drive = (io: FakeDbIo, argv: string[], host: DbHostConfig = HOST) => runDbCli(io, argv, host);
 
 describe("forge db schema", () => {
   it("mounts check under schema, which the bare verb runs too", async () => {

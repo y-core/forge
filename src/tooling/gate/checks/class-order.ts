@@ -5,7 +5,7 @@ import { cn } from "../../../ui/core/utils/cn";
 import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findClassLiterals, findSkippedClassPositions } from "./design-parse";
-import { resolveSources, unresolvedSourceEntries } from "./source-scan";
+import { isTestSource, resolveSources, unresolvedSourceEntries } from "./source-scan";
 import type { ClassOrderCheckOptions } from "./types";
 
 const isScannedSource = (name: string): boolean => /\.tsx?$/.test(name);
@@ -24,10 +24,29 @@ export function findDroppedToken(literal: string): string | null {
   return null;
 }
 
+const BARE_STRING_CONST = /^(?:export\s+)?const\s+([A-Za-z_$][\w$]*)(?:\s*:[^=\n]+)?\s*=\s*(?:"[^"\n]*"|'[^'\n]*'|`[^`$\n]*`);?$/gm;
+
+/** Each module-level string `const` that `source` hands straight to `cn`, a `class` attribute or a `class:` property, a literal no class position reads. @public */
+export function findBareClassConstants(source: string): { name: string; line: number }[] {
+  return Array.from(source.matchAll(BARE_STRING_CONST), (match) => ({ name: match[1] ?? "", index: match.index }))
+    .filter(({ name }) => new RegExp(String.raw`(?:\bcn\([^;)]*|\bclass(?:Name)?(?:=\{|\s*:\s*))\b${name}\b`).test(source))
+    .map(({ name, index }) => ({ name, line: source.slice(0, index).split("\n").length }));
+}
+
 /** Judges every class literal in one file against the fixed-point invariant. @public */
 export function validateClassOrder(file: string, source: string): Finding[] {
   const findings: Finding[] = [];
   const seen = new Set<string>();
+
+  for (const { name, line } of isTestSource(file) ? [] : findBareClassConstants(source)) {
+    findings.push(
+      createFailure("class constant is a bare string, so no class position reads it", {
+        file,
+        line,
+        detail: [`\`${name}\``, `wrap its value in \`cn("…")\` so the sorter and this gate read it (forge-class-const-wrapped)`],
+      }),
+    );
+  }
 
   for (const skipped of findSkippedClassPositions(source)) {
     findings.push(

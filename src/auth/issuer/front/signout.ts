@@ -5,7 +5,7 @@ import { addFormActionOrigin } from "../../../security/headers";
 import { sessionCtx } from "../../../session/session";
 import { matchClientRedirectUri } from "../../clients/redirect";
 import { NO_SESSION } from "../../web/identity";
-import { authBrandTopBar, authCsrfHeader, authServices, unavailable } from "../../web/options";
+import { authBrandTopBar, authCsrfNames, authServices, unavailable } from "../../web/options";
 import { createAuthRedirect } from "../../web/redirect";
 import { renderAuthPage } from "../../web/render";
 import { signOutAuthHost } from "../../web/return";
@@ -68,7 +68,7 @@ export function createIssuerSignoutActions<Bindings>(
       const props = {
         submitPath: `${submitPath}${c.url.search}`,
         csrfToken: await issueCsrfToken(c, submitPath),
-        ...authCsrfHeader(c),
+        ...authCsrfNames(c),
         ...authBrandTopBar(options.auth.brand),
       };
       const { views } = options.auth;

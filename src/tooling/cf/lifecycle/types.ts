@@ -1,13 +1,16 @@
+/** When a lifecycle transition applies: an age in seconds, a date the dashboard can set, or a shape this version does not know. @internal */
+export type R2LifecycleCondition =
+  | { readonly type: "Age"; readonly maxAge: number }
+  | { readonly type: "Date"; readonly date: string }
+  | { readonly type: string; readonly [field: string]: unknown };
+
 /** One R2 object lifecycle rule as the bucket's lifecycle API carries it, foreign fields kept. @internal */
 export interface R2LifecycleRule {
   readonly id: string;
   readonly enabled: boolean;
   readonly conditions: { readonly prefix: string; readonly [field: string]: unknown };
-  readonly deleteObjectsTransition?: { readonly condition: { readonly type: "Age"; readonly maxAge: number } };
-  readonly storageClassTransitions?: readonly {
-    readonly condition: { readonly type: "Age"; readonly maxAge: number };
-    readonly storageClass: "InfrequentAccess";
-  }[];
+  readonly deleteObjectsTransition?: { readonly condition: R2LifecycleCondition };
+  readonly storageClassTransitions?: readonly { readonly condition: R2LifecycleCondition; readonly storageClass: string }[];
   readonly [field: string]: unknown;
 }
 

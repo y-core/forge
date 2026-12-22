@@ -13,10 +13,12 @@ import type { PasskeyMode } from "../../types";
 import type { AuthFactorKind } from "../../types";
 import type { AuthAdminPaths } from "../types";
 import type { AuthAccountPaths } from "../types";
-/** The CSRF header every auth form's props carry. @public */
+/** The CSRF header and field every auth form's props carry. @public */
 export type AuthCsrfHeaderProps = {
   /** The header the app's CSRF policy checks the token on, when the app renamed it. */
   readonly csrfHeader?: string | undefined;
+  /** The field the app's CSRF policy reads the token from, when the app renamed it. */
+  readonly csrfField?: string | undefined;
 };
 
 /** The auth host's name and optional logo, drawn at the left of the top bar of every page `AuthLayout` frames. @public */

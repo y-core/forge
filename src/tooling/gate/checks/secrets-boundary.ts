@@ -6,7 +6,7 @@ import type { CheckResult, Finding } from "../types";
 import { isSecretsBoundaryTarget, secretsStoreLines } from "./dev-bundle";
 import { resolveModuleResolution } from "./module-resolution";
 import { parseImports, parseSpecifierPath } from "./namespace-graph-parse";
-import { importTargets, readPackageSelf } from "./package-imports";
+import { importPackageTargets, importTargets, readPackageSelf } from "./package-imports";
 import { isTestSource, resolveSources, unresolvedSourceEntries } from "./source-scan";
 import { pathAliasTargets } from "./tsconfig-paths";
 import type { PackageImports, SecretsBoundaryCheckOptions, TsconfigPaths } from "./types";
@@ -27,6 +27,7 @@ function reachesBoundary(file: string, specifier: string, context: BoundaryConte
   if (specifier === FORGE_TOOLING || specifier.startsWith(`${FORGE_TOOLING}/`)) return true;
   const resolved = parseSpecifierPath(file, specifier);
   if (resolved !== null) return isSecretsBoundaryTarget(resolved);
+  if (importPackageTargets(context.imports, specifier).some((target) => reachesBoundary(file, target, context))) return true;
   const self = context.published.get(specifier);
   const mapped = [
     ...importTargets(context.imports, specifier),

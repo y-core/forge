@@ -38,7 +38,8 @@ import { sql } from "@y-core/forge/storage/db";
 
 const binding = { purpose: "webhook-secret", context: new TextEncoder().encode(`webhooks ${webhookId}`) };
 const frame = await sealAtRest(ring, binding, new TextEncoder().encode(secret));
-await db.execute(sql`UPDATE webhooks SET secret = ${frame} WHERE id = ${webhookId}`);
+const written = await db.execute(sql`UPDATE webhooks SET secret = ${frame} WHERE id = ${webhookId}`);
+if (!written.ok) throw written.error;
 ```
 
 - Name one purpose for each kind of value you store ([`CRYPTOGRAPHY.md`](../../../docs/CRYPTOGRAPHY.md#7a-one-subkey-for-each-purpose) §7a).
@@ -114,27 +115,28 @@ import { createD1Client, sql } from "@y-core/forge/storage/db";
 const db = createD1Client(c.env.DB);
 const unopenable: string[] = [];
 const rows = await db.query<{ id: string; secret: number[] }>(sql`SELECT id, secret FROM webhooks WHERE secret IS NOT NULL`);
-for (const row of rows.ok ? rows.data : []) {
+if (!rows.ok) throw rows.error; // a failed read is not "nothing left": never record `swept` from it
+for (const row of rows.data) {
   const frame = new Uint8Array(row.secret); // a BLOB reads back from D1 as number[]
   if (deriveAtRestKeyId(frame) === ring.activeKeyId) continue;
   const opened = await openAtRest(ring, webhookBinding(row.id), frame); // the binding your app reads the row with
   if (!opened.ok && opened.error === "no-key") throw new Error(`webhooks ${row.id}: its key is off the ring — put it back first`);
   if (!opened.ok) { unopenable.push(row.id); continue; } // never clear these before checking the binding
   const resealed = await sealAtRest(ring, webhookBinding(row.id), opened.data.plaintext);
-  await db.execute(sql`UPDATE webhooks SET secret = ${resealed} WHERE id = ${row.id}`);
+  const written = await db.execute(sql`UPDATE webhooks SET secret = ${resealed} WHERE id = ${row.id}`);
+  if (!written.ok) throw written.error;
 }
 ```
 
 - `no-key`: the ring does not hold the frame's key. Put the key back in its slot and run the sweep again.
 - `unopenable`: the frame did not authenticate under this binding. If every row answers it, suspect the binding, not the data.
 
-When a run finishes with nothing left under the old key, record the time as `swept` in the root's `at-rest` guard.
+When a run finishes without throwing and with nothing left under the old key, record the time as `swept` in the root's `at-rest` guard.
 
 ## Gotchas
 
 - Rotating changes every pseudonym. To find an old one, pin the old key: `derivePseudonym({ ...ring, activeKeyId: oldKeyId }, request)`.
 - Import the ring from `APP_KEY`, never `AUTH_KEY` ([`CRYPTOGRAPHY.md`](../../../docs/CRYPTOGRAPHY.md#7a-one-subkey-for-each-purpose) §7a).
-- Never use `encodeAuthToken` with a long TTL as an at-rest cipher.
 
 ## See also
 

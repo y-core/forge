@@ -8,7 +8,7 @@ import { ok } from "../../../result/result";
 import { normalizeEmail } from "../../stores/email";
 import { MAX_PAGE_LIMIT } from "../../stores/rows";
 import type { AuthStoreResult } from "../../types";
-import { authCsrfHeader, authServices, notFound, unavailable } from "../../web/options";
+import { authCsrfNames, authServices, notFound, unavailable } from "../../web/options";
 import { createAuthRedirect } from "../../web/redirect";
 import { renderAuthDocument } from "../../web/render";
 import type { AuthIdentity } from "../../web/types";
@@ -116,7 +116,7 @@ export function createAuthIssuerGrantActions<Bindings>(
         grantRole={state.role ?? DEFAULT_ROLE}
         fieldError={state.fieldError ?? null}
         csrfToken={await issueCsrfToken(c, routes.clients.addMember.href({ id: client.id }))}
-        {...authCsrfHeader(c)}
+        {...authCsrfNames(c)}
         routes={routes}
         icon={icon}
       />
@@ -143,7 +143,7 @@ export function createAuthIssuerGrantActions<Bindings>(
         error={refusal?.error ?? null}
         putToken={await issueCsrfToken(c, routes.grants.put.href({ id: user.id }))}
         revokeToken={await issueCsrfToken(c, routes.grants.revoke.href({ id: user.id }))}
-        {...authCsrfHeader(c)}
+        {...authCsrfNames(c)}
         routes={routes}
         icon={icon}
       />

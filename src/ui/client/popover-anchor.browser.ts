@@ -240,17 +240,18 @@ test.describe("openPopoverAt with flip", { tag: "@cross-engine" }, () => {
     expect(await box(page)).toMatchObject({ right: w - 10, bottom: h - 10 });
   });
 
-  test("falls back to clamping when the mirrored box would not fit either", async ({ page }) => {
+  test("falls back to clamping when the mirrored box would not fit either: a panel taller than the space above the point", async ({ page }) => {
+    const panelHeight = 600;
+    const pointFromTop = 40;
     await mount(page, await markup(), FORGE_CSS);
-    await page.evaluate(() => {
+    await page.evaluate((height) => {
       const el = document.querySelector<HTMLElement>("#ctx");
       el?.style.setProperty("width", "120px");
-      el?.style.setProperty("height", "600px");
-    });
+      el?.style.setProperty("height", `${height}px`);
+    }, panelHeight);
     const { h } = await viewport(page);
 
-    // 40px from the top: flipping upward would need 600px above the point, which does not exist.
-    await openFlipped(page, 200, 40);
+    await openFlipped(page, 200, pointFromTop);
 
     const rect = await box(page);
     expect(rect?.top, "the flip produced a negative top instead of clamping").toBeGreaterThanOrEqual(0);

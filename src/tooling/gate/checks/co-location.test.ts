@@ -50,6 +50,12 @@ describe("checkCoLocation()", () => {
     ]);
   });
 
+  it("fails an exemption for a module that has a co-located test, so deleting that test cannot pass unnoticed", () => {
+    expect(messages(fixtureRoot("src/ui/core/button.tsx", "src/ui/core/button.test.tsx"), reasoned("src/ui/core/button.tsx"))).toEqual([
+      "is exempt from the co-location check but has a co-located test — delete the entry",
+    ]);
+  });
+
   it("fails an exemption whose reason is blank, because a reason is what makes it auditable", () => {
     expect(messages(fixtureRoot("src/ui/core/button.tsx"), new Map([["src/ui/core/button.tsx", "   "]]))).toEqual([
       "`src/ui/core/button.tsx` is exempt from the co-location check with no reason — say why, or give it a test",

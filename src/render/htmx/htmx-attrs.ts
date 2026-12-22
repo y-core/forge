@@ -1,4 +1,4 @@
-import { isScriptConfirm } from "../../ui/contracts/bind-contract";
+import { isBoundScriptUrl, isScriptConfirm } from "../../ui/contracts/bind-contract";
 import type { HxAttrs, HxAttrsProps } from "./types";
 
 function encodeMap(m: Record<string, string>): string | undefined {
@@ -10,7 +10,7 @@ function encodeMap(m: Record<string, string>): string | undefined {
 export function createHxAttrs(p: HxAttrsProps): HxAttrs {
   const out: HxAttrs = {};
   const add = (key: string, val: string | undefined) => {
-    if (val !== undefined && val !== "") out[key] = val;
+    if (val !== undefined && val !== "" && !isBoundScriptUrl(key, val)) out[key] = val;
   };
   add("hx-get", p.get);
   add("hx-post", p.post);

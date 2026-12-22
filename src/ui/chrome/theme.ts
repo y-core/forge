@@ -12,3 +12,6 @@ export const FOUC_SCRIPT =
   /* modern-css-allow: forge-ui-platform-theme-detection — the theme is class-driven, so the media query only resolves the `system` preference into that class */
   `||(e==="${DEFAULT_THEME_PREF}"&&typeof window.matchMedia==="function"&&window.matchMedia("(prefers-color-scheme: dark)").matches)){` +
   `document.documentElement.classList.add("${DARK_CLASS}")}})();`;
+
+/** The CSP source expression that admits `FOUC_SCRIPT` inline, for `script-src`. @public */
+export const FOUC_SCRIPT_HASH = "'sha256-eEixsGsOCHMH6iH5mF5YYnSEOnJOHFZ488NxO3iCcpo='";

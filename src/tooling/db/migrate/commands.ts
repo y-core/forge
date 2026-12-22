@@ -1,6 +1,8 @@
+import { DEFAULT_BACKUP_PREFIX } from "../../../storage/backup/list";
 import { addCommand, createCommand } from "../../cli/command";
 import { CliError } from "../../cli/errors";
 import type { CliContext, CommandBase, ResolvedFlags } from "../../cli/types";
+import { DEFAULT_BACKUP_BINDING } from "../backup/dumps";
 import { SHARED_DB_FLAGS, TESTS_DB_FLAG, withDbRun } from "../context";
 import { composeMigration } from "../schema/compose";
 import { readSeeds } from "../seed/apply";
@@ -26,8 +28,8 @@ const MIGRATE_FLAGS = {
     type: "string" as const,
     description: "The R2 dump --rehearse restores; implies --rehearse, and defaults to the newest complete dump of this database",
   },
-  bucket: { type: "string" as const, description: "With --rehearse: the R2 binding the dumps are in. Defaults to BACKUPS" },
-  prefix: { type: "string" as const, description: "With --rehearse: the prefix forge db backup was given. Defaults to d1-backups" },
+  bucket: { type: "string" as const, description: `With --rehearse: the R2 binding the dumps are in. Defaults to ${DEFAULT_BACKUP_BINDING}` },
+  prefix: { type: "string" as const, description: `With --rehearse: the prefix forge db backup was given. Defaults to ${DEFAULT_BACKUP_PREFIX}` },
 };
 
 async function runMigrateCommand(

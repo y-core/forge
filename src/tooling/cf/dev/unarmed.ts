@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 import { listDeployments } from "../config/environment";
@@ -7,6 +7,7 @@ import { loadWranglerConfig } from "../config/parse";
 import type { DeployHazard, WranglerConfig } from "../types";
 import { DEV_ONLY_BINDINGS, isArmedDirectory, isArmedFile } from "./armed";
 import { DEV_CONDITION, FORGE_DEV_DEFINE, isDevModule } from "./conditions";
+import { listEnvFiles, readEnvFile } from "./env-file";
 
 /** Why no option relaxes a refusal: the detail line every armed-deploy hazard carries. @internal */
 export const UNARMED_DETAIL = "no deploy may carry a development setting or an armed artifact, and no option permits one";
@@ -18,83 +19,55 @@ const SELECTOR_RULE = "forge-cf-wrangler-args-forge-owned";
 /** An armed-deploy hazard, carrying `UNARMED_DETAIL` unless given its own detail. @internal */
 export const hazard = (message: string, detail: readonly string[] = [UNARMED_DETAIL]): DeployHazard => ({ message, detail, rule: ARMED_RULE });
 
-const ENV_FILE = /^\.env(?:\..+)?$/;
-const ENV_FILE_CONDITIONS = /^\s*(?:export\s+)?WRANGLER_BUILD_CONDITIONS\s*=(.*)$/;
-const ENV_FILE_SELECTOR = /^\s*(?:export\s+)?(CLOUDFLARE_ENV|WRANGLER_CI_OVERRIDE_NAME)\s*=(.*)$/;
+const BUILD_CONDITIONS = "WRANGLER_BUILD_CONDITIONS";
+const WORKER_SELECTORS: readonly string[] = ["CLOUDFLARE_ENV", "WRANGLER_CI_OVERRIDE_NAME"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function listsDevCondition(value: string): boolean {
-  const unquoted = value.trim().replace(/^["']|["']$/g, "");
-  return unquoted
+  return value
     .split(",")
     .map((condition) => condition.trim())
     .includes(DEV_CONDITION);
 }
 
-function readText(file: string): string | undefined {
-  try {
-    return statSync(file).isFile() ? readFileSync(file, "utf-8") : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function envFilePaths(root: string): string[] {
-  if (!existsSync(root)) return [];
-  return readdirSync(root)
-    .filter((name) => ENV_FILE.test(name))
-    .sort()
-    .map((file) => resolve(root, file));
-}
-
 function envFileHazards(root: string, file: string): DeployHazard[] {
-  const text = readText(file);
-  if (text === undefined) return [];
   const rel = relative(root, file);
-  return text.split("\n").flatMap((line, at) => {
-    const value = ENV_FILE_CONDITIONS.exec(line)?.[1];
-    if (value === undefined || !listsDevCondition(value)) return [];
-    return [
-      {
-        message: `\`${rel}\` sets \`WRANGLER_BUILD_CONDITIONS\` with \`${DEV_CONDITION}\`, and wrangler loads it into every deploy`,
-        file: rel,
-        line: at + 1,
-        rule: AMBIENT_RULE,
-        detail: [
-          "wrangler reads `.env`, `.env.local` and `.env.<env>[.local]` into its own environment, so a deploy inherits the condition as it would an exported one",
-          `drop \`${DEV_CONDITION}\` from it`,
-        ],
-      },
-    ];
-  });
+  return readEnvFile(file)
+    .filter((entry) => entry.key === BUILD_CONDITIONS && listsDevCondition(entry.value))
+    .map((entry) => ({
+      message: `\`${rel}\` sets \`${BUILD_CONDITIONS}\` with \`${DEV_CONDITION}\`, and wrangler loads it into every deploy`,
+      file: rel,
+      line: entry.line,
+      rule: AMBIENT_RULE,
+      detail: [
+        "wrangler reads `.env`, `.env.local` and `.env.<env>[.local]` into its own environment, so a deploy inherits the condition as it would an exported one",
+        `drop \`${DEV_CONDITION}\` from it`,
+      ],
+    }));
 }
 
 /** An env file that sets `CLOUDFLARE_ENV` or `WRANGLER_CI_OVERRIDE_NAME`, which wrangler reads and forge's checks do not. @internal */
 export function envFileSelectorHazards(root: string): DeployHazard[] {
-  return envFilePaths(root).flatMap((file) => {
+  return listEnvFiles(root).flatMap((file) => {
     const rel = relative(root, file);
-    return (readText(file) ?? "").split("\n").flatMap((line, at) => {
-      const match = ENV_FILE_SELECTOR.exec(line);
-      if (match === null || (match[2] ?? "").trim().replace(/^["']|["']$/g, "") === "") return [];
-      return [
-        {
-          message: `\`${rel}\` sets \`${match[1]}\`, which selects the Worker wrangler uploads without forge's checks reading it`,
-          file: rel,
-          line: at + 1,
-          rule: SELECTOR_RULE,
-          detail: [`drop it from \`${rel}\`, and set it in the shell, where forge's checks read it`],
-        },
-      ];
-    });
+    return readEnvFile(file)
+      .filter((entry) => WORKER_SELECTORS.includes(entry.key) && entry.value.trim() !== "")
+      .map((entry) => ({
+        message: `\`${rel}\` sets \`${entry.key}\`, which selects the Worker wrangler uploads without forge's checks reading it`,
+        file: rel,
+        line: entry.line,
+        rule: SELECTOR_RULE,
+        detail: [`drop it from \`${rel}\`, and set it in the shell, where forge's checks read it`],
+      }));
   });
 }
 
 /** The `forge-cf-no-ambient-dev-condition` hazards: `forge-dev` in `WRANGLER_BUILD_CONDITIONS`, from the shell or any env file wrangler loads into a deploy. @internal */
 export function environmentHazards(root: string, env: Readonly<Record<string, string | undefined>>): DeployHazard[] {
-  const shell: DeployHazard[] = listsDevCondition(env.WRANGLER_BUILD_CONDITIONS ?? "")
+  const shell: DeployHazard[] = listsDevCondition(env[BUILD_CONDITIONS] ?? "")
     ? [
         {
           message: `\`WRANGLER_BUILD_CONDITIONS\` carries \`${DEV_CONDITION}\`, so a deploy from this shell bundles every development module`,
@@ -106,7 +79,7 @@ export function environmentHazards(root: string, env: Readonly<Record<string, st
         },
       ]
     : [];
-  return [...shell, ...envFilePaths(root).flatMap((file) => envFileHazards(root, file))];
+  return [...shell, ...listEnvFiles(root).flatMap((file) => envFileHazards(root, file))];
 }
 
 function deploymentMessages(root: string, configDir: string, deployment: ReturnType<typeof listDeployments>[number]): string[] {

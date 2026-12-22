@@ -263,7 +263,7 @@ export interface AdminUserStore {
   claimFirstAdmin(id: string, at: number, rotation?: AuthSessionRotation): Promise<AuthStoreResult<AdminUserOutcome>>;
   /** Grants or revokes the role, recording which `adminId` did so in the same batch where the role changed; `unchanged` is a row already holding it. */
   setAdmin(write: AdminUserWrite & { readonly isAdmin: boolean }): Promise<AuthStoreResult<AdminUserOutcome>>;
-  /** Deactivating deletes every session the user holds in the same batch, so reactivating revives none; either records which `adminId` did so where the state changed, and `unchanged` is a row already in it. */
+  /** Deactivating deletes every session the user holds and revokes every access token in the same batch, so reactivating revives none; either records which `adminId` did so where the state changed, and `unchanged` is a row already in it. */
   setDeactivated(write: AdminUserWrite & { readonly deactivated: boolean }): Promise<AuthStoreResult<AdminUserOutcome>>;
   remove(id: string): Promise<AuthStoreResult<AdminUserOutcome>>;
   /** Deletes every factor, credential and recovery code the user holds, clears the email-code lock, revokes their bearer tokens, deletes their sessions and records which `adminId` did so, in one batch. */

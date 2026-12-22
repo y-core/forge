@@ -572,7 +572,7 @@ describe("runMigrate()", () => {
     run.yes = false;
     wire(io);
 
-    await expect(onStdin(false, "", () => runMigrate(run, { ...OPTIONS, rehearse: true }))).rejects.toThrow(
+    await expect(onStdin(run.io, false, "", () => runMigrate(run, { ...OPTIONS, rehearse: true }))).rejects.toThrow(
       "--rehearse restores a dump into a local scratch database, and remote is deployed",
     );
     expect(trace(io)).toEqual(["read-recorded", "read-inventory"]);
@@ -596,7 +596,7 @@ describe("runMigrate()", () => {
     run.yes = false;
     wire(io);
 
-    await expect(onStdin(false, "", () => runMigrate(run, OPTIONS))).rejects.toThrow(
+    await expect(onStdin(run.io, false, "", () => runMigrate(run, OPTIONS))).rejects.toThrow(
       "Refusing to migrate app-db (remote) without a terminal to confirm at: 0001_init.\nMigrations are forward-only; the undo is `forge db bookmark restore`. Pass --yes to say so deliberately.",
     );
   });
@@ -606,7 +606,7 @@ describe("runMigrate()", () => {
     run.yes = false;
     wire(io);
 
-    await expect(onStdin(false, "", () => runMigrate(run, OPTIONS))).rejects.toThrow(
+    await expect(onStdin(run.io, false, "", () => runMigrate(run, OPTIONS))).rejects.toThrow(
       "Refusing to migrate app-db (standby) without a terminal to confirm at: 0001_init.\nMigrations are forward-only; the undo is `forge db reset` and `forge db restore`. Pass --yes to say so deliberately.",
     );
   });
@@ -616,7 +616,7 @@ describe("runMigrate()", () => {
     run.yes = false;
     wire(io);
 
-    await expect(onStdin(false, "", () => runMigrate(run, OPTIONS))).rejects.toThrow(
+    await expect(onStdin(run.io, false, "", () => runMigrate(run, OPTIONS))).rejects.toThrow(
       "Refusing to migrate app-db (remote) without a terminal to confirm at: 0001_init.",
     );
     expect(writes(io)).toEqual([]);
@@ -658,7 +658,7 @@ describe("runMigrate()", () => {
     run.yes = false;
     wire(io);
 
-    expect((await onStdin(false, "", () => runMigrate(run, OPTIONS))).value.applied).toEqual(["0001_init"]);
+    expect((await onStdin(run.io, false, "", () => runMigrate(run, OPTIONS))).value.applied).toEqual(["0001_init"]);
   });
 });
 
@@ -765,7 +765,7 @@ describe("runMigrate() — the migration analysis", () => {
     wire(io, [APPLIED_INIT]);
     analyzedAs(io, DROP_USERS.slice(0, -1), usersRows(["id"]), null);
 
-    await expect(onStdin(false, "", () => runMigrate(run, OPTIONS))).rejects.toThrow(
+    await expect(onStdin(run.io, false, "", () => runMigrate(run, OPTIONS))).rejects.toThrow(
       'Refusing to migrate app-db (remote) without a terminal to confirm at: 0002_next (drops table "users"), 0003_notes.\nMigrations are forward-only; the undo is `forge db bookmark restore`. Pass --yes to say so deliberately.',
     );
     expect(stagedForApply(io)).toEqual([]);
@@ -906,7 +906,6 @@ describe("lintPendingMigrations()", () => {
         "DROP TABLE IF EXISTS auth_users;",
       ].join("\n"),
     );
-    // The analysis scratch runs on a real SQLite database, so each migration's drops are read from what it did.
     function switching(): { run: DbRunContext; io: FakeDbIo; close: () => void } {
       const scratch = new Database(":memory:");
       const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: EMBEDDED, [`${MIGRATIONS}/0002_switch.sql`]: SWITCH, [SCHEMA]: "" });
@@ -1198,7 +1197,7 @@ describe("runMigrate() — the deployed confirmation", () => {
   it("asks at a terminal, and applies on y", async () => {
     const { run, out } = pending();
 
-    const { prompted, value } = await onStdin(true, "y", () => runMigrate(run, OPTIONS));
+    const { prompted, value } = await onStdin(run.io, true, "y", () => runMigrate(run, OPTIONS));
 
     expect(value.applied).toEqual(["0001_init"]);
     expect(out).toContain("About to migrate app-db (remote): 0001_init");
@@ -1208,7 +1207,7 @@ describe("runMigrate() — the deployed confirmation", () => {
   it("cancels on n before any bookmark, staged migration or write, and releases the lock", async () => {
     const { run, io } = pending();
 
-    const { prompted, value } = await onStdin(true, "n", () => rejection(runMigrate(run, OPTIONS)));
+    const { prompted, value } = await onStdin(run.io, true, "n", () => rejection(runMigrate(run, OPTIONS)));
 
     expect([value, prompted]).toEqual(["Migration canceled; the database is unchanged.", "Continue? [y/N] "]);
     expect(writes(io)).toEqual([]);
@@ -1221,7 +1220,7 @@ describe("runMigrate() — the deployed confirmation", () => {
     run.yes = false;
     wire(io, [{ ...APPLIED_INIT, sha256: migrationChecksum(stampedInit), fingerprint: actualFingerprint }]);
 
-    const { prompted, value } = await onStdin(false, "", () => runMigrate(run, OPTIONS));
+    const { prompted, value } = await onStdin(run.io, false, "", () => runMigrate(run, OPTIONS));
 
     expect([value, prompted]).toEqual([{ applied: [], skipped: [], dryRun: false }, ""]);
   });
@@ -1229,7 +1228,7 @@ describe("runMigrate() — the deployed confirmation", () => {
   it("never asks under --dry-run, even at a terminal that would decline", async () => {
     const { run, out } = pending();
 
-    const { prompted, value } = await onStdin(true, "n", () => runMigrate(run, { ...OPTIONS, dryRun: true }));
+    const { prompted, value } = await onStdin(run.io, true, "n", () => runMigrate(run, { ...OPTIONS, dryRun: true }));
 
     expect([value, prompted, out]).toEqual([
       { applied: [], skipped: [], pending: ["0001_init"], dryRun: true },

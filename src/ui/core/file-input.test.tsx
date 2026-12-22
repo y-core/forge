@@ -7,7 +7,7 @@ import { FileInput } from "./file-input";
 describe("FileInput", () => {
   it("renders the whole control exactly when it is invalid and busy, caller class merged last", async () => {
     expect(await render(<FileInput invalid busy class='p-99' data-note='a&b' />)).toBe(
-      '<input type="file" data-slot="file-input" data-size="md" class="state-busy state-disabled state-invalid field-chrome focus-ring' +
+      '<input type="file" data-slot="file-input" data-size="md" class="state-busy state-disabled field-chrome state-invalid focus-ring' +
         ' file:me-3 file:h-full file:border-0 file:bg-transparent file:font-medium file:text-foreground h-control-md text-sm p-99"' +
         ' data-note="a&amp;b" data-invalid="" data-busy="" aria-invalid="true" aria-busy="true">',
     );

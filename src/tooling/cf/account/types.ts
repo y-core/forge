@@ -1,5 +1,7 @@
+import type { ResolvedFlags } from "../../cli/types";
 import type { LoadedWranglerConfig } from "../config/types";
 import type { ResolvedPrefix, SyncNote, SyncOutput, SyncResult, WranglerConfig } from "../types";
+import type { SYNC_ACCOUNT_FLAGS } from "./commands";
 
 /** What `--json` prints: the whole run. @public */
 export interface SyncReport {
@@ -19,3 +21,6 @@ export interface SyncPass {
   readonly updated: WranglerConfig;
   readonly changed: boolean;
 }
+
+/** The flags an account-scope sync reads, as parsed or as `forge cf apply` passes them, where `env: null` names the top level alone. @internal */
+export type SyncAccountFlags = Partial<Omit<ResolvedFlags<typeof SYNC_ACCOUNT_FLAGS>, "env">> & { env?: string | null | undefined };

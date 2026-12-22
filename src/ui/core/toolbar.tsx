@@ -10,7 +10,7 @@ import type { ButtonProps } from "./types";
 import { cloneAsChild, INERT_ANCHOR_PROPS, slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { fillPartProps } from "./utils/part-props";
-import { CONTROL_PADDING, FIELD_SIZE, RULE } from "./utils/recipes";
+import { CONTROL_PADDING, FIELD_SIZE, ruleBox } from "./utils/recipes";
 
 interface ToolbarItemStyling {
   tone?: ButtonProps["tone"] | undefined;
@@ -47,8 +47,8 @@ interface ToolbarSeparatorProps extends Omit<JSX.IntrinsicElements["hr"], "child
   orientation?: Orientation | undefined;
 }
 
-const ROOT_BASE = "flex items-center gap-1";
-const PRESSED_CUE = "data-pressed:bg-accent data-pressed:text-accent-foreground data-pressed:inset-shadow-[0_-2px_0_0_currentColor]";
+const rootBase = cn("flex items-center gap-1");
+const pressedCue = cn("data-pressed:bg-accent data-pressed:text-accent-foreground data-pressed:inset-shadow-[0_-2px_0_0_currentColor]");
 
 function itemAttrs(pressed: boolean | undefined, disabled = false): Record<string, string> {
   // The roving-tab-stop marker is not derived from `pressed` and carries no default: several items may
@@ -87,14 +87,14 @@ const ToolbarRoot: FC<ToolbarRootProps> = ({
     data-scope={TOOLBAR_SCOPE}
     {...createStateAttrs({ orientation })}
     aria-orientation={orientation}
-    class={cn(ROOT_BASE, orientation === "vertical" && "flex-col", cls)}
+    class={cn(rootBase, orientation === "vertical" && "flex-col", cls)}
     {...rest}>
     {fillPartProps(fillSeparatorAxis(children, orientation), new Map<ComponentFn, Record<string, unknown>>([[ToolbarGroup, { orientation }]]))}
   </div>
 );
 
 function itemClass(styling: ToolbarItemStyling, cls: string | undefined, extra?: string): string {
-  const merged = cn(styling.pressed !== undefined && PRESSED_CUE, extra, cls);
+  const merged = cn(styling.pressed !== undefined && pressedCue, extra, cls);
   return resolveButtonClasses({
     tone: styling.tone ?? "neutral",
     appearance: styling.appearance ?? "ghost",
@@ -196,7 +196,7 @@ const ToolbarSeparator: FC<ToolbarSeparatorProps> = ({ orientation = "vertical",
   <hr
     data-slot={slotToken("toolbar-separator", inherited)}
     aria-orientation={orientation}
-    class={cn(orientation === "vertical" ? "h-5 w-px" : "h-px w-full", RULE, cls)}
+    class={cn(orientation === "vertical" ? "h-5 w-px" : "h-px w-full", ruleBox, cls)}
     {...rest}
   />
 );

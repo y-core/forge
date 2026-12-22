@@ -160,6 +160,13 @@ describe("verifyTurnstile", () => {
     expect(await verifyTurnstile(fd, SECRET, { expectedHostname: HOSTNAME })).toEqual({ ok: false, error: "network-error" });
   });
 
+  it("returns network-error on a non-2xx answer, even one whose body claims success", async () => {
+    createFakeFetch({ success: true, hostname: HOSTNAME }, 503);
+    const fd = new FormData();
+    fd.append("cf-turnstile-response", "valid-token");
+    expect(await verifyTurnstile(fd, SECRET, { expectedHostname: HOSTNAME })).toEqual({ ok: false, error: "network-error" });
+  });
+
   it("returns parse-error when the response body is not valid JSON", async () => {
     savedFetch = globalThis.fetch;
     globalThis.fetch = async () => new Response("not json", { status: 200 });

@@ -17,9 +17,11 @@ const CASES: readonly { name: string; candidate: string; expected: string }[] = 
   { name: "a scheme split by a tab", candidate: "java\tscript:alert(1)", expected: FALLBACK },
   { name: "a scheme split by a newline", candidate: "jav\nascript:alert(1)", expected: FALLBACK },
   { name: "a mailto: URL", candidate: "mailto:aurora@example.test", expected: FALLBACK },
-  // `%2F` is not decoded before the browser resolves the Location, so this stays one same-origin
-  // path segment and is safe to return unchanged.
-  { name: "a percent-encoded double slash", candidate: "/%2F%2Fevil.example", expected: "/%2F%2Fevil.example" },
+  {
+    name: "a percent-encoded double slash, which stays one same-origin segment",
+    candidate: "/%2F%2Fevil.example",
+    expected: "/%2F%2Fevil.example",
+  },
   { name: "a protocol-relative form carrying userinfo", candidate: "//user:pass@evil.example", expected: FALLBACK },
   { name: "the empty string", candidate: "", expected: FALLBACK },
   { name: "a lone question mark", candidate: "?", expected: FALLBACK },

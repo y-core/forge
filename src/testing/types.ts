@@ -229,3 +229,15 @@ export interface GenerationProbeOptions {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
 }
+
+/** A wrangler config as `experimental_readRawConfig` reads it. @internal */
+export type RawConfig = Record<string, unknown> & {
+  dev?: Record<string, unknown>;
+  define?: Record<string, string>;
+  env?: Record<string, RawConfig>;
+};
+
+/** The environment a served Worker is read from, where not the top level. @internal */
+export interface ServedEnvironment {
+  env?: string;
+}

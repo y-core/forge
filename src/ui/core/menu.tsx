@@ -13,7 +13,7 @@ import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { mergeIdRefs } from "./utils/id-refs";
 import { fillPartProps } from "./utils/part-props";
-import { RULE } from "./utils/recipes";
+import { ruleBox } from "./utils/recipes";
 
 interface MenuRootProps extends Omit<JSX.IntrinsicElements["div"], "children"> {
   children?: JSXNode | undefined;
@@ -76,7 +76,7 @@ type MenuSeparatorProps = Omit<JSX.IntrinsicElements["hr"], "children">;
 
 // No `display` utility: the UA rule `[popover]:not(:popover-open){display:none}` is not
 // `!important`, so an author-origin `display` here leaves a closed popup permanently visible.
-const POPUP_BASE = "z-50 min-w-40 rounded-box border-field border-border bg-popover p-1 text-popover-foreground shadow-md outline-none";
+const popupBase = cn("z-50 min-w-40 rounded-box border-field border-border bg-popover p-1 text-popover-foreground shadow-md outline-none");
 
 const MenuRoot: FC<MenuRootProps> = ({ class: cls, children, "data-slot": inherited, ...rest }) => (
   <div data-slot={slotToken("menu", inherited)} class={cn("relative inline-block", cls)} {...rest}>
@@ -124,7 +124,7 @@ const MenuPopup: FC<MenuPopupProps> = ({
     popover='auto'
     {...(coords ? { [POPOVER_COORDS_ATTR]: "" } : {})}
     {...createStateAttrs({ side, align })}
-    class={cn(POPUP_BASE, cls)}
+    class={cn(popupBase, cls)}
     {...rest}>
     {children}
   </div>
@@ -221,12 +221,24 @@ function findGroupLabel(children: JSXNode): JSXElement | undefined {
   return isValidElement(children) && children.type === MenuGroupLabel ? children : undefined;
 }
 
+function plainText(node: JSXNode): string | undefined {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (node === null || node === undefined || typeof node === "boolean") return "";
+  if (!Array.isArray(node)) return undefined;
+  const parts = (node as JSXNode[]).map(plainText);
+  return parts.every((part) => part !== undefined) ? parts.join("") : undefined;
+}
+
 function groupNameFrom(children: JSXNode, named: boolean): Record<string, string> {
   const label = named ? undefined : findGroupLabel(children);
   if (label === undefined) return {};
-  const { id, children: text } = label.props;
+  const { id, children: content } = label.props;
   if (typeof id === "string") return { "aria-labelledby": id };
-  return typeof text === "string" ? { "aria-label": text } : {};
+  const text = plainText(content as JSXNode)?.trim();
+  if (text) return { "aria-label": text };
+  throw new Error(
+    "Menu.Group cannot name itself from a Menu.GroupLabel whose children are not plain text; give the label an id, which the group then references through aria-labelledby.",
+  );
 }
 
 const MenuGroup: FC<MenuGroupProps> = ({ disabled = false, class: cls, children, "data-slot": inherited, ...rest }) => (
@@ -241,7 +253,7 @@ const MenuGroup: FC<MenuGroupProps> = ({ disabled = false, class: cls, children,
 );
 
 const MenuSeparator: FC<MenuSeparatorProps> = ({ class: cls, "data-slot": inherited, ...rest }) => (
-  <hr data-slot={slotToken("menu-separator", inherited)} class={cn("my-1 block h-px w-full", RULE, cls)} {...rest} />
+  <hr data-slot={slotToken("menu-separator", inherited)} class={cn("my-1 block h-px w-full", ruleBox, cls)} {...rest} />
 );
 
 /** Compound menu built on the native Popover and Invoker Commands APIs. @public */

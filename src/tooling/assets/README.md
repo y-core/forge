@@ -96,7 +96,8 @@ forge assets sprites            # the sprite sheets alone, unhashed
 forge assets gen types          # the generated module from the config alone
 ```
 
-`--help` at any level lists the stages and their flags. A single stage refuses to run over a hashed build, so rerun the whole build.
+`--help` at any level lists the stages and their flags. `build css`, `build js` and `sprites` refuse to run over a hashed build, so rerun the
+whole build.
 
 ## Using the generated module
 
@@ -144,8 +145,8 @@ A file under a remote `https://` path, and a font download, pins its bytes: `{ k
 
 ### Choosing which SVGs to trust
 
-The build sanitizes each sprite SVG against the allowlist in `sanitizeSpriteSvg` (`src/ui/assets/build/svg-symbols.ts`). That is not enough
-for an untrusted or user-supplied SVG: run a DOM-based sanitizer such as DOMPurify before the file reaches the config.
+The build's `sanitizeSpriteSvg` sanitizes each sprite SVG against the allowlist in `src/ui/assets/svg-sanitize.ts`. That is not enough for
+an untrusted or user-supplied SVG: run a DOM-based sanitizer such as DOMPurify before the file reaches the config.
 
 ## Placing favicons and PWA icons
 
@@ -202,7 +203,8 @@ under the prefix can fetch nothing, so serve it from outside, as `/sw.js` is.
 
 ## Gotchas
 
-- The build cleans its generated output directories and rewrites `_headers` whole, so keep no hand-authored file or rule there.
+- The build deletes only its own earlier outputs, plus each bundle directory's `chunks/`, so keep no file of your own in `chunks/`. It rewrites
+  `_headers` whole, so keep no hand-authored rule there.
 
 ## See also
 

@@ -848,6 +848,15 @@ describe("renderPage", () => {
     expect(res.status).toBe(410);
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
+
+  it("writes exactly one doctype", async () => {
+    const res = await renderPage(createElement("main", { children: "hi" }));
+    expect((await res.text()).match(/<!DOCTYPE html>/gi)).toHaveLength(1);
+  });
+
+  it("throws on a content-type header, since the HTML type is fixed", async () => {
+    await expect(renderPage(createElement("p", {}), { headers: { "Content-Type": "text/plain" } })).rejects.toThrow(/content-type is fixed/);
+  });
 });
 
 describe("renderToString — forged elements", () => {

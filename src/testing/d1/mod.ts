@@ -1,3 +1,3 @@
-export { openPlatformD1, openTestD1, testD1Config } from "./open";
+export { openTestD1 } from "./open";
 export { explainPlan, hasIndexLookup, hasTableScan } from "./plan";
-export type { OpenTestD1Options, PlanStep, PlatformD1, TestD1 } from "./types";
+export type { OpenTestD1Options, PlanStep, TestD1 } from "./types";

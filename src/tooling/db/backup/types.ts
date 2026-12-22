@@ -189,11 +189,11 @@ export interface D1BackupOptions extends BackupPorts {
   readonly databaseId: string;
   /** The instant the dump is named by. */
   readonly at: Date;
-  /** Defaults to `d1-backups`. */
+  /** Defaults to `DEFAULT_BACKUP_PREFIX`. */
   readonly prefix?: string;
   /** How many dumps of this database to keep, the newest first; omitted keeps every one. */
   readonly keep?: number;
-  /** How long the download may go without a byte before it fails. Defaults to 60000. */
+  /** How long the download may go without a byte before it fails. Defaults to `BACKUP_IDLE_TIMEOUT_MS`. */
   readonly idleTimeoutMs?: number;
 }
 

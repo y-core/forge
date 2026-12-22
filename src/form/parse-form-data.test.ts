@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
+import { RequestContext } from "@remix-run/fetch-router";
+
 import { Forge } from "../app/forge-app";
 import { mapHandler } from "../testing/route";
 import { isFormCapConflict, parseFormData } from "./parse-form-data";
@@ -70,7 +72,7 @@ function streamedContext(text: string): Parameters<typeof parseFormData>[0] {
     body: streamOf(text),
     duplex: "half",
   } as unknown as RequestInit);
-  return { request } as unknown as Parameters<typeof parseFormData>[0];
+  return new RequestContext(request);
 }
 
 describe("parseFormData — byte limits", () => {
@@ -105,7 +107,7 @@ describe("parseFormData — byte limits", () => {
     } as unknown as RequestInit);
     expect(req.headers.get("content-length")).toBeNull();
 
-    const ctx = { request: req } as unknown as Parameters<typeof parseFormData>[0];
+    const ctx = new RequestContext(req);
     let status = 0;
     try {
       await parseFormData(ctx, { maxBytes: 10 });
@@ -203,7 +205,7 @@ describe("parseFormData — byte limits", () => {
       headers: { "content-type": "application/x-www-form-urlencoded", "content-length": "10" },
       body: "name=Alice",
     });
-    const ctx = { request: req } as unknown as Parameters<typeof parseFormData>[0];
+    const ctx = new RequestContext(req);
 
     const refusal = await parseFormData(ctx, { maxBytes: 4 }).then(
       () => undefined,

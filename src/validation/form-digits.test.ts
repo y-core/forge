@@ -91,6 +91,15 @@ describe("createFormDigits", () => {
     expect(parsed(v.pipe(createFormDigits(), v.minLength(1)), "( 5 ) -")).toBe("5");
   });
 
+  it("makes a composed one-or-more digit regex refuse a separators-only value", () => {
+    const issues = issuesFor(v.pipe(createFormDigits(), v.regex(/^\d+$/)), "( ) -");
+    expect(issues.map((issue) => issue.type)).toEqual(["regex"]);
+  });
+
+  it("lets a composed zero-or-more digit regex accept a separators-only value as the empty string", () => {
+    expect(parsed(v.pipe(createFormDigits(), v.regex(/^\d*$/)), "( ) -")).toBe("");
+  });
+
   it("lets a composed maxLength count only the digits, not the separators", () => {
     expect(parsed(v.pipe(createFormDigits(), v.maxLength(10)), "(555) 123-4567")).toBe("5551234567");
   });

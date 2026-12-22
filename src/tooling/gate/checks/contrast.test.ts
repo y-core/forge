@@ -90,6 +90,20 @@ describe("checkContrast() — the `.dark` declaration-site rule", () => {
     }
   });
 
+  it("fails a block other than `:root` that re-declares an audited token, naming the selector", () => {
+    for (const selector of ["html", ".card", ":root .panel"]) {
+      const result = checkContrast(fixture("#000000", { extra: `${selector} {\n  --ink: #777777;\n}` }));
+
+      expect(result.findings.map((finding) => finding.message)).toEqual([
+        `declares --ink under \`${selector}\`, which the audit never measures — declare a theme token only in \`:root\``,
+      ]);
+    }
+  });
+
+  it("leaves a block alone that declares only a custom property `:root` does not", () => {
+    expect(checkContrast(fixture("#000000", { extra: ".card {\n  --card-gap: 1rem;\n}" })).findings).toEqual([]);
+  });
+
   it("leaves a class merely prefixed `dark` alone — `.dark-overlay` is not a mode block", () => {
     const result = checkContrast(fixture("#000000", { extra: ".dark-overlay {\n  --scrim: #00000080;\n}" }));
 

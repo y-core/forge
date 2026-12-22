@@ -138,7 +138,20 @@ export const CF_OPERATIONS = {
     name: "GET /accounts/{account_id}/r2/buckets/{bucket_name}/lifecycle",
     result: jsonTable(
       v.object({
-        rules: v.optional(v.array(v.looseObject({ id: v.string(), enabled: v.boolean(), conditions: v.looseObject({ prefix: v.string() }) })), []),
+        rules: v.optional(
+          v.array(
+            v.looseObject({
+              id: v.string(),
+              enabled: v.boolean(),
+              conditions: v.looseObject({ prefix: v.string() }),
+              deleteObjectsTransition: v.optional(v.looseObject({ condition: v.looseObject({ type: v.string() }) })),
+              storageClassTransitions: v.optional(
+                v.array(v.looseObject({ condition: v.looseObject({ type: v.string() }), storageClass: v.string() })),
+              ),
+            }),
+          ),
+          [],
+        ),
       }),
     ),
     idempotent: true,

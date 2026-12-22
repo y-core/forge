@@ -1,7 +1,7 @@
 import { createLogger } from "../../logging/logger";
 import { captureResult } from "../../result/result";
 import { createJsonCodec } from "./codec";
-import type { KVEntry, KVListEntry, KVListOptions, KVNamespaceLike, KVSetOptions, KVStore, KVStoreOptions, KvCodec } from "./types";
+import type { KVEntry, KVListEntry, KVListOptions, KVNamespaceLike, KVSetOptions, KVStore, KVStoreOptions, KVCodec } from "./types";
 
 const KV_PREFIX_SEPARATOR = "||";
 
@@ -16,7 +16,7 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
   if (prefix?.includes("||") || prefix?.endsWith("|")) {
     throw new Error(`createKVStore: \`prefix\` must not contain "||" or end with "|": ${prefix}`);
   }
-  const codec: KvCodec<T> = (options?.codec ?? createJsonCodec()) as KvCodec<T>;
+  const codec: KVCodec<T> = (options?.codec ?? createJsonCodec()) as KVCodec<T>;
   const defaultTtl = options?.defaultTtl;
   const logger = options?.logger ?? createLogger("storage/kv", { minLevel: "warn" });
 
@@ -50,18 +50,21 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
     return kv.get(fullKey, { type: "text" });
   }
 
+  function decode(raw: string | ArrayBuffer): T {
+    try {
+      return codec.decode(raw);
+    } catch (err) {
+      logger.warn("kv.decode-error", { thrown: err instanceof Error ? err.name : typeof err });
+      throw err;
+    }
+  }
+
   return {
     get(key) {
       return captureResult(async () => {
         validateKey(key);
         const raw = await getRaw(prefixKey(key));
-        if (raw === null) return null;
-        try {
-          return codec.decode(raw);
-        } catch (err) {
-          logger.warn("kv.decode-error", { thrown: err instanceof Error ? err.name : typeof err });
-          throw err;
-        }
+        return raw === null ? null : decode(raw);
       });
     },
 
@@ -73,7 +76,7 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
           codec.type === "arrayBuffer"
             ? await kv.getWithMetadata<M>(fullKey, { type: "arrayBuffer" })
             : await kv.getWithMetadata<M>(fullKey, { type: "text" });
-        return { value: value !== null ? codec.decode(value) : null, metadata };
+        return { value: value !== null ? decode(value) : null, metadata };
       });
     },
 
@@ -95,7 +98,7 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
       return captureResult(async () => {
         validateKey(key);
         const raw = await getRaw(prefixKey(key));
-        if (raw !== null) return codec.decode(raw);
+        if (raw !== null) return decode(raw);
         logger.debug("kv.miss");
         const value = await factory();
         await kv.put(prefixKey(key), codec.encode(value), buildPutOptions(opts));

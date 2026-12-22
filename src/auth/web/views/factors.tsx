@@ -115,6 +115,7 @@ const AdminActions: FC<{
         action={clearLocks.path}
         csrfToken={clearLocks.csrfToken}
         csrfHeader={clearLocks.csrfHeader}
+        csrfField={clearLocks.csrfField}
         {...createHxAttrs({ post: clearLocks.path, ...swap })}
         class='flex flex-col gap-2'>
         <Button type='submit' tone='neutral' class='self-start' data-ref='factors-clear-locks'>
@@ -128,6 +129,7 @@ const AdminActions: FC<{
         action={reset.path}
         csrfToken={reset.csrfToken}
         csrfHeader={reset.csrfHeader}
+        csrfField={reset.csrfField}
         {...createHxAttrs({ post: reset.path, confirm: AUTH_COPY.factors.resetConfirm, ...swap })}
         class='flex flex-col gap-2'>
         <Button type='submit' tone='destructive' class='self-start' data-ref='factors-reset'>

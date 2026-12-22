@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { loadWranglerConfig } from "../../config/parse";
 import { writeWranglerConfig } from "../../config/write";
 import type { D1DatabaseConfig, WranglerConfig } from "../../types";
+import { filterPendingRows, isRunFailing, summarizeCommit } from "../commands";
 import { syncBindings } from "../engine";
 import { createD1Handler } from "./d1";
 import { createD1EnvironmentPass } from "./d1-env";
@@ -147,6 +148,36 @@ describe("reconcileD1Environments()", () => {
     };
     const pass = await reconcileD1Environments({ name: "app", d1_databases: [TOP] } as WranglerConfig, ctx(false, fetch));
     expect([pass.results, asked]).toEqual([[], false]);
+  });
+});
+
+describe("reconcileD1Environments() under --check", () => {
+  const staging = (entry: D1DatabaseConfig) => config({ staging: { d1_databases: [entry] } });
+
+  it.each([
+    { case: "an id and a name that resolve to nothing", entry: { binding: "DB", database_name: "nowhere", database_id: "deleted-id" } },
+    { case: "a name that disagrees with its id", entry: { binding: "DB", database_name: "app-db", database_id: "db-staging" } },
+    { case: "an unresolved preview id", entry: { ...TOP, preview_database_id: "gone", database_name: "zzz" } },
+  ])("keeps $case pending, so --check fails", async ({ entry }) => {
+    const pass = await reconcileD1Environments(staging(entry), ctx(true));
+    expect(pass.results).not.toEqual([]);
+    expect(filterPendingRows(pass.results)).toEqual(pass.results);
+  });
+
+  it("keeps an environment that drops a top-level binding pending", async () => {
+    const pass = await reconcileD1Environments(config({ qa: { vars: {} } }), ctx(true));
+    expect(filterPendingRows(pass.results)).toEqual(pass.results);
+  });
+
+  it("counts an id --commit writes back as an update, not as nothing to change", async () => {
+    const pass = await reconcileD1Environments(staging({ binding: "DB", database_name: "app-db-staging" }), ctx(true));
+    expect(isRunFailing(pass.results)).toBe(false);
+    expect(summarizeCommit(pass.results)).toBe("(status only — nothing was written. --commit would update 1. Re-run with --commit to apply.)");
+  });
+
+  it("does not count a drift --commit cannot settle as an update", async () => {
+    const pass = await reconcileD1Environments(config({ qa: { vars: {} } }), ctx(true));
+    expect(summarizeCommit(pass.results)).toBe("(status only — nothing was written, and --commit would change nothing here.)");
   });
 });
 

@@ -90,6 +90,20 @@ describe("an SVG path becomes the commands a renderer draws", () => {
   test("declines an elliptical arc by name, and says what to export instead", () => {
     expect(() => parseSvgPathCommands("M 0 0 A 5 5 0 0 1 10 10")).toThrow(/arcs flattened/);
   });
+
+  test("refuses a segment whose numbers do not fill its command's argument sets, rather than reading the gap as 0", () => {
+    expect(() => parseSvgPathCommands("M 0 0 L 10 10 20")).toThrow(
+      "convertSvgToMark: a L segment carries 3 numbers and takes them in sets of 2 — re-export the mark's path data",
+    );
+    expect(() => parseSvgPathCommands("M 0 0 C 1 2 3 4 5")).toThrow(/a C segment carries 5 numbers and takes them in sets of 6/);
+    expect(() => parseSvgPathCommands("M 0 0 L")).toThrow(/a L segment carries 0 numbers/);
+    expect(() => parseSvgPathCommands("M 0 0 L 5 5 Z 7")).toThrow(/a Z segment carries 1 numbers and takes none/);
+    expect(parseSvgPathCommands("M 0 0 L 10 10 20 20")).toEqual([
+      { op: "move", x: 0, y: 0 },
+      { op: "line", x: 10, y: 10 },
+      { op: "line", x: 20, y: 20 },
+    ]);
+  });
 });
 
 describe("the shapes an SVG draws besides a path", () => {

@@ -6,13 +6,10 @@ import { render } from "../../testing/render";
 import { compiledCss, mount, renderedClasses } from "../client/browser.fixture";
 import { ScrollArea } from "./scroll-area";
 
-// A root sized by `h-*`: the height is definite, so `h-full` alone already binds the viewport.
 const DEFINITE_STYLES = `<style>
   [data-slot~='scroll-area'] { height: 96px; width: 192px; }
 </style>`;
 
-// A root sized by `max-h-*` — how the log viewer uses it. The height is indefinite, so `h-full` collapses to
-// `auto` and only the inherited max-height stops the viewport growing to its content and spilling out.
 const BOUNDED_STYLES = `<style>
   [data-slot~='scroll-area'] { max-height: 96px; width: 192px; }
 </style>`;
@@ -67,6 +64,5 @@ test("a root bounded by max-height scrolls instead of spilling its content past 
     return { rootHeight: root.getBoundingClientRect().height, viewportHeight: viewport.getBoundingClientRect().height };
   });
 
-  // Both stay at the bound: a viewport grown to its 40 rows would report far more than 96 and paint outside the root.
   expect(boxes).toEqual({ rootHeight: 96, viewportHeight: 96 });
 });

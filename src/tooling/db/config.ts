@@ -139,10 +139,9 @@ export function resolveDbConfig(request: DbConfigRequest): DbConfig {
   const env = resolveRequestEnv(loaded.config, request.env, request.tests === true);
   refuseRemoteLocalEnvironment(env, target, request.target);
   const entries = d1Entries(loaded.config, env);
-  // `standby:<name>` names the standby database, not a config entry; every other place's suffix does.
-  const named = target.place === "standby" ? null : target.database;
-  const chosen = selectD1Entry(entries, request.db ?? named, configPath);
-  if (request.db !== undefined && named !== null && selectD1Entry(entries, named, configPath) !== chosen) {
+  const entryNamedByTarget = target.place === "standby" ? null : target.database;
+  const chosen = selectD1Entry(entries, request.db ?? entryNamedByTarget, configPath);
+  if (request.db !== undefined && entryNamedByTarget !== null && selectD1Entry(entries, entryNamedByTarget, configPath) !== chosen) {
     throw new CliError(
       "invalid-args",
       `--target ${request.target} and --db ${request.db} name different d1_databases entries in ${configPath} — name the database once, or the same one in both`,

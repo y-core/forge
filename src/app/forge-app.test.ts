@@ -177,7 +177,11 @@ describe("Forge.use", () => {
     expect(() => app.use("/a*b", pass)).toThrow(/not a supported guard pattern/);
     expect(() => app.use("*/x", pass)).toThrow(/not a supported guard pattern/);
     expect(() => app.use(["/ok/*", "/bad*"], pass)).toThrow(/"\/bad\*"/);
-    // The catch-all short-circuits the matcher, not the check: a typo beside it is still a typo.
+  });
+
+  it("checks every path before the catch-all short-circuits the matcher, so a typo beside `*` is still refused", () => {
+    const app = new Forge();
+    const pass: Middleware = (_c, next) => next();
     expect(() => app.use(["*", "/bad*"], pass)).toThrow(/"\/bad\*"/);
   });
 

@@ -343,6 +343,49 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     );
   });
 
+  it("refuses to remove the state when the row count moved after the check, between the pair, removing nothing", async () => {
+    const root = appRoot();
+    const live = { ...LIVE };
+    const io = await database(root, live, [sidecar()]);
+    const run = await context(root, io);
+    const plan = await prepareReset(run, { expect: "app-db", allowUnbacked: false });
+    live.tasks = 3;
+
+    expect(await refusal(() => executeReset(run, plan))).toEqual({
+      kind: "invalid-args",
+      message: "app-db holds 3 rows where 2 were checked before the confirmation, so nothing was removed — run `forge db reset` again",
+    });
+    expect([io.exists(join(root, ".wrangler", "state", ...STATE, "db.sqlite")), io.exists(join(root, ".forge", "db-apply.lock"))]).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  it("refuses to remove the state while another run holds the apply lock, counting and removing nothing", async () => {
+    const root = appRoot();
+    const io = await database(root, LIVE, [sidecar()]);
+    const run = await context(root, io);
+    const plan = await prepareReset(run, { expect: "app-db", allowUnbacked: false });
+    const lock = join(root, ".forge", "db-apply.lock");
+    const held = JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() });
+    io.files.set(lock, held);
+    const calls = io.d1Calls.length;
+
+    expect((await refusal(() => executeReset(run, plan))).message).toStartWith(`Another reset holds ${lock} (pid 4242`);
+    expect([io.exists(join(root, ".wrangler", "state", ...STATE, "db.sqlite")), io.d1Calls.length, io.files.get(lock)]).toEqual([
+      true,
+      calls,
+      held,
+    ]);
+  });
+
+  it("gives the apply lock back once the state is removed", async () => {
+    const root = appRoot();
+    const io = await database(root, LIVE, [sidecar()]);
+    await runReset(await context(root, io), { expect: "app-db", allowUnbacked: false });
+    expect(io.exists(join(root, ".forge", "db-apply.lock"))).toBe(false);
+  });
+
   it("empties an unbacked database when allowUnbacked says so, and reports no dump", async () => {
     const root = appRoot();
     const io = await database(root, LIVE);

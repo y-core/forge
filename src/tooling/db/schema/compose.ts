@@ -28,7 +28,7 @@ import { declaredObjectNames } from "./normalize";
 import { assignOwnership, attributeDrops, declaredNamesBySource } from "./ownership";
 import { proveComposed } from "./proof";
 import { emitRowTypes } from "./row-types";
-import { cachedSchemaModel, forgeVersion, loadDesired, replayBaseline, scratchModelKey } from "./scratch";
+import { cachedSchemaModel, forgeVersion, loadDesired, replayBaseline, scratchModelKey, withScratchLocks } from "./scratch";
 import { buildSchemaSnapshot, readSchemaSnapshot, writeSchemaSnapshot } from "./snapshot";
 import type { ComposeOptions, ComposeOutcome, DesiredState, OwnershipClaim, SchemaInputs, SchemaModel, SchemaRename } from "./types";
 
@@ -178,7 +178,10 @@ export async function composeMigration(run: DbRunContext, options: ComposeOption
   if (options.restamp !== undefined) return restampMigration(run, inputs, options.restamp, options.dryRun);
   if (inputs.schemas.length === 0) return composeFromNoSchema(run, inputs, options.dryRun);
   refuseDeclaredAutoincrement(inputs.states);
+  return withScratchLocks(run, ["baseline", "desired"], "schema compose", () => composeOnScratch(run, inputs, options));
+}
 
+async function composeOnScratch(run: DbRunContext, inputs: SchemaInputs, options: ComposeOptions): Promise<ComposeOutcome> {
   const renames: SchemaRename[] = options.renames.map(parseSchemaRename);
   const migrationsDir = declaredMigrations(run).path;
 

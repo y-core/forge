@@ -5,7 +5,7 @@ import { extractViewBoxes, convertSvgToSymbol } from "../../ui/assets/build/svg-
 import { fetchURL } from "./download";
 import { hashFile, isHashedOutput, isOwnOutput } from "./hash";
 import { joinWithinBase } from "./paths";
-import { isRemoteSource } from "./types";
+import { isRemoteSource } from "./remote-source";
 import type { SpriteGroup, Sprites } from "./types";
 import type { SpriteBuildResult, SpriteGroupResult } from "./types";
 

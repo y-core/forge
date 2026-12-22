@@ -479,10 +479,22 @@ describe("ui conformance — forge's default English has one home, never a liter
     expect(offenders).toEqual([]);
   });
 
+  it("flags literal text under sr-only wherever the token sits in the class, so the scan below is proof and not decoration", () => {
+    expect(
+      srOnlyLiterals(
+        [
+          "<span class='peer sr-only' id='x'>Close</span>",
+          '<span class="sr-only">Open</span>',
+          '<span class={cn("sr-only", tone)}>Next</span>',
+          "<span class='sr-only'>{label}</span>",
+          "<span class='not-sr-only'>Shown</span>",
+        ].join("\n"),
+      ),
+    ).toEqual(["Close", "Open", "Next"]);
+  });
+
   it("writes no literal text into an sr-only span, which is a name the table cannot reach", () => {
-    const offenders = Object.entries(sources).flatMap(([file, source]) =>
-      [...source.matchAll(/class='sr-only[^']*'>([^<{][^<]*)</g)].map((match) => `${file}: ${match[1]}`),
-    );
+    const offenders = Object.entries(sources).flatMap(([file, source]) => srOnlyLiterals(source).map((text) => `${file}: ${text}`));
     expect(offenders).toEqual([]);
   });
 
@@ -512,6 +524,13 @@ describe("ui conformance — forge's default English has one home, never a liter
     expect(offenders).toEqual([]);
   });
 });
+
+function srOnlyLiterals(source: string): string[] {
+  const token = String.raw`(?<![\w-])sr-only(?![\w-])`;
+  const classValue = String.raw`(?:'[^']*${token}[^']*'|"[^"]*${token}[^"]*"|\{[^}]*["']sr-only["'][^}]*\})`;
+  const tag = new RegExp(String.raw`<[a-z]+\b[^>]*\bclass=${classValue}[^>]*>\s*([^<{\s][^<{]*)`, "g");
+  return [...source.matchAll(tag)].map((match) => (match[1] ?? "").trim());
+}
 
 function literalNames(source: string): string[] {
   return [...source.matchAll(/(?:aria-(?:label|roledescription)=|["']aria-(?:label|roledescription)["']\s*:\s*)['"][^'"]+['"]/g)].map(

@@ -314,12 +314,6 @@ describe("copy-button scope", () => {
 describe("download-button scope", () => {
   it("builds the file from the pressed button's text", async () => {
     const { doc, el } = createFakeTree();
-    const blobs: Blob[] = [];
-    const original = URL.createObjectURL;
-    URL.createObjectURL = (blob: Blob) => {
-      blobs.push(blob);
-      return "blob:https://forge.test/1";
-    };
     const button = el("BUTTON", {
       "data-scope": DOWNLOAD_BUTTON_SCOPE,
       "data-on-click": "download",
@@ -330,15 +324,11 @@ describe("download-button scope", () => {
     const createElement = doc.createElement.bind(doc);
     doc.createElement = (tag: string) => Object.assign(createElement(tag), { click: () => {} });
 
-    try {
-      const release = resume(doc as never);
-      button.dispatchEvent(new FakeEvent("click"));
-      release();
-    } finally {
-      URL.createObjectURL = original;
-    }
+    const release = resume(doc as never);
+    button.dispatchEvent(new FakeEvent("click"));
+    release();
 
-    expect(await Promise.all(blobs.map((blob) => blob.text()))).toEqual(["AAAA-BBBB"]);
+    expect(await Promise.all(doc.defaultView.objectUrls.created.map((blob) => blob.text()))).toEqual(["AAAA-BBBB"]);
   });
 });
 

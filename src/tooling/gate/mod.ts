@@ -67,7 +67,6 @@ export {
 } from "./builders";
 export {
   collectExportOwners,
-  exportNamesFromLine,
   findBarrelTarget,
   findPublicSymbols,
   parseBarrelExportNames,
@@ -102,17 +101,11 @@ export { checkImportBoundary, listGuardedSubpaths, isGuarded } from "./checks/im
 export type { ClassGroupsCheckOptions } from "./checks/types";
 export { checkClassGroups, checkClassGroupsAgainst, deriveTable, FORGE_STATE_RECIPES, writeClassGroups } from "./checks/class-groups";
 export type { ClassGroupTable, RootRow } from "./checks/types";
-export {
-  deriveClassGroups,
-  expandGroupProperties,
-  renderClassGroups,
-  SHORTHAND_CLOSURE,
-  deriveUtilitySignature,
-} from "./checks/class-groups-parse";
+export { deriveClassGroups, renderClassGroups, deriveUtilitySignature } from "./checks/class-groups-parse";
 export type { CssNode, DesignSystem } from "./checks/types";
-export { canonicalizeModuleSource, convertFileUrlToPath, hasTailwind, loadDesignSystem } from "./checks/design-system";
+export { hasTailwind, loadDesignSystem } from "./checks/design-system";
 export type { ClassOrderCheckOptions } from "./checks/types";
-export { checkClassOrder, findDroppedToken, validateClassOrder } from "./checks/class-order";
+export { checkClassOrder, findBareClassConstants, findDroppedToken, validateClassOrder } from "./checks/class-order";
 export type { ClassTokensCheckOptions, SourceLiteral } from "./checks/types";
 export { checkClassTokens, validateDanglingVariants, validateUnknownTokens } from "./checks/class-tokens";
 export { checkCoLocation, isDeclaredByName, testCandidates } from "./checks/co-location";
@@ -126,8 +119,8 @@ export type { PackagingCheckOptions } from "./checks/types";
 export { computeCompositeColor, convertOklchToPaintedHex, parseOklch } from "./checks/color";
 export type { ContrastCheckOptions, ContrastCriterion, ContrastPairInput, Measurement, Unresolved } from "./checks/types";
 export { checkContrast, measurePairs, parsePalette, resolveColor } from "./checks/contrast";
-export type { FadedTextCheckOptions } from "./checks/types";
-export { checkFadedText, findFadedText } from "./checks/faded-text";
+export type { FadedTextCheckOptions, FadedTextScan, FadeSite, FadeSyntax } from "./checks/types";
+export { checkFadedText, findFadedText, validateFadedText } from "./checks/faded-text";
 export type { AcceptedRow, Declaration, Mode, ParsedTheme } from "./checks/types";
 export {
   isRoleStep,
@@ -138,7 +131,7 @@ export {
   validateDarkModeDeclarations,
 } from "./checks/contrast-parse";
 export type { ClassDeclaration } from "./checks/types";
-export { findClassDeclarations, findSourceDirectives, isClassAnchor } from "./checks/css-parse";
+export { findClassDeclarations, findSourceDirectives } from "./checks/css-parse";
 export type { CssCoverageCheckOptions } from "./checks/types";
 export { checkCssCoverage } from "./checks/css-coverage";
 export type { CssSourcesCheckOptions } from "./checks/types";
@@ -232,7 +225,6 @@ export {
   deriveGithubSlug,
   parseMarkdown,
   renderMarkdown,
-  renderTableRow,
   resolveMarkdownRules,
   splitTableRow,
   validateMarkdown,
@@ -243,7 +235,6 @@ export type { DeferredFinding } from "./checks/types";
 export { MODERN_CSS_DEFERRED } from "./checks/modern-css-deferred";
 export type { CssBlock, ModernCssFinding, ModernCssSourceContext } from "./checks/types";
 export {
-  findAspectRatioPadding,
   findCssBlocks,
   findDensityQueries,
   findDuplicatedColorScheme,
@@ -253,11 +244,10 @@ export {
   findPrefixedLineClamp,
   findTranslateCentering,
   findWebkitScrollbar,
-  isModernCssSuppressed,
 } from "./checks/modern-css-parse";
 export { findModernCssSourceViolations } from "./checks/modern-css-source-parse";
 export type { NamespaceGraphCheckOptions } from "./checks/types";
-export { checkNamespaceGraph, findNamespaces, validateNoEnumeration, validateNoValueCycles } from "./checks/namespace-graph";
+export { checkNamespaceGraph, findNamespaces, validateNoValueCycles } from "./checks/namespace-graph";
 export type { BarrelDisciplineCheckOptions } from "./checks/types";
 export { checkBarrelDiscipline } from "./checks/barrel-discipline";
 export type {
@@ -271,15 +261,7 @@ export type {
   ObservedEdge,
 } from "./checks/types";
 export type { SourceFile } from "./checks/types";
-export {
-  buildGraph,
-  diffEdgeModules,
-  diffGraph,
-  findEnumerations,
-  findOwningNamespace,
-  parseImports,
-  parseSpecifierPath,
-} from "./checks/namespace-graph-parse";
+export { buildGraph, diffGraph, findEnumerations, findOwningNamespace, parseImports, parseSpecifierPath } from "./checks/namespace-graph-parse";
 export {
   findClosingBracket,
   maskComments,

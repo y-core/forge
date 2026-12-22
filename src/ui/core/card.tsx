@@ -3,7 +3,7 @@
 import type { FC, JSX } from "../../render/jsx/types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
-import { PANEL_FOOTER, PANEL_HEADER } from "./utils/recipes";
+import { panelFooter, panelHeader } from "./utils/recipes";
 
 type CardProps = JSX.IntrinsicElements["div"];
 
@@ -17,7 +17,7 @@ const CardRoot: FC<CardProps> = ({ class: cls, children, "data-slot": inherited,
 );
 
 const CardHeader: FC<CardProps> = ({ class: cls, children, "data-slot": inherited, ...rest }) => (
-  <div data-slot={slotToken("card-header", inherited)} class={cn(PANEL_HEADER, cls)} {...rest}>
+  <div data-slot={slotToken("card-header", inherited)} class={cn(panelHeader, cls)} {...rest}>
     {children}
   </div>
 );
@@ -52,7 +52,7 @@ const CardContent: FC<CardProps> = ({ class: cls, children, "data-slot": inherit
 );
 
 const CardFooter: FC<CardProps> = ({ class: cls, children, "data-slot": inherited, ...rest }) => (
-  <div data-slot={slotToken("card-footer", inherited)} class={cn(PANEL_FOOTER, cls)} {...rest}>
+  <div data-slot={slotToken("card-footer", inherited)} class={cn(panelFooter, cls)} {...rest}>
     {children}
   </div>
 );

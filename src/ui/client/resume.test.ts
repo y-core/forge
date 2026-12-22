@@ -259,6 +259,23 @@ describe("the setup signal", () => {
     expect({ mounted, insideAborted: handed.get("inside")?.aborted }).toEqual({ mounted: ["inside"], insideAborted: true });
   });
 
+  it("no longer resumes a scope whose remover ran, and a stale remover leaves a later registration in place", () => {
+    const mounted: string[] = [];
+    const remove = registerScope("removable", { eager: true, setup: ({ root }) => void mounted.push(`first:${root.id}`) });
+    const staleRemove = registerScope("replaced", { eager: true, setup: ({ root }) => void mounted.push(`stale:${root.id}`) });
+    const removeReplacement = registerScope("replaced", { eager: true, setup: ({ root }) => void mounted.push(`kept:${root.id}`) });
+    remove();
+    staleRemove();
+    const { doc, el } = createFakeTree();
+    doc.root.append(el("DIV", { "data-scope": "removable", id: "gone" }), el("DIV", { "data-scope": "replaced", id: "here" }));
+
+    const release = resume(doc as unknown as Node);
+    release();
+    removeReplacement();
+
+    expect(mounted).toEqual(["kept:here"]);
+  });
+
   it("aborts after the scope's effects are disposed and before the setup's own disposer runs", () => {
     const order: string[] = [];
     registerScope("signal-order", {

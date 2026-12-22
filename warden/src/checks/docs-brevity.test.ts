@@ -1,7 +1,29 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, describe, expect, it } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { stripFences } from "./docs";
-import { countSubpathsByReadme, countWrappedLines, validateDocSize, validateProseLength, validateReadmeStatesNoRule } from "./docs-brevity";
+import {
+  countSubpathsByReadme,
+  countWrappedLines,
+  readWrapWidth,
+  validateDocSize,
+  validateProseLength,
+  validateReadmeStatesNoRule,
+} from "./docs-brevity";
+
+const roots: string[] = [];
+afterAll(() => {
+  for (const root of roots) rmSync(root, { recursive: true, force: true });
+});
+
+function formatterRoot(config?: string): string {
+  const root = mkdtempSync(join(tmpdir(), "forge-docs-brevity-"));
+  roots.push(root);
+  if (config !== undefined) writeFileSync(join(root, ".oxfmtrc.json"), config, "utf-8");
+  return root;
+}
 
 const words = (count: number): string => `${Array.from({ length: count - 1 }, (_, i) => `W${i}`).join(" ")} end.`;
 const prose = (source: string) =>
@@ -15,6 +37,21 @@ describe("countWrappedLines()", () => {
 
   it("counts a blank line and a table row like any other", () => {
     expect(countWrappedLines(`a\n\n| ${"cell ".repeat(60)}|\n`)).toBe(5);
+  });
+});
+
+describe("readWrapWidth()", () => {
+  it("reads the column from the formatter's `printWidth`", () => {
+    expect(readWrapWidth(formatterRoot('{ "printWidth": 120 }'))).toBe(120);
+  });
+
+  it("falls back to 148 where the formatter config or its `printWidth` is absent", () => {
+    expect(readWrapWidth(formatterRoot())).toBe(148);
+    expect(readWrapWidth(formatterRoot('{ "semi": true }'))).toBe(148);
+  });
+
+  it("names the file to fix when the formatter config is not JSON", () => {
+    expect(() => readWrapWidth(formatterRoot("{ printWidth: "))).toThrow(/\.oxfmtrc\.json is not valid JSON.*fix the file/);
   });
 });
 
@@ -36,7 +73,13 @@ describe("validateDocSize()", () => {
   });
 
   it("multiplies the band by the scale it is given", () => {
-    expect(validateDocSize("src/a/README.md", "a\nb\nc\nd\ne\n", band, 2).map(({ level }) => level)).toEqual(["warn"]);
+    expect(validateDocSize("src/a/README.md", "a\nb\nc\nd\ne\n", band, { scale: 2 }).map(({ level }) => level)).toEqual(["warn"]);
+  });
+
+  it("wraps at the width it is given", () => {
+    const line = `${"x".repeat(130)}\n`;
+    expect(validateDocSize("docs/A.md", line + line, band)).toEqual([]);
+    expect(validateDocSize("docs/A.md", line + line, band, { width: 120 }).map(({ level }) => level)).toEqual(["fail"]);
   });
 });
 

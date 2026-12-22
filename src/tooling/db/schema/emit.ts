@@ -1,3 +1,4 @@
+import { compareCodePoints } from "../../../storage/db/schema";
 import { quoteSqlIdentifier } from "../sql";
 import { readQualifiedObjectName, scanSql, splitCreateTableBody, sqlIdentifierKey } from "./normalize";
 import type { SchemaDiff, SchemaModel, SchemaRename, SchemaTable } from "./types";
@@ -19,8 +20,8 @@ export function orderTablesByForeignKeys(tables: readonly SchemaTable[]): Schema
             !remaining.has(sqlIdentifierKey(fk.table)),
         ),
       )
-      .sort((a, b) => (a.name < b.name ? -1 : 1));
-    const next = ready[0] ?? [...remaining.values()].sort((a, b) => (a.name < b.name ? -1 : 1))[0];
+      .sort((a, b) => compareCodePoints(a.name, b.name));
+    const next = ready[0] ?? [...remaining.values()].sort((a, b) => compareCodePoints(a.name, b.name))[0];
     if (next === undefined) break;
     ordered.push(next);
     remaining.delete(sqlIdentifierKey(next.name));

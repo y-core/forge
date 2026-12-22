@@ -43,10 +43,17 @@ function verified(loaded: LoadedWranglerConfig, updated: WranglerConfig, planned
   );
 }
 
+const HAND_EDIT_REMEDY = "Make this change in the file by hand, then re-run.";
+const FORCE_REMEDY = "Re-run without --commit to inspect the plan, or with --commit --force to rewrite anyway.";
+
 /** Splices and verifies a config change without writing it, refusing one that would need the whole file rewritten. @internal */
-export function prepareWranglerConfigWrite(loaded: LoadedWranglerConfig, updated: WranglerConfig): Result<PreparedConfigWrite, CliError> {
+export function prepareWranglerConfigWrite(
+  loaded: LoadedWranglerConfig,
+  updated: WranglerConfig,
+  remedy: string = HAND_EDIT_REMEDY,
+): Result<PreparedConfigWrite, CliError> {
   const planned = planSplice(loaded, updated);
-  if (!planned.ok) return err(refusal(loaded, planned.error, countComments(loaded.source)));
+  if (!planned.ok) return err(refusal(loaded, planned.error, countComments(loaded.source), remedy));
   return verified(loaded, updated, planned.data);
 }
 
@@ -64,7 +71,7 @@ export function writeWranglerConfig(
   options: { force?: boolean } = {},
 ): Result<WriteOutcome, CliError> {
   if (!options.force) {
-    const prepared = prepareWranglerConfigWrite(loaded, updated);
+    const prepared = prepareWranglerConfigWrite(loaded, updated, FORCE_REMEDY);
     return prepared.ok ? ok(commitWranglerConfigWrite(prepared.data)) : prepared;
   }
   const planned = planSplice(loaded, updated);
@@ -86,7 +93,7 @@ function verify(text: string, expected: WranglerConfig): string | null {
   return `${residual.length} difference(s) remain, first at ${formatPath(first.path)}`;
 }
 
-function refusal(loaded: LoadedWranglerConfig, reasons: string[], comments: number): CliError {
+function refusal(loaded: LoadedWranglerConfig, reasons: string[], comments: number, remedy: string): CliError {
   const atRisk =
     comments > 0 ? `${comments} comment${comments === 1 ? "" : "s"} in that file would be lost` : "the file's formatting would be rewritten";
 
@@ -95,7 +102,7 @@ function refusal(loaded: LoadedWranglerConfig, reasons: string[], comments: numb
     [
       `Refusing to write ${loaded.path}: this change cannot be made without rewriting the whole file.`,
       `  ${reasons.join("\n  ")}`,
-      `${atRisk}. Re-run without --commit to inspect the plan, or with --commit --force to rewrite anyway.`,
+      `${atRisk}. ${remedy}`,
     ].join("\n"),
   );
 }

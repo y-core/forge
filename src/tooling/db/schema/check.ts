@@ -2,7 +2,7 @@ import { migrationsDigest } from "../migrate/files";
 import type { DbRunContext } from "../types";
 import { baselineSchemaModel, declaredDigests, desiredSchemaModel, missingSchemas, readSchemaInputs } from "./compose";
 import { describeSchemaDifference } from "./introspect";
-import { loadDesired } from "./scratch";
+import { loadDesired, withScratchLocks } from "./scratch";
 import type { SchemaCheckReport, SchemaInputs, SchemaSnapshot } from "./types";
 
 function movedSchemas(inputs: SchemaInputs, snapshot: SchemaSnapshot): string[] {
@@ -31,7 +31,7 @@ export async function checkSchemaDrift(run: DbRunContext, options: { replay: boo
     if (inputs.states.length === 0) return { ...report, problems: null };
     if (inputs.migrations.length > 0)
       return { ...report, problems: [`${inputs.snapshotPath} does not exist — run \`forge db migrate compose\` once to write it`] };
-    if (options.replay) await loadDesired(run, inputs.states);
+    if (options.replay) await withScratchLocks(run, ["desired"], "schema check", () => loadDesired(run, inputs.states));
     return { ...report, snapshotPath: null, problems: [] };
   }
 
@@ -42,8 +42,10 @@ export async function checkSchemaDrift(run: DbRunContext, options: { replay: boo
   }
   if (!options.replay || problems.length > 0) return { ...report, problems };
 
-  const loaded = await desiredSchemaModel(run, inputs, options.cache);
-  const replay = await baselineSchemaModel(run, inputs, options.cache);
+  const [loaded, replay] = await withScratchLocks(run, ["baseline", "desired"], "schema check", async () => [
+    await desiredSchemaModel(run, inputs, options.cache),
+    await baselineSchemaModel(run, inputs, options.cache),
+  ]);
   problems.push(...describeSchemaDifference(replay, loaded, { left: "the replayed migrations", right: "the declared schema" }));
   return { ...report, problems };
 }

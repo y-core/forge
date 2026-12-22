@@ -5,7 +5,16 @@ import { importKeyRing } from "../crypto/keyring/ring";
 import { ANONYMOUS_SESSION_MAX_AGE_SECONDS_DEFAULT } from "../session/anonymous";
 import { v } from "../validation/validation";
 import { createConfig } from "./config";
-import { checkSecretFixtures, defineSecrets, resolveSecret, SECRET_ROOT_MAX_AGE_MS, listSecretBindingNames, assessSecretValues } from "./secrets";
+import {
+  checkSecretFixtures,
+  defineSecrets,
+  resolveSecret,
+  SECRET_ROOT_MAX_AGE_MS,
+  listRootSlots,
+  listSecretBindingNames,
+  assessSecretValues,
+  nameRootSelector,
+} from "./secrets";
 import type { SecretDefinitions, SecretFixtures } from "./types";
 
 const KEY_A = "0123456789abcdef".repeat(4);
@@ -87,6 +96,14 @@ describe("listSecretBindingNames", () => {
       optional: ["ADMIN_APPROVAL_CODE"],
       selectors: ["APP_KEY_ACTIVE"],
     });
+  });
+});
+
+describe("listRootSlots() and nameRootSelector()", () => {
+  it("name a root's slots and selector as its declared binding list does", () => {
+    const { required, selectors } = listSecretBindingNames({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } });
+    expect([listRootSlots("APP_KEY"), nameRootSelector("APP_KEY")]).toEqual([["APP_KEY_A", "APP_KEY_B"], "APP_KEY_ACTIVE"]);
+    expect([[...listRootSlots("APP_KEY")], [nameRootSelector("APP_KEY")]]).toEqual([required, selectors]);
   });
 });
 

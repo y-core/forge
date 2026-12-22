@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { CliError } from "../../cli/errors";
 import { sharedD1Databases } from "../config";
 import { persistRoot } from "../home";
+import { acquireApplyLock } from "../migrate/lock";
 import { classifyTable } from "../sql";
 import { isRemotePlace } from "../target";
 import type { DbRunContext } from "../types";
@@ -11,6 +12,10 @@ import type { ResetOptions, ResetOutcome, ResetPlan } from "./types";
 
 /** How old a dump may be for a reset to rely on it. @internal */
 export const RESET_DUMP_MAX_AGE_MS = 24 * 60 * 60_000;
+
+function appRowTotal(counts: ReadonlyMap<string, number>): number {
+  return [...counts].filter(([name]) => classifyTable(name) === "app").reduce((total, [, count]) => total + count, 0);
+}
 
 /** Checks a reset before it asks, through to the R2 dump that proves its rows recoverable. @public */
 export async function prepareReset(run: DbRunContext, options: ResetOptions): Promise<ResetPlan> {
@@ -38,7 +43,7 @@ export async function prepareReset(run: DbRunContext, options: ResetOptions): Pr
   if (!io.exists(state)) return { database: home.database, state: null, rows: 0, backedUpBy: null };
 
   const counts = await liveRowCounts(run, home);
-  const rows = [...counts].filter(([name]) => classifyTable(name) === "app").reduce((total, [, count]) => total + count, 0);
+  const rows = appRowTotal(counts);
 
   let backedUpBy: string | null = null;
   if (rows > 0 && !options.allowUnbacked) {
@@ -68,11 +73,25 @@ export async function prepareReset(run: DbRunContext, options: ResetOptions): Pr
   return { database: home.database, state, rows, backedUpBy };
 }
 
-/** Removes the state directory a prepared reset named, if any, and reports. @public */
-export async function executeReset(run: DbRunContext, plan: ResetPlan): Promise<ResetOutcome> {
-  if (plan.state !== null) {
+async function removeUnchangedState(run: DbRunContext, plan: ResetPlan, state: string): Promise<void> {
+  const release = acquireApplyLock(run.io, run.home, "reset");
+  try {
+    const rows = appRowTotal(await liveRowCounts(run, run.home));
+    if (rows !== plan.rows) {
+      throw new CliError(
+        "invalid-args",
+        `${plan.database} holds ${rows} rows where ${plan.rows} were checked before the confirmation, so nothing was removed — run \`forge db reset\` again`,
+      );
+    }
     await run.io.closeD1(run.home);
-    run.io.remove(plan.state);
+    run.io.remove(state);
+  } finally {
+    release();
   }
+}
+
+/** Removes the state directory a prepared reset named, if any, under the apply lock and only while its rows still number what was checked, and reports. @public */
+export async function executeReset(run: DbRunContext, plan: ResetPlan): Promise<ResetOutcome> {
+  if (plan.state !== null) await removeUnchangedState(run, plan, plan.state);
   return { database: plan.database, rows: plan.rows, removed: plan.state, backedUpBy: plan.backedUpBy };
 }

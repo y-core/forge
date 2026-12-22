@@ -13,7 +13,12 @@ import { join as join2, resolve as resolve3 } from "node:path";
 import process from "node:process";
 
 // src/storage/db/schema.ts
-var INVENTORY_SELECT = "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY type, name";
+var PLATFORM_TABLE_PREFIXES = ["sqlite_", "_cf_"];
+var MANAGED_TABLE_PREFIXES = ["_forge_", ...PLATFORM_TABLE_PREFIXES];
+function excludeNamePrefixes(column, prefixes) {
+  return prefixes.map((prefix) => `${column} NOT LIKE '${prefix.replaceAll("_", "\\_")}%' ESCAPE '\\'`).join(" AND ");
+}
+var INVENTORY_SELECT = `SELECT type, name, tbl_name, sql FROM sqlite_master WHERE ${excludeNamePrefixes("name", PLATFORM_TABLE_PREFIXES)} ORDER BY type, name`;
 
 // src/tooling/db/backup/split.ts
 var WORD = /[A-Za-z_][A-Za-z0-9_$]*/y;
@@ -342,7 +347,5 @@ export {
   explainPlan,
   hasIndexLookup,
   hasTableScan,
-  openPlatformD1,
-  openTestD1,
-  testD1Config
+  openTestD1
 };

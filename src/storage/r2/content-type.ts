@@ -39,8 +39,6 @@ const MIME_MAP: Record<string, string> = {
 /** Extensions whose mapped MIME type a browser executes as a document on the serving origin. @public */
 export const ACTIVE_CONTENT_EXTENSIONS: ReadonlySet<string> = new Set(["htm", "html", "js", "mjs", "svg", "xml"]);
 
-// The spellings a caller may store explicitly for the same content, which `MIME_MAP` never emits.
-// The `+xml` family is a suffix rule below instead, because its membership is open-ended.
 const ACTIVE_TYPE_ALIASES = ["application/xhtml+xml", "text/xml", "text/xsl"];
 
 const JAVASCRIPT_ESSENCES: ReadonlySet<string> = new Set([

@@ -71,13 +71,9 @@ test.describe("Switch — the checked paint reaches both halves of the control",
   });
 });
 
-// The thumb rests at the inline start and travels to the inline end; written physically, that
-// geometry mirrors under `dir="rtl"` and reads as a switch that is on when it is off.
 test.describe("Switch — the thumb follows the reader's direction", { tag: "@cross-engine" }, () => {
   async function thumbTravel(page: Page, dir: "ltr" | "rtl"): Promise<{ restsAtStart: boolean; travelsTowardEnd: boolean }> {
     const html = await markup();
-    // Reduced motion makes this a geometry assertion: `motion-safe:transition-transform` would
-    // otherwise leave the rect mid-interpolation on the frame after the click.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await mount(page, `<div dir="${dir}" style="width:200px">${html}</div>`);
     await page.addStyleTag({ content: await compiledCss([...classesOf(html, "switch-thumb"), ...classesOf(html, "switch-track")]) });

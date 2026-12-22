@@ -192,8 +192,7 @@ export function parseTypeExportNames(source: string): Set<string> {
   return names;
 }
 
-/** Extracts the exported identifier(s) declared on a single line, or `null` if none. */
-export function exportNamesFromLine(line: string): string[] | null {
+function exportNamesFromLine(line: string): string[] | null {
   const decl = line.match(new RegExp(String.raw`export\s+${ANY_DECLARATION}${DECLARED_NAME}`));
   const declName = decl?.[1];
   if (declName !== undefined) return [declName];

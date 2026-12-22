@@ -9,7 +9,7 @@ import type { DbIo, Home } from "../types";
 /** How long a lock file is believed before it is treated as left behind by a dead process. @internal */
 export const APPLY_LOCK_TTL_MS = 60 * 60 * 1000;
 
-/** Where the apply lock for one home lives. @internal */
+/** @internal */
 export function applyLockPath(home: Pick<Home, "dir">): string {
   return join(home.dir, ".forge", "db-apply.lock");
 }

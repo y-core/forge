@@ -1,5 +1,5 @@
 ---
-title: Error Handling
+title: Forge Error Contracts
 description: "The published Result signatures, the render/htmx fragment renderers, the guard refusal contract, and the router error boundary's header guarantees."
 audience: consumer
 defers:
@@ -10,7 +10,7 @@ defers:
   - docs/STORAGE_BINDINGS.md
 ---
 
-# Error handling
+# Forge error contracts
 
 ## 1. Predictable failures return a `Result`
 
@@ -169,7 +169,8 @@ The tier and its catch-log-`503` rule are
 document, so its failure belongs to the full-page boundary; an action swaps a fragment into a page that already exists, so it stays self-contained.
 
 **One error, one record, written by the layer that terminates it.** A re-throwing `definePage` logs nothing, because the boundary will. A builder
-that recovers the error logs it, because the boundary never will. Every such record carries `serializeError(error)`. A throwing `onError` is logged
+that recovers the error logs after `onError` returns, because the boundary never will, and logs at `warn`, because the client received a
+normal response. Every such record carries `serializeError(error)`. A throwing `onError` is logged
 as the hook's own failure, with the original beside it, and the builder falls through as if no hook were supplied.
 
 ### 5e. Startup invariants — env validation and binding resolvers throw

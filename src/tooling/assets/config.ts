@@ -4,6 +4,7 @@ import { v } from "../../validation/mod";
 import { configExportName, loadConfigModule } from "../cli/config-module";
 import { resolveIconTarget } from "./icons";
 import { assetUrlBase, deployRoot, servedPath } from "./paths";
+import { isRemoteSource } from "./remote-source";
 import type {
   AssetsConfig,
   DefineValue,
@@ -15,7 +16,7 @@ import type {
   ResolvedServiceWorkerBuild,
   SiteBuildConfig,
 } from "./types";
-import { AssetsConfigSchema, isRemoteSource, siteOutputs } from "./types";
+import { AssetsConfigSchema, siteOutputs } from "./types";
 import type { LoadConfigOptions } from "./types";
 
 /** Types the `assetsConfig` export of a `config/assets.config.ts`. @public */

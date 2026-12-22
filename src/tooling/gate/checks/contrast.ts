@@ -103,7 +103,18 @@ export function measurePairs(
 
 const DARK_SELECTOR = /\.dark(?![\w-])|\[data-[\w-]*theme[\w-]*\s*[~|^$*]?=\s*["']?dark["']?\s*\]|@media[^{]*prefers-color-scheme\s*:\s*dark/;
 
-function checkNoDarkBlock(root: string, cssDir: string): Finding[] {
+function directBody(block: string): string {
+  let out = "";
+  let depth = 0;
+  for (const ch of block) {
+    if (ch === "{") depth++;
+    else if (ch === "}") depth--;
+    else if (depth === 0) out += ch;
+  }
+  return out;
+}
+
+function checkDeclarationSites(root: string, cssDir: string, themed: ReadonlySet<string>): Finding[] {
   const findings: Finding[] = [];
   const files = listFiles(resolve(root, cssDir), (name) => name.endsWith(".css"));
 
@@ -111,14 +122,19 @@ function checkNoDarkBlock(root: string, cssDir: string): Finding[] {
     const source = maskComments(readFileSync(resolve(root, cssDir, name), "utf-8"));
     for (const match of source.matchAll(/([^;{}]*)\{/g)) {
       const selector = (match[1] ?? "").trim();
-      if (!DARK_SELECTOR.test(selector)) continue;
+      const dark = DARK_SELECTOR.test(selector);
+      if (!dark && (selector === ":root" || selector.startsWith("@"))) continue;
       const block = blockAt(source, match.index + match[0].length);
-      const declared = [...block.matchAll(/(--[a-z0-9]+(?:-[a-z0-9]+)*)\s*:/g)].map((property) => property[1]);
+      const properties = [...(dark ? block : directBody(block)).matchAll(/(--[a-z0-9]+(?:-[a-z0-9]+)*)\s*:/g)].map((property) => property[1] ?? "");
+      const declared = dark ? properties : properties.filter((property) => themed.has(property));
       if (declared.length === 0) continue;
+      const line = findLineAtIndex(source, match.index + Math.max(0, (match[1] ?? "").search(/\S/)));
       findings.push(
         createFailure(
-          `declares ${declared.join(", ")} under \`${selector}\` — every step is declared once, in \`:root\`, and one that differs by mode is written with \`light-dark()\`. A second block cannot be supplied safely: it weighs the same 0-1-0 as \`:root\`, so a consumer's scheme replaces one half and silently keeps forge's other one`,
-          { file: `${cssDir}/${name}`, line: findLineAtIndex(source, match.index + Math.max(0, (match[1] ?? "").search(/\S/))) },
+          dark
+            ? `declares ${declared.join(", ")} under \`${selector}\` — every step is declared once, in \`:root\`, and one that differs by mode is written with \`light-dark()\`. A second block cannot be supplied safely: it weighs the same 0-1-0 as \`:root\`, so a consumer's scheme replaces one half and silently keeps forge's other one`
+            : `declares ${declared.join(", ")} under \`${selector}\`, which the audit never measures — declare a theme token only in \`:root\``,
+          { file: `${cssDir}/${name}`, line },
         ),
       );
     }
@@ -164,7 +180,7 @@ export function checkContrast(config: ContrastCheckOptions): CheckResult {
       );
     }
   }
-  findings.push(...checkNoDarkBlock(root, cssDir));
+  findings.push(...checkDeclarationSites(root, cssDir, new Set(theme.light.keys())));
   if (findings.length > 0) return createCheckResult(findings, "");
 
   const measurements = measurePairs(pairs, criteria, theme, palette);

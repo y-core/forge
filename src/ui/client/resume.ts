@@ -10,9 +10,13 @@ const scopes = new Map<string, ScopeDefinition>();
 const resumed = new WeakMap<HTMLElement, Record<string, Signal<unknown>>>();
 const active = new Map<HTMLElement, () => void>();
 
-/** Registers a scope's setup and action handlers, keyed to a `data-scope` name. @public */
-export function registerScope<A extends string = string>(name: string, def: ScopeDefinition<A>): void {
-  scopes.set(name, { ...def, on: def.on ?? {} } as ScopeDefinition);
+/** Registers a scope's setup and action handlers, keyed to a `data-scope` name, and returns a remover that unregisters this definition unless a later one replaced it. @public */
+export function registerScope<A extends string = string>(name: string, def: ScopeDefinition<A>): () => void {
+  const registered = { ...def, on: def.on ?? {} } as ScopeDefinition;
+  scopes.set(name, registered);
+  return () => {
+    if (scopes.get(name) === registered) scopes.delete(name);
+  };
 }
 
 type ScopeTree = Element | Document | DocumentFragment;
@@ -146,7 +150,7 @@ function setUpReporting(el: HTMLElement, name: string, def: ScopeDefinition): vo
   }
 }
 
-/** The tree the eager pass scans: an element, document fragment or document is honored as the walk root, and nothing scans the whole document. @internal */
+/** The tree the eager pass scans: an element, document fragment or document is honored as the walk root, and any other `within`, or none, scans the whole of `doc`. @internal */
 export function scanRoot(within: Node | undefined, doc: Document): ParentNode {
   const nodeType = within?.nodeType;
   return nodeType === 1 || nodeType === 11 || nodeType === 9 ? (within as unknown as ParentNode) : doc;

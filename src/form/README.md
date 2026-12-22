@@ -38,15 +38,18 @@ Validate the Turnstile keys with `TurnstileConfigSchema`. No schema declares the
 ## Rendering the token into a form
 
 ```tsx
-import { issueCsrfToken } from "@y-core/forge/form";
+import { csrfFieldCtx, csrfHeaderCtx, issueCsrfToken } from "@y-core/forge/form";
 import { Form } from "@y-core/forge/ui/core";
 
 async function contactPage(c) {
-  return <Form csrfToken={await issueCsrfToken(c, c.url.pathname)} hx-post='/contact' />;
+  const token = await issueCsrfToken(c, c.url.pathname);
+  return <Form csrfToken={token} csrfField={csrfFieldCtx.getOptional(c)} csrfHeader={csrfHeaderCtx.getOptional(c)} hx-post='/contact' />;
 }
 ```
 
-`<Form>` writes the hidden `_csrf` input and the `hx-headers` entry.
+`<Form>` writes the token into the `hx-headers` entry and, unless the form submits by GET or DELETE, into a hidden input. It cannot see the
+policy, so pass the field and header the policy chose: with a renamed `tokenField`, a form left on the default field is refused on every submit made
+without htmx.
 
 ## Minting a token for another path
 

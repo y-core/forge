@@ -10,12 +10,13 @@ import { cn } from "../core/utils/cn";
 import { filterAttrs } from "./navbar-items";
 import type { DockHideAbove, DockProps } from "./types";
 
-const ROOT = "fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] h-(--forge-dock-reserve)";
+const dockRoot = cn("fixed inset-x-0 bottom-0 z-40 h-(--forge-dock-reserve) border-t border-border bg-background pb-[env(safe-area-inset-bottom)]");
 
 const HIDE_CLASS: Record<DockHideAbove, string | undefined> = { md: "md:hidden", lg: "lg:hidden", never: undefined };
 
-const ITEM =
-  "flex h-full flex-col items-center justify-center gap-1 text-xs text-muted-foreground focus-ring aria-[current]:font-semibold aria-[current]:text-foreground";
+const dockItem = cn(
+  "flex h-full flex-col items-center justify-center gap-1 text-xs text-muted-foreground focus-ring aria-[current]:font-semibold aria-[current]:text-foreground",
+);
 
 const ICON_PX: Record<Size, number> = { sm: 18, md: 20, lg: 24 };
 
@@ -39,12 +40,16 @@ export const Dock = <G extends string = string>({
     data-slot={slotToken("dock", inherited)}
     {...createPresentationAttrs({ size })}
     data-hide-above={hideAbove === "never" ? undefined : hideAbove}
-    class={cn(ROOT, HIDE_CLASS[hideAbove], cls)}
+    class={cn(dockRoot, HIDE_CLASS[hideAbove], cls)}
     {...rest}>
     <ul data-slot='dock-list' class='m-0 grid h-full list-none auto-cols-fr grid-flow-col p-0'>
       {items.map((item) => (
         <li {...filterAttrs(item, activeFilters)}>
-          <a href={resolveHref(item.href)} data-slot='dock-item' {...createCurrentAttrs(item.current ?? false)} class={cn(ITEM, LABEL_SIZE[size])}>
+          <a
+            href={resolveHref(item.href)}
+            data-slot='dock-item'
+            {...createCurrentAttrs(item.current ?? false)}
+            class={cn(dockItem, LABEL_SIZE[size])}>
             <Icon name={item.icon} width={ICON_PX[size]} height={ICON_PX[size]} aria-hidden='true' />
             <span data-slot='dock-label'>{item.label}</span>
           </a>

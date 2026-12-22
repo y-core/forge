@@ -23,7 +23,7 @@ import { mountMarkdownViewport } from "@y-core/forge/render/markdown/editor/clie
 const viewport = mountMarkdownViewport(host, { markdown, mode: "edit", rendering: "styled", label: "Page body", scroller, onChange, dialect });
 ```
 
-Call `setMode("edit" | "view")` and `setRendering("styled" | "raw" | "html")` to switch, and `getMarkdown()` to read the text.
+Drive it through that `ViewportController`, and read the text back with `viewport.getMarkdown()`.
 
 ## Decorating your dialect
 
@@ -52,11 +52,12 @@ export const APP_DIALECT: ViewportDialect = {
 ## Showing the HTML
 
 The `html` rendering shows `dialect.html`'s output, read-only, in a light-DOM `<div class="markdown" data-viewport-html>` that your page's
-styles reach. Pass `lineAnchors: true` so the viewport keeps the reader's place. Load `html`'s module lazily, because the viewport does not import
-the renderer. Use `onHtml(container)` to wire up new markup after each write, for example with `htmx.process`.
+styles reach. Load `html`'s module lazily, because the viewport does not import the renderer. Use `onHtml(container)` to wire up new markup after
+each write, for example with `htmx.process`.
 
-Under Trusted Types, list `MARKDOWN_TRUSTED_TYPES_POLICY` from `@y-core/forge/render/markdown` in your CSP's `trusted-types` directive. If the
-browser refuses the policy, the container gets `data-viewport-html="refused"`.
+Under Trusted Types, list the policy
+[`SECURITY_HARDENING.md` §2g](../../../../../docs/SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy) names. If the browser
+refuses it, the container gets `data-viewport-html="refused"`.
 
 ## Keeping the reader's place
 
@@ -65,8 +66,7 @@ To swap the viewport for another surface, read `viewport.topAnchor()`, switch, s
 
 ## Replacing the text from outside
 
-Hand text that changed elsewhere, such as a merge, to `viewport.replace(markdown, { preserveSelection: true })`. It is not added to the reader's
-undo history and does not call `onChange`.
+Hand text that changed elsewhere, such as a merge, to `viewport.replace(markdown, { preserveSelection: true })`.
 
 ## Saving as the reader types
 
@@ -94,11 +94,8 @@ navigation fires no `pagehide`.
 
 ## Gotchas
 
-- If `dialect.html` is missing, mounting in `html` or calling `setRendering("html")` throws a `TypeError`.
 - If the host is hidden, `setMode`, `setRendering` and `scrollTo` do not keep the reader's place. Your page keeps it.
 
 ## See also
 
 - [`src/render/markdown/README.md`](../../README.md#editing-markdown-as-it-is-typed) — the editing commands behind Enter and the wrap shortcuts
-- [`docs/SECURITY_HARDENING.md` §2g](../../../../../docs/SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy) — the
-  `forge-markdown` Trusted Types policy

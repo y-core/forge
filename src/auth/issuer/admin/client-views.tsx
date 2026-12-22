@@ -16,6 +16,7 @@ import { RadioGroup } from "../../../ui/core/radio-group";
 import { Separator } from "../../../ui/core/separator";
 import { Table } from "../../../ui/core/table";
 import { Textarea } from "../../../ui/core/textarea";
+import { cn } from "../../../ui/core/utils/cn";
 import { AuthTimestamp } from "../../web/views/timestamp";
 import type { AuthClientEventAction } from "../types";
 import type {
@@ -29,7 +30,7 @@ import type {
   AuthIssuerFieldError,
 } from "./types";
 
-const CODE_BLOCK = "rounded-field border-field border-border px-3 py-2 font-mono text-sm text-foreground select-all break-all";
+const codeBlock = cn("rounded-field border-field border-border px-3 py-2 font-mono text-sm break-all text-foreground select-all");
 
 const RETIRE_REASON_ID = "issuer-retire-reason";
 
@@ -311,7 +312,15 @@ export const AuthIssuerClientsView: FC<AuthIssuerClientsViewProps> = ({ clients,
 };
 
 /** The registration form: name, slug, the address lists and who can sign in. @internal */
-export const AuthIssuerClientNewView: FC<AuthIssuerClientNewViewProps> = ({ values, fieldError, csrfToken, csrfHeader, routes, icon }) => (
+export const AuthIssuerClientNewView: FC<AuthIssuerClientNewViewProps> = ({
+  values,
+  fieldError,
+  csrfToken,
+  csrfHeader,
+  csrfField,
+  routes,
+  icon,
+}) => (
   <Card class='mx-auto w-full max-w-2xl'>
     <Card.Header>
       <Card.Title>
@@ -322,7 +331,7 @@ export const AuthIssuerClientNewView: FC<AuthIssuerClientNewViewProps> = ({ valu
       </Card.Description>
     </Card.Header>
     <Card.Content>
-      <Form action={routes.clients.create.href()} csrfToken={csrfToken} csrfHeader={csrfHeader} class='flex flex-col gap-6'>
+      <Form action={routes.clients.create.href()} csrfToken={csrfToken} csrfHeader={csrfHeader} csrfField={csrfField} class='flex flex-col gap-6'>
         <FormRefusal fieldError={fieldError} fields={CREATE_FIELDS} icon={icon} />
         <ClientField
           name='name'
@@ -377,13 +386,13 @@ export const AuthIssuerClientSecretView: FC<AuthIssuerClientSecretViewProps> = (
       <dl class='flex flex-col gap-3'>
         <div class='flex flex-col gap-1'>
           <dt class='text-sm font-medium text-foreground'>Client id</dt>
-          <dd class={CODE_BLOCK} data-ref='issuer-client-id'>
+          <dd class={codeBlock} data-ref='issuer-client-id'>
             {client.id}
           </dd>
         </div>
         <div class='flex flex-col gap-1'>
           <dt class='text-sm font-medium text-foreground'>Client secret</dt>
-          <dd class={CODE_BLOCK} data-ref='issuer-client-secret'>
+          <dd class={codeBlock} data-ref='issuer-client-secret'>
             {secret}
           </dd>
         </div>
@@ -406,6 +415,7 @@ export const AuthIssuerClientView: FC<AuthIssuerClientViewProps> = ({
   fieldError,
   tokens,
   csrfHeader,
+  csrfField,
   history,
   historyCursor,
   routes,
@@ -431,7 +441,12 @@ export const AuthIssuerClientView: FC<AuthIssuerClientViewProps> = ({
         <FormRefusal fieldError={fieldError} fields={CLIENT_PAGE_FIELDS} icon={icon} />
         <section class='flex flex-col gap-4'>
           <h2 class='text-base font-semibold text-foreground'>Addresses</h2>
-          <Form action={routes.clients.uris.href({ id })} csrfToken={tokens.uris} csrfHeader={csrfHeader} class='flex flex-col gap-6'>
+          <Form
+            action={routes.clients.uris.href({ id })}
+            csrfToken={tokens.uris}
+            csrfHeader={csrfHeader}
+            csrfField={csrfField}
+            class='flex flex-col gap-6'>
             <UriFields redirectUris={values.redirectUris} postLogoutUris={values.postLogoutUris} fieldError={fieldError} icon={icon} />
             <Button type='submit' class='self-start' data-ref='issuer-uris-submit'>
               Save the addresses
@@ -446,7 +461,12 @@ export const AuthIssuerClientView: FC<AuthIssuerClientViewProps> = ({
               {OPEN_ACCESS_NOTE}
             </p>
           ) : null}
-          <Form action={routes.clients.access.href({ id })} csrfToken={tokens.access} csrfHeader={csrfHeader} class='flex flex-col gap-6'>
+          <Form
+            action={routes.clients.access.href({ id })}
+            csrfToken={tokens.access}
+            csrfHeader={csrfHeader}
+            csrfField={csrfField}
+            class='flex flex-col gap-6'>
             <AccessFields accessPolicy={access.accessPolicy} defaultRole={access.defaultRole} fieldError={fieldError} icon={icon} />
             <Button type='submit' class='self-start' data-ref='issuer-access-submit'>
               Save who can sign in
@@ -462,7 +482,12 @@ export const AuthIssuerClientView: FC<AuthIssuerClientViewProps> = ({
               : "Only the current secret works. A new one leaves the current one working until you retire it."}
           </p>
           <div class='flex flex-wrap items-start gap-3'>
-            <Form action={routes.clients.rotate.href({ id })} csrfToken={tokens.rotate} csrfHeader={csrfHeader} class='flex flex-col gap-2'>
+            <Form
+              action={routes.clients.rotate.href({ id })}
+              csrfToken={tokens.rotate}
+              csrfHeader={csrfHeader}
+              csrfField={csrfField}
+              class='flex flex-col gap-2'>
               <Button
                 type='submit'
                 tone='neutral'
@@ -478,7 +503,12 @@ export const AuthIssuerClientView: FC<AuthIssuerClientViewProps> = ({
                 </p>
               ) : null}
             </Form>
-            <Form action={routes.clients.retire.href({ id })} csrfToken={tokens.retire} csrfHeader={csrfHeader} class='flex flex-col gap-2'>
+            <Form
+              action={routes.clients.retire.href({ id })}
+              csrfToken={tokens.retire}
+              csrfHeader={csrfHeader}
+              csrfField={csrfField}
+              class='flex flex-col gap-2'>
               <Button
                 type='submit'
                 tone='neutral'
@@ -504,7 +534,7 @@ export const AuthIssuerClientView: FC<AuthIssuerClientViewProps> = ({
               ? "Disabling the app stops it signing anyone in, and every session it holds stops working at once."
               : "The app signs nobody in while it is disabled. Enabling it lets people with access sign in again."}
           </p>
-          <Form action={routes.clients.status.href({ id })} csrfToken={tokens.status} csrfHeader={csrfHeader}>
+          <Form action={routes.clients.status.href({ id })} csrfToken={tokens.status} csrfHeader={csrfHeader} csrfField={csrfField}>
             <input type='hidden' name='status' value={enabled ? "disabled" : "enabled"} />
             <Button
               type='submit'

@@ -28,6 +28,7 @@ export async function keyRingKeyId(domain: KeyRingDomain, key: Uint8Array<ArrayB
   return base64urlEncode(await sha256(concatBytes(utf8Encode(domain.keyIdLabel), key))).slice(0, KEY_RING_KEY_ID_LENGTH);
 }
 
+// warden-allow code-rules-module-state — a memo keyed by the ring it judges, which a ring never outlives
 const appKeyRingVerdicts = new WeakMap<KeyRing, Promise<boolean>>();
 
 function isAppKeyRing(ring: KeyRing): Promise<boolean> {

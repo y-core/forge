@@ -14,7 +14,7 @@ import {
   extractStringLiterals,
   unresolvedSourceEntries,
 } from "./source-scan";
-import type { ContrastPairInput, FadedTextCheckOptions } from "./types";
+import type { ContrastPairInput, FadedTextCheckOptions, FadedTextScan, FadeSite, FadeSyntax } from "./types";
 
 const isScannedSource = (name: string): boolean => (/\.tsx?$/.test(name) || name.endsWith(".css")) && !isTestSource(name);
 
@@ -85,56 +85,49 @@ function heldBy(tokens: readonly string[], chain: string, strength: number, pair
   });
 }
 
-function judgeToken(
-  file: string,
-  line: number,
-  token: string,
-  tokens: readonly string[],
-  pairs: readonly ContrastPairInput[],
-  seen: Set<string>,
-): Finding[] {
+function strengthAt(token: string): Pick<FadeSite, "strength" | "opacity"> | undefined {
   const utility = utilityOf(token);
   const opacity = strengthOf(utility);
   const strength = opacity ?? modifierOf(token, utility);
-  if (strength === undefined || strength === 0 || strength === 1) return [];
+  if (strength === undefined || strength === 0 || strength === 1) return undefined;
+  return { strength, opacity: opacity !== undefined };
+}
 
+function sitesIn(line: number, classes: readonly string[], preludes: readonly string[]): FadeSite[] {
+  return classes.flatMap((token) => {
+    const fade = strengthAt(token);
+    return fade === undefined ? [] : [{ line, token, classes, preludes, ...fade }];
+  });
+}
+
+function judgeSite(file: string, site: FadeSite, pairs: readonly ContrastPairInput[]): Finding | undefined {
+  const { line, token, classes, strength } = site;
+  const utility = utilityOf(token);
   const chain = variantsOf(token, utility);
-  if (exemptChain(chain)) return [];
-
-  const key = `${line}:${token}`;
-  if (seen.has(key)) return [];
+  if (exemptChain(chain) || site.preludes.some(paintsOnlyDisabled)) return undefined;
 
   if (strength === "unmeasurable") {
-    seen.add(key);
-    return [
-      createFailure(`\`${token}\` fades what this class paints by an amount the contrast audit cannot measure — write it as a number, or drop it`, {
-        file,
-        line,
-      }),
-    ];
+    return createFailure(
+      `\`${token}\` fades what this class paints by an amount the contrast audit cannot measure — write it as a number, or drop it`,
+      { file, line },
+    );
   }
 
   const percent = Math.round(strength * 100);
-  if (opacity !== undefined) {
-    if (heldBy(tokens, chain.join(":"), strength, pairs)) return [];
-    seen.add(key);
-    return [
-      createFailure(
-        `\`${token}\` paints at ${percent}% strength, which the contrast audit measures at 100% — drop it, or name the color beside it and audit a pair whose foreground carries \`alpha: ${strength}\``,
-        { file, line },
-      ),
-    ];
+  if (site.opacity) {
+    if (heldBy(classes, chain.join(":"), strength, pairs)) return undefined;
+    return createFailure(
+      `\`${token}\` paints at ${percent}% strength, which the contrast audit measures at 100% — drop it, or name the color beside it and audit a pair whose foreground carries \`alpha: ${strength}\``,
+      { file, line },
+    );
   }
 
   const color = colorOf(utility);
-  if (pairs.some((pair) => pair.foreground.token === color && pair.foreground.alpha === strength)) return [];
-  seen.add(key);
-  return [
-    createFailure(
-      `\`${token}\` paints its color at ${percent}% strength, which the contrast audit measures at 100% — drop the modifier, or audit a pair whose foreground carries this color at \`alpha: ${strength}\``,
-      { file, line },
-    ),
-  ];
+  if (pairs.some((pair) => pair.foreground.token === color && pair.foreground.alpha === strength)) return undefined;
+  return createFailure(
+    `\`${token}\` paints its color at ${percent}% strength, which the contrast audit measures at 100% — drop the modifier, or audit a pair whose foreground carries this color at \`alpha: ${strength}\``,
+    { file, line },
+  );
 }
 
 const DISABLED_SELECTOR = /:disabled\b|\[(?:aria|data)-disabled(?:="?true"?)?\]/;
@@ -171,26 +164,16 @@ function paintsOnlyDisabled(prelude: string): boolean {
   return splitTopLevel(prelude, ",").every(namesDisabledState);
 }
 
-function appliedFades(file: string, source: string, pairs: readonly ContrastPairInput[]): Finding[] {
+function appliedFades(source: string): FadedTextScan {
   const css = maskComments(source);
   const preludes: string[] = [];
-  const findings: Finding[] = [];
-  const seen = new Set<string>();
+  const sites: FadeSite[] = [];
   let start = 0;
   for (let i = 0; i < css.length; i += 1) {
     const char = css[i];
     if (char === '"' || char === "'") {
       const end = endOfCssString(css, i);
-      if (end === -1) {
-        const line = findLineAtIndex(css, i);
-        findings.push(
-          createFailure(`a \`${char}\` string opened on line ${line} never closes, so the rest of this stylesheet goes unjudged — close it`, {
-            file,
-            line,
-          }),
-        );
-        break;
-      }
+      if (end === -1) return { sites, unclosed: { quote: char, line: findLineAtIndex(css, i) } };
       i = end - 1;
       continue;
     }
@@ -202,24 +185,42 @@ function appliedFades(file: string, source: string, pairs: readonly ContrastPair
       preludes.push(statement.trim());
       continue;
     }
-    if (statement.trim().startsWith("@apply") && !preludes.some(paintsOnlyDisabled)) {
+    if (statement.trim().startsWith("@apply")) {
       const line = findLineAtIndex(css, statementStart + statement.indexOf("@apply"));
-      const tokens = statement.trim().slice("@apply".length).split(/\s+/).filter(Boolean);
-      for (const token of tokens) findings.push(...judgeToken(file, line, token, tokens, pairs, seen));
+      const classes = statement.trim().slice("@apply".length).split(/\s+/).filter(Boolean);
+      sites.push(...sitesIn(line, classes, [...preludes]));
     }
     if (char === "}") preludes.pop();
   }
-  return findings;
+  return { sites };
 }
 
-/** Every fade below full strength in one file — class strings, or `@apply` in a stylesheet — that no disabled state or audited alpha pair holds. @public */
-export function findFadedText(file: string, source: string, pairs: readonly ContrastPairInput[]): Finding[] {
-  if (file.endsWith(".css")) return appliedFades(file, source, pairs);
-  const findings: Finding[] = [];
+/** Every fade below full strength in one file's text — class strings in a script, or `@apply` in a stylesheet — judged by nothing. @public */
+export function findFadedText(source: string, syntax: FadeSyntax): FadedTextScan {
+  if (syntax === "stylesheet") return appliedFades(source);
+  const sites = extractStringLiterals(source).flatMap((literal) => sitesIn(literal.line, literal.text.split(/\s+/).filter(Boolean), []));
+  return { sites };
+}
+
+/** Fails every fade in `scan` that no disabled state or audited alpha pair holds, and a stylesheet string left open. @public */
+export function validateFadedText(file: string, scan: FadedTextScan, pairs: readonly ContrastPairInput[]): Finding[] {
   const seen = new Set<string>();
-  for (const literal of extractStringLiterals(source)) {
-    const tokens = literal.text.split(/\s+/).filter(Boolean);
-    for (const token of tokens) findings.push(...judgeToken(file, literal.line, token, tokens, pairs, seen));
+  const findings: Finding[] = [];
+  for (const site of scan.sites) {
+    const key = `${site.line}:${site.token}`;
+    const finding = seen.has(key) ? undefined : judgeSite(file, site, pairs);
+    if (finding === undefined) continue;
+    seen.add(key);
+    findings.push(finding);
+  }
+  if (scan.unclosed !== undefined) {
+    const { quote, line } = scan.unclosed;
+    findings.push(
+      createFailure(`a \`${quote}\` string opened on line ${line} never closes, so the rest of this stylesheet goes unjudged — close it`, {
+        file,
+        line,
+      }),
+    );
   }
   return findings;
 }
@@ -233,6 +234,8 @@ export function checkFadedText(config: FadedTextCheckOptions): CheckResult {
   const files = resolveSources(root, sources, isScannedSource);
   if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "faded-text");
 
-  const findings = files.flatMap((file) => findFadedText(file, readFileSync(resolve(root, file), "utf-8"), pairs));
+  const findings = files.flatMap((file) =>
+    validateFadedText(file, findFadedText(readFileSync(resolve(root, file), "utf-8"), file.endsWith(".css") ? "stylesheet" : "script"), pairs),
+  );
   return createCheckResult(findings, `${files.length} files scanned.`);
 }

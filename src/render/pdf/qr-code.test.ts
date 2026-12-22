@@ -11,6 +11,7 @@ import { Panel, Path } from "./graphics";
 import { describePdfLayout } from "./layout";
 import { createPdfPen } from "./path";
 import { QrCode } from "./qr-code";
+import { createPdfRenderer } from "./renderer";
 import { openPdfElement } from "./tree";
 import type { PdfBox, PdfDocument, PdfElement, PdfEmbeddedFont, PdfNode, PdfPathCommand, QrCodeProps } from "./types";
 
@@ -135,13 +136,18 @@ describe("QrCode", () => {
     expect(nodes.slice(0, at).findLast((node) => node.kind === "ink")).toMatchObject({ kind: "ink", channel: "fill", ink: [0, 0, 0] });
   });
 
-  test("throws on a value too long for the level's largest symbol, and draws it at a level that holds it", () => {
+  test("refuses a value too long for the level's largest symbol as a failed render, and draws it at a level that holds it", async () => {
     const value = "x".repeat(2332);
+    const refusal = {
+      kind: "qr-code",
+      message: "QrCode: value is 2332 UTF-8 bytes; level M holds at most 2331 — shorten the value, or pass a lower ecc",
+    };
+    const tooLong = QrCode({ value, alt: "Too long", moduleSize: 1 });
 
-    expect(() => QrCode({ value, alt: "Too long", moduleSize: 1 })).toThrow(
-      new RangeError("QrCode: value is 2332 UTF-8 bytes; level M holds at most 2331"),
-    );
-    expect(() => QrCode({ value, alt: "Long", moduleSize: 1, ecc: "L" })).not.toThrow();
+    expect(describePdfLayout({ title: "Invoice", content: [Stack({ children: [tooLong] })] })).toEqual({ ok: false, error: refusal });
+    expect(describePdfLayout({ title: "Invoice", content: [], footer: [tooLong] })).toEqual({ ok: false, error: refusal });
+    await expect(createPdfRenderer().render({ title: "Invoice", content: [tooLong] })).resolves.toEqual({ ok: false, error: refusal });
+    expect(describePdfLayout({ title: "Invoice", content: [QrCode({ value, alt: "Long", moduleSize: 1, ecc: "L" })] }).ok).toBe(true);
   });
 
   it.each([

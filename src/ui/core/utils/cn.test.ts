@@ -7,6 +7,10 @@ describe("cn", () => {
     expect(cn("foo", "bar", "baz")).toBe("foo bar baz");
   });
 
+  it("splits classes on ASCII whitespace only, keeping a non-breaking space inside its token", () => {
+    expect([cn("a\u00a0b"), cn("a\tb\nc\fd\re")]).toEqual(["a\u00a0b", "a b c d e"]);
+  });
+
   it("returns an empty string when called with no arguments", () => {
     expect(cn()).toBe("");
   });

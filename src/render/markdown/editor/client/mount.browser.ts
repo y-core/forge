@@ -293,14 +293,18 @@ const settledAnchor = (page: Page) =>
     return window.viewport.topAnchor().line;
   });
 
+async function stableAnchor(page: Page): Promise<number> {
+  let before = await settledAnchor(page);
+  for (let next = await settledAnchor(page); next !== before; next = await settledAnchor(page)) before = next;
+  return before;
+}
+
 async function scrolledAnchor(page: Page): Promise<number> {
   await page.evaluate(() => {
     const scroller = document.getElementById("scroller") as HTMLElement;
     scroller.scrollTop = 2000;
   });
-  let before = await settledAnchor(page);
-  for (let next = await settledAnchor(page); next !== before; next = await settledAnchor(page)) before = next;
-  return before;
+  return await stableAnchor(page);
 }
 
 test("keeps the reader's line at the top when the rendering changes", { tag: "@cross-engine" }, async ({ page }) => {
@@ -384,6 +388,31 @@ test("lands no scrollTo once the host is hidden", { tag: "@cross-engine" }, asyn
   await settledAnchor(page);
 
   expect(await page.evaluate(() => (document.getElementById("scroller") as HTMLElement).scrollTop)).toBe(0);
+});
+
+async function switchWhileHidden(page: Page, which: "setRendering" | "setMode"): Promise<{ before: number; after: number }> {
+  await mountViewport(page, long, "view", "raw");
+  const before = await scrolledAnchor(page);
+  await page.evaluate((name) => {
+    const host = document.getElementById("host") as HTMLElement;
+    host.hidden = true;
+    if (name === "setMode") window.viewport.setMode("edit");
+    else window.viewport.setRendering("styled");
+    host.hidden = false;
+  }, which);
+  return { before, after: await stableAnchor(page) };
+}
+
+test("keeps no reader's line across a setRendering made while the host is hidden", { tag: "@cross-engine" }, async ({ page }) => {
+  const { before, after } = await switchWhileHidden(page, "setRendering");
+  expect(before).toBeGreaterThan(1);
+  expect(after).not.toBe(before);
+});
+
+test("keeps no reader's line across a setMode made while the host is hidden", { tag: "@cross-engine" }, async ({ page }) => {
+  const { before, after } = await switchWhileHidden(page, "setMode");
+  expect(before).toBeGreaterThan(1);
+  expect(after).not.toBe(before);
 });
 
 for (const [name, takeOver] of [

@@ -15,7 +15,7 @@ Run this pass over the files you changed before you report a UI surface done, an
 4. **Count** statuses shown by color with no icon and no word. Expect 0. `forge-ui-not-color-alone`
 5. **Grep** `rg 'outline-none'`. Expect each hit paired with `focus-ring`, or `focus-ring-outset` where the box is its content.
    `forge-ui-focus-ring`
-6. **Count** interactive boxes under 28px on either axis. Expect 0. `forge-ui-hit-target`
+6. **Count** interactive boxes below the `forge-ui-hit-target` floor on either axis. Expect 0. `forge-ui-hit-target`
 7. **Count** motion utilities, `rg -oI '[\w:-]*(?:transition|animate-)[\w\[\],.-]*' | rg -v -- '-none$' | wc -l`, then the same pipeline ending
    `| rg -c 'motion-(?:safe|reduce):'`. Expect the two equal. `forge-ui-reduced-motion`
 8. **Count** collection surfaces and designed empty states. Expect equal. `forge-ui-empty-state`
@@ -30,7 +30,7 @@ Run this pass over the files you changed before you report a UI surface done, an
 15. **Count** `Card`s with a `Card` ancestor. Expect 0. `forge-ui-no-nested-card`
 16. **Count** background tokens and their paired foregrounds; grep `rg 'text-white/|text-black/'`. Expect equal, and 0 hits.
     `forge-ui-foreground-pairing`
-17. **Count** distinct text colors per surface. Expect at most 2. `forge-ui-text-color-budget`
+17. **Count** distinct text colors per surface. Expect no more than `forge-ui-text-color-budget` allows. `forge-ui-text-color-budget`
 18. **List** `rg -o 'rounded[a-z-]*'`. Expect only role steps or steps derived from `--radius`, and no arbitrary value. `forge-ui-one-radius`
 19. **Grep** `rg '<svg'`, and scan for emoji. Expect 0 of each. `forge-ui-real-icons`
 20. **Name** the source of every number, person, company and quote. Expect 0 unsourced. `forge-ui-no-fabricated-data`
@@ -49,9 +49,10 @@ Run this pass over the files you changed before you report a UI surface done, an
 27. **Name** what cannot proceed behind each `Dialog`. Expect an answer for each. `forge-ui-catalog-overlay-weight`
 28. **Count** clickable `Badge`s. Expect 0. `forge-ui-catalog-wrong-badge`
 29. **Count** `Card`s with no title, description or action. Expect 0. `forge-ui-catalog-container-card`
-30. **List** `rg -o '\b(gap(-[xy])?|p[xytblrse]?)-[0-9.]+' | sort -u`. Expect at most four steps, none within 25% of another.
+30. **List** `rg -o '\b(gap(-[xy])?|p[xytblrse]?)-[0-9.]+' | sort -u`. Expect no pair closer than `forge-ui-layout-step-distance` allows.
     `forge-ui-layout-step-distance`
-31. **Divide** the gap between groups by the gap within one. Expect at least 2. `forge-ui-layout-group-gap-ratio`
+31. **Divide** the gap between groups by the gap within one. Expect the ratio `forge-ui-layout-group-gap-ratio` sets or more.
+    `forge-ui-layout-group-gap-ratio`
 32. **Count** content columns with no `max-w-*` and `mx-auto`. Expect 0. `forge-ui-layout-measure-container`
 33. **Grep** `rg 'border-b'` on list rows. Expect 0. `forge-ui-layout-separator-over-border`
 34. **Name** the density, variance and motion values and the brief signal behind them. Expect one line beside the Design Read.
@@ -59,8 +60,8 @@ Run this pass over the files you changed before you report a UI surface done, an
 35. **Count** unbounded data regions outside the main column with no `ScrollArea`. Expect 0. `forge-ui-layout-scroll-area-bound`
 36. **Count** numeric columns, and those with `tabular-nums`. Expect equal. `forge-ui-density-tabular-numerals`
 37. **Count** `Card`s rendered once per list row. Expect 0. `forge-ui-density-separator-over-card`
-38. **List** `rg -o 'text-(xs|sm|base|lg|xl|[0-9]xl)' | sort -u`. Expect three or four steps and no adjacent pair. `forge-ui-type-scale-jump`
-39. **List** `rg -o 'font-(normal|medium|semibold|bold)' | sort -u` on your own text. Expect `font-normal` and `font-semibold` only.
+38. **List** `rg -o 'text-(xs|sm|base|lg|xl|[0-9]xl)' | sort -u`. Expect the set `forge-ui-type-scale-jump` describes. `forge-ui-type-scale-jump`
+39. **List** `rg -o 'font-(normal|medium|semibold|bold)' | sort -u` on your own text. Expect only the weights `forge-ui-type-two-weights` names.
     `forge-ui-type-two-weights`
 40. **Count** paragraphs at `text-xs`. Expect 0. `forge-ui-type-min-body-size`
 41. **List** `rg -o '[a-z:]*text-[4-9]xl'`. Expect a breakpoint variant on each, unless you can name the surface's minimum width.

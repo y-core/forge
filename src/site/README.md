@@ -32,7 +32,7 @@ export const siteConfig = defineSiteConfig({
 });
 ```
 
-`forge cf sync zone` adds `/robots.txt` and the sitemap to `zone.allow.files`; list any other root file yourself.
+List any root file beyond [`SITE_FILES`](./robots.ts) in `zone.allow.files` yourself.
 
 ## Emitting `robots.txt` and `sitemap.xml`
 
@@ -62,8 +62,8 @@ const rule = buildAllowRule(
 );
 ```
 
-`buildAllowRule` throws `ZonePatternError` on a route whose first segment is dynamic, on a prefix with no static first segment, and on a path a
-browser would percent-encode. Write such a path percent-encoded (`/caf%C3%A9/`). Start on `managed_challenge`, so a path caught by mistake gets a
+`buildAllowRule` throws `ZonePatternError` on a pattern no allow-list clause can express, its `reason` a [`ZonePatternRefusal`](./types.ts). Write
+a path a browser would percent-encode percent-encoded (`/caf%C3%A9/`). Start on `managed_challenge`, so a path caught by mistake gets a
 challenge a person can pass. `buildRedirectRule({ from: ["www.example.com"], apex: "example.com" })` builds the rule that sends each `from` host to
 the apex.
 

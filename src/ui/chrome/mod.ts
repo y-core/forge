@@ -17,7 +17,7 @@ export type {
   NavSectionItem,
 } from "./types";
 export type { NavSlot, NavSlotRender } from "./types";
-export { FOUC_SCRIPT, THEME_STORAGE_KEY } from "./theme";
+export { FOUC_SCRIPT, FOUC_SCRIPT_HASH, THEME_STORAGE_KEY } from "./theme";
 export type { ThemeToggleProps } from "./types";
 export { ThemeToggle } from "./theme-toggle";
 export type {

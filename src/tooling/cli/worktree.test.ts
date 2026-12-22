@@ -358,6 +358,13 @@ describe("worktreeSourcesAt()", () => {
     expect(worktreeSourcesAt(root, [])?.size).toBe(0);
     expect(worktreeSourcesAt(root, ["a.txt"], "v9")).toBeUndefined();
   });
+
+  it("answers undefined for a path holding a newline, rather than read the paths after it as another's", () => {
+    const root = worktreeClone();
+
+    expect(worktreeSourcesAt(root, ["x\na.txt", "a.txt"])).toBeUndefined();
+    expect(worktreeSourcesAt(root, ["a.txt"])?.get("a.txt")).toBe("alpha\n");
+  });
 });
 
 const SECRETS = [".forge/secrets/generated.json", ".forge/secrets/provided.json"];

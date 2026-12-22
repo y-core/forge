@@ -183,8 +183,8 @@ describe("realDbIo() — ambient", () => {
   });
 });
 
-// The text a local D1 answers with when another process held the database's lock.
-const BUSY_REFUSAL = "D1_ERROR: Failed to parse body as JSON, got: Error: internal error; reference = kd8n226n3710119qmodjhvl0";
+const LOCK_HELD_BY_ANOTHER_PROCESS_REFUSAL =
+  "D1_ERROR: Failed to parse body as JSON, got: Error: internal error; reference = kd8n226n3710119qmodjhvl0";
 
 let refusals: string[] = [];
 const batches: string[][] = [];
@@ -520,10 +520,10 @@ describe("realDbIo() — splitD1", () => {
 describe("isD1BusyRefusal()", () => {
   it("matches D1's internal error, and neither a SQL error nor the same text outside a D1 error", () => {
     expect([
-      isD1BusyRefusal(new Error(BUSY_REFUSAL)),
+      isD1BusyRefusal(new Error(LOCK_HELD_BY_ANOTHER_PROCESS_REFUSAL)),
       isD1BusyRefusal(new Error("D1_ERROR: no such table: users: SQLITE_ERROR")),
       isD1BusyRefusal(new Error("internal error; reference = abc")),
-      isD1BusyRefusal(BUSY_REFUSAL),
+      isD1BusyRefusal(LOCK_HELD_BY_ANOTHER_PROCESS_REFUSAL),
     ]).toEqual([true, false, false, false]);
   });
 });
@@ -533,7 +533,7 @@ describe("realDbIo() — a batch refused for the lock", () => {
     const root = appRoot();
     const io = realDbIo(undefined, createFakeWrangler);
     const [opened0, disposed0, batched0] = [opens, disposals, batches.length];
-    refusals = [BUSY_REFUSAL];
+    refusals = [LOCK_HELD_BY_ANOTHER_PROCESS_REFUSAL];
     expect(await io.d1(localHome(root), ["INSERT INTO t VALUES (1)"])).toEqual([[]]);
     expect([opens - opened0, disposals - disposed0, batches.slice(batched0)]).toEqual([
       2,
@@ -548,7 +548,7 @@ describe("realDbIo() — a batch refused for the lock", () => {
     const io = realDbIo(undefined, createFakeWrangler);
     await io.d1(localHome(root), ["SELECT 1"]);
     const [opened0, disposed0, batched0] = [opens, disposals, batches.length];
-    refusals = [BUSY_REFUSAL];
+    refusals = [LOCK_HELD_BY_ANOTHER_PROCESS_REFUSAL];
     expect(await io.d1(localHome(root), ["SELECT name FROM sqlite_master"])).toEqual([[]]);
     expect([opens - opened0, disposals - disposed0, batches.length - batched0]).toEqual([1, 1, 2]);
     await io.closeD1(null);
@@ -559,8 +559,8 @@ describe("realDbIo() — a batch refused for the lock", () => {
     const io = realDbIo(undefined, createFakeWrangler);
     await io.d1(localHome(root), ["SELECT 1"]);
     const [opened0, batched0] = [opens, batches.length];
-    refusals = [BUSY_REFUSAL];
-    await expect(io.d1(localHome(root), ["INSERT INTO t VALUES (1)"])).rejects.toThrow(BUSY_REFUSAL);
+    refusals = [LOCK_HELD_BY_ANOTHER_PROCESS_REFUSAL];
+    await expect(io.d1(localHome(root), ["INSERT INTO t VALUES (1)"])).rejects.toThrow(LOCK_HELD_BY_ANOTHER_PROCESS_REFUSAL);
     expect([opens - opened0, batches.length - batched0]).toEqual([0, 1]);
     await io.closeD1(null);
   });

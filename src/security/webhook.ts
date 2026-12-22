@@ -9,6 +9,7 @@ import { timingSafeEqualBytes } from "../crypto/primitives/timing";
 import { err, ok } from "../result/result";
 import type { Result } from "../result/types";
 import { WEBHOOK_SECRET_PREFIX } from "./config";
+import { assertWholeAtLeastOne, readEpochSeconds } from "./signature-limits";
 import type { VerifiedWebhook, WebhookRefusal, WebhookSignatureHeaders, WebhookSigning, WebhookSigningOptions, WebhookSignOptions } from "./types";
 
 const WEBHOOK_TOLERANCE_SECONDS_DEFAULT = 300;
@@ -44,17 +45,6 @@ function createWebhookKeyCache(raws: readonly Uint8Array<ArrayBuffer>[]): () => 
   const keyFor = (index: number, raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> =>
     keys.get(index) ?? cachePendingUntilRejected(keys, index, importHmacKey(raw));
   return () => Promise.all(raws.map((raw, index) => keyFor(index, raw)));
-}
-
-/** Throws unless `value` is a whole number of at least 1, naming the knob and why a lower floor is refused. @internal */
-export function assertWholeAtLeastOne(operation: string, knob: string, value: number, unit: string, why: string): void {
-  if (!Number.isInteger(value)) throw new Error(`${operation}: ${knob} is ${value}, which is not a whole number.`);
-  if (value < 1) throw new Error(`${operation}: ${knob} is ${value}, below the 1-${unit} floor — ${why}.`);
-}
-
-/** The clock `now` reads, or `Date.now`, in whole epoch seconds. @internal */
-export function readEpochSeconds(now: (() => number) | undefined): number {
-  return Math.floor((now?.() ?? Date.now()) / 1000);
 }
 
 /** Computes the Standard Webhooks HMAC-SHA256 over `id.timestamp.body`. @internal */

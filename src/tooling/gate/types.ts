@@ -256,6 +256,8 @@ export interface GateReceipt {
   root: string;
   /** A SHA-256 digest of the whole step table the run selected from, every tier included. */
   table: string;
+  /** A SHA-256 digest of the installed forge the steps ran on, which the tree hash leaves out with `node_modules`. */
+  forge: string;
   /** The `HEAD` commit the run's pending changes were read against; absent in a repository with no commit. */
   base?: string;
   /** Every step the run executed. */

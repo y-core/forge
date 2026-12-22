@@ -388,6 +388,18 @@ describe("collectRateLimits", () => {
     expect(collectRateLimits(TWO)).toEqual({ LOGIN_LIMITER: { limit: 5, period: 60 }, API_LIMITER: { limit: 100, period: 10 } });
   });
 
+  it("keeps a binding named after a prototype member as its own entry", () => {
+    const table = collectRateLimits({ ratelimits: [{ name: "__proto__", simple: { limit: 2, period: 10 } }] });
+    expect([Object.keys(table), Object.getPrototypeOf(table) === Object.prototype]).toEqual([["__proto__"], true]);
+  });
+
+  it("refuses an env's period change on a binding named after a prototype member, and ignores one the top level lacks", () => {
+    const named = (name: string, period: number) => ({ name, simple: { limit: 1, period } });
+    const cfg = { ratelimits: [named("constructor", 10)], env: { staging: { ratelimits: [named("constructor", 60), named("toString", 60)] } } };
+    expect(() => collectRateLimits(cfg)).toThrow('ratelimits "constructor": env.staging declares period 60, the top level 10');
+    expect(collectRateLimits({ env: { staging: { ratelimits: [named("toString", 60)] } } })).toEqual({});
+  });
+
   const empty: { name: string; cfg: Record<string, unknown> }[] = [
     { name: "a config with no ratelimits", cfg: {} },
     { name: "an empty ratelimits list", cfg: { ratelimits: [] } },

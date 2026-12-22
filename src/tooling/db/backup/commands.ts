@@ -1,3 +1,4 @@
+import { DEFAULT_BACKUP_PREFIX } from "../../../storage/backup/list";
 import { addCommand, createCommand } from "../../cli/command";
 import { confirm } from "../../cli/confirm";
 import { CliError } from "../../cli/errors";
@@ -7,7 +8,7 @@ import { DATABASE_NAME, isRemotePlace } from "../target";
 import type { DbContextOverrides, SharedDbFlags } from "../types";
 import { listDumps, pullDump, pushDump } from "./copy";
 import { describeRestore, describeSidecar } from "./describe";
-import { openBackupPorts, resolveDumpSource } from "./dumps";
+import { DEFAULT_BACKUP_BINDING, openBackupPorts, resolveDumpSource } from "./dumps";
 import { describePromotion, executePromotion, preparePromotion } from "./promote";
 import { restoreReportKey } from "./report";
 import { executeReset, prepareReset } from "./reset";
@@ -34,11 +35,11 @@ function readInto(value: string | undefined): string | null {
   return standby;
 }
 
-const BUCKET_FLAG = { bucket: { type: "string" as const, description: "The R2 binding the dumps are in. Defaults to BACKUPS" } };
+const BUCKET_FLAG = { bucket: { type: "string" as const, description: `The R2 binding the dumps are in. Defaults to ${DEFAULT_BACKUP_BINDING}` } };
 
 const DUMP_FLAGS = {
   ...BUCKET_FLAG,
-  prefix: { type: "string" as const, description: "The prefix forge db backup was given. Defaults to d1-backups" },
+  prefix: { type: "string" as const, description: `The prefix forge db backup was given. Defaults to ${DEFAULT_BACKUP_PREFIX}` },
 };
 
 /** The `forge db` verbs this directory owns: backup, restore, reset and promote. @internal */
@@ -207,6 +208,7 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
           consequence: "Its local state files are removed and miniflare recreates it empty. Nothing here restores them.",
           yes: run.yes,
           print: resolveConfirmPrinter(run),
+          ...run.io.terminal,
           cancelMessage: "Reset canceled; the database is unchanged.",
         });
         const outcome = await executeReset(run, plan);
@@ -252,6 +254,7 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
           consequence: "Once you deploy, every request reads the restored database.",
           yes: run.yes,
           print: resolveConfirmPrinter(run),
+          ...run.io.terminal,
           cancelMessage: "Promotion canceled; the config is unchanged.",
         });
         executePromotion(run, plan);

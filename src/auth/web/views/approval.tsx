@@ -21,6 +21,7 @@ export const ApprovalView: FC<ApprovalViewProps> = ({
   submitPath,
   csrfToken,
   csrfHeader,
+  csrfField,
   fieldError,
   turnstile,
   icon: AppIcon,
@@ -40,6 +41,7 @@ export const ApprovalView: FC<ApprovalViewProps> = ({
       action={submitPath}
       csrfToken={csrfToken}
       csrfHeader={csrfHeader}
+      csrfField={csrfField}
       {...createHxAttrs({ post: submitPath, target: `#${AUTH_APPROVAL_ID}`, swap: "outerHTML" })}
       class='flex flex-col gap-6'>
       <FormField invalid={fieldError !== undefined}>

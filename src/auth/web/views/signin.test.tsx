@@ -18,9 +18,9 @@ const BUTTON_BASE =
   "focus-ring motion-safe:transition-colors h-control-md px-4 text-sm ";
 
 const PRIMARY_CLASS =
-  `${BUTTON_BASE}[--tone:var(--color-primary)] [--tone-fg:var(--color-primary-foreground)] [--tone-text:var(--color-primary-text)] ` +
-  "[--tone-soft:var(--color-primary-soft)] [--tone-soft-fg:var(--color-primary-soft-foreground)] " +
-  "[--tone-soft-border:var(--color-primary-soft-border)] border-transparent bg-(--tone) text-(--tone-fg) [--focus-ring:var(--tone-fg)] " +
+  `${BUTTON_BASE}[--tone-fg:var(--color-primary-foreground)] [--tone-soft-border:var(--color-primary-soft-border)] ` +
+  "[--tone-soft-fg:var(--color-primary-soft-foreground)] [--tone-soft:var(--color-primary-soft)] " +
+  "[--tone-text:var(--color-primary-text)] [--tone:var(--color-primary)] border-transparent bg-(--tone) text-(--tone-fg) [--focus-ring:var(--tone-fg)] " +
   "hover:bg-[color-mix(in_oklab,var(--tone),var(--color-background)_12%)]";
 
 const headingOf = (html: string) => /<h1[^>]*>(.*?)<\/h1>/s.exec(html)?.[1]?.replace(/<[^>]*>/g, "");
@@ -32,7 +32,7 @@ function signin(props: Partial<SigninViewProps> = {}) {
 describe("SigninView", () => {
   it("renders the address field as the primary affordance when email-OTP is primary", async () => {
     expect(tagOf(await signin(), 'id="field-email"')).toBe(
-      '<input data-slot="input" data-size="md" class="state-busy state-disabled state-invalid field-chrome focus-ring h-control-md text-sm" ' +
+      '<input data-slot="input" data-size="md" class="state-busy state-disabled field-chrome state-invalid focus-ring h-control-md text-sm" ' +
         'type="email" autocomplete="username" autofocus required id="field-email" name="email">',
     );
   });
@@ -62,9 +62,9 @@ describe("SigninView", () => {
   it("names the failure in a titled destructive alert, so status is never color alone", async () => {
     expect(elementOf(await signin({ error: "Too many attempts. Try again in an hour." }), "div", 'data-tone="destructive"')).toBe(
       '<div data-slot="alert" data-tone="destructive" data-appearance="soft" class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 ' +
-        "text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] " +
-        "[--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] " +
-        "[--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) " +
+        "text-sm [--tone-fg:var(--color-destructive-foreground)] [--tone-soft-border:var(--color-status-danger-border)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] " +
+        "[--tone-soft:var(--color-status-danger-subtle)] [--tone-text:var(--color-destructive-text)] " +
+        "[--tone:var(--color-destructive)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) " +
         '[--focus-ring:var(--color-ring)]">' +
         '<svg data-slot="icon" class="size-4" aria-hidden="true"><use href="/assets/icons.svg#icon-alert"></use></svg>' +
         '<div data-slot="alert-title" class="leading-none font-medium tracking-tight">Sign-in failed</div>' +

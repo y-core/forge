@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 
-import { listSecretBindingNames } from "../../../config/secrets";
+import { listRootSlots, listSecretBindingNames } from "../../../config/secrets";
 import type { SecretDefinitions } from "../../../config/types";
 import { err, ok } from "../../../result/result";
 import type { Result } from "../../../result/types";
@@ -63,6 +63,15 @@ export function describeSecretsTargetError(env: string | null, error: SecretsTar
   }
 }
 
+/** The one deployed Worker `env` names, `null` the top level, refused when the config names none. @internal */
+export function requireSecretsTarget(config: WranglerConfig, env: string | null): SecretsTarget {
+  const targets = resolveSecretsTargets(config, env);
+  if (!targets.ok) throw new CliError("invalid-args", describeSecretsTargetError(env, targets.error));
+  const [target] = targets.data;
+  if (target === undefined) throw new CliError("invalid-args", describeSecretsTargetError(env, "undeclared-environment"));
+  return target;
+}
+
 /** The secret names a deployed Worker holds, or `null` when the Worker does not exist yet. @internal */
 export async function readRemoteSecretNames(
   client: CfClient,
@@ -72,6 +81,14 @@ export async function readRemoteSecretNames(
   const listed = await client.get(workerSecrets(accountId, scriptName), CF_OPERATIONS.listWorkerSecrets);
   if (listed.ok) return ok(listed.data.map((secret) => secret.name));
   return codeIn(listed.error, CF_ERROR_CODES.workerMissing) === undefined ? err(listed.error) : ok(null);
+}
+
+/** `readRemoteSecretNames`, thrown as an `external` failure when Cloudflare does not answer. @internal */
+export async function requireRemoteSecretNames(client: CfClient, accountId: string, scriptName: string): Promise<readonly string[] | null> {
+  const names = await readRemoteSecretNames(client, accountId, scriptName);
+  if (names.ok) return names.data;
+  const detail = describeCfFailure(names.error, scriptName, { redactMessage: true });
+  throw new CliError("external", `reading the secret names of ${scriptName} failed: ${detail}`);
 }
 
 function declaredBindingNames(definitions: SecretDefinitions): ReadonlySet<string> {
@@ -90,7 +107,7 @@ export function planSecrets(input: {
   const deployed = new Set(remote ?? []);
   const declaredRows = Object.entries(definitions).map(([name, definition]): SecretsPlanRow =>
     definition.kind === "root"
-      ? { kind: "root", name, missing: [`${name}_A`, `${name}_B`].filter((slot) => !deployed.has(slot)) }
+      ? { kind: "root", name, missing: listRootSlots(name).filter((slot) => !deployed.has(slot)) }
       : { kind: "provided", name, present: deployed.has(name), optional: definition.optional === true },
   );
   const declared = declaredBindingNames(definitions);
@@ -227,10 +244,7 @@ export async function readRemoteSecretStatus(input: {
   fetch?: typeof globalThis.fetch;
   credentials: CfCredentialEnv;
 }): Promise<SecretStatusReport> {
-  const targets = resolveSecretsTargets(input.config, input.env);
-  if (!targets.ok) throw new CliError("invalid-args", describeSecretsTargetError(input.env, targets.error));
-  const target = targets.data[0];
-  if (target === undefined) throw new CliError("invalid-args", describeSecretsTargetError(input.env, "undeclared-environment"));
+  const target = requireSecretsTarget(input.config, input.env);
   const auth = await resolveCfAuth({
     env: input.credentials,
     scope: WORKERS_SCRIPTS_READ_PERMISSION,
@@ -238,12 +252,8 @@ export async function readRemoteSecretStatus(input: {
     fetch: input.fetch,
   });
   const client = createCfClient(auth, input.fetch);
-  const remote = await readRemoteSecretNames(client, auth.accountId, target.scriptName);
-  if (!remote.ok) {
-    const detail = describeCfFailure(remote.error, target.scriptName, { redactMessage: true });
-    throw new CliError("external", `reading the secret names of ${target.scriptName} failed: ${detail}`);
-  }
-  const plan = planSecrets({ definitions: input.definitions, target, remote: remote.data });
+  const remote = await requireRemoteSecretNames(client, auth.accountId, target.scriptName);
+  const plan = planSecrets({ definitions: input.definitions, target, remote });
   return assessRemoteSecrets({ plan, definitions: input.definitions, config: input.config });
 }
 

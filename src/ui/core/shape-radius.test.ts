@@ -28,8 +28,6 @@ const SHAPE_RADII = new Set(
 const designSystem = await loadDesignSystem(resolve(cssDir, "tailwind.css"));
 
 function followsShape(value: string): boolean {
-  // `rounded-full` is the one literal a shape theme must not reach: a pill stays a pill when corners go square.
-  // `inherit` passes on the parent's corner, which this same check governs.
   if (value === "0" || value === "calc(infinity * 1px)" || value === "inherit") return true;
   const read = [...value.matchAll(/var\((--[a-z0-9-]+)/g)].map((match) => match[1] as string);
   return read.length > 0 && read.every((name) => SHAPE_RADII.has(name));

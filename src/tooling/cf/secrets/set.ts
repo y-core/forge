@@ -1,7 +1,7 @@
-import { basename, dirname, relative, resolve } from "node:path";
+import { basename, dirname, relative } from "node:path";
 import process from "node:process";
 
-import { assessSecretValues, SLOT_REFUSAL } from "../../../config/secrets";
+import { assessSecretValues, listRootSlots, SLOT_REFUSAL } from "../../../config/secrets";
 import type { ProvidedSecretDefinition, RootSecretDefinition, SecretDefinitions } from "../../../config/types";
 import { isTurnstileTestingSecret } from "../../../form/turnstile-testing-secrets";
 import { CliError } from "../../cli/errors";
@@ -9,13 +9,12 @@ import { readSecretInput } from "../../cli/secret-input";
 import type { CliContext } from "../../cli/types";
 import { createCfClient } from "../api/client";
 import { WORKERS_SCRIPTS_EDIT_PERMISSION } from "../api/endpoints";
-import { describeCfFailure } from "../api/errors";
 import { resolveCfAuth } from "../auth";
-import { locateWorkerConfig } from "../dev/unarmed";
 import type { CfAuth, WranglerConfig } from "../types";
-import { loadSecretFixtures, SECRETS_MODULE_DEFAULT } from "./fixtures";
+import { loadSecretFixtures } from "./fixtures";
 import {
   adoptGeneratedSlot,
+  describeLocalSecretsRefusal,
   guardedSecretPaths,
   localSecretPaths,
   localSecretsExposure,
@@ -23,14 +22,9 @@ import {
   readProvided,
   writeProvided,
 } from "./local";
-import {
-  describeSecretsTargetError,
-  describeSecretsWriteFailure,
-  loadDeclaredSecrets,
-  readRemoteSecretNames,
-  resolveSecretsTargets,
-  writeSecrets,
-} from "./remote";
+import { findDefinition, findSlotRoot, nameRootSlot } from "./names";
+import { describeSecretsWriteFailure, requireRemoteSecretNames, requireSecretsTarget, writeSecrets } from "./remote";
+import { isRemoteTarget, locateSecretsConfig, refuseSandboxed, requireDeclaredSecrets } from "./resolve";
 import type { LocalSecretsProblem, SecretCommandDeps, SecretsTarget } from "./types";
 
 type SetTarget = { readonly kind: "local" } | { readonly kind: "remote"; readonly target: SecretsTarget; readonly auth: CfAuth };
@@ -50,63 +44,30 @@ function refuse(message: string): never {
   throw new CliError("invalid-args", message);
 }
 
-async function loadDefinitions(configPath: string, module: string | undefined): Promise<SecretDefinitions> {
-  const definitions = await loadDeclaredSecrets(configPath, module);
-  return (
-    definitions ?? refuse(`no secrets declaration at ${module ?? SECRETS_MODULE_DEFAULT} beside the config, so no provided secret is declared`)
-  );
-}
-
 function rootOf(name: string, definitions: SecretDefinitions): string | undefined {
-  if (definitions[name]?.kind === "root") return name;
-  const base = /^(.+)_[AB]$/.exec(name)?.[1];
-  return base !== undefined && definitions[base]?.kind === "root" ? base : undefined;
+  if (findDefinition(definitions, name)?.kind === "root") return name;
+  return findSlotRoot(name, definitions)?.root;
 }
 
 function providedDefinition(name: string, definitions: SecretDefinitions): ProvidedSecretDefinition<unknown> {
   const root = rootOf(name, definitions);
   if (root !== undefined) {
     refuse(
-      `${name} belongs to the key root ${root}, which forge generates and nobody enters: \`forge cf dev\` locally, \`forge cf sync --commit\` on a deployed Worker; to carry an existing key into an absent slot, \`forge cf secret set ${root}_A --adopt\``,
+      `${name} belongs to the key root ${root}, which forge generates and nobody enters: \`forge cf dev\` locally, \`forge cf sync --commit\` on a deployed Worker; to carry an existing key into an absent slot, \`forge cf secret set ${nameRootSlot(root, "A")} --adopt\``,
     );
   }
-  const definition = definitions[name];
+  const definition = findDefinition(definitions, name);
   if (definition?.kind === "provided") return definition;
   const provided = Object.keys(definitions).filter((key) => definitions[key]?.kind === "provided");
   return refuse(`${name} is not a provided secret the declaration holds; it declares ${provided.length === 0 ? "none" : provided.join(", ")}`);
 }
 
-/** One line naming a local secrets file's problem and its fix, relative to `appDir`. @internal */
-export function describeLocalSecretsProblem(problem: LocalSecretsProblem, appDir: string): string {
-  const file = relative(appDir, problem.path);
-  switch (problem.kind) {
-    case "loose-permissions":
-      return `${file} is readable beyond its owner (mode ${problem.mode.toString(8).padStart(3, "0")}): \`chmod ${file.endsWith(".json") ? "600" : "700"} ${file}\``;
-    case "undeclared-provided":
-      return `${file} holds ${problem.key}, which no provided secret declares: remove it`;
-    case "malformed":
-      return problem.key === null ? `${file} is not one JSON object` : `${file} holds ${problem.key} as something other than a string`;
-    case "tracked":
-      return `${file} is tracked by git, so its values would be committed: \`git rm --cached ${file}\`, then add \`.forge/\` to .gitignore`;
-    case "unignored":
-      return `${file} is not ignored by git, so \`git add -A\` would commit it: add \`.forge/\` to .gitignore`;
-    case "git-failed":
-      return `git could not say whether it would commit ${file} (${problem.reason}): repair the repository, then run again`;
-  }
-}
-
 function refuseProblems(problems: readonly LocalSecretsProblem[], appDir: string): never {
-  return refuse(`nothing was written: ${problems.map((problem) => describeLocalSecretsProblem(problem, appDir)).join("; ")}`);
+  return refuse(describeLocalSecretsRefusal(problems, appDir));
 }
 
-async function resolveTarget(
-  config: Parameters<typeof resolveSecretsTargets>[0],
-  env: string | undefined,
-  deps: SecretCommandDeps,
-): Promise<SetTarget> {
-  const targets = resolveSecretsTargets(config, env ?? null);
-  if (!targets.ok) refuse(describeSecretsTargetError(env ?? null, targets.error));
-  const target = targets.data[0] ?? refuse(describeSecretsTargetError(env ?? null, "undeclared-environment"));
+async function resolveTarget(config: WranglerConfig, env: string | undefined, deps: SecretCommandDeps): Promise<SetTarget> {
+  const target = requireSecretsTarget(config, env ?? null);
   const auth = await resolveCfAuth({
     env: deps.env ?? process.env,
     scope: WORKERS_SCRIPTS_EDIT_PERMISSION,
@@ -164,13 +125,12 @@ async function writeRemote(name: string, value: string, target: SecretsTarget, a
 }
 
 function adoptSlot(name: string, definitions: SecretDefinitions): AdoptSlot {
-  if (definitions[name]?.kind === "root") refuse(`${name} is a key root; --adopt fills one of its slots: ${name}_A or ${name}_B`);
-  const [, root, suffix] = /^(.+)_([AB])$/.exec(name) ?? [];
-  const definition = root === undefined ? undefined : definitions[root];
-  if (root === undefined || definition?.kind !== "root") {
-    refuse(`--adopt fills one slot of a key root, {ROOT}_A or {ROOT}_B; ${name} is not one the declaration holds`);
+  if (findDefinition(definitions, name)?.kind === "root") {
+    refuse(`${name} is a key root; --adopt fills one of its slots: ${listRootSlots(name).join(" or ")}`);
   }
-  return { slot: name, root, sibling: `${root}_${suffix === "A" ? "B" : "A"}`, definition };
+  const slot = findSlotRoot(name, definitions);
+  if (slot === undefined) refuse(`--adopt fills one slot of a key root, {ROOT}_A or {ROOT}_B; ${name} is not one the declaration holds`);
+  return { slot: name, ...slot };
 }
 
 function refusePresent(slot: string, where: string): never {
@@ -251,15 +211,9 @@ async function refuseRemotePresent(
   fetch: SecretCommandDeps["fetch"],
 ): Promise<readonly string[] | null> {
   const { scriptName } = target;
-  const names = await readRemoteSecretNames(createCfClient(auth, fetch), auth.accountId, scriptName);
-  if (!names.ok) {
-    throw new CliError(
-      "external",
-      `reading the secret names of ${scriptName} failed: ${describeCfFailure(names.error, scriptName, { redactMessage: true })}`,
-    );
-  }
-  if (names.data?.includes(adopt.slot)) refusePresent(adopt.slot, `exists on ${scriptName}`);
-  return names.data;
+  const names = await requireRemoteSecretNames(createCfClient(auth, fetch), auth.accountId, scriptName);
+  if (names?.includes(adopt.slot)) refusePresent(adopt.slot, `exists on ${scriptName}`);
+  return names;
 }
 
 async function adoptRemote(adopt: AdoptSlot, key: string, target: SecretsTarget, auth: CfAuth, fetch: SecretCommandDeps["fetch"]): Promise<string> {
@@ -276,14 +230,13 @@ async function adoptRemote(adopt: AdoptSlot, key: string, target: SecretsTarget,
 async function runAdopt(
   name: string,
   definitions: SecretDefinitions,
-  located: { file: string; config: WranglerConfig },
+  config: WranglerConfig,
   configPath: string,
   flags: SetFlags,
   deps: SecretCommandDeps,
 ): Promise<string> {
   const adopt = adoptSlot(name, definitions);
-  const remote = flags.env !== undefined || flags.remote;
-  const target: SetTarget = remote ? await resolveTarget(located.config, flags.env, deps) : { kind: "local" };
+  const target: SetTarget = isRemoteTarget(flags) ? await resolveTarget(config, flags.env, deps) : { kind: "local" };
   await refuseUnadoptable(adopt, target, configPath, deps.fetch);
   const where = target.kind === "local" ? basename(dirname(configPath)) : target.target.scriptName;
   const value = await readSecretInput({
@@ -300,26 +253,23 @@ async function runAdopt(
 export async function runSecretSet(args: readonly string[], flags: SetFlags, deps: SecretCommandDeps, ctx?: CliContext): Promise<void> {
   if (args.length > 1) refuse("`forge cf secret set` takes the value on stdin only, never as an argument: pipe it in, or type it at the prompt");
   const name = args[0] ?? refuse("name the provided secret to set");
-  const credentials = deps.env ?? process.env;
-  if (flags.env !== undefined && flags.remote) refuse("--env names an environment's Worker and --remote the top level's; pass one");
-  const remote = flags.env !== undefined || flags.remote;
-  if (remote && credentials.IS_SANDBOX === "1") {
-    refuse(
-      "a deployed Worker's provided value is set on the host or in the dashboard, never in a workspace (IS_SANDBOX=1); here only the local `forge cf secret set NAME` runs",
+  const remote = isRemoteTarget(flags);
+  if (remote) {
+    refuseSandboxed(
+      deps.env ?? process.env,
+      "a deployed Worker's provided value is set on the host or in the dashboard",
+      "forge cf secret set NAME",
     );
   }
-  const root = deps.cwd ?? process.cwd();
-  const located = locateWorkerConfig(root, flags.config);
-  if ("message" in located) refuse([located.message, ...located.detail].join("\n"));
-  const configPath = resolve(root, located.file);
-  const definitions = await loadDefinitions(configPath, flags.secrets);
+  const { configPath, config } = locateSecretsConfig(deps.cwd ?? process.cwd(), flags.config);
+  const definitions = await requireDeclaredSecrets(configPath, flags.secrets, "no provided secret is declared");
   const print = ctx?.io.stdout ?? ((message: string) => process.stdout.write(`${message}\n`));
   if (flags.adopt) {
-    print(await runAdopt(name, definitions, located, configPath, flags, deps));
+    print(await runAdopt(name, definitions, config, configPath, flags, deps));
     return;
   }
   const definition = providedDefinition(name, definitions);
-  const target: SetTarget = remote ? await resolveTarget(located.config, flags.env, deps) : { kind: "local" };
+  const target: SetTarget = remote ? await resolveTarget(config, flags.env, deps) : { kind: "local" };
   if (target.kind === "local") {
     guardedSecretPaths(configPath);
     const exposed = localSecretsExposure(configPath);

@@ -37,6 +37,7 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
   csrfToken,
   removeToken,
   csrfHeader,
+  csrfField,
   icon: AppIcon,
   class: cls,
   level,
@@ -91,7 +92,12 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
         )}
         <AuthFactorsTrigger loadPath={paths.users.factors({ id: user.id })} />
         <Separator />
-        <Form csrfToken={csrfToken} csrfHeader={csrfHeader} {...createHxAttrs({ patch: updatePath, ...ROOT_SWAP })} class='flex flex-col gap-2'>
+        <Form
+          csrfToken={csrfToken}
+          csrfHeader={csrfHeader}
+          csrfField={csrfField}
+          {...createHxAttrs({ patch: updatePath, ...ROOT_SWAP })}
+          class='flex flex-col gap-2'>
           <input type='hidden' name='role' value={user.isAdmin ? "member" : "admin"} />
           <input type='hidden' name='expectedRole' value={user.isAdmin ? "admin" : "member"} />
           {demoteGuarded ? (
@@ -109,7 +115,12 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
           </Button>
         </Form>
         <Separator />
-        <Form csrfToken={csrfToken} csrfHeader={csrfHeader} {...createHxAttrs({ patch: updatePath, ...ROOT_SWAP })} class='flex flex-col gap-2'>
+        <Form
+          csrfToken={csrfToken}
+          csrfHeader={csrfHeader}
+          csrfField={csrfField}
+          {...createHxAttrs({ patch: updatePath, ...ROOT_SWAP })}
+          class='flex flex-col gap-2'>
           <input type='hidden' name='status' value={active ? "deactivated" : "active"} />
           <input type='hidden' name='expectedStatus' value={active ? "active" : "deactivated"} />
           {deactivateGuarded ? (
@@ -132,6 +143,7 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
         <Form
           csrfToken={removeToken}
           csrfHeader={csrfHeader}
+          csrfField={csrfField}
           {...createHxAttrs({ post: paths.users.remove({ id: user.id }), ...ROOT_SWAP })}
           class='flex flex-col gap-2'>
           {deleteGuarded ? (

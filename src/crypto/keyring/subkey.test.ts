@@ -91,20 +91,34 @@ describe("resolveKeyRingSubkey", () => {
 });
 
 describe("resolveKeyRingKey", () => {
-  it("imports an AES-GCM key for aead and an HMAC key for hmac, as distinct keys", async () => {
+  it("imports an AES-GCM key for aead and an HMAC key for hmac", async () => {
     const ring = await importKeyRing([SECRET_A]);
-    const request = { domain: KEY_RING_DOMAIN, kid: ring.activeKeyId, purpose: "p" };
-    const aead = await resolveKeyRingKey(ring, request, "aead");
-    const hmac = await resolveKeyRingKey(ring, request, "hmac");
+    const kid = ring.activeKeyId;
+    const aead = await resolveKeyRingKey(ring, { domain: KEY_RING_DOMAIN, kid, purpose: "sealed" }, "aead");
+    const hmac = await resolveKeyRingKey(ring, { domain: KEY_RING_DOMAIN, kid, purpose: "signed" }, "hmac");
     expect(aead?.algorithm.name).toBe("AES-GCM");
     expect(hmac?.algorithm.name).toBe("HMAC");
-    expect(aead).not.toBe(hmac);
+  });
+
+  it("refuses a purpose already keyed for one use when it is asked for the other", async () => {
+    const ring = await importKeyRing([SECRET_A]);
+    const request = { domain: KEY_RING_DOMAIN, kid: ring.activeKeyId, purpose: "p" };
+    await resolveKeyRingKey(ring, request, "aead");
+    expect(() => resolveKeyRingKey(ring, { ...request }, "hmac")).toThrow(
+      `resolveKeyRingKey: purpose "p" under ${KEY_RING_DOMAIN.subkeyLabel} is already keyed for aead, so it cannot also key hmac`,
+    );
+  });
+
+  it("lets one purpose key one use in each domain, since each domain derives its own subkey", async () => {
+    const ring = await importKeyRing([SECRET_A]);
+    const kid = ring.activeKeyId;
+    await resolveKeyRingKey(ring, { domain: KEY_RING_DOMAIN, kid, purpose: "p" }, "aead");
+    expect((await resolveKeyRingKey(ring, { domain: HMAC_DOMAIN, kid, purpose: "p" }, "hmac"))?.algorithm.name).toBe("HMAC");
   });
 
   it("re-imports nothing once a key has been resolved", async () => {
     const ring = await importKeyRing([SECRET_A]);
     const request = { domain: KEY_RING_DOMAIN, kid: ring.activeKeyId, purpose: "p" };
-    await resolveKeyRingKey(ring, request, "aead");
     await resolveKeyRingKey(ring, request, "hmac");
 
     // eslint-disable-next-line typescript/no-explicit-any -- swapping the platform method for a counter
@@ -116,7 +130,6 @@ describe("resolveKeyRingKey", () => {
       return original.apply(crypto.subtle, args);
     };
     try {
-      await resolveKeyRingKey(ring, request, "aead");
       await resolveKeyRingKey(ring, { ...request }, "hmac");
       expect(imports).toBe(0);
     } finally {

@@ -257,7 +257,7 @@ await withDbRun(flags, undefined, {}, (run) =>
 
 A caller that resolves a context with `resolveDbContext` owns that release; skip it and the process never exits. Of the destructive entry points
 only `runMigrate` asks first: `runStandbyReset` and `restoreTimeTravelBookmark` discard rows without a prompt, and between `prepareReset` and
-`executeReset` the confirmation is yours.
+`executeReset` the confirmation is yours. `executeReset` takes the apply lock and refuses when the row count moved since `prepareReset` read it.
 
 ## Gotchas
 

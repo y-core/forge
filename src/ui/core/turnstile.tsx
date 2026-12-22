@@ -40,7 +40,7 @@ export const Turnstile: FC<TurnstileProps> = ({
     data-ref={TURNSTILE.widget}
     {...{
       [TURNSTILE_ATTRS.sitekey]: siteKey,
-      [TURNSTILE_ATTRS.size]: size,
+      [TURNSTILE_ATTRS.size]: size === "normal" ? undefined : size,
       [TURNSTILE_ATTRS.load]: load === TURNSTILE_LOAD_ON_FOCUS ? load : undefined,
       [TURNSTILE_ATTRS.challenge]: challenge === TURNSTILE_CHALLENGE_ON_SUBMIT ? challenge : undefined,
       [TURNSTILE_ATTRS.appearance]: appearance === "always" ? undefined : appearance,

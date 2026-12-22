@@ -6,8 +6,6 @@ import { join } from "node:path";
 import type { SpawnOptions, SpawnOutcome } from "../cli/types";
 import { syncForge, syncReport } from "./sync";
 
-// The injected seam, not `mock.module`: a module mock is process-global and Bun never restores it,
-// so it reaches whatever loads `node:child_process` after this file and decides by load order.
 const spawn = mock((_command: string, _args: string[], _options: SpawnOptions): SpawnOutcome => ({ status: 0 }));
 
 const roots: string[] = [];

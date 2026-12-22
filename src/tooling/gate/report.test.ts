@@ -290,7 +290,7 @@ describe("formatReused()", () => {
   const tree = "0123456789abcdef0123456789abcdef01234567";
 
   it("names the tier and the full hash of the run it stands on, and says no step ran", () => {
-    expect(formatReused("verify", { tree, tier: "scheduled", root: "/repo", table: "d".repeat(64), labels: ["lint"] })).toBe(
+    expect(formatReused("verify", { tree, tier: "scheduled", root: "/repo", table: "d".repeat(64), forge: "e".repeat(64), labels: ["lint"] })).toBe(
       `✓ verify — reused the passing scheduled run of tree ${tree}; no step ran`,
     );
   });

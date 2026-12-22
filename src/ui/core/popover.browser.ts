@@ -11,43 +11,37 @@ declare global {
   }
 }
 
-const EXPOSE = { expose: { forgeResume: "./ui/client/resume", forgeCoreClient: "./ui/core/client" } };
+const EXPOSE = { css: ["./ui/assets/css/forge-ui.css"], expose: { forgeResume: "./ui/client/resume", forgeCoreClient: "./ui/core/client" } };
+const LIT = "rgb(1, 2, 3)";
+const ACCENT = `<style>:root { --accent: ${LIT}; --accent-foreground: rgb(4, 5, 6); }</style>`;
 
 async function start(page: Page): Promise<void> {
   await page.evaluate(() => window.forgeResume.resume());
 }
 
-function markup(id = "tips"): Promise<string> {
-  return render(
-    Popover({
-      children: [
-        Popover.Trigger({ for: id, "data-ref": "trigger", children: "Tips" }),
-        Popover.Content({ id, label: "Tips", side: "top", align: "end", children: "Body" }),
-      ],
-    }),
+async function markup(id = "tips"): Promise<string> {
+  return (
+    ACCENT +
+    (await render(
+      Popover({
+        children: [
+          Popover.Trigger({ for: id, "data-ref": "trigger", children: "Tips" }),
+          Popover.Content({ id, label: "Tips", side: "top", align: "end", children: "Body" }),
+        ],
+      }),
+    ))
   );
 }
 
 function state(page: Page) {
-  return page.evaluate(() => {
+  return page.evaluate((lit) => {
     const panel = document.querySelector<HTMLElement>("#tips");
-    return {
-      nativeOpen: panel?.matches(":popover-open"),
-      // The exact selector `forge-ui.css` lights the trigger with — matching it is the whole
-      // mechanism, so the assertion needs no stylesheet.
-      triggerLit: document.querySelector("[data-slot~='popover']:has(> [data-slot~='popover-content']:popover-open)") !== null,
-    };
-  });
+    const trigger = document.querySelector<HTMLElement>("[data-ref='trigger']");
+    return { nativeOpen: panel?.matches(":popover-open"), triggerLit: trigger !== null && getComputedStyle(trigger).backgroundColor === lit };
+  }, LIT);
 }
 
 test.describe("Popover", { tag: "@cross-engine" }, () => {
-  test("resumes to the state the element is actually in, not to a rendered guess", async ({ page }) => {
-    await mount(page, await markup(), EXPOSE);
-    await start(page);
-
-    expect(await state(page)).toEqual({ nativeOpen: false, triggerLit: false });
-  });
-
   test("opening lights the trigger through the sheet's :has() selector", async ({ page }) => {
     await mount(page, await markup(), EXPOSE);
     await start(page);

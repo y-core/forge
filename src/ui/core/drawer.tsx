@@ -17,7 +17,7 @@ interface DrawerOwnProps extends DialogRootOwnProps {
   side?: PhysicalSide | undefined;
 }
 
-const DRAWER_BASE = "fixed z-40 m-0 flex-col border-field border-border bg-popover p-0 text-popover-foreground shadow-lg open:flex";
+const drawerBase = cn("fixed z-40 m-0 flex-col border-field border-border bg-popover p-0 text-popover-foreground shadow-lg open:flex");
 
 const DRAWER_AXIS: Record<PhysicalSide, string> = {
   left: "h-dvh max-h-none w-80 max-w-[85vw]",
@@ -57,7 +57,7 @@ const DrawerRoot: FC<DrawerProps> = ({
       "aria-labelledby": ownLabelledBy,
       "aria-describedby": describedBy,
     })}
-    class={cn(DRAWER_BASE, DRAWER_AXIS[side], cls)}
+    class={cn(drawerBase, DRAWER_AXIS[side], cls)}
     {...createStateAttrs({ side })}
     {...props}>
     {children}

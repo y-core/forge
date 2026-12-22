@@ -61,10 +61,11 @@ export const ReleaseConfigSchema = v.strictObject({
   gateCommand: v.exactOptional(v.pipe(v.array(v.string()), v.minLength(1))),
 });
 
+/** What `createReleaseCommand` releases: the repository, the tag prefix, the files it commits and the gate it runs first. @public */
 export interface ReleaseCommandConfig {
   cwd: string;
   tagPrefix?: string;
-  /** Files staged into the release commit. Defaults to what the release itself wrote. */
+  /** Files staged into the release commit, beside the sections file a promotion always stages. Defaults to what the release itself wrote. */
   stageFiles?: string[];
   /** Changelog to promote, relative to `cwd`. Defaults to `"CHANGELOG.md"`. */
   changelogFile?: string;
@@ -123,6 +124,7 @@ export interface ReleaseDeps {
   writeGateRecord: (cwd: string, tag: string, record: GateRecord) => void;
 }
 
+/** What {@link resolveVersion} reads: an explicit version, or the tags under `tagPrefix` and the commits since the latest in `cwd`. */
 export interface ResolveVersionOptions {
   explicit?: string;
   cwd: string;

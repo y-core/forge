@@ -3,7 +3,7 @@ import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } fr
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 
-import type { CaptureResult, RunOutcome, SpawnSync, StreamCapture, ToolHints } from "./types";
+import type { CaptureResult, RunOutcome, SpawnOutcome, SpawnSync, StreamCapture, ToolHints } from "./types";
 
 const defaultSpawn: SpawnSync = (command, args, options) => spawnSync(command, args, { ...options, encoding: "utf-8" });
 
@@ -79,13 +79,17 @@ export function capture(
   const fd = openSync(file, "w");
   const started = Date.now();
   try {
-    const r = spawn(cmd, args, {
-      stdio: ["ignore", fd, fd],
-      env: opts?.env ?? process.env,
-      ...(opts?.cwd ? { cwd: opts.cwd } : {}),
-      ...spawnDeadline(opts?.timeoutMs),
-    });
-    closeSync(fd);
+    let r: SpawnOutcome;
+    try {
+      r = spawn(cmd, args, {
+        stdio: ["ignore", fd, fd],
+        env: opts?.env ?? process.env,
+        ...(opts?.cwd ? { cwd: opts.cwd } : {}),
+        ...spawnDeadline(opts?.timeoutMs),
+      });
+    } finally {
+      closeSync(fd);
+    }
     const reason = r.error ? `${r.error.message}\n` : "";
     return { code: r.status ?? 1, output: readFileSync(file, "utf-8") + reason, ms: Date.now() - started };
   } finally {

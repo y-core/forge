@@ -40,22 +40,23 @@ function metaOptions(c: RequestContext<any, any>): MetaOptions {
   return nonce === "" ? {} : { nonce };
 }
 
-/** Builds a shell for a deployment whose whole chrome is a stylesheet and a script; `meta.jsonLd` carries `createSecurityHeaders`' nonce where one is set. @public */
+/** Builds a shell for a deployment whose whole chrome is a stylesheet and a script; its scripts and `meta.jsonLd` carry `createSecurityHeaders`' nonce where one is set. @public */
 export function createPageShell<Bindings = Record<string, unknown>>(document: ShellDocument<Bindings> = {}): PageShell<Bindings> {
   return (c, content, slot) => {
     const pref = themePref(c, document);
+    const nonced = metaOptions(c);
     return (
       <html lang={document.lang ?? "en"} {...rootAttrs(pref)}>
         <head>
           <meta charset='utf-8' />
           <meta name='viewport' content='width=device-width, initial-scale=1' />
           {pref !== null && <meta name='color-scheme' content={COLOR_SCHEMES[pref]} />}
-          {renderMetaTags(slot.meta, metaOptions(c))}
+          {renderMetaTags(slot.meta, nonced)}
           {hrefs(document.stylesheet).map((href) => (
             <link rel='stylesheet' href={href} />
           ))}
           {hrefs(document.script).map((src) => (
-            <script type='module' src={src} />
+            <script type='module' src={src} {...nonced} />
           ))}
         </head>
         <body>{content}</body>

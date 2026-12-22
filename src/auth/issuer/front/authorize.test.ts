@@ -22,7 +22,7 @@ const UNREGISTERED_REDIRECT_PAGE =
   '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
   '<title>This sign-in link can&#39;t be used</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/assets/app.css"></head><body>' +
   '<main id="issuer-refused" data-slot="auth-layout" class="flex min-h-dvh w-full justify-center bg-muted sm:items-start">' +
-  '<div data-slot="auth-layout-frame" class="sm:min-h-auth-frame flex min-h-dvh w-full max-w-md flex-col bg-card sm:my-10 sm:rounded-auth-frame sm:border sm:border-border sm:shadow-sm">' +
+  '<div data-slot="auth-layout-frame" class="sm:min-h-auth-frame sm:rounded-auth-frame flex min-h-dvh w-full max-w-md flex-col bg-card sm:my-10 sm:border sm:border-border sm:shadow-sm">' +
   '<header data-slot="auth-top-bar" class="flex h-14 shrink-0 items-center justify-between gap-4 px-6"><span></span></header>' +
   '<div data-slot="auth-layout-column" class="flex flex-1 flex-col gap-8 px-6 pt-4 pb-10">' +
   '<section data-slot="auth-step" class="flex flex-col gap-6"><div class="flex flex-col gap-2">' +

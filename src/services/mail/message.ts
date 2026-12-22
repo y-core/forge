@@ -3,7 +3,7 @@ import type { Result } from "../../result/types";
 import { MailDeliveryError } from "./errors";
 import type { MailAddress, MailAttachment, MailLimits, MailMessage, MailProvider } from "./types";
 
-/** The bounds every transport holds a message to: 50 recipients, 32 attachments, 16 MiB of attachments before encoding. @public */
+/** The bounds every transport holds a message to, attachment bytes counted before encoding. @public */
 export const MAIL_LIMITS: MailLimits = { maxRecipients: 50, maxAttachments: 32, maxAttachmentBytes: 16 * 1024 * 1024 };
 
 // A CR or LF in a header-borne field would let it write a header of its own; a NUL is refused with them.

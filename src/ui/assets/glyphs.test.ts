@@ -104,6 +104,17 @@ describe("loadSpriteGlyphs()", () => {
     }
   });
 
+  it("strips a script, a handler attribute and a javascript: href from each fetched symbol", async () => {
+    const svg = `<svg><symbol id="icon-evil" viewBox="0 0 24 24"><script>alert(1)</script><path onload="alert(2)" d="M0 0"/><use href="javascript:alert(3)"/></symbol></svg>`;
+    const fetchSpy = spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(svg, { status: 200 }));
+    try {
+      const glyphs = await loadSpriteGlyphs("https://example.com/hostile.svg");
+      expect(glyphs.evil).toEqual({ viewBox: "0 0 24 24", markup: `<path d="M0 0"/><use/>` });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it("rejects a URL that is not absolute, before any fetch", async () => {
     const fetchSpy = spyOn(globalThis, "fetch");
     try {
@@ -202,6 +213,22 @@ describe("loadSpriteGlyphs()", () => {
     } finally {
       fetchSpy.mockRestore();
       timeoutSpy.mockRestore();
+    }
+  });
+
+  it("bounds the memo, so the oldest sprite is read again once 16 newer ones have settled", async () => {
+    const svg = `<svg><symbol id="icon-sun" viewBox="0 0 24 24"><circle/></symbol></svg>`;
+    const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(async () => new Response(svg, { status: 200 }));
+    try {
+      const urls = Array.from({ length: 17 }, (_, index) => `https://example.com/bounded-${index}.svg`);
+      for (const url of urls) await loadSpriteGlyphs(url);
+      await loadSpriteGlyphs(urls[16] ?? "");
+      const beforeEviction = fetchSpy.mock.calls.length;
+      await loadSpriteGlyphs(urls[0] ?? "");
+
+      expect({ beforeEviction, after: fetchSpy.mock.calls.length }).toEqual({ beforeEviction: 17, after: 18 });
+    } finally {
+      fetchSpy.mockRestore();
     }
   });
 

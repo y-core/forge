@@ -1,10 +1,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import { createCheckResult, createFailure } from "../finding";
 import type { CheckResult } from "../types";
 import { deriveDesignScale, renderDesignScale } from "./design-scale-parse";
-import { canonicalizeModuleSource, convertFileUrlToPath, loadDesignSystem } from "./design-system";
+import { canonicalizeModuleSource, loadDesignSystem } from "./design-system";
 import type { DesignScale } from "./types";
 import type { DesignScaleCheckOptions } from "./types";
 
@@ -54,15 +54,4 @@ export function compareDesignScale(config: DesignScaleCheckOptions, scale: Desig
 /** Writes the derived scale over the committed module. @public */
 export async function writeDesignScale(config: DesignScaleCheckOptions): Promise<void> {
   writeFileSync(resolve(config.root, config.table), renderDesignScale(await deriveScale(config), config), "utf-8");
-}
-
-if (import.meta.main) {
-  const root = resolve(dirname(convertFileUrlToPath(import.meta.url)), "../../../..");
-  await writeDesignScale({
-    root,
-    stylesheet: "src/ui/assets/css/tailwind.css",
-    table: "src/tooling/lint/data/design-scale.ts",
-    fixer: "bun run gen:design-scale",
-  });
-  console.log("wrote src/tooling/lint/data/design-scale.ts");
 }

@@ -1,6 +1,7 @@
 import type { SchemaHealthState } from "../../storage/db/types";
 import { v } from "../../validation/validation";
 import type { CfAuth, WranglerConfig } from "../cf/types";
+import type { ConfirmOptions } from "../cli/types";
 import type { Colorize } from "../term/types";
 import type { WritableBackupBucket } from "./backup/types";
 import type { BackupDatabase } from "./backup/types";
@@ -76,6 +77,8 @@ export interface DbIo {
   wranglerVersion(): string;
   /** Progress lines, kept off stdout. */
   log(line: string): void;
+  /** Where a confirmation prompt is read and written, in place of `process.stdin` and `process.stdout`. */
+  terminal?: Required<Pick<ConfirmOptions, "input" | "output">>;
 }
 
 /** Wrangler's `getPlatformProxy`, narrowed to the options a local D1 handle passes and the handle it reads. @internal */

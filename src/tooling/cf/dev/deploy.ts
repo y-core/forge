@@ -16,6 +16,7 @@ import { BUILD_DEPLOY_STEP, renderSecretStatus } from "../secrets/status";
 import type { CfCredentialEnv, DeployHazard, ForgeDeployVerb, WranglerConfig } from "../types";
 import { ARMED_MARKER, hasArmedBanner, isArmedFile } from "./armed";
 import { isDevModule } from "./conditions";
+import { mergeEnvironment } from "./env-file";
 import type { JudgedRemoteDeps, JudgedRun } from "./types";
 import { configHazards, envFileSelectorHazards, environmentHazards, hazard, locateWorkerConfig, UNARMED_DETAIL } from "./unarmed";
 
@@ -179,13 +180,15 @@ async function runJudged(verb: JudgedVerb, run: JudgedRun, ctx: CliContext | und
   const located = locateWorkerConfig(run.root, run.config);
   const unconfigured = "message" in located;
   const definitions = unconfigured ? undefined : await loadDeclaredSecrets(resolve(run.root, located.file), run.secrets);
-  const selected = run.env ?? (run.remote.env ?? process.env).CLOUDFLARE_ENV;
+  const shell = run.remote.env ?? process.env;
+  const wranglerEnv = mergeEnvironment(run.root, run.env, shell);
+  const selected = run.env ?? wranglerEnv.CLOUDFLARE_ENV;
   const judgedStatically = [
-    ...(run.check || inWorkersBuilds(process.env) ? [] : [localUploadHazard(word)]),
-    ...environmentHazards(run.root, process.env),
+    ...(run.check || inWorkersBuilds(shell) ? [] : [localUploadHazard(word)]),
+    ...environmentHazards(run.root, shell),
     ...envFileSelectorHazards(run.root),
     ...(unconfigured ? [located] : configHazards(run.root, located.file, located.config)),
-    ...(unconfigured ? [] : ciOverrideHazards(located.file, located.config, selected ?? null, process.env.WRANGLER_CI_OVERRIDE_NAME)),
+    ...(unconfigured ? [] : ciOverrideHazards(located.file, located.config, selected ?? null, wranglerEnv.WRANGLER_CI_OVERRIDE_NAME)),
     ...(unconfigured ? [] : localEnvironmentHazards(located.file, selected)),
     ...(unconfigured ? [] : (verb.verbHazards?.(located.file, located.config, selected) ?? [])),
   ];

@@ -28,6 +28,11 @@ export function createAnonymousSession<Bindings = Record<string, unknown>>(optio
   if (options.kv !== undefined && options.storage !== undefined) {
     throw new Error('createAnonymousSession: pass either `kv` or `storage: "cookie"`, not both');
   }
+  if (options.storage === "cookie" && (options.prefix !== undefined || options.ttlSeconds !== undefined)) {
+    throw new Error(
+      'createAnonymousSession: `prefix` and `ttlSeconds` configure KV storage, and `storage: "cookie"` would ignore them — drop them, or pass `kv` instead of `storage`',
+    );
+  }
   const ttlSeconds = options.ttlSeconds ?? maxAge;
   if (options.kv !== undefined)
     assertKVSessionTtl({ operation: "createAnonymousSession", knob: options.ttlSeconds === undefined ? "maxAge" : "ttlSeconds", ttlSeconds });

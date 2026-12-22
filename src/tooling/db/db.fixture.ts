@@ -1,18 +1,19 @@
 import { join } from "node:path";
-import process from "node:process";
 import { PassThrough } from "node:stream";
 
 import type { FakeBackupBucket } from "../../storage/backup/backup.fixture";
 import type { CfAuth } from "../cf/types";
 import { CliError } from "../cli/errors";
+import { execute } from "../cli/execute";
 import type { CliIO } from "../cli/types";
 import { cutSqlStatements } from "./backup/split";
 import type { WritableBackupBucket } from "./backup/types";
 import type { BackupDatabase } from "./backup/types";
+import { createDbCommands } from "./commands";
 import { persistRoot } from "./home";
 import { formatComposeHeader } from "./schema/header";
 import { schemaModelSelects } from "./schema/introspect";
-import type { DbIo, Home, Place } from "./types";
+import type { DbHostConfig, DbIo, Home, Place } from "./types";
 
 interface FakeD1Call {
   readonly home: string;
@@ -325,6 +326,17 @@ export function bufferedIO(): CliIO & { out: string[]; err: string[]; code: numb
   return buffer;
 }
 
+/** Runs `argv` through the `forge db` tree in process, answering what it printed and the code it exited with; any other throw is the test's. */
+export async function runDbCli(io: FakeDbIo, argv: string[], host?: DbHostConfig): Promise<{ out: string[]; err: string[]; code: number | null }> {
+  const cli = bufferedIO();
+  try {
+    await execute(createDbCommands({ io, ...(host === undefined ? {} : { host }) }), argv, cli);
+  } catch (error) {
+    if (!(error instanceof Error) || !/^exit \d+$/.test(error.message)) throw error;
+  }
+  return { out: cli.out, err: cli.err, code: cli.code };
+}
+
 /** A minimal `wrangler.jsonc` naming one database, for a temp root. */
 export function minimalWranglerConfig(root: string, over: Record<string, unknown> = {}): { path: string; text: string } {
   const config = {
@@ -344,20 +356,18 @@ export function composed(body: string): string {
   return `${formatComposeHeader({ desired: {}, baseline: "", forge: "0.0.0" }, sql)}${sql}`;
 }
 
-/** Runs `body` with `process.stdin` a stream answering `answer`, a terminal when `tty`, and returns what the prompt wrote to stdout. */
-export async function onStdin<T>(tty: boolean, answer: string, body: () => Promise<T>): Promise<{ prompted: string; value: T }> {
-  const saved = { stdin: Object.getOwnPropertyDescriptor(process, "stdin"), stdout: Object.getOwnPropertyDescriptor(process, "stdout") };
+/** Runs `body` with `io.terminal` a stream answering `answer`, a terminal when `tty`, and returns what the prompt wrote to it. */
+export async function onStdin<T>(io: DbIo, tty: boolean, answer: string, body: () => Promise<T>): Promise<{ prompted: string; value: T }> {
   const input = Object.assign(new PassThrough(), { isTTY: tty });
   const output = new PassThrough();
   const chunks: string[] = [];
   output.write = (chunk: unknown) => chunks.push(String(chunk)) > 0;
   input.write(`${answer}\n`);
-  Object.defineProperty(process, "stdin", { value: input, configurable: true });
-  Object.defineProperty(process, "stdout", { value: output, configurable: true });
+  io.terminal = { input, output };
   try {
     const value = await body();
     return { prompted: chunks.join(""), value };
   } finally {
-    for (const [name, descriptor] of Object.entries(saved)) if (descriptor !== undefined) Object.defineProperty(process, name, descriptor);
+    delete io.terminal;
   }
 }

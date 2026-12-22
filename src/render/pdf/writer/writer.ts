@@ -149,8 +149,7 @@ export async function writePdf(
   const outlines = outlineFor(manager, metadata === undefined ? [] : outlineItems(structure), pageId);
   manager.fill(catalogId, `<< /Type /Catalog /Pages 2 0 R${declared}${xmp}${intent}${attached}${outlines} >>`);
 
-  // `objects()` hands back the live list, so it is copied before a container takes the next number.
-  const allocated = [...manager.objects()];
+  const allocated = manager.objects();
   const packed = new Map<number, { container: number; index: number }>();
   if (compact) {
     const packable = allocated.filter((object) => typeof object.body === "string");

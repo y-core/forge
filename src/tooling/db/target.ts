@@ -33,10 +33,15 @@ export function isRemotePlace(place: Place): boolean {
   return place === "remote" || place === "preview";
 }
 
+/** The wrangler config field that holds a deployed place's D1 id. @internal */
+export function databaseIdField(place: Place): "preview_database_id" | "database_id" {
+  return place === "preview" ? "preview_database_id" : "database_id";
+}
+
 /** Why a remote target is refused — an id that is not a D1 id — or null when it may be used. @internal */
 export function refuseRemote(place: Place, databaseId: string | null): string | null {
   if (!isRemotePlace(place)) return null;
-  const field = place === "preview" ? "preview_database_id" : "database_id";
+  const field = databaseIdField(place);
   const fix =
     place === "preview"
       ? `create it with \`wrangler d1 create\` and set its id as ${field}, then retry`

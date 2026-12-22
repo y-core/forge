@@ -3,9 +3,9 @@ import { describe, expect, it } from "bun:test";
 import { RequestContext } from "@remix-run/fetch-router";
 
 import type { AppContext } from "../../context/types";
-import { CSRF_HEADER_DEFAULT } from "../../form/constants";
+import { CSRF_FIELD_DEFAULT, CSRF_HEADER_DEFAULT } from "../../form/constants";
 import { csrfMinterCtx } from "../../form/csrf";
-import { csrfHeaderCtx } from "../../form/csrf-context";
+import { csrfFieldCtx, csrfHeaderCtx } from "../../form/csrf-context";
 import { cfHeadersTrustedCtx } from "../../security/request-id";
 import { createTestContext } from "../../testing/context";
 import { TURNSTILE_ACTION_PATTERN } from "../../ui/contracts/turnstile-contract";
@@ -13,7 +13,7 @@ import { PASSKEY_CSRF_HEADER_DEFAULT } from "../passkey-contract";
 import { APPROVAL_TURNSTILE_ACTION } from "./approval";
 import {
   AUTH_TURNSTILE_ACTIONS,
-  authCsrfHeader,
+  authCsrfNames,
   authNow,
   authPasskeyContract,
   authReturnPath,
@@ -176,15 +176,25 @@ describe("authPasskeyContract", () => {
   });
 });
 
-describe("authCsrfHeader", () => {
+describe("authCsrfNames", () => {
   it("answers nothing for the CSRF policy's default header, and the header for a renamed one", () => {
     const headerUnder = (header?: string) => {
       const c = context("http://localhost/auth/signin");
       if (header !== undefined) csrfHeaderCtx.set(c, header);
-      return authCsrfHeader(c);
+      return authCsrfNames(c);
     };
 
     expect([headerUnder(), headerUnder(CSRF_HEADER_DEFAULT), headerUnder("X-Csrf")]).toEqual([{}, {}, { csrfHeader: "X-Csrf" }]);
+  });
+
+  it("answers nothing for the CSRF policy's default field, and the field for a renamed one", () => {
+    const fieldUnder = (field?: string) => {
+      const c = context("http://localhost/auth/signin");
+      if (field !== undefined) csrfFieldCtx.set(c, field);
+      return authCsrfNames(c);
+    };
+
+    expect([fieldUnder(), fieldUnder(CSRF_FIELD_DEFAULT), fieldUnder("app_csrf")]).toEqual([{}, {}, { csrfField: "app_csrf" }]);
   });
 });
 

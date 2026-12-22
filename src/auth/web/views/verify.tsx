@@ -23,6 +23,8 @@ import type { AuthFactorChoice, VerifyViewProps } from "./types";
 /** The id on the verify view's root, which its code and resend forms swap the re-rendered view into. @public */
 export const AUTH_VERIFY_ID = "auth-verify";
 
+const RESENT_ID = "auth-verify-resent";
+
 const ChoiceLink: FC<{ readonly choice: AuthFactorChoice }> = ({ choice }) => (
   <Link href={choice.href} data-ref='verify-choice'>
     {AUTH_COPY.verify.choice[choice.kind]}
@@ -45,6 +47,7 @@ export const VerifyView: FC<VerifyViewProps> = ({
   codeSent,
   resendWaitMs,
   csrfHeader,
+  csrfField,
   email,
   fieldError,
   error,
@@ -89,7 +92,6 @@ export const VerifyView: FC<VerifyViewProps> = ({
       }
       links={
         <>
-          {/* Signed in already, a step-up has no email to change — only an account to leave. */}
           {signoutPath === undefined ? (
             <Link href={signinPath}>{AUTH_COPY.verify.differentEmail}</Link>
           ) : (
@@ -102,11 +104,12 @@ export const VerifyView: FC<VerifyViewProps> = ({
               action={resendPath}
               csrfToken={resendToken}
               csrfHeader={csrfHeader}
+              csrfField={csrfField}
               {...createHxAttrs({ post: resendPath, target: `#${AUTH_VERIFY_ID}`, swap: "outerHTML" })}>
               {resendTurnstile === undefined ? null : (
                 <Turnstile siteKey={resendTurnstile.siteKey} action={resendTurnstile.action} challenge='submit' appearance='interaction-only' />
               )}
-              <Button type='submit' appearance='link' disabled={resendWaitMs !== undefined} data-ref='verify-resend'>
+              <Button type='submit' appearance='link' data-ref='verify-resend' aria-describedby={resent === true ? RESENT_ID : undefined}>
                 {codeSent === false ? AUTH_COPY.verify.send : AUTH_COPY.verify.resend}
               </Button>
             </Form>
@@ -120,7 +123,7 @@ export const VerifyView: FC<VerifyViewProps> = ({
         icon={AppIcon}
       />
       {resends && resent === true ? (
-        <Alert tone='info' data-ref='verify-resent'>
+        <Alert id={RESENT_ID} tone='info' data-ref='verify-resent'>
           <AppIcon name='mail' class='size-4' />
           <Alert.Description>{AUTH_COPY.verify.resent(resendWaitMs)}</Alert.Description>
         </Alert>
@@ -139,6 +142,7 @@ export const VerifyView: FC<VerifyViewProps> = ({
           action={submitPath}
           csrfToken={csrfToken}
           csrfHeader={csrfHeader}
+          csrfField={csrfField}
           {...createHxAttrs({ post: submitPath, target: `#${AUTH_VERIFY_ID}`, swap: "outerHTML" })}
           class='flex flex-col gap-6'>
           {factor === "recovery-code" ? (

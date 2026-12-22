@@ -19,6 +19,7 @@ import { CliError } from "../cli/errors";
 import { capture } from "../cli/proc";
 import type { Command } from "../cli/types";
 import { worktreeFiles } from "../cli/worktree";
+import { escapeControls } from "../term/ansi";
 import { renderDefinitionList } from "../term/grid";
 import { DEFAULT_FEATURE_MANIFEST, loadFeatures } from "./config";
 import { describeFeatureGraph, featureGraph, quoteList, resolveFeatures } from "./graph";
@@ -258,6 +259,14 @@ function assertOwnedFiles(files: readonly string[], config: FeatureManifest["fea
   }
 }
 
+function parsePackageJson(text: string): { scripts?: Record<string, unknown> } {
+  try {
+    return JSON.parse(text) as { scripts?: Record<string, unknown> };
+  } catch (error) {
+    throw new CliError("invalid-args", "package.json is not valid JSON — fix it before running forge curate", { cause: error });
+  }
+}
+
 function curatePackageScripts(
   root: string,
   files: readonly string[],
@@ -269,8 +278,11 @@ function curatePackageScripts(
   if (!files.includes("package.json")) {
     throw new CliError("invalid-args", `feature \`${named[0]?.[0]}\` names scripts, and the working tree holds no package.json`);
   }
+  if (lstatSync(join(root, "package.json"), { throwIfNoEntry: false })?.isSymbolicLink() === true) {
+    throw new CliError("invalid-args", "package.json is a symbolic link — forge curate removes scripts only from a regular file");
+  }
   const text = readFileSync(join(root, "package.json"), "utf-8");
-  const defined = (JSON.parse(text) as { scripts?: Record<string, unknown> }).scripts ?? {};
+  const defined = parsePackageJson(text).scripts ?? {};
   for (const [feature, { scripts = [] }] of named) {
     const unknown = scripts.find((name) => !Object.hasOwn(defined, name));
     if (unknown !== undefined)
@@ -528,22 +540,19 @@ export function createCurateCommand(): Command<typeof CURATE_FLAGS> {
         flags.keep === undefined ? { drop: parseFeatureNames(flags.drop) } : { keep: parseFeatureNames(flags.keep) };
       const report = copyCuratedTree({ root, target, config, selection, manifest: flags.config ?? DEFAULT_FEATURE_MANIFEST });
 
-      for (const line of renderDefinitionList(
-        [
-          { term: "files:", description: `${report.files.length} copied to ${target}` },
-          { term: "kept:", description: report.kept.join(", ") || "(none)" },
-          { term: "dropped:", description: report.dropped.join(", ") || "(none — a plain copy)" },
-          { term: "added:", description: describeAdditions(report, selection) },
-          { term: "removed:", description: [...report.directories, ...report.ownedFiles].join(", ") || "(no directories or files)" },
-          { term: "scripts:", description: report.scripts.join(", ") || "(none removed)" },
-          { term: "seams:", description: report.seams.map((seam) => `${seam.file} −${seam.removed}`).join(", ") || "(no lines)" },
-          { term: "regenerated:", description: describeRegenerated(report, config) },
-          { term: "manifest:", description: report.manifest === undefined ? "(kept, or outside the working tree)" : `${report.manifest} left out` },
-        ],
-        { indent: 2, gap: 1 },
-      )) {
-        print(line);
-      }
+      const rows = [
+        { term: "files:", description: `${report.files.length} copied to ${target}` },
+        { term: "kept:", description: report.kept.join(", ") || "(none)" },
+        { term: "dropped:", description: report.dropped.join(", ") || "(none — a plain copy)" },
+        { term: "added:", description: describeAdditions(report, selection) },
+        { term: "removed:", description: [...report.directories, ...report.ownedFiles].join(", ") || "(no directories or files)" },
+        { term: "scripts:", description: report.scripts.join(", ") || "(none removed)" },
+        { term: "seams:", description: report.seams.map((seam) => `${seam.file} −${seam.removed}`).join(", ") || "(no lines)" },
+        { term: "regenerated:", description: describeRegenerated(report, config) },
+        { term: "manifest:", description: report.manifest === undefined ? "(kept, or outside the working tree)" : `${report.manifest} left out` },
+      ];
+      const escaped = rows.map(({ term, description }) => ({ term, description: escapeControls(description) }));
+      for (const line of renderDefinitionList(escaped, { indent: 2, gap: 1 })) print(line);
     },
   });
 }

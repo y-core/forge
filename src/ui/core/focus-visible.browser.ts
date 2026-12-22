@@ -34,8 +34,6 @@ const CONTROLS: readonly Control[] = [
     focusVisibleOnPointer: true,
   },
   { name: "Slider", slot: "slider", html: () => render(Slider({ name: "q" })), focusVisibleOnPointer: false },
-  // The negative control: without a case that legitimately reports absence, a selector that never
-  // matched anything would pass every positive assertion here.
   { name: "Button", slot: "button", html: () => render(Button({ children: "Save" })), focusVisibleOnPointer: false },
 ];
 

@@ -80,6 +80,7 @@ function isAsciiLetter(code: number): boolean {
   return (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a);
 }
 
+// warden-allow code-rules-module-state — a memo keyed by the syntax it derives from, never by a request
 const specialTables = new WeakMap<MarkdownSyntax, Uint8Array>();
 
 function specialTableOf(syntax: MarkdownSyntax): Uint8Array {

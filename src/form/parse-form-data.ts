@@ -1,5 +1,6 @@
 import type { RequestContext } from "@remix-run/fetch-router";
 
+import { createContextVar } from "../context/accessor";
 import { FORM_MAX_BYTES_DEFAULT } from "./config";
 import type { ParseFormDataOptions, ReadonlyFormData } from "./types";
 
@@ -13,7 +14,7 @@ interface CachedParse {
   meteredAt: number | null;
 }
 
-const cache = new WeakMap<Request, CachedParse>();
+const parseCtx = createContextVar<CachedParse | null>("formParse");
 
 const CAP_CONFLICT_CODE = "form/body-cap-conflict";
 
@@ -75,12 +76,12 @@ export function parseFormData(
 ): Promise<ReadonlyFormData> {
   const req = context.request;
   const maxBytes = options.maxBytes ?? FORM_MAX_BYTES_DEFAULT;
-  let cached = cache.get(req);
+  let cached = parseCtx.getOptional(context) ?? null;
   if (!cached) {
     cached = { parsed: parseWithByteLimit(req, maxBytes), meteredAt: meteringCap(req, maxBytes) };
     // Pre-attached so a cache entry nobody awaits cannot surface as an unhandled rejection.
     cached.parsed.catch(() => {});
-    cache.set(req, cached);
+    parseCtx.set(context, cached);
   }
   const entry = cached;
   return entry.parsed.then(
@@ -93,7 +94,7 @@ export function parseFormData(
       // `bodyUsed: false` means the refusal came off the `Content-Length` header and never opened the
       // stream, so dropping the cached rejection lets a later, larger cap meter the body for itself.
       if (refused && !req.bodyUsed) {
-        if (cache.get(req) === entry) cache.delete(req);
+        if (parseCtx.getOptional(context) === entry) parseCtx.set(context, null);
         throw error;
       }
       if (refused && entry.meteredAt !== null && maxBytes > entry.meteredAt) {

@@ -17,15 +17,13 @@ type SwitchProps = Omit<JSX.IntrinsicElements["input"], "size" | "type"> & {
   busy?: boolean | undefined;
 };
 
-// `peer-focus-visible:` rather than `focus-ring-outset`: the track is the input's *sibling*, which `&:has()`
-// cannot reach. The ring is outside it for that utility's reason — the track is the whole control.
 const switchTrack = cn(
   // warden-allow forge-ui-recipe-respelled — the track is the input's sibling, which the `&:has()` recipe cannot reach
   "relative shrink-0 rounded-selector bg-track peer-checked:bg-primary peer-focus-visible:ring-2 peer-focus-visible:ring-ring motion-safe:transition-colors",
 );
 // Logical `start-0.5`, so the thumb still rests at the inline start under `dir="rtl"`; the travel is
 // `translate-x-*`, physical in every writing mode, so it takes an `rtl:` twin instead.
-const SWITCH_THUMB = "absolute start-0.5 top-0.5 rounded-selector bg-background motion-safe:transition-transform";
+const switchThumb = cn("absolute start-0.5 top-0.5 rounded-selector bg-background motion-safe:transition-transform");
 
 const TRACK_SIZE = { sm: "h-4 w-7", md: "h-5 w-9", lg: "h-6 w-11" } as const;
 const THUMB_SIZE = {
@@ -64,7 +62,7 @@ export const Switch: FC<PropsWithChildren<SwitchProps>> = ({
       {/* eslint-disable-next-line jsx-a11y/role-has-required-aria-props -- a native checkbox supplies `aria-checked` from its own checkedness; writing it would desync on toggle. */}
       <input data-slot={slotToken("switch-input", inherited)} type='checkbox' role='switch' class='peer sr-only' {...resolved} {...state} />
       <span data-slot='switch-track' aria-hidden='true' class={cn(switchTrack, TRACK_SIZE[size])}>
-        <span data-slot='switch-thumb' class={cn(SWITCH_THUMB, THUMB_SIZE[size])} />
+        <span data-slot='switch-thumb' class={cn(switchThumb, THUMB_SIZE[size])} />
       </span>
       {children}
     </label>

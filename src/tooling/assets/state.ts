@@ -22,13 +22,3 @@ function isBuildState(value: unknown): value is BuildState {
 export function saveState(statePath: string, state: BuildState): void {
   writeFileSync(statePath, JSON.stringify(state, null, 2));
 }
-
-/** Whether `key` was last built from a different input than `currentHash`. @public */
-export function hasChanged(state: BuildState, key: string, currentHash: string): boolean {
-  return state[key] !== currentHash;
-}
-
-/** Records that `key` was built from the input `hash`. @public */
-export function markBuilt(state: BuildState, key: string, hash: string): void {
-  state[key] = hash;
-}

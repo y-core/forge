@@ -27,8 +27,6 @@ function link(target: string, path: string): void {
   symlinkSync(target, path);
 }
 
-// `preserveSymlinks` keeps resolution walking up from the linked path rather than forge's own tree,
-// so a peer forge's checkout installs is not one the consumer can see.
 /** Installs forge into a fresh consumer directory, ready to type-check sources that import it. */
 export function createConsumerInstall(prefix: string): ConsumerInstall {
   const consumer = mkdtempSync(join(tmpdir(), `${prefix}-`));
@@ -48,6 +46,8 @@ export function createConsumerInstall(prefix: string): ConsumerInstall {
       module: "ESNext",
       moduleResolution: "Bundler",
       allowImportingTsExtensions: true,
+      // Resolution walks up from the linked path rather than forge's own tree,
+      // so a peer forge's checkout installs is not one the consumer can see.
       preserveSymlinks: true,
       strict: true,
       noEmit: true,

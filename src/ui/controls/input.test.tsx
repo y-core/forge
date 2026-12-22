@@ -9,14 +9,14 @@ describe("controls/Input", () => {
   it("emits data-field on the input", async () => {
     const out = await render(<Input bind='name' value='ada' />);
     expect(out).toBe(
-      '<input data-slot="input" data-size="md" class="state-busy state-disabled state-invalid field-chrome focus-ring h-control-md text-sm" value="ada" data-field="name">',
+      '<input data-slot="input" data-size="md" class="state-busy state-disabled field-chrome state-invalid focus-ring h-control-md text-sm" value="ada" data-field="name">',
     );
   });
 
   it("passes value and data-ref through to the underlying input", async () => {
     const out = await render(<Input bind='name' value='ada' data-ref='name-input' />);
     expect(out).toBe(
-      '<input data-slot="input" data-size="md" class="state-busy state-disabled state-invalid field-chrome focus-ring h-control-md text-sm" value="ada" data-ref="name-input" data-field="name">',
+      '<input data-slot="input" data-size="md" class="state-busy state-disabled field-chrome state-invalid focus-ring h-control-md text-sm" value="ada" data-ref="name-input" data-field="name">',
     );
   });
 
@@ -24,7 +24,7 @@ describe("controls/Input", () => {
     // @ts-expect-error -- a bound Input's value is its signal's, which a format would regroup
     const out = await render(<Input bind='card' format='#### ####' />);
     expect(out).toBe(
-      '<input data-slot="input" data-size="md" class="state-busy state-disabled state-invalid field-chrome focus-ring h-control-md text-sm" data-field="card">',
+      '<input data-slot="input" data-size="md" class="state-busy state-disabled field-chrome state-invalid focus-ring h-control-md text-sm" data-field="card">',
     );
   });
 });

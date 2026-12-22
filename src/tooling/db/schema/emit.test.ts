@@ -29,6 +29,12 @@ describe("orderTablesByForeignKeys()", () => {
     };
     expect(orderTablesByForeignKeys([b, a]).map((table) => table.name)).toEqual(["a", "b"]);
   });
+
+  it("orders unrelated tables by code point rather than by UTF-16 unit", () => {
+    const astral: SchemaTable = { ...users, name: "t\u{1F600}", foreignKeys: [] };
+    const bmp: SchemaTable = { ...users, name: "t\u{FF5E}", foreignKeys: [] };
+    expect(orderTablesByForeignKeys([astral, bmp]).map((table) => table.name)).toEqual(["t\u{FF5E}", "t\u{1F600}"]);
+  });
 });
 
 describe("rebuildClosure()", () => {

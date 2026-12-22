@@ -10,12 +10,12 @@ import type { NavCollapsible, NavGroup, NavItem, NavMegaMenu, NavMenu, NavRender
 
 const SECTION_CLASS: Record<NavCollapsible, string> = { mobile: "flex flex-col gap-1 md:flex-row md:items-center", always: "flex flex-col gap-1" };
 
-const BAR_ITEM = "inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground";
+const barItem = cn("inline-flex items-center gap-1 rounded-field px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground");
 const barLink = cn(
-  `${BAR_ITEM} cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground`,
+  `${barItem} cursor-pointer focus-ring aria-[current]:bg-accent aria-[current]:font-semibold aria-[current]:text-accent-foreground`,
 );
 
-const MEGA_PANEL = "w-max max-w-[calc(100vw-2rem)] p-4";
+const megaPanel = cn("w-max max-w-[calc(100vw-2rem)] p-4");
 
 // One literal per column count — Tailwind scans source, so a computed `grid-cols-${n}` never compiles.
 const MEGA_COLS = ["grid-cols-1", "grid-cols-1", "grid-cols-2", "grid-cols-3", "grid-cols-4"] as const;
@@ -142,11 +142,11 @@ function renderMegaMenu(item: NavMegaMenu, depth: number, ctx: NavRenderCtx): JS
   const cols = MEGA_COLS[Math.min(item.groups.length, 4)] ?? "grid-cols-1";
   return [
     <Popover data-slot={slotToken("navbar-megamenu")} class='max-md:hidden' {...fattrs}>
-      <Popover.Trigger for={id} class={cn(BAR_ITEM, "h-auto border-0")}>
+      <Popover.Trigger for={id} class={cn(barItem, "h-auto border-0")}>
         <span>{item.label}</span>
         {chevron(ctx)}
       </Popover.Trigger>
-      <Popover.Content id={id} label={item.label} side='bottom' align={item.align ?? "start"} class={MEGA_PANEL}>
+      <Popover.Content id={id} label={item.label} side='bottom' align={item.align ?? "start"} class={megaPanel}>
         <div class={cn("grid gap-6", cols)}>{item.groups.map((group) => renderGroup(group, ctx))}</div>
       </Popover.Content>
     </Popover>,
@@ -157,7 +157,7 @@ function renderMegaMenu(item: NavMegaMenu, depth: number, ctx: NavRenderCtx): JS
 function renderBarMenu(id: string, children: JSXNode, item: NavMenu, ctx: NavRenderCtx): JSXNode {
   return (
     <Menu class='max-md:hidden' {...filterAttrs(item, ctx.activeFilters)}>
-      <Menu.Trigger for={id} class={cn(BAR_ITEM, "h-auto border-0")}>
+      <Menu.Trigger for={id} class={cn(barItem, "h-auto border-0")}>
         <span>{item.label}</span>
         {chevron(ctx)}
       </Menu.Trigger>

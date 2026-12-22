@@ -154,6 +154,7 @@ export const rules = defineRules([
           "src/ui/assets/build/**",
           "src/testing/snapshot.ts",
           "src/testing/harness.ts",
+          "src/testing/harness-config.ts",
           "**/*.test.ts",
           "**/*.test.tsx",
           "**/*.browser.ts",
@@ -1222,6 +1223,26 @@ export const rules = defineRules([
     ],
   },
   {
+    id: "forge-test-spawn-injected",
+    statement: "A test shall replace a child process through the code's injected `SpawnSync` seam, not with `mock.module`.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`mock\.module\(\s*["'](node:)?child_process["']`,
+        paths: ["src/", "tests/", "warden/src/"],
+        include: ["*.test.ts", "*.test.tsx"],
+        level: "fail",
+        examples: {
+          hits: [
+            ["src/tooling/cli/proc.test.ts", 'mock.module("node:child_process", () => ({ spawnSync }));'],
+            ["src/tooling/release/git.test.ts", "mock.module('child_process', () => ({ spawnSync }));"],
+          ],
+          passes: [["src/tooling/cli/proc.test.ts", 'const mockSpawnSync = mock<SpawnSync>(() => answered(""));']],
+        },
+      },
+    ],
+  },
+  {
     id: "forge-testing-d1-shared-types",
     statement: "`d1/bun.ts` and `d1/migrations.ts` shall take their shared types from `d1/types.ts`, not from `d1/mod.ts`.",
     detectors: [
@@ -1362,7 +1383,7 @@ export const rules = defineRules([
   {
     id: "forge-state-recipe-descendant",
     statement: "Every state recipe shall match a descendant carrying its state as well as its own element.",
-    detectors: [{ kind: "test", path: "src/tooling/gate/checks/state-recipes.test.ts" }],
+    detectors: [{ kind: "test", path: "src/ui/assets/css/state-recipes.test.ts" }],
   },
   {
     id: "forge-state-recipe-slot-keyed",
@@ -1405,6 +1426,12 @@ export const rules = defineRules([
         },
       },
     ],
+  },
+  {
+    id: "forge-class-const-wrapped",
+    statement:
+      'A module-level class constant shall hold its value in `cn("…")`, so the sorter and the class-order gate read it, unless its namespace may not import `ui/core`.',
+    detectors: [{ kind: "step", label: "validate-class-order" }],
   },
   {
     id: "forge-cva-class-slot",

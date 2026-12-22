@@ -537,6 +537,28 @@ describe("forge auth client rotate", () => {
     expect(await verifyClientSecret(held, await clientSlots(d1, "notes"))).toEqual({ ok: true, data: "current" });
   });
 
+  it("asks before retiring, refusing with no terminal to confirm at and keeping both secrets valid", async () => {
+    const io = authIo(d1);
+    const host = authHostRoot();
+    const app = relyingAppRoot();
+    await runAuth(io, addArgv(host, app));
+    const before = localSecret(app) ?? "";
+    await runAuth(io, ["client", "rotate", "notes", "--root", host, "--app", app]);
+
+    const cli = await runAuth(io, ["client", "rotate", "notes", "--root", host, "--retire-previous"]);
+
+    expect(cli.code).toBe(1);
+    expect(cli.err.join("\n")).toContain("without a terminal to confirm at");
+    expect(await verifyClientSecret(before, await clientSlots(d1, "notes"))).toMatchObject({ ok: true, data: "previous" });
+  });
+
+  it("says in its help that only --retire-previous asks first", () => {
+    const rotate = createAuthCommands()
+      .commands.find((group) => group.name === "client")
+      ?.commands.find((command) => command.name === "rotate");
+    expect(rotate?.description).toEndWith("With --retire-previous, stop accepting the previous secret instead, asking first");
+  });
+
   it("refuses a client the database does not hold", async () => {
     const cli = await runAuth(authIo(d1), ["client", "rotate", "ghost", "--root", authHostRoot(), "--app", relyingAppRoot()]);
 

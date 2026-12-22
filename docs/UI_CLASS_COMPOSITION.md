@@ -50,8 +50,9 @@ function returns what recomputation would.
 of its literal.
 
 **The sorter, the lint and the gate name the same callees, `cn` and `cva`** (`sortTailwindcss.functions` in `.oxfmtrc.json`, `CLASS_CALLEES` in
-`src/tooling/lint/ast.ts`). A callee that one list judges and another does not is a span checked in an order no sorter keeps. A bare `const` sits
-in no class position, so forge wraps its class consts in `cn("…")`.
+`src/tooling/lint/ast.ts`). A callee that one list judges and another does not is a span checked in an order no sorter keeps.
+
+<!-- rule:forge-class-const-wrapped --> A bare `const` sits in no class position, so neither the sorter nor the class-order gate reads it.
 
 ### 1c. The conflict table is generated, not authored
 
@@ -95,8 +96,8 @@ property, so no override edge enters or leaves it.
 base-scope token that does contend earns one: `cursor-pointer` stands apart because `state-busy` paints `cursor: progress`.
 
 **A paint recipe is a shared class const, not an `@utility`.** An `@utility` would key `background-color` under its own selector while a caller's
-`has-[:checked]:bg-accent` keys it under a modifier prefix, so `cn` would keep both. A const such as `PRESSED_PAINT` carries the caller's prefix, so
-the caller's later token replaces it. `src/tooling/gate/checks/state-recipes.test.ts` pins every recipe's signature and scope.
+`has-[:checked]:bg-accent` keys it under a modifier prefix, so `cn` would keep both. A const such as `pressedPaint` carries the caller's prefix, so
+the caller's later token replaces it. `src/ui/assets/css/state-recipes.test.ts` pins every recipe's signature and scope.
 
 **`--tone` is a companion mechanism.** `resolveToneClasses` in `src/ui/core/utils/tone.ts` sets per-tone custom properties that one recipe per
 appearance reads, and each property is its own `cn` group, so a caller re-tones a component with `[--tone:…]`.

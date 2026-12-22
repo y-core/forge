@@ -181,7 +181,6 @@ function clickAndRead(page: Page, trigger: string | null, popup: string): Promis
   return page.evaluate(
     ([triggerSelector, popupSelector]) => {
       const el = document.querySelector(popupSelector) as HTMLElement;
-      // A `null` trigger shows the popup directly: a tooltip has no invoker to click.
       if (triggerSelector === null) el.showPopover();
       else (document.querySelector(triggerSelector) as HTMLElement).click();
       return {
@@ -618,7 +617,6 @@ test.describe("the disclosure height animation", { tag: "@cross-engine" }, () =>
     );
     await mount(page, `${DISCLOSURE}<style>${await compiledCss(renderedClasses(html))}</style>${html}`);
 
-    // The shipped rules, read off the pseudo-element rather than assumed from the source file.
     const declared = await page.evaluate(() => {
       const details = document.querySelector("details") as HTMLDetailsElement;
       return {

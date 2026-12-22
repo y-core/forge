@@ -1,6 +1,5 @@
 import { decodeReferenceSymbol } from "../../render/qr/qr-decoder.fixture";
 
-// `QrCode` draws each run of dark modules as `M{x} {y}h{w}v1h-{w}z`, offset by the quiet zone.
 const RUN = /M(\d+) (\d+)h(\d+)v1h-\d+z/g;
 const QUIET_ZONE = 4;
 

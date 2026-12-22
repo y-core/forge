@@ -39,7 +39,7 @@ function createCollapsingWindows(): (key: string) => number | null {
 }
 
 // eslint-disable-next-line typescript/no-explicit-any -- hooks of every bindings shape compose here
-const constituentsOf = new WeakMap<RefuseHook<any>, readonly RefuseHook<any>[]>();
+const constituentsOf = new WeakMap<RefuseHook<any>, readonly RefuseHook<any>[]>(); // warden-allow code-rules-module-state — keyed by the composed hook it describes, never by a request
 
 function flattenConstituents<Bindings>(hooks: readonly (RefuseHook<Bindings> | undefined)[]): RefuseHook<Bindings>[] {
   const flat = new Set<RefuseHook<Bindings>>();

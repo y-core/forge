@@ -4,17 +4,26 @@ import { defineLintRule } from "../report.ts";
 // The inline axis only, and only the utilities Tailwind gives a logical spelling: a block-axis
 // rewrite changes no rendering in any writing mode forge ships, so mirroring is the whole point.
 const PHYSICAL_UTILITY =
-  /(?<![\w-])(?:[a-z][a-z0-9-]*:)*-?(?:[mp][lr]-[a-z0-9./[\]()%-]+|(?:border|rounded)-[lr](?![a-z])[a-z0-9./[\]()%-]*|text-(?:left|right))(?![\w])/g;
+  // warden-allow forge-ui-one-radius — the regex that detects physical radius utilities, not a radius in use
+  /(?<![\w-])(?:[a-z][a-z0-9-]*:)*-?(?:(?:scroll-)?[mp][lr]-[a-z0-9./[\]()%-]+|(?:border|rounded)-[lr](?![a-z])[a-z0-9./[\]()%-]*|rounded-[tb][lr](?![a-z])[a-z0-9./[\]()%-]*|text-(?:left|right))(?![\w])/g;
 
 const UTILITY_SWAP: readonly (readonly [RegExp, string])[] = [
   [/^ml-/, "ms-"],
   [/^mr-/, "me-"],
   [/^pl-/, "ps-"],
   [/^pr-/, "pe-"],
+  [/^scroll-ml-/, "scroll-ms-"],
+  [/^scroll-mr-/, "scroll-me-"],
+  [/^scroll-pl-/, "scroll-ps-"],
+  [/^scroll-pr-/, "scroll-pe-"],
   [/^border-l\b/, "border-s"],
   [/^border-r\b/, "border-e"],
   [/^rounded-l\b/, "rounded-s"],
   [/^rounded-r\b/, "rounded-e"],
+  [/^rounded-tl\b/, "rounded-ss"],
+  [/^rounded-tr\b/, "rounded-se"],
+  [/^rounded-bl\b/, "rounded-es"],
+  [/^rounded-br\b/, "rounded-ee"],
   [/^text-left$/, "text-start"],
   [/^text-right$/, "text-end"],
 ];

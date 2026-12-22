@@ -5,10 +5,10 @@ import { describe, expect, it } from "bun:test";
 import { render } from "../../testing/render";
 import { OtpInput } from "./otp-input";
 
-const FRAME = "state-disabled state-invalid focus-ring otp-cells inline-flex overflow-x-clip rounded-field border-field border-input bg-background";
+const FRAME = "state-disabled inline-flex otp-cells overflow-x-clip rounded-field border-field state-invalid border-input bg-background focus-ring";
 
 const EDITOR =
-  "state-busy otp-editor -my-(--border-width) h-[calc(100%+2*var(--border-width))] shrink-0 border-0 bg-transparent font-mono text-foreground outline-none tabular-nums";
+  "state-busy -my-(--border-width) otp-editor h-[calc(100%+2*var(--border-width))] shrink-0 border-0 bg-transparent font-mono text-foreground tabular-nums outline-none";
 
 const frame = (length: number) =>
   `<div data-slot="otp-input-wrapper" data-scope="otp-input" data-otp-length="${length}" data-size="md" class="${FRAME} h-control-md [--otp-length:${length}]">`;

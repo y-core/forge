@@ -44,7 +44,7 @@ other files cite by anchor changes only together with its citers (§2c).
 
 ## 4. Every document opens with frontmatter
 
-The frontmatter holds `title` (2–5 words, sentence case), `description`, `defers:` where the document leaves a subject to others (§7a), and in a
+The frontmatter holds `title`, `description`, `defers:` where the document leaves a subject to others (§7a), and in a
 library `audience`.
 
 <!-- rule:agent-guide-frontmatter-fields --> The catalog lists a document by its title and description, so both are read. Any further key is a

@@ -1,5 +1,5 @@
 ---
-title: Testing Discipline
+title: Forge Test Runners
 description: "forge's test runners, its browser and workerd sets, the entity encoding map, forge's gate steps, and the rulings behind the testing namespace's fixtures."
 audience: consumer
 defers:
@@ -9,7 +9,7 @@ defers:
   - warden/canon/libs/NAMESPACE_DESIGN.md
 ---
 
-# Testing discipline
+# Forge test runners
 
 ## 1. Each runner answers a different question
 
@@ -50,7 +50,7 @@ workerd set (§1f) is evidence for how a deployed Worker decodes a request.
 
 **A claim that depends on a Tailwind utility or on preflight mounts `withCompiledCss(html)`**, because `mount`'s `css` option serves stylesheets raw
 and a utility resolves to nothing. A claim about a recipe's own selector belongs in a `bun test` that compiles the design system, as
-`src/tooling/gate/checks/state-recipes.test.ts` does.
+`src/ui/assets/css/state-recipes.test.ts` does.
 
 <!-- rule:forge-ua-pseudo-from-pixels --> Chromium answers `getComputedStyle` for a UA pseudo-element with the host element's style, so such a spec
 passes whatever the pseudo-element did.
@@ -115,6 +115,11 @@ run's port. The wiring is in the [`tooling/playwright` README](../src/tooling/pl
 [`TESTING.md`](../warden/canon/libs/TESTING.md#2-co-located-test-files) §2 owns co-location; the browser set follows it under its own suffix (§1c).
 A `types.ts` or `bin.ts` needs no test, and `validate-co-location` fails one that exports a callable. Any other exemption goes in
 `config/exemptions.ts` with a reason.
+
+### 2a. A spawn is injected, never module-mocked
+
+<!-- rule:forge-test-spawn-injected --> Bun never restores a module mock, and the mock is process-wide, so it reaches whatever loads
+`node:child_process` after the file and makes the outcome depend on load order.
 
 ## 3. Assertions on rendered markup
 
@@ -256,4 +261,5 @@ forge's request keys, so it could read none of a request the source chain set up
 ### 7i. The expected coverage set — `@y-core/forge/testing/coverage`
 
 **`coverageComponents` is off the barrel because reading it imports every UI component barrel**, a cost wasted on a suite wanting one fake. The
-set is read off the barrels, never listed, so a component forge adds fails a consumer's catalog test until it is demonstrated.
+set is a hand-kept list in `src/testing/coverage/components.ts`, and its test holds it equal to what the component barrels publish. So a
+component forge adds fails forge's gate until it is listed, and then fails a consumer's catalog test until it is demonstrated.

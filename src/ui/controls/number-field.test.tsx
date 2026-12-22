@@ -7,8 +7,8 @@ import { NumberField } from "./number-field";
 
 const STEPPER_CLASS =
   "state-busy state-disabled inline-flex items-center justify-center gap-2 rounded-field border-field font-medium " +
-  "whitespace-nowrap focus-ring motion-safe:transition-colors h-control-md text-sm w-control-md px-0 border-input " +
-  "bg-background text-foreground hover:bg-accent cursor-pointer";
+  "whitespace-nowrap focus-ring motion-safe:transition-colors h-control-md text-sm w-control-md px-0 cursor-pointer " +
+  "border-input bg-background text-foreground hover:bg-accent";
 
 const DECREMENT = `<button type="button" data-slot="number-field-decrement" aria-label="Decrement" tabindex="-1" class="${STEPPER_CLASS}">−</button>`;
 

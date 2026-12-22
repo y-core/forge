@@ -12,7 +12,7 @@ import { AUTH_STAND_IN_TTL_MS } from "../config";
 import { AUTH_KEY_DOMAIN } from "./ring";
 import type { AuthKeyPurpose, AuthTokenClaims, AuthTokenOptions, AuthTokenPurpose, AuthTokenReason } from "./types";
 
-/** The only frame version this codec writes or accepts. @public */
+/** The only frame version this codec writes or accepts. @internal */
 export const AUTH_TOKEN_VERSION = 1;
 
 const TIMESTAMP_BYTES = 8;
@@ -47,7 +47,7 @@ function assertTokenPurpose(operation: string, purpose: string): void {
   }
 }
 
-/** Seals a payload into a versioned, authenticated, base64url token bound to one purpose. @public */
+/** Seals a payload into a versioned, authenticated, base64url token bound to one purpose. @internal */
 export async function encodeAuthToken(
   ring: KeyRing,
   purpose: AuthTokenPurpose,
@@ -97,6 +97,7 @@ export async function sealAuthToken(
 
 const STAND_IN_PAYLOAD_BYTES = 24;
 
+// warden-allow code-rules-module-state — a memo keyed by the ring it derives from, which a ring never outlives
 const standInCache = new WeakMap<KeyRing, Map<AuthKeyPurpose, Promise<string>>>();
 
 /** A frame to open where a cost-constant path found no stored token to open. @internal */
@@ -135,7 +136,7 @@ export function readTokenKeyId(token: string): string | undefined {
   return base64urlEncode(bytes.subarray(1, 1 + KEY_RING_KID_BYTES));
 }
 
-/** Opens a token under one purpose, authenticating it before it is judged expired. @public */
+/** Opens a token under one purpose, authenticating it before it is judged expired. @internal */
 export async function decodeAuthToken(
   ring: KeyRing,
   purpose: AuthTokenPurpose,
@@ -183,7 +184,7 @@ export function deriveAuthNonceTtlSeconds(ttlMs: number): number {
   return Math.max(0, Math.ceil(ttlMs / 1000));
 }
 
-/** Derives the store key a token is marked consumed under, keyed on the token's own key id. @public */
+/** Derives the store key a token is marked consumed under, keyed on the token's own key id. @internal */
 export async function deriveAuthNonceKey(ring: KeyRing, token: string): Promise<Result<string, AuthTokenReason>> {
   const bytes = frameOf(token);
   if (!bytes || bytes[0] !== AUTH_TOKEN_VERSION) return err("malformed");

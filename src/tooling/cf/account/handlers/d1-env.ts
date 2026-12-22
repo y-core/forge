@@ -23,7 +23,17 @@ interface Resolved {
   rows: SyncResult[];
 }
 
-function resolveEntry(entry: D1DatabaseConfig, label: string, remote: readonly CfD1Database[], ctx: HandlerContext, checkId = true): Resolved {
+interface ResolveScope {
+  holdsDatabaseId: boolean;
+}
+
+function resolveEntry(
+  entry: D1DatabaseConfig,
+  label: string,
+  remote: readonly CfD1Database[],
+  ctx: HandlerContext,
+  { holdsDatabaseId }: ResolveScope,
+): Resolved {
   const { dryRun, prefix } = ctx;
   const byId = new Map(remote.map((db) => [db.uuid, db]));
   const byName = new Map(remote.map((db) => [db.name, db]));
@@ -35,22 +45,26 @@ function resolveEntry(entry: D1DatabaseConfig, label: string, remote: readonly C
       binding: label,
       action: dryRun ? "drift" : "updated",
       remoteId: id,
+      local: false,
+      remote: true,
       detail: `${field} ${why}${dryRun ? " — --commit writes it back" : ""}`,
     });
     if (!dryRun) resolved = { ...resolved, [field]: id };
   };
 
   const bound = entry.database_id === undefined ? undefined : byId.get(entry.database_id);
-  if (checkId && bound !== undefined && entry.database_name !== undefined && bound.name !== entry.database_name) {
+  if (holdsDatabaseId && bound !== undefined && entry.database_name !== undefined && bound.name !== entry.database_name) {
     rows.push({
       resourceType: TYPE,
       binding: label,
       action: "drift",
       remoteId: bound.uuid,
+      local: true,
+      remote: true,
       detail: `database_id ${bound.uuid} is ${bound.name}, but database_name says ${entry.database_name} — one of them is wrong, and only you know which`,
     });
   }
-  if (checkId && bound === undefined) {
+  if (holdsDatabaseId && bound === undefined) {
     const named = entry.database_name === undefined ? undefined : byName.get(entry.database_name);
     const was = entry.database_id === undefined ? "is unset" : `${entry.database_id} names no database on this account`;
     if (named !== undefined) fix("database_id", named.uuid, `${was}; ${named.name} is ${named.uuid}`);
@@ -60,6 +74,8 @@ function resolveEntry(entry: D1DatabaseConfig, label: string, remote: readonly C
         binding: label,
         action: "unavailable",
         detail: `database_id ${was}, and no database answers to its database_name`,
+        local: true,
+        remote: false,
       });
   }
 
@@ -67,7 +83,7 @@ function resolveEntry(entry: D1DatabaseConfig, label: string, remote: readonly C
     const preview = byName.get(previewName(entry, prefix));
     const was = `${entry.preview_database_id} names no database on this account`;
     if (preview !== undefined) fix("preview_database_id", preview.uuid, `${was}; ${preview.name} is ${preview.uuid}`);
-    else rows.push({ resourceType: TYPE, binding: label, action: "drift", detail: `preview_database_id ${was}` });
+    else rows.push({ resourceType: TYPE, binding: label, action: "drift", detail: `preview_database_id ${was}`, local: true, remote: false });
   }
   return { entry: resolved, rows };
 }
@@ -94,9 +110,8 @@ async function reconcileEnvironments(config: WranglerConfig, ctx: HandlerContext
   }
 
   const results: SyncResult[] = [];
-  // The top level's own ids are the D1 handler's; only its preview ids are held here.
   const topEntries = top.map((entry) => {
-    const resolved = resolveEntry(entry, entry.binding, listed.data, ctx, false);
+    const resolved = resolveEntry(entry, entry.binding, listed.data, ctx, { holdsDatabaseId: false });
     results.push(...resolved.rows);
     return resolved.entry;
   });
@@ -111,6 +126,8 @@ async function reconcileEnvironments(config: WranglerConfig, ctx: HandlerContext
           resourceType: TYPE,
           binding: `env.${name}`,
           action: "drift",
+          local: false,
+          remote: true,
           detail: `declares no d1_databases, and wrangler gives an environment none it does not restate — \`wrangler --env ${name}\` runs without ${top.map((entry) => entry.binding).join(", ")}`,
         });
       }
@@ -123,11 +140,13 @@ async function reconcileEnvironments(config: WranglerConfig, ctx: HandlerContext
         resourceType: TYPE,
         binding: `env.${name}`,
         action: "drift",
+        local: false,
+        remote: true,
         detail: `has no ${missing.binding} entry, which the top level declares`,
       });
     }
     const entries = scoped.map((entry) => {
-      const resolved = resolveEntry(entry, `env.${name}.${entry.binding}`, listed.data, ctx);
+      const resolved = resolveEntry(entry, `env.${name}.${entry.binding}`, listed.data, ctx, { holdsDatabaseId: true });
       results.push(...resolved.rows);
       return resolved.entry;
     });

@@ -30,7 +30,7 @@ const CSRF_MINTER_KEY = "csrf";
 /** Typed accessor for the per-request CSRF minter function `createCsrfMintStage` sets. @public */
 export const csrfMinterCtx = createContextVar<(path: string) => Promise<string>>(CSRF_MINTER_KEY);
 
-/** Creates a signed CSRF token embedding the ring's active kid, path, optional subject, timestamp, and 16 random bytes. @public */
+/** Creates a signed CSRF token embedding the ring's active kid, path, optional subject, timestamp, and a random nonce. @public */
 export async function createCsrfToken(ring: KeyRing, path: string, options: CsrfTokenOptions = {}): Promise<string> {
   const kid = ring.activeKeyId;
   const subject = options.subject ?? "";

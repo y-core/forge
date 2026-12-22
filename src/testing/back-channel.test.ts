@@ -1,24 +1,25 @@
 import { describe, expect, it } from "bun:test";
 
 import type { AuthBackChannelBinding, AuthUserDeletion } from "../auth/relying/types";
+import { base64urlEncode } from "../crypto/primitives/base64";
 import { createFakeAuthBackChannel } from "./back-channel";
 import type { FakeAuthBackChannelOptions } from "./types";
 
 const CLIENT_ID = "01920000-0000-7000-8000-0000000000c1";
-// 32 bytes of 0x09, 0x01 and 0x02, each as unpadded base64url.
-const SECRET = "CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk";
-const WRONG_SECRET = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE";
-const PREVIOUS_SECRET = "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI";
+const secretOf = (fill: number): string => base64urlEncode(new Uint8Array(32).fill(fill));
+const secret = secretOf(0x09);
+const wrongSecret = secretOf(0x01);
+const previousSecret = secretOf(0x02);
 const DEFAULT_USER_ID = "01920000-0000-7000-8000-00000000000a";
 const CALLBACK = "https://notes.example.test/auth/callback";
-const CREDENTIALS = { clientId: CLIENT_ID, clientSecret: SECRET };
+const CREDENTIALS = { clientId: CLIENT_ID, clientSecret: secret };
 
 function hashOf(fill: number): Uint8Array {
   return new Uint8Array(32).fill(fill);
 }
 
 function createFakeChannel(overrides: Partial<FakeAuthBackChannelOptions> = {}) {
-  return createFakeAuthBackChannel({ clientId: CLIENT_ID, clientSecret: SECRET, now: () => 1_000, ...overrides });
+  return createFakeAuthBackChannel({ clientId: CLIENT_ID, clientSecret: secret, now: () => 1_000, ...overrides });
 }
 
 function tokenInput(code: string, fill: number, extra: Record<string, unknown> = {}) {
@@ -71,8 +72,8 @@ describe("createFakeAuthBackChannel — credentials", () => {
   });
 
   const refusals = [
-    { label: "a wrong clientId", credentials: { clientId: "01920000-0000-7000-8000-0000000000c2", clientSecret: SECRET } },
-    { label: "a wrong secret", credentials: { clientId: CLIENT_ID, clientSecret: WRONG_SECRET } },
+    { label: "a wrong clientId", credentials: { clientId: "01920000-0000-7000-8000-0000000000c2", clientSecret: secret } },
+    { label: "a wrong secret", credentials: { clientId: CLIENT_ID, clientSecret: wrongSecret } },
     { label: "a malformed secret", credentials: { clientId: CLIENT_ID, clientSecret: "not-a-secret" } },
   ];
 
@@ -84,15 +85,15 @@ describe("createFakeAuthBackChannel — credentials", () => {
   );
 
   it("accepts the previousClientSecret alongside the current one", async () => {
-    const fake = createFakeChannel({ previousClientSecret: PREVIOUS_SECRET });
-    const answer = await fake.binding.userExists({ clientId: CLIENT_ID, clientSecret: PREVIOUS_SECRET, userId: DEFAULT_USER_ID });
+    const fake = createFakeChannel({ previousClientSecret: previousSecret });
+    const answer = await fake.binding.userExists({ clientId: CLIENT_ID, clientSecret: previousSecret, userId: DEFAULT_USER_ID });
 
     expect(answer).toEqual({ ok: true, data: { exists: true } });
   });
 
   it("leaves a code unspent when it refuses the credentials, so the code then redeems with the right ones", async () => {
     const fake = createFakeChannel();
-    const refused = await fake.binding.token(tokenInput("c0de", 7, { clientSecret: WRONG_SECRET }));
+    const refused = await fake.binding.token(tokenInput("c0de", 7, { clientSecret: wrongSecret }));
     const redeemed = await fake.binding.token(tokenInput("c0de", 7));
 
     expect({ refused, redeemed: redeemed.ok }).toEqual({ refused: { ok: false, error: "invalid_client" }, redeemed: true });
@@ -344,7 +345,7 @@ describe("createFakeAuthBackChannel — calls", () => {
     const inputs = {
       token: tokenInput("c0de", 7),
       resolve: { ...CREDENTIALS, tokenHash: hashOf(1) },
-      revoke: { clientId: CLIENT_ID, clientSecret: WRONG_SECRET, tokenHash: hashOf(2) },
+      revoke: { clientId: CLIENT_ID, clientSecret: wrongSecret, tokenHash: hashOf(2) },
       deletions: { ...CREDENTIALS, after: 3 },
       userExists: { ...CREDENTIALS, userId: DEFAULT_USER_ID },
     };

@@ -15,8 +15,7 @@ import type { AuthOptions, AuthServices } from "./types";
 /** The labels every auth key id and subkey is derived under. @internal */
 export const AUTH_KEY_DOMAIN: KeyRingDomain = { keyIdLabel: "y-core/forge/auth/kid", subkeyLabel: "y-core/forge/auth/v1" };
 
-// Nested on the env *and* the options: keyed on the env alone, two mounts with different
-// `AuthOptions` share one key ring — a token minted under one secret and read under another's.
+// warden-allow code-rules-module-state — keyed on the env and the options, so two mounts with different `AuthOptions` never share a ring
 const servicesCache = new WeakMap<object, WeakMap<object, Promise<AuthServices>>>();
 
 /** Derives the id a key is known by from its material. @public */

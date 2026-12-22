@@ -82,7 +82,7 @@ const TableFooter: FC<JSX.IntrinsicElements["tfoot"]> = ({ class: cls, children,
   </tfoot>
 );
 
-const SELECTED_CUE = "bg-primary-soft *:first:inset-shadow-[2px_0_0_0_currentColor] rtl:*:first:inset-shadow-[-2px_0_0_0_currentColor]";
+const selectedCue = cn("bg-primary-soft *:first:inset-shadow-[2px_0_0_0_currentColor] rtl:*:first:inset-shadow-[-2px_0_0_0_currentColor]");
 
 const TableRow: FC<TableRowProps> = ({ tone, selected, class: cls, children, "data-slot": inherited, ...rest }) => (
   <tr
@@ -92,7 +92,7 @@ const TableRow: FC<TableRowProps> = ({ tone, selected, class: cls, children, "da
     class={cn(
       "border-b border-border last:border-b-0",
       tone ? resolveToneSurfaceClasses({ tone, appearance: "soft" }) : "",
-      selected && SELECTED_CUE,
+      selected && selectedCue,
       cls,
     )}
     {...rest}>

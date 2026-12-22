@@ -149,6 +149,14 @@ describe("checkDocs() — the size bands, in wrapped lines", () => {
     expect(sized(root).map(([level]) => level)).toEqual(["warn"]);
   });
 
+  it("wraps at the formatter's `printWidth`, read from the root's `.oxfmtrc.json`", () => {
+    const body = Array.from({ length: 6 }, () => "word ".repeat(26)).join("\n");
+    const files = { ".decisions/WIDE.md": doc("Wide", body), "CLAUDE.md": index("- none") };
+
+    expect(sized(fixtureRoot(files))).toEqual([]);
+    expect(sized(fixtureRoot({ ...files, ".oxfmtrc.json": '{ "printWidth": 120 }' })).map(([level]) => level)).toEqual(["warn"]);
+  });
+
   it("holds a README to its own band, once per published subpath it documents", () => {
     const readme = `# storage\n\n${long}\n`;
     const count = readme.split("\n").length - 1;
@@ -560,6 +568,13 @@ describe("checkDocs() — a required frontmatter key on one file name", () => {
   it("leaves a numbered document of another name under the same directory to the rules it already had", () => {
     const root = fixtureRoot({ "src/design/LAYOUT.md": doc("Layout", "Body.") });
     expect(withRule(root, [{ dir: "src/design", numbered: true }])).toEqual([]);
+  });
+
+  it("refuses the key on a file no rule names, though a rule names another file", () => {
+    const root = fixtureRoot({ "src/design/LAYOUT.md": doc("Layout", "Body.").replace("title: Layout\n", "title: Layout\naudience: consumer\n") });
+    expect(withRule(root, [{ dir: "src/design", numbered: true }])).toEqual([
+      "unexpected frontmatter key `audience` — `title`, `description` and `defers` only",
+    ]);
   });
 
   it("leaves a source README unchecked where no rule names it", () => {
@@ -1066,6 +1081,22 @@ describe("checkDocs() — which canon tree a bare citation means", () => {
     expect(runTrees(root, "libs")).toEqual(["`CODE_RULES.md §1a` does not resolve to a section in that document"]);
   });
 
+  it("resolves a citation from an extra directory that declares no kind at this repository's own kind", () => {
+    const root = fixtureRoot({ ...trees({}), ...REGISTER, "notes/GUIDE.md": doc("Guide", "It names CODE_RULES.md §1a.") });
+    const runAt = (kind: "libs" | "apps") =>
+      checkDocs({
+        root,
+        packageName: "@y-core/forge",
+        exports: {},
+        decisionsDir: "docs",
+        kind,
+        citableDirs: ["warden/canon/shared", "warden/canon/libs", "warden/canon/apps"],
+        extraDirs: [{ dir: "notes" }],
+      }).findings.map((finding) => finding.message);
+
+    expect(runAt("libs")).toEqual(["`CODE_RULES.md §1a` does not resolve to a section in that document"]);
+  });
+
   it("reports a local citation into a canon of more than one tree as ambiguous when no kind is declared", () => {
     const root = fixtureRoot({ ...trees({}), "docs/SUITES.md": doc("Suites", "It names CODE_RULES.md §1.") });
 
@@ -1273,6 +1304,15 @@ describe("checkDocs() — a cited subpath is reachable through the exports", () 
     expect(judge("Use `@y-core/forge/icons/check`.", { exports }, files)).toEqual([]);
     expect(judge("Use `@y-core/forge/icons/cross`.", { exports }, files)).toEqual([
       "`@y-core/forge/icons/cross` is not reachable through package.json exports",
+    ]);
+  });
+
+  it("refuses a citation that only a key with two `*` would reach, as the exports step refuses the key", () => {
+    const exports = { "./icons/*/check*": "./src/icons/*/check.ts" };
+    const files = { "src/icons/solid/check.ts": "export const CHECK = 1;\n" };
+
+    expect(judge("Use `@y-core/forge/icons/solid/check`.", { exports }, files)).toEqual([
+      "`@y-core/forge/icons/solid/check` is not reachable through package.json exports",
     ]);
   });
 });

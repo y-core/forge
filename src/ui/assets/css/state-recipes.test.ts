@@ -1,67 +1,42 @@
 import { describe, expect, it } from "bun:test";
 import { resolve } from "node:path";
 
-import { deriveUtilitySignature } from "./class-groups-parse";
-import { loadDesignSystem } from "./design-system";
+import { deriveUtilitySignature } from "../../../tooling/gate/checks/class-groups-parse";
+import { loadDesignSystem } from "../../../tooling/gate/checks/design-system";
 
-const root = resolve(import.meta.dir, "../../../..");
-const STYLESHEET = "src/ui/assets/css/tailwind.css";
+const system = loadDesignSystem(resolve(import.meta.dir, "tailwind.css"));
 
 const compile = async (candidate: string): Promise<string> => {
-  // `browser.fixture.ts` serves the stylesheets raw, so the compiled selector can only be read here.
-  const [css] = (await loadDesignSystem(resolve(root, STYLESHEET))).candidatesToCss([candidate]);
+  const [css] = (await system).candidatesToCss([candidate]);
   if (typeof css !== "string") throw new Error(`\`${candidate}\` compiles to nothing`);
   return css;
 };
 
-function expandIs(css: string): string {
-  const open = css.indexOf(":is(");
-  if (open === -1) return css;
-  // The closing paren is found by counting, not by a lazy regex: every argument list here contains
-  // `:has(…)`, whose own paren would end the match at the wrong place.
-  let depth = 0;
-  let close = open + 3;
-  const parts: string[] = [];
-  let held = "";
-  for (; close < css.length; close += 1) {
-    const character = css[close];
-    if (character === "(") depth += 1;
-    if (character === ")") {
-      depth -= 1;
-      if (depth === 0) break;
-    }
-    if (character === "," && depth === 1) {
-      parts.push(held.trim());
-      held = "";
-      continue;
-    }
-    if (!(depth === 1 && held === "" && character === "(")) held += character;
-  }
-  parts.push(held.trim());
-  const prefix = css.slice(0, open).split(/[\s,]/).pop() ?? "";
-  const head = css.slice(0, open - prefix.length);
-  return `${head}${parts.map((part) => `${prefix}${part}`).join(", ")}${expandIs(css.slice(close + 1))}`;
-}
+const firstSelector = (css: string): string => css.slice(0, css.indexOf(" {"));
+
+const nestedSelectors = (css: string): string[] =>
+  css
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith("&") && line.endsWith(" {"))
+    .map((line) => line.slice(0, -" {".length));
 
 describe("the state recipes reach a wrapped control through :has()", () => {
-  for (const [utility, attributes] of [
-    ["state-busy", ['[aria-busy="true"]', "[data-busy]"]],
-    ["state-invalid", ['[aria-invalid="true"]']],
-    ["state-disabled", [":disabled"]],
+  for (const [utility, selector] of [
+    ["state-busy", '.state-busy:is([aria-busy="true"], [data-busy], :has([aria-busy="true"]), :has([data-busy]))'],
+    ["state-invalid", '.state-invalid[aria-invalid="true"], .state-invalid[data-invalid], .state-invalid:has([aria-invalid="true"])'],
+    [
+      "state-disabled",
+      '.state-disabled:is(:disabled, [aria-disabled="true"], :has(:disabled), :has( > [aria-disabled="true"])), fieldset:disabled .state-disabled',
+    ],
   ] as const) {
     it(`${utility} matches its own element and a descendant carrying the state`, async () => {
-      const css = expandIs(await compile(utility));
-      for (const attribute of attributes) {
-        expect(css).toContain(`.${utility}${attribute}`);
-        expect(css).toContain(`.${utility}:has(${attribute})`);
-      }
+      expect(firstSelector(await compile(utility))).toBe(selector);
     });
   }
 });
 
 describe("the @utility recipes claim the scope they paint at", () => {
-  const system = loadDesignSystem(resolve(root, STYLESHEET));
-
   const signatureOf = async (utility: string): Promise<string> => deriveUtilitySignature((await system).candidatesToAst([utility])[0] ?? []);
 
   for (const [utility, expected] of [
@@ -75,25 +50,25 @@ describe("the @utility recipes claim the scope they paint at", () => {
   ] as const) {
     it(`${utility} paints its whole signature unconditionally, so the claim is honest`, async () => {
       expect(await signatureOf(utility)).toBe(expected);
-      expect((await compile(utility)).startsWith(`.${utility} {`)).toBe(true);
+      expect(firstSelector(await compile(utility))).toBe(`.${utility}`);
     });
   }
 
-  for (const [utility, ring] of [
+  for (const [utility, ring, nested] of [
     [
       "focus-ring",
       "--tw-inset-ring-color@&:focus-visible|&:has(:focus-visible),--tw-inset-ring-color@@supports (hanging-punctuation: first) and (-webkit-hyphens: none);&:has(:focus),--tw-inset-ring-shadow@&:focus-visible|&:has(:focus-visible),--tw-inset-ring-shadow@@supports (hanging-punctuation: first) and (-webkit-hyphens: none);&:has(:focus),--tw-outline-style,box-shadow@&:focus-visible|&:has(:focus-visible),box-shadow@@supports (hanging-punctuation: first) and (-webkit-hyphens: none);&:has(:focus),outline-offset@&:focus-visible|&:has(:focus-visible),outline-offset@@supports (hanging-punctuation: first) and (-webkit-hyphens: none);&:has(:focus),outline-style,outline@&:focus-visible|&:has(:focus-visible),outline@@supports (hanging-punctuation: first) and (-webkit-hyphens: none);&:has(:focus)",
+      ["&:focus-visible, &:has(:focus-visible)", "&:has(:focus)"],
     ],
     [
       "focus-ring-outset",
       "--tw-outline-style,--tw-ring-color@&:focus-visible|&:has(:focus-visible),--tw-ring-shadow@&:focus-visible|&:has(:focus-visible),box-shadow@&:focus-visible|&:has(:focus-visible),outline-style",
+      ["&:focus-visible, &:has(:focus-visible)"],
     ],
   ] as const) {
     it(`${utility} writes its ring only under :focus-visible, which is what makes it a near miss`, async () => {
       expect(await signatureOf(utility)).toBe(ring);
-      const css = await compile(utility);
-      expect(css).toContain(":focus-visible");
-      expect(css).toContain(":has(:focus-visible)");
+      expect(nestedSelectors(await compile(utility))).toEqual(nested);
     });
   }
 });

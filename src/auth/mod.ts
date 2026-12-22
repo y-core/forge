@@ -167,8 +167,7 @@ export type {
   AccessTokenServiceOptions,
 } from "./tokens/types";
 export { createAccessTokenService } from "./tokens/service";
-export { AUTH_TOKEN_VERSION, deriveAuthNonceKey, decodeAuthToken, encodeAuthToken } from "./keys/token";
-export type { AuthOptions, AuthServices, AuthTokenClaims, AuthTokenOptions, AuthTokenPurpose, AuthTokenReason } from "./keys/types";
+export type { AuthOptions, AuthServices } from "./keys/types";
 export type {
   AccessTokenStore,
   AdminUserOutcome,

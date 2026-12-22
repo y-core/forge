@@ -419,6 +419,17 @@ export class FakeWindow {
     return Promise.resolve(new Response(JSON.stringify(reply.body ?? {}), { status: reply.status ?? 200 }));
   }
 
+  /** Every Blob handed to `URL.createObjectURL` and every URL revoked, in order. */
+  readonly objectUrls = { created: [] as Blob[], revoked: [] as string[] };
+
+  /** The realm's `URL` statics, recording into {@link objectUrls} instead of minting a real `blob:` URL. */
+  readonly URL = {
+    createObjectURL: (blob: Blob): string => `blob:https://forge.test/${this.objectUrls.created.push(blob)}`,
+    revokeObjectURL: (url: string): void => {
+      this.objectUrls.revoked.push(url);
+    },
+  };
+
   /** Every observer the realm's `MutationObserver` built, once {@link observeMutations} has given it one. */
   readonly observers: FakeMutationObserver[] = [];
 

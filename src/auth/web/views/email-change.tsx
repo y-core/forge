@@ -25,6 +25,7 @@ export const EmailChangeView: FC<EmailChangeViewProps> = ({
   accountPath,
   csrfToken,
   csrfHeader,
+  csrfField,
   email,
   fieldError,
   turnstile,
@@ -50,6 +51,7 @@ export const EmailChangeView: FC<EmailChangeViewProps> = ({
           action={submitPath}
           csrfToken={csrfToken}
           csrfHeader={csrfHeader}
+          csrfField={csrfField}
           {...createHxAttrs({ post: submitPath, target: `#${AUTH_EMAIL_CHANGE_ID}`, swap: "outerHTML" })}
           class='flex flex-col gap-6'>
           <FormField invalid={fieldError !== undefined}>
@@ -93,12 +95,13 @@ const ConfirmAnswer: FC<Omit<EmailChangeConfirmViewProps, "class" | "level" | "s
   submitPath,
   csrfToken,
   csrfHeader,
+  csrfField,
   icon: AppIcon,
 }) => {
   switch (state.status) {
     case "confirming":
       return (
-        <Form action={submitPath} csrfToken={csrfToken} csrfHeader={csrfHeader} class='flex flex-col gap-6'>
+        <Form action={submitPath} csrfToken={csrfToken} csrfHeader={csrfHeader} csrfField={csrfField} class='flex flex-col gap-6'>
           <input type='hidden' name='token' value={state.token} />
           <Button type='submit' class='w-full'>
             {state.stage === "approve" ? AUTH_COPY.emailChangeConfirm.approve : AUTH_COPY.emailChangeConfirm.confirm}

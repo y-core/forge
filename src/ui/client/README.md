@@ -21,7 +21,8 @@ import { resume } from "@y-core/forge/ui/client";
 resume();
 ```
 
-Call `resume()` after every scope registration. Never call it from server code; set your gate preset's `ssrBoundary` to enforce that
+Call `resume()` last, as [`UI_CLIENT_RUNTIME.md` §3c](../../../docs/UI_CLIENT_RUNTIME.md#3c-resume-hydrates-registered-scopes-only) explains.
+Set your gate preset's `ssrBoundary` to keep it out of server code
 ([`src/tooling/gate/README.md`](../../tooling/gate/README.md#starting-from-a-preset)).
 
 ## Resume an island
@@ -49,7 +50,16 @@ markup: `resume(shadowRoot)`, `resumeScope(root)`, and `disposeScopesIn(el)` bef
 
 ## Hold state in signals
 
-`createSignal`, `createComputed` and `createEffect` are the primitives; `createSignalRecord` and `writeSignal` hold one signal per key.
+```ts
+import { createEffect, createSignal } from "@y-core/forge/ui/client";
+
+const count = createSignal(0);
+createEffect(() => {
+  document.title = `${count.value} unread`;
+});
+```
+
+[`UI_CLIENT_RUNTIME.md` §3a](../../../docs/UI_CLIENT_RUNTIME.md#3a-signals--reactive-state) says what belongs in a signal.
 
 ## Two-way-bind every control under one root
 
@@ -74,9 +84,8 @@ The page needs one `<Announcer />` from `ui/core`. Pass `politeness: "assertive"
 
 ## Write a shadow- and realm-safe controller
 
-Use `readOwnerDocument`, `readOwnerWindow`, `readEventTarget`, `readActiveElement`, `convertToElement`, `findElementInTree`, `queryAcross`,
-`findClosestAcross`, `hasDescendant`, `isRtl` and `readLocalStorage` instead of the globals they replace. Return the controller's disposer from
-`setup`.
+Reach the document, window and event target through the `dom` helpers this barrel exports, never the globals, so the controller works inside a
+shadow root and another realm. Return the controller's disposer from `setup`.
 
 ## Empty an overlay's content after it closes
 
@@ -125,8 +134,10 @@ registerLazyImport({ ref: "map-section", load: () => import("./map"), init: (mod
 
 ## Load htmx in the browser
 
-Add `import "@y-core/forge/ui/client/htmx";` to your client entry, and never load htmx from a CDN. Change a morphed element's look through a class,
-never `style`. Answer a refused submission with a `text/html` fragment at 4xx; a 4xx in another content type is announced instead of swapped.
+Add `import "@y-core/forge/ui/client/htmx";` to your client entry
+([`UI_CLIENT_RUNTIME.md` §4](../../../docs/UI_CLIENT_RUNTIME.md#4-htmx-bundle-import)).
+Change a morphed element's look through a class, never `style`. Answer a refused submission as
+[§4a](../../../docs/UI_CLIENT_RUNTIME.md#4a-which-responses-swap-html-4xx-and-marked-5xx) says.
 
 Under Trusted Types, list the policies as [`@y-core/forge/security`](../../security/README.md#enforcing-trusted-types-on-an-htmx-page) shows,
 keep `<script src>` in `<head>`, and write no `hx-on:*` handler and no `js:` value.

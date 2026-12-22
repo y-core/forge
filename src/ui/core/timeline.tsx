@@ -7,7 +7,7 @@ import type { Orientation } from "../contracts/types";
 import type { Tone } from "../contracts/types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
-import { RULE, STEP_MARKER, STEP_MARKER_TONE } from "./utils/recipes";
+import { ruleBox, stepMarker, stepMarkerTone } from "./utils/recipes";
 import { toneTokens } from "./utils/tone";
 import type { StepState } from "./utils/types";
 
@@ -29,14 +29,18 @@ interface TimelineItemProps extends Omit<JSX.IntrinsicElements["li"], "children"
 type TimelineTimeProps = Omit<JSX.IntrinsicElements["time"], "children"> & { children?: JSXNode | undefined };
 type TimelineContentProps = Omit<JSX.IntrinsicElements["div"], "children"> & { children?: JSXNode | undefined };
 
-// An item reads the axis from the root's `data-orientation` through the named group, so a caller
-// sets it once and no item can disagree with its trail.
-const ITEM =
-  "group/timeline-item flex gap-3 group-data-[orientation=horizontal]/timeline:flex-1 group-data-[orientation=horizontal]/timeline:flex-col";
-const MARKER_COLUMN = "flex flex-col items-center group-data-[orientation=horizontal]/timeline:flex-row";
-const RULE_LINE = `w-px flex-1 ${RULE} group-last/timeline-item:hidden group-data-[orientation=horizontal]/timeline:h-px group-data-[orientation=horizontal]/timeline:w-auto`;
-const BODY =
-  "pb-6 group-last/timeline-item:pb-0 group-data-[orientation=horizontal]/timeline:pe-6 group-data-[orientation=horizontal]/timeline:pb-0";
+const itemClass = cn(
+  "group/timeline-item flex gap-3 group-data-[orientation=horizontal]/timeline:flex-1 group-data-[orientation=horizontal]/timeline:flex-col",
+);
+const markerColumn = cn("flex flex-col items-center group-data-[orientation=horizontal]/timeline:flex-row");
+const ruleLine = cn(
+  "w-px flex-1",
+  ruleBox,
+  "group-last/timeline-item:hidden group-data-[orientation=horizontal]/timeline:h-px group-data-[orientation=horizontal]/timeline:w-auto",
+);
+const bodyClass = cn(
+  "pb-6 group-last/timeline-item:pb-0 group-data-[orientation=horizontal]/timeline:pe-6 group-data-[orientation=horizontal]/timeline:pb-0",
+);
 
 const TimelineRoot: FC<TimelineRootProps> = ({
   orientation = "vertical",
@@ -56,15 +60,15 @@ const TimelineRoot: FC<TimelineRootProps> = ({
 );
 
 const TimelineItem: FC<TimelineItemProps> = ({ state = "upcoming", marker, stateLabel, class: cls, children, "data-slot": inherited, ...rest }) => (
-  <li data-slot={slotToken("timeline-item", inherited)} {...createStateAttrs({ state })} class={cn(ITEM, cls)} {...rest}>
-    <span data-slot='timeline-marker-column' aria-hidden='true' class={MARKER_COLUMN}>
-      <span data-slot='timeline-marker' class={cn(STEP_MARKER, STEP_MARKER_TONE)}>
+  <li data-slot={slotToken("timeline-item", inherited)} {...createStateAttrs({ state })} class={cn(itemClass, cls)} {...rest}>
+    <span data-slot='timeline-marker-column' aria-hidden='true' class={markerColumn}>
+      <span data-slot='timeline-marker' class={cn(stepMarker, stepMarkerTone)}>
         {marker}
       </span>
-      <span data-slot='timeline-rule' class={RULE_LINE}></span>
+      <span data-slot='timeline-rule' class={ruleLine}></span>
     </span>
     <span class='sr-only'>{stateLabel ?? STEP_STATE_LABELS[state]}</span>
-    <div data-slot='timeline-body' class={BODY}>
+    <div data-slot='timeline-body' class={bodyClass}>
       {children}
     </div>
   </li>

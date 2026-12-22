@@ -106,6 +106,17 @@ describe("checkSecretsBoundary — what it fails", () => {
       expected: [crossing("src/app/keys.ts", 1, "#fx")],
     },
     {
+      name: "a #imports alias whose target is a forge tooling package specifier, exact and by wildcard",
+      files: {
+        "package.json": JSON.stringify({
+          name: "app",
+          imports: { "#t": "@y-core/forge/tooling/gate", "#tools/*": { default: "@y-core/forge/tooling/*" } },
+        }),
+        "src/app/keys.ts": 'import t from "#t";\nimport cf from "#tools/cf";\n',
+      },
+      expected: [crossing("src/app/keys.ts", 1, "#t"), crossing("src/app/keys.ts", 2, "#tools/cf")],
+    },
+    {
       name: "an import of @y-core/forge/tooling, each subpath and the root at its own line",
       files: { "src/app/keys.ts": 'import { cf } from "@y-core/forge/tooling/cf";\nimport t from "@y-core/forge/tooling";\n' },
       expected: [crossing("src/app/keys.ts", 1, "@y-core/forge/tooling/cf"), crossing("src/app/keys.ts", 2, "@y-core/forge/tooling")],
@@ -262,6 +273,13 @@ describe("checkSecretsBoundary — what it passes", () => {
         "package.json": JSON.stringify({ name: "app", imports: { "#ok": "./src/app/none.ts" } }),
         "src/app/none.ts": "export default {};\n",
         "src/app/keys.ts": 'import ok from "#ok";\nexport const k = ok;\n',
+      },
+    },
+    {
+      name: "a #imports alias whose target is a package outside forge's tooling, or a `#` target node refuses",
+      files: {
+        "package.json": JSON.stringify({ name: "app", imports: { "#v": "valibot", "#ui": "@y-core/forge/ui", "#loop": "#loop" } }),
+        "src/app/keys.ts": 'import v from "#v";\nimport ui from "#ui";\nimport l from "#loop";\nexport const k = [v, ui, l];\n',
       },
     },
     {

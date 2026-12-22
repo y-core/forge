@@ -31,8 +31,8 @@ function liveRegionSlotsOf(html: string): string[] {
 describe("Slider", () => {
   it("renders the whole control exactly, caller class merged last and a forwarded value escaped", async () => {
     expect(await render(<Slider min={0} max={10} step={1} value={4} class='extra-class' data-note="R&D's" />)).toBe(
-      '<input data-slot="slider" type="range" data-size="md" class="state-disabled state-busy state-invalid w-full appearance-none' +
-        ' rounded-full bg-transparent focus-ring cursor-pointer h-control-md text-sm extra-class" min="0" max="10" step="1" value="4"' +
+      '<input data-slot="slider" type="range" data-size="md" class="state-busy state-disabled w-full appearance-none rounded-full' +
+        ' state-invalid bg-transparent focus-ring cursor-pointer h-control-md text-sm extra-class" min="0" max="10" step="1" value="4"' +
         ' data-note="R&amp;D&#39;s">',
     );
   });
@@ -77,7 +77,7 @@ describe("Slider", () => {
 
   it("turns the track on its side rather than layering a second orientation over it", async () => {
     expect(diffClasses(await render(<Slider orientation='vertical' />), await render(<Slider />))).toEqual({
-      added: ["[writing-mode:vertical-lr]", "[direction:rtl]", "h-22", "w-8"],
+      added: ["h-22", "w-8", "[direction:rtl]", "[writing-mode:vertical-lr]"],
       dropped: ["w-full", "h-control-md"],
     });
   });
@@ -103,6 +103,10 @@ describe("Slider", () => {
     expect(readAttributes(html)).toEqual({ "data-slot": "slider-wrapper", "data-scope": "slider" });
     expect(readAttribute(html, "data-on-input", INPUT)).toBe("sync");
     expect(readoutOf(html)).toBe("4");
+  });
+
+  it("keeps a caller's own input action over the readout's when both are set", async () => {
+    expect(readAttribute(await render(<Slider min={0} max={10} value={4} output data-on-input='mine' />), "data-on-input", INPUT)).toBe("mine");
   });
 
   it("stacks the readout under a vertical track instead of beside it", async () => {
@@ -148,7 +152,7 @@ describe("Slider", () => {
   it("names the bound field on the readout as well as the control, so a signal write repaints both", async () => {
     expect(await render(<Slider output min={1} max={120} value={60} {...createFieldAttr("fov")} />)).toBe(
       '<div data-slot="slider-wrapper" class="flex gap-2 items-center"><input data-slot="slider" type="range" data-size="md"' +
-        ' class="state-disabled state-busy state-invalid w-full appearance-none rounded-full bg-transparent focus-ring cursor-pointer h-control-md text-sm"' +
+        ' class="state-busy state-disabled w-full appearance-none rounded-full state-invalid bg-transparent focus-ring cursor-pointer h-control-md text-sm"' +
         ' min="1" max="120" value="60" data-field="fov"><output data-slot="slider-output" aria-live="off" data-field="fov"' +
         ' class="text-sm text-muted-foreground tabular-nums">60</output></div>',
     );

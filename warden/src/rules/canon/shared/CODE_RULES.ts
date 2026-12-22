@@ -25,13 +25,13 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`^(?:export\s+)?(?:let|var)\s`,
+        pattern: String.raw`^(?:export\s+)?(?:(?:let|var)\s|const\s+\w+\b.*=\s*new\s+(?:Weak)?Map\b(?:<.*>)?\(\))`,
         paths: ["src/"],
         include: ["*.ts", "*.tsx"],
         exclude: ["*.test.*", "*.browser.*", "*.fixture.*", "src/tooling/**", "src/client/**"],
         level: "warn",
         triage:
-          "A browser-only module holds page-scoped state legitimately (§1e), as does a binding written once at startup; one written per request is the defect.",
+          "A browser-only module holds page-scoped state legitimately (§1e), as does a binding written once at startup or a memo keyed by the object it derives from; one written per request and read by the next is the defect.",
       },
     ],
   },

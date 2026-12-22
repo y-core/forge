@@ -11,6 +11,16 @@ describe("the object manager", () => {
     expect(manager.objects().map((object) => object.body)).toEqual(["<< /a >>", "<< /b >>", "<< /c >>"]);
   });
 
+  test("hands back a snapshot, which neither a later allocation nor a write to it changes", () => {
+    const manager = createObjectManager();
+    manager.allocate("<< /a >>");
+    const before = manager.objects();
+    manager.allocate("<< /b >>");
+    (before as unknown as unknown[]).push({ id: 9, body: "<< /z >>" });
+    expect(before.map((object) => object.id)).toEqual([1, 9]);
+    expect(manager.objects().map((object) => object.id)).toEqual([1, 2]);
+  });
+
   test("hands a reserved number back before its body exists, which is what lets a page name a font first", () => {
     const manager = createObjectManager();
     const held = manager.reserve();

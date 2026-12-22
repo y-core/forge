@@ -1,4 +1,4 @@
-/** Default form field name for the CSRF token hidden input. */
+/** The field a CSRF token is read from when the policy sets no `tokenField`. */
 export const CSRF_FIELD_DEFAULT = "_csrf";
 
 /** Default request header the CSRF token is read from, and the name `Form` writes into `hx-headers`. */

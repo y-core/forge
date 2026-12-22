@@ -95,7 +95,7 @@ export interface CsrfPolicyOptions<Bindings = Record<string, unknown>> {
   // eslint-disable-next-line typescript/no-explicit-any -- context shape varies
   subject: "session" | ((context: RequestContext<any, any>) => string | undefined) | false;
   maxBytes?: number;
-  /** How long a token verifies, in milliseconds; defaults to `CSRF_MAX_AGE_MS_DEFAULT`, 24 hours. */
+  /** How long a token verifies, in milliseconds; defaults to `CSRF_MAX_AGE_MS_DEFAULT`. */
   maxAgeMs?: number;
   /** The clock tokens are stamped and aged by, in epoch milliseconds; defaults to `Date.now`. */
   now?: () => number;

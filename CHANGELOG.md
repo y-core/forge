@@ -31,12 +31,89 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `WebBotAuthTestKey`).
 - **`QrCode` in `@y-core/forge/render/pdf` draws a QR Code into a PDF.** `<QrCode value alt size | moduleSize ecc? />` encodes with
   `encodeQr` and draws one black path with the quiet zone, tagged as a figure that reads `alt`; `size` is the whole side and `moduleSize` one
-  module's (`QrCodeProps`). An oversized value throws a `RangeError`. `@y-core/forge/render/qr` exports `QR_QUIET_ZONE`.
+  module's (`QrCodeProps`); an oversized value fails the render with kind `"qr-code"`. `render/qr` exports `QR_QUIET_ZONE`.
 - **`readTestServer(root, { origin, port })` serves one origin of a multi-Worker run** (`TestServerOverride`). Pass them there rather than
   appending flags to `command` ([`src/tooling/playwright/README.md`](src/tooling/playwright/README.md#starting-the-test-server)).
 
+- **`FOUC_SCRIPT_HASH` in `@y-core/forge/ui/chrome`** is the `'sha256-…'` source to pass to `scriptSrc` for the theme script.
+- **`QrCode` in `@y-core/forge/ui/core` takes `fallback`**, rendered in place of the symbol when the value is too long for its level; without
+  it an over-long value still throws a `RangeError`.
+- **`validateFadedText(file, scan, pairs)` in `@y-core/forge/tooling/gate`** judges the scan `findFadedText` returns (`FadeSite`,
+  `FadedTextScan`, `FadeSyntax`).
+- **`validate-class-order` fails a bare module-level class constant handed to `cn` or a `class` attribute** (`findBareClassConstants` in
+  `@y-core/forge/tooling/gate`): wrap it in `cn("…")` so the sorter and the gate read it.
+
 ### Changed
 
+- **Breaking: `@y-core/forge/auth` no longer exports its token codec**: `encodeAuthToken`, `decodeAuthToken`, `deriveAuthNonceKey`,
+  `AUTH_TOKEN_VERSION`, `AuthTokenPurpose`, `AuthTokenClaims`, `AuthTokenOptions` and `AuthTokenReason`. Their purposes, the `identity` subkey
+  among them, are forge's own; seal an app value with `crypto/keyring` instead.
+- **Breaking: `@y-core/forge/testing/d1` drops `openPlatformD1`, `testD1Config` and `PlatformD1`.** `./tooling/assets/types` drops
+  `isRemoteSource`, and `tooling/assets` drops the uncalled `hasChanged` and `markBuilt`.
+- **Breaking: `./testing/harness` drops its `@internal` helpers**: `createHarnessInput`, `deriveCompanionConfig`, `deriveHarnessConfig`,
+  `detachResponseBody`, `enqueueStart`, `resolveConfigPaths`, `resolveHarnessSecrets`, `resolveWorkerRequest`, `withDevConditions`,
+  `withSiteOrigin` and `withWorkerVars`.
+- **Breaking: `@y-core/forge/tooling/gate` drops its internal helpers**: `SHORTHAND_CLOSURE`, `expandGroupProperties`, `exportNamesFromLine`,
+  `renderTableRow`, `canonicalizeModuleSource`, `convertFileUrlToPath`, `isModernCssSuppressed`, `findAspectRatioPadding`,
+  `validateNoEnumeration`, `diffEdgeModules` and `isClassAnchor`.
+- **Breaking: `findFadedText(source, syntax)` returns a `FadedTextScan`** instead of findings; pass it to `validateFadedText`.
+- **Breaking: `checkModernCss` and `createModernCssStep` default `deferred` to `[]`**, not forge's own list, and fail a duplicate entry.
+- **Breaking: `KvCodec` and `KvValueType` are `KVCodec` and `KVValueType`** (`@y-core/forge/storage/kv`), with no alias.
+- **Breaking: `createCommandAttrs({ action, target })` takes one options object** in place of `(action, commandfor)`.
+- **Breaking: `ContrastPair.against` is removed.**
+- **Breaking: `createUnsignedCookie` sets `Secure` by default.** Pass `secure: false` to opt out; `httpOnly` stays opt-in.
+- **Breaking: `AnonymousSessionOptions` is a union with one branch per storage mode.** `prefix` or `ttlSeconds` under `storage: "cookie"`,
+  or naming both or neither of `kv` and `storage`, is a type error and throws at construction.
+- **Breaking: `createCors` throws on `allowedHeaders: ["*"]` with `credentials: true`**, and on a `methods` entry that is not an RFC 9110
+  token.
+- **Breaking: `Menu.Group` throws when its label has no `id` and its children are not plain text**; a label with an `id` names the group
+  through `aria-labelledby`.
+- **Breaking: `forge cf sync --check` exits 1 on a drifted or unavailable `env.<name>` D1 binding, and when the token lacks Workers CI
+  permission**, naming the permission. A status run still exits 0.
+- **Breaking: the deploy hazard checks read `.env` files with dotenv's grammar** (`KEY: v`, backtick quotes, trailing comments) and judge
+  the environment wrangler runs under, so an assignment they missed now refuses the deploy.
+- **Breaking: `definePage` logs an error its `onError` recovers at `warn`, not `error`**, after the hook returns, and writes no
+  `"Page handler threw"` record when the hook itself throws ([`docs/FORGE_ERRORS.md`](docs/FORGE_ERRORS.md) §5d).
+- **Breaking: `GateReceipt` carries a digest of the installed forge**, so the first `verify --reuse` after an upgrade reruns the gate.
+- **Breaking: `forge db backup push` refuses a sidecar key that is not a dump name**, and every Cloudflare endpoint path refuses a `..`, `.`
+  or empty segment. `executeReset` can refuse a reset whose rows moved ([`src/tooling/db/README.md`](src/tooling/db/README.md)).
+- **`AuthCsrfHeaderProps` gains `csrfField`, and the auth pages render the CSRF field the app's policy names**, so a renamed `tokenField`
+  no longer answers 403 to their native submits. Pass `csrfField={csrfFieldCtx.getOptional(c)}` to your own `<Form>` for the same reason.
+- **Deactivating a user revokes their access tokens**; reactivating does not restore them ([`docs/AUTH_FLOWS.md`](docs/AUTH_FLOWS.md) §10).
+- **`AuthSigninFlow.complete` with `binding: null` answers `unavailable` for every address**, before any user lookup.
+- **The default log redaction masks `signingKey`, `encryptionKey` and `masterKey`**, and the logger reports its own redaction failure by
+  error type alone.
+- **`parseSpriteGlyphs` and `loadSpriteGlyphs` sanitize each symbol**, and `loadSpriteGlyphs` caches at most 16 sprites.
+- **`createMailChannelsConfigSchema` refuses an `http://` `apiUrl`**, and the MailChannels transport refuses a redirect.
+- **`createPageShell` stamps the request's CSP nonce on its scripts**, so a `'strict-dynamic'` policy runs them.
+- **`createHxAttrs` drops a `js:` or `javascript:` value on every request verb.**
+- **`render/pdf` refuses an impossible `/ModDate`, an image mask `createPdfImage` would not write, a non-finite font weight or stretch
+  (`PdfFontError` kind `"invalid-request"`), and an SVG path whose numbers do not fit its command.**
+- **`asChild` keeps a form control's native `disabled`**; `Turnstile` omits `data-size` at its default; `cn` splits on ASCII whitespace only;
+  `color-mix()` with translucent operands bakes the premultiplied color; `registerScope` returns a remover.
+- **`validate-contrast` fails a non-`:root` rule that re-declares a theme token**, `validate-secrets-boundary` judges `#imports` that name a
+  package, `forge-ui-platform-logical-spacing` covers `scroll-m*`/`scroll-p*` and the `rounded-` corners, `validate-co-location` fails an
+  exemption for a tested module, and `validate-doc-symbols` fails an exemption no citation needs.
+- **`code-rules-module-state` flags a module-scope `const … = new Map()` or `new WeakMap()`** as a warn hit, and `validate-docs` wraps at
+  the repository's `.oxfmtrc.json` `printWidth`.
+- **`forge curate` refuses a symlinked or malformed `package.json`** and escapes control characters in its report; **`forge release` signs
+  the tag under `tag.gpgSign`**, where it previously stopped with no tag.
+- **`DbIo` gains an optional `terminal`**, and `forge db seed reset` validates `--dir` before it asks to confirm.
+- **Breaking: 79 canon sections are gone, and a doc citing one fails `validate-docs`.** Every `§0` went, with the subsections below: cite
+  the section after the arrow, or delete a citation marked "no successor". `AGENT_GUIDE.md` §6b, §7 and §7a now hold a different subject.
+  - `AGENT_GUIDE.md` §2a, §2b → §2; §4a, §4b → §4; §5b → §5
+  - `APP_ARCHITECTURE.md` §1b → §1; §3c → §3; §4a, §4b, §4c → §4
+  - `BOUNDARIES.md` §1c → §1
+  - `CODE_RULES.md` §2a → §2; §3a, §3c → §3; §4a → §4; §5g → §5; §7a → §7
+  - `CONFIG_BASELINE.md` §2b, §2c → §2
+  - `ERROR_HANDLING.md` §2c → §2; §3c → §3; §4a → §4
+  - `FORGE_CONSUMPTION.md` §1c → §1; §2c → §2; §3b, §3c → §3; §4a, §4b → §4; §5a, §5b, §5c → §5
+  - `LIBRARY_ARCHITECTURE.md` §3a → §3; §5a, §5b → §5
+  - `PLAIN_LANGUAGE.md` §13, §2, §7 (removed, no successor); §3c → §3; §4b, §4e → §4; §5a, §5b, §5c, §5d, §5e → §5; §6a, §6b, §6c → §6
+  - `TESTING.md` §5d → §5; §6b → §6
+  - `WORKERS_PLATFORM.md` §1a, §1c → §1; §2a, §2b, §2d → §2; §3a, §3c → §3; §4a, §4b, §4c, §4d → §4; §5a, §5b, §5c, §5d → §5
+- **Canon: a comment outside the budget is Major, not merge-blocking.** `CODE_REVIEW.md` §2 (libs and apps) drops the row, matching §4;
+  `AGENT_GUIDE.md` §4 drops its title-length wording.
 - **Breaking: `DocsCheckOptions` sizes a document by wrapped lines.** Replace `sizeWarn` and `sizeFail` with `docSize` and `readmeSize`,
   each a `SizeBand` (`{ warn, fail }`), and delete `agreementDirs` and `ExtraDir.openingParagraph`. A Quick Reference now fails `validate-docs`,
   so `parseQuickReference` (`warden/checks`), `Chunk.gloss` and the `gloss` column of `SCHEMA` (`warden`) are gone.
@@ -55,8 +132,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   clash or an http `dev` block. Destructure `reuseExistingServer` too in a config that spreads the rest into `use`
   ([`src/tooling/playwright/README.md`](src/tooling/playwright/README.md#starting-the-test-server)).
 - **Breaking: forge lints with `bun lint` and needs Bun 1.5.0** (`packageManager`, `engines.bun`). The lint rows run `bun lint --no-script -c
-  .oxlintrc.json --max-warnings=0`, so a project without a root `.oxlintrc.json` fails them, and their watch reads `.eslintignore`, not
-  `.oxlintignore`. Drop `oxlint` and `oxlint-tsgolint`: `validate-config-files` no longer requires the tsgolint pin.
+  .oxlintrc.json --max-warnings=0`, so a project without a root `.oxlintrc.json` fails them. `bun lint` reads `.eslintignore` and ignores
+  `.oxlintignore`: rename the file, or the paths it lists are linted. Drop `oxlint` and `oxlint-tsgolint`: `validate-config-files` no longer requires the tsgolint pin.
 - **Breaking: spell each lint directive `eslint-disable*` or `eslint-enable*`**, never `oxlint-`. `forge/suppression-needs-reason` is now
   `forge/suppression-names-rule`: a directive names its rules, and its reason is optional. Rename the key in your `.oxlintrc.json`.
 - **Breaking: your gate fails a lint disable directive that names no rule, in either spelling.** `config-baseline-lint-directive-names-rule`

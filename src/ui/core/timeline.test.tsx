@@ -13,9 +13,9 @@ const MARKER = 'data-slot="timeline-marker"';
 describe("Timeline", () => {
   it("renders the whole record exactly, a forwarded value escaped and the caller's state attribute winning", async () => {
     expect(await render(<Timeline data-note={`R&D's "n" <x>`} data-orientation='caller-wins' />)).toBe(
-      '<ol data-slot="timeline" data-orientation="caller-wins" class="[--tone:var(--color-primary)] [--tone-fg:var(--color-primary-foreground)]' +
-        " [--tone-text:var(--color-primary-text)] [--tone-soft:var(--color-primary-soft)] [--tone-soft-fg:var(--color-primary-soft-foreground)]" +
-        ' [--tone-soft-border:var(--color-primary-soft-border)] group/timeline flex flex-col" data-note="R&amp;D&#39;s &quot;n&quot; &lt;x&gt;"></ol>',
+      '<ol data-slot="timeline" data-orientation="caller-wins" class="[--tone-fg:var(--color-primary-foreground)] [--tone-soft-border:var(--color-primary-soft-border)]' +
+        " [--tone-soft-fg:var(--color-primary-soft-foreground)] [--tone-soft:var(--color-primary-soft)] [--tone-text:var(--color-primary-text)]" +
+        ' [--tone:var(--color-primary)] group/timeline flex flex-col" data-note="R&amp;D&#39;s &quot;n&quot; &lt;x&gt;"></ol>',
     );
   });
 
@@ -33,7 +33,7 @@ describe("Timeline", () => {
   it("swaps the whole tone palette every marker inherits rather than overlaying a second one", async () => {
     const { added, dropped } = diffClasses(await render(<Timeline tone='success' />), await render(<Timeline />));
 
-    expect(added[0]).toBe("[--tone:var(--color-success)]");
+    expect(added[0]).toBe("[--tone-fg:var(--color-success-foreground)]");
     expect([...added, ...dropped].every((token) => token.startsWith("[--tone"))).toBe(true);
     expect(added.length).toBe(dropped.length);
   });
@@ -65,7 +65,6 @@ describe("Timeline.Item", () => {
       { added: [], dropped: [] },
       { added: [], dropped: [] },
     ]);
-    // A variant binds the marker to its own item by child combinators, so the attribute carries them escaped.
     expect(readClasses(upcoming, MARKER).filter((token) => token.includes("data-state"))).toEqual(
       [
         "[:is([data-state=complete],[data-state=complete]>*)>&]:border-transparent",

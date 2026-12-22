@@ -24,17 +24,14 @@ export function discoverMigrations(files: readonly MigrationFile[]): Migration[]
   } catch (error) {
     throw new CliError("invalid-args", error instanceof Error ? error.message : String(error));
   }
-  return ordered.map((file) => {
-    const header = parseMigrationHeader(file.sql);
-    return {
-      name: file.name.slice(0, -".sql".length),
-      version: file.version,
-      path: file.path,
-      sha256: sha256(header.covered),
-      sql: file.sql,
-      stamp: header.stamp,
-    };
-  });
+  return ordered.map((file) => ({
+    name: file.name.slice(0, -".sql".length),
+    version: file.version,
+    path: file.path,
+    sha256: migrationChecksum(file.sql),
+    sql: file.sql,
+    stamp: parseMigrationHeader(file.sql).stamp,
+  }));
 }
 
 /** A migration's identity: SHA-256 over its bytes with the compose stamp's JSON blanked. @internal */

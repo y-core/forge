@@ -29,6 +29,17 @@ const SELECTOR_SUFFIX = "_ACTIVE";
 /** Why a key root's slot value is refused, after the slot's name. @internal */
 export const SLOT_REFUSAL = "must be one hex key of an even number of hex characters, at least 64, carrying at least 8 distinct byte values";
 
+/** A key root's two slot names, `A`'s then `B`'s. @internal */
+export function listRootSlots(root: string): readonly [a: string, b: string] {
+  const [a, b] = SLOT_SUFFIXES;
+  return [`${root}${a}`, `${root}${b}`];
+}
+
+/** The name of the var that selects a key root's active slot. @internal */
+export function nameRootSelector(root: string): string {
+  return `${root}${SELECTOR_SUFFIX}`;
+}
+
 function isPositiveFinite(value: unknown): boolean {
   return typeof value === "number" && Number.isFinite(value) && value > 0;
 }
@@ -150,7 +161,7 @@ function definitionProblem(definition: SecretDefinition): string | undefined {
 }
 
 function rootBindingNames(name: string): string[] {
-  return [...SLOT_SUFFIXES.map((suffix) => `${name}${suffix}`), `${name}${SELECTOR_SUFFIX}`];
+  return [...listRootSlots(name), nameRootSelector(name)];
 }
 
 function assertDeclarable(definitions: SecretDefinitions): void {
@@ -194,8 +205,8 @@ export function listSecretBindingNames(definitions: SecretDefinitions): SecretBi
       (definition.optional === true ? optional : required).push(name);
       continue;
     }
-    for (const suffix of SLOT_SUFFIXES) required.push(`${name}${suffix}`);
-    selectors.push(`${name}${SELECTOR_SUFFIX}`);
+    required.push(...listRootSlots(name));
+    selectors.push(nameRootSelector(name));
   }
   return { required, optional, selectors };
 }
@@ -207,8 +218,8 @@ const selectorSchema = v.pipe(
 );
 
 function rootSchema(name: string): v.GenericSchema<unknown, RootSlots> {
-  const [slotA, slotB] = SLOT_SUFFIXES.map((suffix) => `${name}${suffix}`) as [string, string];
-  const selector = `${name}${SELECTOR_SUFFIX}`;
+  const [slotA, slotB] = listRootSlots(name);
+  const selector = nameRootSelector(name);
   const distinct = (input: Record<string, string>): boolean => input[slotA]?.toLowerCase() !== input[slotB]?.toLowerCase();
   return v.pipe(
     v.object({ [slotA]: slotSchema, [slotB]: slotSchema, [selector]: selectorSchema }),
@@ -221,7 +232,6 @@ function rootSchema(name: string): v.GenericSchema<unknown, RootSlots> {
 }
 
 function providedValueSchema(definition: ProvidedSecretDefinition<unknown>): v.GenericSchema<unknown, unknown> {
-  // An unset Workers secret arrives as `""` (`config.ts` `absent`): a required one is refused as missing before the declared schema runs.
   if (definition.optional !== true)
     return v.pipe(
       v.string(),
@@ -255,7 +265,7 @@ export function resolveSecret(source: Readonly<Record<string, unknown>>, ref: Se
 /** Checks a test fixtures module holds a valid value for every binding a declaration requires, and for each optional one it gives, naming each failure and never a value. @public */
 export function checkSecretFixtures(declared: DeclaredSecrets, fixtures: Readonly<Record<string, string>>): Result<void, readonly string[]> {
   const problems = Object.keys(declared.definitions).flatMap((name) => {
-    const source = { ...fixtures, [`${name}${SELECTOR_SUFFIX}`]: "A" };
+    const source = { ...fixtures, [nameRootSelector(name)]: "A" };
     const parsed = v.safeParse(bindingSchema(declared.secret(name)), source);
     return parsed.success ? [] : parsed.issues.map((issue) => formatEnvIssues([issue]));
   });
@@ -263,7 +273,7 @@ export function checkSecretFixtures(declared: DeclaredSecrets, fixtures: Readonl
 }
 
 function slotStates(root: string, values: Readonly<Record<string, string | undefined>>): [string, SecretValueState][] {
-  const [slotA, slotB] = SLOT_SUFFIXES.map((suffix) => `${root}${suffix}`) as [string, string];
+  const [slotA, slotB] = listRootSlots(root);
   const [a, b] = [values[slotA], values[slotB]];
   const state = (value: string | undefined): SecretValueState =>
     value === undefined || value === "" ? "missing" : isHexKey(value) ? "ok" : "invalid";
@@ -279,7 +289,7 @@ function providedState(definition: ProvidedSecretDefinition<unknown>, value: str
   return v.safeParse(definition.schema, value).success ? "ok" : "invalid";
 }
 
-/** Each binding a declaration requires, in declaration order, assessed against `values`: absent or `""` is missing, a slot not a hex key or equal to its sibling is invalid, as is a provided value its schema refuses. @public */
+/** Each binding a declaration names — a root's two slots but not its `_ACTIVE` selector, and every provided secret, optional ones included — in declaration order, assessed against `values`: absent or `""` is missing, a slot not a hex key or equal to its sibling is invalid, as is a provided value its schema refuses. @public */
 export function assessSecretValues(
   definitions: SecretDefinitions,
   values: Readonly<Record<string, string | undefined>>,

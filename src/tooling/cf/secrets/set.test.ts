@@ -191,9 +191,7 @@ describe("forge cf secret set — local", () => {
     const { exits, err } = await runSet(app, ["API_KEY"]);
     expect([exits, err, readFileSync(join(dir, "provided.json"), "utf-8"), leaked(err)]).toEqual([
       [1],
-      [
-        "Error: nothing was written: .forge/secrets/provided.json is readable beyond its owner (mode 644): `chmod 600 .forge/secrets/provided.json`",
-      ],
+      ["Error: nothing was written: .forge/secrets/provided.json: chmod 600 .forge/secrets/provided.json: it is 644, readable beyond its owner"],
       JSON.stringify({ OTHER_KEY: OTHER }),
       [],
     ]);
@@ -390,7 +388,7 @@ describe("forge cf secret set --env — a deployed Worker", () => {
 const listed = (...names: string[]) =>
   Response.json({ success: true, errors: [], messages: [], result: names.map((name) => ({ name, type: "secret_text" })) });
 const UNIGNORED_REFUSAL =
-  "Error: nothing was written: .forge/secrets/generated.json is not ignored by git, so `git add -A` would commit it: add `.forge/` to .gitignore; .forge/secrets/provided.json is not ignored by git, so `git add -A` would commit it: add `.forge/` to .gitignore";
+  "Error: nothing was written: .forge/secrets/generated.json: add `.forge/` to .gitignore: git would commit this file; .forge/secrets/provided.json: add `.forge/` to .gitignore: git would commit this file";
 
 describe("forge cf secret set — a Cloudflare Turnstile testing secret", () => {
   const refusal = (scriptName: string) =>
@@ -536,7 +534,7 @@ describe("forge cf secret set — a file git could commit", () => {
     expect([run.exits, run.err, run.unread, readFileSync(file, "utf-8"), leaked(run.err)]).toEqual([
       [1],
       [
-        "Error: nothing was written: .forge/secrets/provided.json is tracked by git, so its values would be committed: `git rm --cached .forge/secrets/provided.json`, then add `.forge/` to .gitignore",
+        "Error: nothing was written: .forge/secrets/provided.json: untrack it: `git rm --cached .forge/secrets/provided.json`; add `.forge/` to .gitignore; if a commit holds it, treat each value in it as leaked",
       ],
       true,
       JSON.stringify({ OTHER_KEY: OTHER }),
@@ -699,9 +697,7 @@ describe("forge cf secret set --adopt — local", () => {
     const run = await runSet(app, ["APP_KEY_A", "--adopt"], { input: piped(KEY_1) });
     expect([run.exits, run.err, run.unread, readFileSync(join(dir, "generated.json"), "utf-8")]).toEqual([
       [1],
-      [
-        "Error: nothing was written: .forge/secrets/generated.json is readable beyond its owner (mode 644): `chmod 600 .forge/secrets/generated.json`",
-      ],
+      ["Error: nothing was written: .forge/secrets/generated.json: chmod 600 .forge/secrets/generated.json: it is 644, readable beyond its owner"],
       true,
       "{}",
     ]);

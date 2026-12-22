@@ -3,6 +3,7 @@ export { createBytesCodec, createJsonCodec, createTextCodec } from "./codec";
 export { createKVStore } from "./store";
 export type {
   KVBindingOptions,
+  KVCodec,
   KVEntry,
   KVListEntry,
   KVListOptions,
@@ -13,6 +14,5 @@ export type {
   KVSetOptions,
   KVStore,
   KVStoreOptions,
-  KvCodec,
-  KvValueType,
+  KVValueType,
 } from "./types";

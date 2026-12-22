@@ -17,9 +17,9 @@ describe("Link", () => {
         </Link>,
       ),
     ).toBe(
-      '<a data-slot="link" data-tone="primary" data-decoration="plain" class="[--tone:var(--color-primary)]' +
-        " [--tone-fg:var(--color-primary-foreground)] [--tone-text:var(--color-primary-text)] [--tone-soft:var(--color-primary-soft)]" +
-        " [--tone-soft-fg:var(--color-primary-soft-foreground)] [--tone-soft-border:var(--color-primary-soft-border)]" +
+      '<a data-slot="link" data-tone="primary" data-decoration="plain" class="[--tone-fg:var(--color-primary-foreground)]' +
+        " [--tone-soft-border:var(--color-primary-soft-border)] [--tone-soft-fg:var(--color-primary-soft-foreground)] [--tone-soft:var(--color-primary-soft)]" +
+        " [--tone-text:var(--color-primary-text)] [--tone:var(--color-primary)]" +
         ' rounded-sm text-(--tone-text) focus-ring-outset no-underline font-bold" id="l1" data-note="a&amp;b">R&amp;D&#39;s</a>',
     );
   });
@@ -44,20 +44,20 @@ describe("Link", () => {
   it("swaps the whole tone palette rather than overlaying a second one", async () => {
     expect(diffClasses(await anchor({ tone: "warning" }), await anchor())).toEqual({
       added: [
-        "[--tone:var(--color-warning)]",
         "[--tone-fg:var(--color-warning-foreground)]",
-        "[--tone-text:var(--color-warning-text)]",
-        "[--tone-soft:var(--color-status-warning-subtle)]",
-        "[--tone-soft-fg:var(--color-status-warning-subtle-foreground)]",
         "[--tone-soft-border:var(--color-status-warning-border)]",
+        "[--tone-soft-fg:var(--color-status-warning-subtle-foreground)]",
+        "[--tone-soft:var(--color-status-warning-subtle)]",
+        "[--tone-text:var(--color-warning-text)]",
+        "[--tone:var(--color-warning)]",
       ],
       dropped: [
-        "[--tone:var(--color-primary)]",
         "[--tone-fg:var(--color-primary-foreground)]",
-        "[--tone-text:var(--color-primary-text)]",
-        "[--tone-soft:var(--color-primary-soft)]",
-        "[--tone-soft-fg:var(--color-primary-soft-foreground)]",
         "[--tone-soft-border:var(--color-primary-soft-border)]",
+        "[--tone-soft-fg:var(--color-primary-soft-foreground)]",
+        "[--tone-soft:var(--color-primary-soft)]",
+        "[--tone-text:var(--color-primary-text)]",
+        "[--tone:var(--color-primary)]",
       ],
     });
   });

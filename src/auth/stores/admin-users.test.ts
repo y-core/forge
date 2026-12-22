@@ -262,8 +262,8 @@ describe("createAdminUserStore — clearLocks", () => {
   });
 });
 
-describe("createAdminUserStore — the sessions a deactivation ends", () => {
-  it("records the deactivation under the acting admin directly after the state change, then deletes the user's sessions, in one batch", async () => {
+describe("createAdminUserStore — the sessions and access tokens a deactivation ends", () => {
+  it("records the deactivation under the acting admin directly after the state change, then deletes the user's sessions and revokes their access tokens, in one batch", async () => {
     const [client, db] = writerOf(() => 1);
     const batches = batchesOf(db);
     expect(await createAdminUserStore(client).setDeactivated({ id: fixedUserId, deactivated: true, at: 9_000, adminId: fixedAdminId })).toEqual({
@@ -271,16 +271,18 @@ describe("createAdminUserStore — the sessions a deactivation ends", () => {
       data: "changed",
     });
     const key = convertUuidToBytes(fixedUserId);
-    expect({ batches, event: eventParams(db.calls[1]?.params), deleted: db.calls[2]?.params }).toEqual({
+    expect({ batches, event: eventParams(db.calls[1]?.params), deleted: db.calls[2]?.params, revoked: db.calls[3]?.params }).toEqual({
       batches: [
         [
           `UPDATE auth_users SET deactivated_at = ?, updated_at = ? WHERE id = ? AND deactivated_at IS NULL AND ${GUARD}`,
           securityEventText({ guard: "changes() > 0" }),
           "DELETE FROM auth_sessions WHERE user_id = ? AND user_id IN (SELECT id FROM auth_users WHERE id = ? AND deactivated_at IS NOT NULL)",
+          "UPDATE auth_access_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND user_id IN (SELECT id FROM auth_users WHERE id = ? AND deactivated_at IS NOT NULL)",
         ],
       ],
       event: ["event-id", key, "account-deactivated", null, convertUuidToBytes(fixedAdminId), 9_000],
       deleted: [key, key],
+      revoked: [9_000, key, key],
     });
   });
 
@@ -683,6 +685,49 @@ describe("createAdminUserStore — the admin guards against SQLite", () => {
     expect({ outcomes: outcomes.map((outcome) => outcome.ok && outcome.data).sort(), standing: await adminsStanding() }).toEqual({
       outcomes: ["admin-exists", "changed"],
       standing: 1,
+    });
+  });
+});
+
+describe("createAdminUserStore — setDeactivated against SQLite", () => {
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  it("revokes the deactivated user's live access tokens, which stay revoked on reactivation, and leaves another user's alone", async () => {
+    await sqlite.d1.reset();
+    const [target, other] = [generateUuidv7(), generateUuidv7()];
+    for (const [userId, fill] of [
+      [target, 1],
+      [other, 2],
+    ] as const) {
+      await sqlite.signUp(userId);
+      await sqlite.d1.binding
+        .prepare("INSERT INTO auth_access_tokens (id, user_id, token_hash, label, scopes, created_at) VALUES (?, ?, ?, 'cli', '[]', 1)")
+        .bind(convertUuidToBytes(generateUuidv7()), convertUuidToBytes(userId), new Uint8Array(32).fill(fill))
+        .run();
+    }
+    const revokedAtOf = async (userId: string) =>
+      (
+        await sqlite.d1.binding
+          .prepare("SELECT revoked_at FROM auth_access_tokens WHERE user_id = ?")
+          .bind(convertUuidToBytes(userId))
+          .first<{ revoked_at: number | null }>()
+      )?.revoked_at;
+    const admins = createAdminUserStore(sqlite.client);
+    const deactivated = await admins.setDeactivated({ id: target, deactivated: true, at: 9_000, adminId: fixedAdminId });
+    const reactivated = await admins.setDeactivated({ id: target, deactivated: false, at: 9_500, adminId: fixedAdminId });
+    expect({ deactivated, reactivated, target: await revokedAtOf(target), other: await revokedAtOf(other) }).toEqual({
+      deactivated: { ok: true, data: "changed" },
+      reactivated: { ok: true, data: "changed" },
+      target: 9_000,
+      other: null,
     });
   });
 });

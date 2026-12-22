@@ -41,7 +41,7 @@ const NONCES =
 const SESSIONS =
   "DELETE FROM auth_sessions WHERE rowid IN (SELECT rowid FROM auth_sessions WHERE expires_at <= ? ORDER BY expires_at LIMIT ?) RETURNING rowid";
 const USERS =
-  "DELETE FROM auth_users WHERE rowid IN (SELECT rowid FROM auth_users WHERE email_verified_at IS NULL AND is_admin = 0 AND created_at <= ? ORDER BY created_at LIMIT ?) RETURNING rowid";
+  "DELETE FROM auth_users WHERE rowid IN (SELECT rowid FROM auth_users WHERE email_verified_at IS NULL AND is_admin = 0 AND created_at <= ? AND NOT EXISTS (SELECT 1 FROM auth_otp_state WHERE auth_otp_state.user_id = auth_users.id AND auth_otp_state.expires_at > ?) ORDER BY created_at LIMIT ?) RETURNING rowid";
 const EVENTS =
   "DELETE FROM auth_security_events WHERE rowid IN (SELECT rowid FROM auth_security_events WHERE id < ? ORDER BY id LIMIT ?) RETURNING rowid";
 const TOKENS =
@@ -83,14 +83,14 @@ describe("purgeAuthEphemera", () => {
       [eventFloor(AT - AUTH_SECURITY_EVENT_TTL_MS), 1000],
       [AT - AUTH_LAPSED_ACCESS_TOKEN_TTL_MS, 1000],
       [AT - AUTH_USER_TOMBSTONE_TTL_MS, 1000],
-      [AT - AUTH_UNVERIFIED_USER_TTL_MS, 100],
+      [AT - AUTH_UNVERIFIED_USER_TTL_MS, AT, 100],
     ]);
   });
 
   it("measures an unverified account's lifetime by the configured knob", async () => {
     const [client, db] = clientOf();
     await purgeAuthEphemera(client, AT, { unverifiedUserTtlMs: 3_600_000 });
-    expect(db.calls.at(-1)?.params).toEqual([AT - 3_600_000, 100]);
+    expect(db.calls.at(-1)?.params).toEqual([AT - 3_600_000, AT, 100]);
   });
 
   it("deletes a security event a year old when no lifetime is configured, and keeps one a moment newer", async () => {
@@ -146,7 +146,7 @@ describe("purgeAuthEphemera", () => {
     let backlog = 2_500;
     const [client, db] = clientOf((sql, params) => {
       if (normalized(sql) !== SESSIONS) return 0;
-      const removed = Math.min(backlog, Number(params[1]));
+      const removed = Math.min(backlog, Number(params.at(-1)));
       backlog -= removed;
       return removed;
     });
@@ -155,7 +155,7 @@ describe("purgeAuthEphemera", () => {
       data: { deleted: deletedOf({ sessions: 2_500 }), complete: true, blocked: [] },
     });
     expect(backlog).toBe(0);
-    expect(db.calls.filter((call) => normalized(call.sql) === SESSIONS).map((call) => call.params[1])).toEqual([1000, 1000, 1000]);
+    expect(db.calls.filter((call) => normalized(call.sql) === SESSIONS).map((call) => call.params.at(-1))).toEqual([1000, 1000, 1000]);
   });
 
   it("logs every table's count under its own name through a logger's default redaction", async () => {
@@ -180,7 +180,7 @@ describe("purgeAuthEphemera", () => {
     let backlog = 50;
     const [, db] = clientOf((sql, params) => {
       if (normalized(sql) !== USERS) return 0;
-      const removed = Math.min(backlog, Number(params[1]));
+      const removed = Math.min(backlog, Number(params.at(-1)));
       backlog -= removed;
       return removed;
     });
@@ -223,7 +223,7 @@ describe("purgeAuthEphemera", () => {
       let left: number = backlog;
       const [client, db] = clientOf((sql, params) => {
         if (normalized(sql) !== statement) return 0;
-        const removed = Math.min(left, Number(params[1]));
+        const removed = Math.min(left, Number(params.at(-1)));
         left -= removed;
         return removed;
       });
@@ -231,12 +231,12 @@ describe("purgeAuthEphemera", () => {
         ok: true,
         data: { deleted: deletedOf({ [table]: expected }), complete: true, blocked: [] },
       });
-      expect(db.calls.filter((call) => normalized(call.sql) === statement).map((call) => call.params[1])).toEqual([...steps]);
+      expect(db.calls.filter((call) => normalized(call.sql) === statement).map((call) => call.params.at(-1))).toEqual([...steps]);
     });
   }
 
   it("reports the purge incomplete when one table alone hits its step ceiling, though every table after it finishes", async () => {
-    const [client, db] = clientOf((sql, params) => (normalized(sql) === NONCES ? Number(params[1]) : 0));
+    const [client, db] = clientOf((sql, params) => (normalized(sql) === NONCES ? Number(params.at(-1)) : 0));
     expect(await purgeAuthEphemera(client, AT)).toEqual({
       ok: true,
       data: { deleted: deletedOf({ nonces: 8_000 }), complete: false, blocked: [] },
@@ -254,7 +254,7 @@ describe("purgeAuthEphemera", () => {
 
   it("keeps the accounts a reference-refused step's earlier steps deleted, and issues no further step for that table", async () => {
     let userSteps = 0;
-    const [client, db] = clientOf((sql, params) => (normalized(sql) === USERS ? Number(params[1]) : 0), {
+    const [client, db] = clientOf((sql, params) => (normalized(sql) === USERS ? Number(params.at(-1)) : 0), {
       failOn: (sql) => {
         if (normalized(sql) !== USERS) return null;
         userSteps += 1;
@@ -277,7 +277,7 @@ describe("purgeAuthEphemera", () => {
   });
 
   it("stops each table at eight full steps, so a purge never issues more than fifty-six statements, and reports the rows left behind", async () => {
-    const [client, db] = clientOf((_sql, params) => Number(params[1]));
+    const [client, db] = clientOf((_sql, params) => Number(params.at(-1)));
     expect(await purgeAuthEphemera(client, AT)).toEqual({
       ok: true,
       data: {
@@ -365,13 +365,13 @@ describe("purgeAuthEphemera", () => {
   it("sets no ceiling on the lifetime, so a deployment may keep unverified accounts for a year", async () => {
     const [client, db] = clientOf();
     expect((await purgeAuthEphemera(client, AT, { unverifiedUserTtlMs: 31_536_000_000 })).ok).toBe(true);
-    expect(db.calls.at(-1)?.params).toEqual([AT - 31_536_000_000, 100]);
+    expect(db.calls.at(-1)?.params).toEqual([AT - 31_536_000_000, AT, 100]);
   });
 
   it("purges unverified accounts a week old when no lifetime is configured", async () => {
     const [client, db] = clientOf();
     await purgeAuthEphemera(client, AT);
-    expect(db.calls.at(-1)?.params).toEqual([AT - 604_800_000, 100]);
+    expect(db.calls.at(-1)?.params).toEqual([AT - 604_800_000, AT, 100]);
   });
 
   it("surfaces a failure as an AuthStoreError naming the table, rather than throwing into a scheduled handler", async () => {
@@ -439,6 +439,23 @@ describe("purgeAuthEphemera — against SQLite", () => {
     const purged = await purgeAuthEphemera(sqlite.client, AT);
     expect(purged.ok && rowsOf(purged.data, "users")).toBe(0);
     expect(await admins.countAdmins()).toEqual({ ok: true, data: 1 });
+  });
+
+  it("spares a stale unverified account whose emailed code is still live, and deletes one whose code expired or that holds none", async () => {
+    const [live, expired, none] = [generateUuidv7(), generateUuidv7(), generateUuidv7()];
+    for (const id of [live, expired, none]) await sqlite.signUp(id);
+    const codes = createOtpStateStore(sqlite.client);
+    const budget = { maxAttempts: 3, windowMs: 900_000, ceiling: 30, maxPending: 5 };
+    const issue = (userId: string, issuedAt: number) =>
+      codes.issue(userId, { token: "Y29kZQ", attempts: 0, issuedAt, expiresAt: issuedAt + 300_000 }, 60_000, new Uint8Array(32).fill(1), budget, {
+        sessionTokenHash: null,
+      });
+    expect(await issue(live, AT - 60_000)).toEqual({ ok: true, data: { status: "issued" } });
+    expect(await issue(expired, AT - 600_000)).toEqual({ ok: true, data: { status: "issued" } });
+
+    const purged = await purgeAuthEphemera(sqlite.client, AT);
+    const left = await labels("SELECT lower(hex(id)) AS label FROM auth_users WHERE email_verified_at IS NULL");
+    expect({ users: purged.ok && rowsOf(purged.data, "users"), left }).toEqual({ users: 2, left: [live.replaceAll("-", "")] });
   });
 
   it("leaves expired emailed codes to the next issue, which prunes them", async () => {

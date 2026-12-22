@@ -39,6 +39,16 @@ function byWeight(faces: readonly PdfFace[], wanted: PdfFontWeight): PdfFace | u
 
 /** The face a request resolves to, walking the axes in the order CSS Fonts 4 §5.2 specifies. @internal */
 export function matchFace(faces: readonly PdfFace[], request: PdfFontRequest) {
+  for (const axis of ["weight", "stretch"] as const) {
+    const value = request[axis];
+    if (value !== undefined && !Number.isFinite(value)) {
+      const scale = axis === "weight" ? "a CSS weight such as 400" : "a CSS stretch percentage such as 100";
+      return err({
+        kind: "invalid-request" as const,
+        message: `${request.family} was asked for ${axis} ${value} — pass ${scale}, or leave it unset`,
+      });
+    }
+  }
   const stretched = byStretch(faces, request.stretch ?? NORMAL_STRETCH);
   const style = request.style ?? "normal";
   const styled = byStyle(stretched, style);

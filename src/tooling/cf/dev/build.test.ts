@@ -27,7 +27,6 @@ function writesBundle(_cmd: string, _args: string[], opts: SpawnOptions): SpawnO
   return { status: 0 };
 }
 
-// The injected seam, not `mock.module`: a module mock is process-global and Bun never restores it.
 const spawn = mock(writesBundle);
 
 const ambient = process.env.WRANGLER_BUILD_CONDITIONS;

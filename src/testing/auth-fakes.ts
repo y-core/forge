@@ -288,12 +288,12 @@ function respond(
   }
   if (
     sql ===
-    "DELETE FROM auth_users WHERE rowid IN (SELECT rowid FROM auth_users WHERE email_verified_at IS NULL AND is_admin = 0 AND created_at <= ? ORDER BY created_at LIMIT ?) RETURNING rowid"
+    "DELETE FROM auth_users WHERE rowid IN (SELECT rowid FROM auth_users WHERE email_verified_at IS NULL AND is_admin = 0 AND created_at <= ? AND NOT EXISTS (SELECT 1 FROM auth_otp_state WHERE auth_otp_state.user_id = auth_users.id AND auth_otp_state.expires_at > ?) ORDER BY created_at LIMIT ?) RETURNING rowid"
   ) {
     const doomed = users
       .filter((user) => user.emailVerifiedAt === null && user.isAdmin !== true && (user.createdAt ?? EPOCH) <= Number(params[0]))
       .sort((left, right) => (left.createdAt ?? EPOCH) - (right.createdAt ?? EPOCH))
-      .slice(0, Number(params[1]))
+      .slice(0, Number(params[2]))
       .map((user) => bytesToHex(convertUuidToBytes(user.id)));
     for (const key of doomed) removeAccount(ephemera, key);
     return doomed.map((_, index) => ({ rowid: index + 1 }));

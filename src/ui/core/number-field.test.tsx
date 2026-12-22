@@ -63,8 +63,6 @@ describe("NumberField", () => {
   });
 });
 
-// APG's Spinbutton makes the field the only focusable component, and its own example gives the
-// buttons `tabindex="-1"`: the field's arrow keys are the keyboard path, and the buttons the pointer's.
 describe("NumberField — the steppers are out of the tab order", () => {
   it("leaves the field as the widget's one tab stop, with the buttons still pointer-operable", async () => {
     const html = await render(

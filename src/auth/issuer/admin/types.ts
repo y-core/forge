@@ -98,6 +98,7 @@ export interface AuthIssuerClientNewViewProps {
   readonly fieldError: AuthIssuerFieldError | null;
   readonly csrfToken: string;
   readonly csrfHeader?: string | undefined;
+  readonly csrfField?: string | undefined;
   readonly routes: AuthIssuerAdminRoutes;
   readonly icon: AuthIssuerAdminIcon;
 }
@@ -133,6 +134,7 @@ export interface AuthIssuerClientViewProps {
   readonly fieldError: AuthIssuerFieldError | null;
   readonly tokens: AuthIssuerClientTokens;
   readonly csrfHeader?: string | undefined;
+  readonly csrfField?: string | undefined;
   /** The app's recorded changes, newest first, one page of them. */
   readonly history: readonly AuthIssuerClientHistoryEntry[];
   /** The last listed event's id when the page came back full, else `null`. */
@@ -165,6 +167,7 @@ export interface AuthIssuerMembersViewProps {
   readonly fieldError: AuthIssuerFieldError | null;
   readonly csrfToken: string;
   readonly csrfHeader?: string | undefined;
+  readonly csrfField?: string | undefined;
   readonly routes: AuthIssuerAdminRoutes;
   readonly icon: AuthIssuerAdminIcon;
 }
@@ -183,6 +186,7 @@ export interface AuthIssuerUserGrantsViewProps {
   readonly putToken: string;
   readonly revokeToken: string;
   readonly csrfHeader?: string | undefined;
+  readonly csrfField?: string | undefined;
   readonly routes: AuthIssuerAdminRoutes;
   readonly icon: AuthIssuerAdminIcon;
 }

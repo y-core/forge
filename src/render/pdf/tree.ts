@@ -16,6 +16,15 @@ export function openPdfElement(element: PdfElement): PdfBlock {
   return element as unknown as PdfBlock;
 }
 
+/** Every block in `elements`, each followed by the blocks it contains, depth first. @internal */
+export function* walkPdfBlocks(elements: readonly PdfElement[]): Generator<PdfBlock> {
+  for (const element of elements) {
+    const block = openPdfElement(element);
+    yield block;
+    yield* walkPdfBlocks(block.children ?? []);
+  }
+}
+
 function isElement(value: unknown): value is PdfElement {
   return typeof value === "object" && value !== null && typeof (value as Partial<PdfBlock>).fragments === "function";
 }

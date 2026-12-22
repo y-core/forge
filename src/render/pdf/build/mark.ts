@@ -9,6 +9,7 @@ const TAGS = /<([a-z][\w:-]*)\b([^>]*)>/gi;
 const UNREAD_ELEMENTS = new Set(["line", "polyline", "use", "text", "image", "foreignobject", "style"]);
 const UNREAD_PAINT = ["style", "opacity", "fill-opacity", "stroke-opacity"];
 const PAINT = ["fill", "stroke", "stroke-width"];
+const SVG_PATH_ARITY: Readonly<Record<string, number>> = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 };
 
 function attribute(attributes: string, name: string): string | undefined {
   return new RegExp(`(?:^|\\s)${name}\\s*=\\s*"([^"]*)"`, "i").exec(attributes)?.[1];
@@ -75,41 +76,40 @@ function moveOrLine(pen: Pen, op: "move" | "line", x: number, y: number): void {
   if (op === "move") [pen.startX, pen.startY] = [x, y];
 }
 
-function step(pen: Pen, letter: string, args: number[], at: number): number {
+function step(pen: Pen, letter: string, args: number[], at: number): void {
   const relative = letter === letter.toLowerCase();
   const [dx, dy] = relative ? [pen.x, pen.y] : [0, 0];
   const value = (index: number, offset: number): number => (args[at + index] ?? 0) + offset;
   switch (letter.toUpperCase()) {
     case "M":
       moveOrLine(pen, at === 0 ? "move" : "line", value(0, dx), value(1, dy));
-      return 2;
+      return;
     case "L":
       moveOrLine(pen, "line", value(0, dx), value(1, dy));
-      return 2;
+      return;
     case "H":
       moveOrLine(pen, "line", value(0, dx), pen.y);
-      return 1;
+      return;
     case "V":
       moveOrLine(pen, "line", pen.x, value(0, dy));
-      return 1;
+      return;
     case "C":
       cubic(pen, value(0, dx), value(1, dy), value(2, dx), value(3, dy), value(4, dx), value(5, dy));
-      return 6;
+      return;
     case "S":
       cubic(pen, ...reflectedControl(pen, "cubic"), value(0, dx), value(1, dy), value(2, dx), value(3, dy));
-      return 4;
+      return;
     case "Q":
       quadratic(pen, value(0, dx), value(1, dy), value(2, dx), value(3, dy));
-      return 2 + 2;
+      return;
     case "T":
       quadratic(pen, ...reflectedControl(pen, "quadratic"), value(0, dx), value(1, dy));
-      return 2;
+      return;
     case "A":
       throw new Error("convertSvgToMark: an elliptical arc is not converted — export the mark with its arcs flattened to curves");
     default:
       pen.commands.push({ op: "close" });
       [pen.x, pen.y, pen.curve] = [pen.startX, pen.startY, undefined];
-      return 0;
   }
 }
 
@@ -118,10 +118,17 @@ export function parseSvgPathCommands(d: string): MarkCommandData[] {
   const pen: Pen = { commands: [], x: 0, y: 0, startX: 0, startY: 0, controlX: 0, controlY: 0, curve: undefined };
   for (const [, letter = "", body = ""] of d.matchAll(SEGMENTS)) {
     const args = numbers(body);
-    let at = 0;
+    const arity = SVG_PATH_ARITY[letter.toUpperCase()] ?? 0;
+    if (arity === 0 ? args.length > 0 : args.length === 0 || args.length % arity !== 0) {
+      const takes = arity === 0 ? "takes none" : `takes them in sets of ${arity}`;
+      throw new Error(`convertSvgToMark: a ${letter} segment carries ${args.length} numbers and ${takes} — re-export the mark's path data`);
+    }
     // SVG repeats a command letter's argument sets without the letter, and a repeated `M` continues as an implicit `L`.
-    do at += step(pen, letter, args, at);
-    while (at < args.length && at > 0);
+    let at = 0;
+    do {
+      step(pen, letter, args, at);
+      at += arity;
+    } while (arity > 0 && at < args.length);
   }
   return pen.commands;
 }

@@ -117,6 +117,17 @@ describe("db seed", () => {
     expect(io.d1Calls.filter((call) => call.source !== null)).toEqual([]);
   });
 
+  it("refuses a reset --dir naming no declared seeds directory before it asks, clearing nothing", async () => {
+    const root = appRoot();
+    const io = seedIo(root);
+    const cli = await run(io, ["seed", "reset", "--root", root, "--dir", "nope"]);
+    expect([cli.code, cli.err, io.d1Calls]).toEqual([
+      1,
+      ["Error: --dir nope names no seeds directory config/db.config.ts declares — name one of seeds"],
+      [],
+    ]);
+  });
+
   it("clears the history under reset when --yes says so", async () => {
     const root = appRoot();
     const cli = await run(seedIo(root), ["seed", "reset", "--root", root, "--yes"]);

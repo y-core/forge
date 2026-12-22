@@ -2,6 +2,7 @@ import { isD1Bookmark } from "../../storage/db/bookmark";
 import { CliError } from "../cli/errors";
 import { shellQuote } from "../cli/proc";
 import { convertTimestampToIso, readDeployedBookmark, restoreDeployedBookmark } from "./remote";
+import { isRemotePlace } from "./target";
 import type { Bookmark, BookmarkUndo, DbConfig, DbIo, Home } from "./types";
 
 function undoFlags(config: DbConfig | undefined): string {
@@ -9,8 +10,6 @@ function undoFlags(config: DbConfig | undefined): string {
   const env = config.env === null ? "" : ` -e ${shellQuote(config.env)}`;
   return ` --root ${shellQuote(config.root)} --config ${shellQuote(config.configPath)} --db ${shellQuote(config.entry.binding)}${env}`;
 }
-
-const TIMESTAMP = /^(\d{1,10}|\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?)$/;
 
 function checkPoint(point: { bookmark: string } | { timestamp: string }): void {
   if ("bookmark" in point) {
@@ -22,17 +21,11 @@ function checkPoint(point: { bookmark: string } | { timestamp: string }): void {
     }
     return;
   }
-  if (!TIMESTAMP.test(point.timestamp)) {
-    throw new CliError(
-      "invalid-args",
-      `--timestamp ${JSON.stringify(point.timestamp)} is not a timestamp — an ISO 8601 date-time, or seconds since the epoch`,
-    );
-  }
   convertTimestampToIso(point.timestamp);
 }
 
 function refuseLocalPlace(home: Home): void {
-  if (home.place !== "remote" && home.place !== "preview") {
+  if (!isRemotePlace(home.place)) {
     throw new CliError(
       "invalid-args",
       `Time Travel is a property of a deployed database — --target ${home.place} has none. Undo a local change with \`forge db reset\` and \`forge db restore\`.`,

@@ -153,6 +153,21 @@ describe("createPageShell and a page's structured data", () => {
     }
   });
 
+  it("stamps each module script under the nonce createSecurityHeaders set, so a 'strict-dynamic' policy admits it", async () => {
+    const app = createApp({ shell: createPageShell({ script: ["/a.js", "/b.js"] }) });
+    app.use("*", createSecurityHeaders({}));
+    mapHandler(app, "GET", "/page", (c) => renderShell(c, <p>hi</p>, SLOT));
+
+    const res = await app.request("/page");
+    const nonce = /'nonce-([^']+)'/.exec(res.headers.get("content-security-policy") ?? "")?.[1];
+    expect(nonce).toBeString();
+    expect(await res.text()).toBe(
+      `<!DOCTYPE html><html lang="en"><head>${HEAD}<title>Sign in</title>` +
+        `<script type="module" src="/a.js" nonce="${nonce}"></script><script type="module" src="/b.js" nonce="${nonce}"></script>` +
+        "</head><body><p>hi</p></body></html>",
+    );
+  });
+
   it("renders meta.jsonLd without a nonce where none was set", async () => {
     const res = await renderShell(context(createPageShell()), <p>hi</p>, LD_SLOT);
     expect(await res.text()).toBe(

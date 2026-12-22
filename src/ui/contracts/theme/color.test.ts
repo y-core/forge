@@ -1,13 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { convertOklchToSrgb, convertRgbToHex } from "../../assets/build/color";
+import { convertRgbToHex } from "../../assets/build/color";
 import {
   CHROMA_MAX,
   computeContrastRatio,
   convertHexToOklch,
   formatOklchCss,
   convertOklchToHex,
+  convertOklchToSrgb,
   computeRelativeLuminance,
   schemeOklch,
   convertToSrgbGamut,

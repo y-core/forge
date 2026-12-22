@@ -727,8 +727,20 @@ describe("builders — conditional on tailwindcss", () => {
 });
 
 describe("builders — config threading", () => {
-  it("defers the walk until the runner calls it, so building a table touches no disk", () => {
-    expect(() => createJsxStep({ root: "/nowhere/forge-no-such-root" })).not.toThrow();
+  it("defers the walk until the runner calls it, so building a table reads no more than the watched sources", () => {
+    const read: string[] = [];
+    const config = new Proxy(
+      { root: "/nowhere/forge-no-such-root", sources: ["src"] },
+      {
+        get(target, key, receiver) {
+          read.push(String(key));
+          return Reflect.get(target, key, receiver);
+        },
+      },
+    );
+    createJsxStep(config);
+
+    expect(read).toEqual(["sources"]);
   });
 
   it("defers the palette resolve too, so a table builds on a machine that cannot resolve one", () => {
@@ -847,7 +859,10 @@ describe("builders — derived watches", () => {
       [createClassGroupsStep({ root: "/nowhere", stylesheet: "css/t.css", table: "src/groups.ts", fixer: "regen" }), ["**/*.css", "src/groups.ts"]],
       [createDesignScaleStep({ root: "/nowhere", stylesheet: "css/t.css", table: "src/scale.ts", fixer: "regen" }), ["**/*.css", "src/scale.ts"]],
       [createCssTokensStep({ root: "/nowhere", stylesheet: "css/t.css", cssDir: "css" }), ["**/*.css"]],
-      [createIccProfileStep({ root: "/nowhere", profile: "pdf/p.icc", module: "pdf/icc.ts" }), ["pdf/p.icc", "pdf/icc.ts"]],
+      [
+        createIccProfileStep({ root: "/nowhere", profile: "pdf/p.icc", module: "pdf/icc.ts", fixer: "bun run gen:icc" }),
+        ["pdf/p.icc", "pdf/icc.ts"],
+      ],
       [
         createCssSourcesStep({
           root: "/nowhere",

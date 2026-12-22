@@ -20,7 +20,7 @@ describe("Input", () => {
   it("renders the whole control exactly, a template of HTML-significant characters escaped", async () => {
     expect(await render(<Input format='<#&#>' />)).toBe(
       '<input data-slot="input" data-scope="input-format" data-format="&lt;#&amp;#&gt;" data-size="md"' +
-        ' class="state-busy state-disabled state-invalid field-chrome focus-ring h-control-md text-sm">',
+        ' class="state-busy state-disabled field-chrome state-invalid focus-ring h-control-md text-sm">',
     );
   });
 
@@ -159,9 +159,7 @@ describe("Input — size, invalid and busy", () => {
     });
   });
 
-  it("keeps state-invalid when the caller supplies a ring of their own", async () => {
-    // `state-invalid` sets `border-color` *and* `--tw-ring-color`, so without a group key of its own
-    // it shares `ring-*`'s slot and a caller's ring deletes it.
+  it("keeps state-invalid, which also sets the ring color, when the caller supplies a ring of their own", async () => {
     expect(diffClasses(await render(<Input class='ring-primary' />), await render(<Input />))).toEqual({ added: ["ring-primary"], dropped: [] });
   });
 });

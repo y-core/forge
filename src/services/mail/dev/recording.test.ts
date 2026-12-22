@@ -13,6 +13,12 @@ describe("createRecordingMailTransport", () => {
     expect(transport.sent).toEqual([{ ...MESSAGE, from: "app@example.com" }]);
   });
 
+  it("gives a message with no sender the dev default, `mail@forge.invalid`", async () => {
+    const transport = createRecordingMailTransport();
+    await transport.send(MESSAGE);
+    expect(transport.sent).toEqual([{ ...MESSAGE, from: "mail@forge.invalid" }]);
+  });
+
   it("answers the scripted outcomes in order, then `sent`", async () => {
     const transport = createRecordingMailTransport();
     transport.scriptOutcomes("unavailable", "unknown");

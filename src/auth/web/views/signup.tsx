@@ -25,6 +25,7 @@ export const SignupView: FC<SignupViewProps> = ({
   signinPath,
   csrfToken,
   csrfHeader,
+  csrfField,
   email,
   fieldError,
   error,
@@ -58,6 +59,7 @@ export const SignupView: FC<SignupViewProps> = ({
       action={submitPath}
       csrfToken={csrfToken}
       csrfHeader={csrfHeader}
+      csrfField={csrfField}
       {...createHxAttrs({ post: submitPath, target: `#${AUTH_SIGNUP_ID}`, swap: "outerHTML" })}
       class='flex flex-col gap-6'>
       <FormField invalid={fieldError !== undefined}>

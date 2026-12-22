@@ -110,6 +110,25 @@ describe("await composeSeedFixture()", () => {
     }).toEqual({ homes: ["scratch:compose-fixture /app/.forge/scratch/compose/fixture/.wrangler/state/v3"], caches });
   });
 
+  it("refuses while another run holds the fixture scratch, loading nothing and writing nothing", async () => {
+    const { run, io } = context();
+    wire(io);
+    const lock = "/app/.forge/scratch/compose/fixture/.forge/db-apply.lock";
+    const held = JSON.stringify({ pid: 4242, startedAt: io.now().getTime() });
+    io.writeText(lock, held);
+
+    await expect(composeSeedFixture(run, OPTIONS)).rejects.toThrow(`Another seed fixture holds ${lock} (pid 4242`);
+    expect([io.d1Calls, io.files.has(FIXTURE), io.files.get(lock)]).toEqual([[], false, held]);
+  });
+
+  it("gives the fixture scratch back once the seed is written", async () => {
+    const { run, io } = context();
+    wire(io);
+
+    await composeSeedFixture(run, OPTIONS);
+    expect(io.files.has("/app/.forge/scratch/compose/fixture/.forge/db-apply.lock")).toBe(false);
+  });
+
   it("composes the same rows to the same hash twice, since nothing in the text is stamped with the run", async () => {
     const first = context();
     wire(first.io);

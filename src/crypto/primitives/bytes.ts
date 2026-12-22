@@ -1,12 +1,12 @@
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
-/** Encodes a string to UTF-8 bytes. @internal */
+/** @internal */
 export function utf8Encode(s: string): Uint8Array<ArrayBuffer> {
   return textEncoder.encode(s);
 }
 
-/** Decodes UTF-8 bytes to a string. @internal */
+/** Non-fatal: an invalid byte sequence decodes to U+FFFD rather than throwing. @internal */
 export function utf8Decode(bytes: Uint8Array): string {
   return textDecoder.decode(bytes);
 }

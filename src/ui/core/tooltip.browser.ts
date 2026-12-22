@@ -5,6 +5,7 @@ import { jsx } from "../../render/jsx/jsx-runtime";
 import { render } from "../../testing/render";
 import { compiledCss, mount, renderedClasses } from "../client/browser.fixture";
 import { createScopeAttrs } from "../contracts/scope-attrs";
+import type { Align, PhysicalSide } from "../contracts/types";
 import { Resumable } from "../server/resumable";
 import { Button } from "./button";
 import { createIcon } from "./icon";
@@ -522,17 +523,15 @@ const PLACEMENT_STYLE = `<style>
 const GAP = 6;
 
 test.describe("Tooltip — anchored placement", { tag: "@cross-engine" }, () => {
-  async function show(page: Page, side: string, align: string) {
+  async function show(page: Page, side: PhysicalSide, align: Align) {
     const html = await render(
       Tooltip({
         children: [
           Tooltip.Trigger({ id: "save", for: "save-tip", children: "Save" }),
-          // eslint-disable-next-line typescript/no-explicit-any -- the matrix is driven by data, not by literals
-          Tooltip.Content({ id: "save-tip", side: side as any, align: align as any, children: "Writes the file" }),
+          Tooltip.Content({ id: "save-tip", side, align, children: "Writes the file" }),
         ],
       }),
     );
-    // Reduced motion keeps this a geometry assertion: a settled rect, whatever transition the tip gains later.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await mount(page, `${PLACEMENT_STYLE}${html}`, PLACEMENT_CSS);
     await start(page);
@@ -560,14 +559,14 @@ test.describe("Tooltip — anchored placement", { tag: "@cross-engine" }, () => 
 
   type Pair = (tip: Box, trigger: Box) => [number, number];
 
-  const SIDES: ReadonlyArray<{ side: string; edge: Pair }> = [
+  const SIDES: ReadonlyArray<{ side: PhysicalSide; edge: Pair }> = [
     { side: "top", edge: (t, g) => [t.bottom, g.top - GAP] },
     { side: "bottom", edge: (t, g) => [t.top, g.bottom + GAP] },
     { side: "left", edge: (t, g) => [t.right, g.left - GAP] },
     { side: "right", edge: (t, g) => [t.left, g.right + GAP] },
   ];
 
-  const ALIGNS: Record<string, { start: Pair; end: Pair }> = {
+  const ALIGNS: Record<PhysicalSide, { start: Pair; end: Pair }> = {
     top: { start: (t, g) => [t.left, g.left], end: (t, g) => [t.right, g.right] },
     bottom: { start: (t, g) => [t.left, g.left], end: (t, g) => [t.right, g.right] },
     left: { start: (t, g) => [t.top, g.top], end: (t, g) => [t.bottom, g.bottom] },
@@ -588,9 +587,7 @@ test.describe("Tooltip — anchored placement", { tag: "@cross-engine" }, () => 
           const triggerMid = block ? (trigger.left + trigger.right) / 2 : (trigger.top + trigger.bottom) / 2;
           expect(Math.abs(tipMid - triggerMid), `center: ${tipMid} vs ${triggerMid}`).toBeLessThanOrEqual(2);
         } else {
-          const pin = ALIGNS[side]?.[align];
-          if (!pin) throw new Error(`no alignment rule for ${side}/${align}`);
-          const [a, b] = pin(tip, trigger);
+          const [a, b] = ALIGNS[side][align](tip, trigger);
           expect(Math.abs(a - b), `align edge: ${a} vs ${b}`).toBeLessThanOrEqual(2);
         }
       });

@@ -15,7 +15,14 @@ import { renderSections } from "../../term/table";
 import type { Colorize } from "../../term/types";
 import type { TableRow, TableSection } from "../../term/types";
 import { createCfClient } from "../api/client";
-import { ZONE_PHASES, ZONE_RULES_PERMISSION, zoneRulesetEntrypoint } from "../api/endpoints";
+import {
+  ACCOUNT_RULESETS_PERMISSION,
+  ZONE_PHASE_PERMISSIONS,
+  ZONE_PHASES,
+  ZONE_READ_PERMISSION,
+  ZONE_RULES_PERMISSION,
+  zoneRulesetEntrypoint,
+} from "../api/endpoints";
 import { classifyCfError } from "../api/errors";
 import { CF_OPERATIONS } from "../api/operations";
 import type { CfApiClientError } from "../api/types";
@@ -26,17 +33,13 @@ import type { JudgedRemoteDeps } from "../dev/types";
 import type { WranglerConfig } from "../types";
 import { committedAction, planPhaseRules, ZONE_RULE_REFS } from "./plan";
 import { checkWorkerRoutes } from "./routes";
-import type { PhasePlan, RouteFinding, RouteReport, ZoneCommandDeps, ZoneReport, ZoneRuleAction, ZoneRun } from "./types";
-
-const PHASE_PERMISSIONS: Record<string, string> = {
-  http_request_firewall_custom: "Zone → Zone WAF: Edit",
-  http_request_dynamic_redirect: "Zone → Dynamic Redirect: Edit",
-};
+import type { PhasePlan, RouteFinding, RouteReport, SyncZoneFlags, ZoneCommandDeps, ZoneReport, ZoneRuleAction, ZoneRun } from "./types";
 
 /** The site config `forge cf sync zone` reads when `--config` names none. @internal */
 export const SITE_CONFIG_DEFAULT = "config/site.config.ts";
 
-const ZONE_FLAGS = {
+/** The flags `forge cf sync zone` takes. @internal */
+export const ZONE_FLAGS = {
   config: { type: "string" as const, short: "c", description: "Path to the site config", default: SITE_CONFIG_DEFAULT },
   wrangler: {
     type: "string" as const,
@@ -51,8 +54,6 @@ const ZONE_FLAGS = {
   json: { type: "boolean" as const, description: "Print the run as a JSON document instead of a table. The only thing written to stdout" },
   "zone-id": { type: "string" as const, description: "Cloudflare zone ID. Prefer the CLOUDFLARE_ZONE_ID environment variable" },
 };
-
-type LooseFlags = Record<string, string | string[] | boolean | undefined>;
 
 const ROUTE_FINDING_LABELS: Record<RouteFinding["kind"], string> = {
   "undeclared-host": "host not in the site config",
@@ -181,11 +182,11 @@ function renderRouteSection(report: RouteReport): TableSection {
 }
 
 /** Reads each zone phase's ruleset, merges forge's rules into it, and with `--commit` writes the phases that drifted. @internal */
-export async function reconcileZone(flags: LooseFlags, root: string, remote: JudgedRemoteDeps = {}): Promise<ZoneRun> {
-  const configPath = (flags.config as string | undefined) ?? SITE_CONFIG_DEFAULT;
-  const wranglerPath = findWranglerConfig(root, flags.wrangler as string | undefined);
+export async function reconcileZone(flags: SyncZoneFlags, root: string, remote: JudgedRemoteDeps = {}): Promise<ZoneRun> {
+  const configPath = flags.config ?? SITE_CONFIG_DEFAULT;
+  const wranglerPath = findWranglerConfig(root, flags.wrangler);
   const credentials = remote.env ?? env;
-  const zoneId = (flags["zone-id"] as string | undefined) ?? credentials.CLOUDFLARE_ZONE_ID;
+  const zoneId = flags["zone-id"] ?? credentials.CLOUDFLARE_ZONE_ID;
 
   if (!zoneId) throw new CliError("invalid-args", "CLOUDFLARE_ZONE_ID is not set. Export it, or pass --zone-id");
   const apiToken = readCfApiToken(credentials, ZONE_RULES_PERMISSION);
@@ -282,7 +283,7 @@ export function buildZoneSections(run: ZoneRun, style: Colorize): TableSection[]
   return [section, renderRouteSection(run.routes)];
 }
 
-async function runSyncZone(flags: LooseFlags, deps: ZoneCommandDeps, ctx?: CliContext): Promise<void> {
+async function runSyncZone(flags: SyncZoneFlags, deps: ZoneCommandDeps, ctx?: CliContext): Promise<void> {
   const style = ctx?.out ?? stylePlain;
   const print = ctx?.io.stdout ?? ((message: string) => process.stdout.write(`${message}\n`));
   const remote = { ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }), ...(deps.env === undefined ? {} : { env: deps.env }) };
@@ -314,10 +315,12 @@ export function describePhaseFailure(error: CfApiClientError, phase: string, ope
   const upstream = error.message ? `${phase}: ${error.message}` : `${phase}: no message`;
 
   if (kind === "auth") {
-    const permission = PHASE_PERMISSIONS[phase] ?? "the phase's product permission";
+    const permission = Object.hasOwn(ZONE_PHASE_PERMISSIONS, phase)
+      ? ZONE_PHASE_PERMISSIONS[phase as keyof typeof ZONE_PHASE_PERMISSIONS]
+      : "the phase's product permission";
     return {
       error: `auth failed${code} — token rejected, or missing ${permission}`,
-      errorDetail: `${upstream}. Cloudflare returns one code for a rejected token and for a valid token missing a permission. Confirm the token itself with GET /user/tokens/verify: if it is active, this is a permission — most often Account → Account Rulesets: Edit, which unlocks both phases and which zone-level scopes alone do not cover, then ${permission}. Note that Zone → Zone: Read reads the zone but not its rulesets.`,
+      errorDetail: `${upstream}. Cloudflare returns one code for a rejected token and for a valid token missing a permission. Confirm the token itself with GET /user/tokens/verify: if it is active, this is a permission — most often ${ACCOUNT_RULESETS_PERMISSION}, which unlocks both phases and which zone-level scopes alone do not cover, then ${permission}. Note that ${ZONE_READ_PERMISSION} reads the zone but not its rulesets.`,
     };
   }
   if (kind === "network") return { error: "network error", errorDetail: upstream };
@@ -331,6 +334,6 @@ export function createSyncZoneCommand(deps: ZoneCommandDeps = {}) {
     description:
       "Compare forge's WAF and redirect rules in the zone against the site config and report on them. Read-only unless --commit, which writes forge's own rules and keeps every other rule as and where it is",
     flags: ZONE_FLAGS,
-    run: (_args, flags, ctx) => runSyncZone(flags as LooseFlags, deps, ctx),
+    run: (_args, flags, ctx) => runSyncZone(flags, deps, ctx),
   });
 }

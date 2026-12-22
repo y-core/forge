@@ -119,7 +119,6 @@ describe("Meter.Value", () => {
 
 describe("meterState — HTML's own banding, which decides the fill color", () => {
   it("reads the optimum band from where the optimum point sits, not from the value alone", () => {
-    // Optimum below `low`: the low band is the good one, the high band the worst.
     expect(meterState({ value: 0.1, low: 0.3, high: 0.8, optimum: 0.2 })).toBe("optimum");
     expect(meterState({ value: 0.5, low: 0.3, high: 0.8, optimum: 0.2 })).toBe("suboptimum");
     expect(meterState({ value: 0.9, low: 0.3, high: 0.8, optimum: 0.2 })).toBe("poor");

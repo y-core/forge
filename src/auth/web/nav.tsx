@@ -2,6 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 
 import { csrfMinterCtx, issueCsrfToken } from "../../form/csrf";
+import { csrfFieldCtx } from "../../form/csrf-context";
 import type { JSXNode } from "../../render/jsx/types";
 import type { NavState } from "../../ui/chrome/types";
 import { Button } from "../../ui/core/button";
@@ -84,6 +85,7 @@ export function renderAuthNav(options: AuthNavOptions): (context: AuthNavContext
     }
 
     const csrfToken = await issueCsrfToken(context, options.signoutPath);
+    const csrfField = csrfFieldCtx.getOptional(context);
     return {
       activeFilters,
       slots: {
@@ -94,6 +96,7 @@ export function renderAuthNav(options: AuthNavOptions): (context: AuthNavContext
             appearance='ghost'
             class='w-full justify-start'
             csrfToken={csrfToken}
+            csrfField={csrfField}
             menuitem={inMenu}
             size='sm'
             {...options.signout}

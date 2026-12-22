@@ -5,6 +5,7 @@ import { composeDevProfile, describeDevSettingsProblem, readDevSettings } from "
 import type { CfAuth } from "../cf/types";
 import { CliError } from "../cli/errors";
 import { createUndeclaredEnvError } from "./config";
+import { isRemotePlace } from "./target";
 import type { DbConfig, DbIo, Home, SynthesizeOptions } from "./types";
 
 /** Where wrangler keeps a local home's state: the `--persist-to` argument's own `v3` child. @internal */
@@ -31,7 +32,7 @@ function localStateDir(dir: string, tests: boolean): string {
 /** The app's own database: the checked-in config, and wrangler's default state directory beside it, or the tests profile's when `tests` is set. @internal */
 export function appHome(config: DbConfig, auth: CfAuth | null = null, tests = false): Home {
   const dir = dirname(config.configPath);
-  const remote = config.target.place === "remote" || config.target.place === "preview";
+  const remote = isRemotePlace(config.target.place);
   return {
     label: tests ? "tests" : config.target.place,
     database: config.entry.databaseName,
@@ -54,7 +55,7 @@ export function synthesizeHome(config: DbConfig, io: DbIo, options: SynthesizeOp
   io.mkdir(options.dir);
   const configPath = join(options.dir, "wrangler.jsonc");
   const source = read.data.effective;
-  const remote = config.target.place === "remote" || config.target.place === "preview";
+  const remote = isRemotePlace(config.target.place);
   const entry = {
     binding: config.entry.binding,
     database_name: options.database,

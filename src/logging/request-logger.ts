@@ -51,7 +51,7 @@ export function createRequestLogger<Bindings = Record<string, unknown>>(options:
       }
       throw err;
     } finally {
-      // A throw from this `finally` would replace the propagating error or the response, so flush can never reject here.
+      // A throw from this `finally` would replace the error or response (STRUCTURED_LOGGING.md §2f).
       const flush = log.flush().catch(() => {});
       try {
         c.executionCtx.waitUntil(flush);

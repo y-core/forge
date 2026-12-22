@@ -284,6 +284,32 @@ describe("checkDesign() — a Floor rule sits in the Floor document", () => {
   });
 });
 
+describe("checkDesign() — a cited subpath resolves as the exports step parses it", () => {
+  function citationFindings(exports: Record<string, string>): string[] {
+    const dir = root();
+    mkdirSync(join(dir, "src", "icons", "solid"), { recursive: true });
+    writeFileSync(join(dir, "src", "icons", "solid", "check.ts"), "export const CHECK = 1;\n", "utf-8");
+    writeFileSync(join(dir, "src", "icons", "check.ts"), "export const CHECK = 2;\n", "utf-8");
+    writeFileSync(join(dir, "design", "floor.md"), "# Floor\n\nUse `@y-core/forge/icons/solid/check` for a tick.\n", "utf-8");
+    return checkDesign({ root: dir, packageName: "@y-core/forge", exports, designDir: "design", cssDir: "css" }).findings.map(
+      (finding) => finding.message,
+    );
+  }
+  const unreachable = "`@y-core/forge/icons/solid/check` is not reachable through package.json exports";
+
+  it("resolves a one-`*` pattern through its target file", () => {
+    expect(citationFindings({ "./icons/*": "./src/icons/*.ts" })).toEqual([]);
+  });
+
+  it("refuses a citation that only a key with two `*` would reach", () => {
+    expect(citationFindings({ "./icons/*/check*": "./src/icons/*/check.ts" })).toEqual([unreachable]);
+  });
+
+  it("resolves through the pattern with the longest prefix, as Node does", () => {
+    expect(citationFindings({ "./icons/*": "./src/icons/*.ts", "./icons/solid/*": "./src/absent/*.ts" })).toEqual([unreachable]);
+  });
+});
+
 describe("checkDesign() — a corpus file opens with its purpose paragraph", () => {
   function openingFindings(source: string): readonly Finding[] {
     const dir = root();

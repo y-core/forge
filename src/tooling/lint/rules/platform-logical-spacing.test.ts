@@ -22,6 +22,15 @@ describe("logicalUtility()", () => {
     ["first:md:rounded-l-md", "first:md:rounded-s-md"],
     ["-ml-4", "-ms-4"],
     ["hover:-mr-2", "hover:-me-2"],
+    ["scroll-ml-4", "scroll-ms-4"],
+    ["scroll-mr-4", "scroll-me-4"],
+    ["scroll-pl-2", "scroll-ps-2"],
+    ["scroll-pr-2", "scroll-pe-2"],
+    ["-scroll-ml-4", "-scroll-ms-4"],
+    ["rounded-tl-md", "rounded-ss-md"],
+    ["rounded-tr", "rounded-se"],
+    ["rounded-bl-lg", "rounded-es-lg"],
+    ["rounded-br-none", "rounded-ee-none"],
   ];
 
   for (const [physical, logical] of swaps) {
@@ -40,6 +49,19 @@ describe("platform-logical-spacing", () => {
     expect(runRule(platformLogicalSpacing, attribute("class", literal("flex first:rounded-l-md")))).toEqual([
       detail("first:rounded-l-md", "first:rounded-s-md"),
     ]);
+  });
+
+  it("reports a physical scroll margin or padding and a physical corner", () => {
+    expect(runRule(platformLogicalSpacing, attribute("class", literal("scroll-ml-4 scroll-pr-2 rounded-tl-md md:rounded-br")))).toEqual([
+      detail("scroll-ml-4", "scroll-ms-4"),
+      detail("scroll-pr-2", "scroll-pe-2"),
+      detail("rounded-tl-md", "rounded-ss-md"),
+      detail("md:rounded-br", "md:rounded-ee"),
+    ]);
+  });
+
+  it("leaves a block-axis scroll margin and a logical corner alone", () => {
+    expect(runRule(platformLogicalSpacing, attribute("class", literal("scroll-mt-4 scroll-ms-4 rounded-ss-md rounded-t-md")))).toEqual([]);
   });
 
   it("reports a fractional value, which no anchor test accepts", () => {

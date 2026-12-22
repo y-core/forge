@@ -1,4 +1,5 @@
-import { dirname, posix } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, posix, resolve } from "node:path";
 
 import type { ExportsMap } from "../../../src/tooling/gate/checks/types";
 import { createFailure, createWarning } from "../../../src/tooling/gate/finding";
@@ -16,8 +17,7 @@ export const DOC_SIZE: SizeBand = { warn: 300, fail: 350 };
 /** A README's band, per published subpath it documents. @internal */
 export const README_SIZE: SizeBand = { warn: 500, fail: 600 };
 
-// 148 is `.oxfmtrc.json`'s `printWidth`, the column prose wraps at.
-const WRAP_WIDTH = 148;
+const DEFAULT_WRAP_WIDTH = 148;
 
 const SENTENCE = { warn: 30, fail: 40 } as const;
 const PARAGRAPH_SENTENCES = 6;
@@ -40,15 +40,34 @@ const WORD = /[\p{L}\p{N}]/u;
 const SHALL = /\bshall\b/i;
 const RULE_MARKER = /<!--\s*rule:\s*([a-z0-9-]+)/;
 
+/** The column prose wraps at: the `printWidth` of `root`'s `.oxfmtrc.json`, or 148 where the file or the key is absent. @internal */
+export function readWrapWidth(root: string): number {
+  const file = resolve(root, ".oxfmtrc.json");
+  if (!existsSync(file)) return DEFAULT_WRAP_WIDTH;
+  let config: unknown;
+  try {
+    config = JSON.parse(readFileSync(file, "utf-8"));
+  } catch (error) {
+    throw new Error(`${file} is not valid JSON, so the docs check cannot read its \`printWidth\` — fix the file`, { cause: error });
+  }
+  const width = (config as { printWidth?: unknown } | null)?.printWidth;
+  return typeof width === "number" && Number.isInteger(width) && width > 0 ? width : DEFAULT_WRAP_WIDTH;
+}
+
 /** How many lines `source` fills once wrapped at the prose column, every line counted, a table row as long as it runs. @internal */
-export function countWrappedLines(source: string, width = WRAP_WIDTH): number {
+export function countWrappedLines(source: string, width = DEFAULT_WRAP_WIDTH): number {
   const lines = (source.endsWith("\n") ? source.slice(0, -1) : source).split("\n");
   return lines.reduce((total, line) => total + Math.max(1, Math.ceil([...line].length / width)), 0);
 }
 
-/** A document past its band of wrapped lines; `scale` multiplies the band, as a README's does by the subpaths it documents. @internal */
-export function validateDocSize(file: string, source: string, band: SizeBand, scale = 1): Finding[] {
-  const count = countWrappedLines(source);
+/** A document past its band of wrapped lines at `width`; `scale` multiplies the band, as a README's does by the subpaths it documents. @internal */
+export function validateDocSize(
+  file: string,
+  source: string,
+  band: SizeBand,
+  { scale = 1, width = DEFAULT_WRAP_WIDTH }: { scale?: number; width?: number } = {},
+): Finding[] {
+  const count = countWrappedLines(source, width);
   const per = scale === 1 ? "" : ` (${scale} published subpaths)`;
   const fix = "cut what a test, a type or the register already says, or split the document";
   if (count > band.fail * scale)

@@ -14,12 +14,11 @@ import type { SecretStatusReport, SecretStatusRow } from "../secrets/types";
 import type { WranglerConfig } from "../types";
 import { buildDevProfile, createDevCommand } from "./command";
 import { FORGE_DEV_DEFINE_ARG } from "./conditions";
+import { DEFAULTS } from "./settings";
 import type { StateLockDeps, StateLockHolder } from "./types";
 
 class ExitSignal extends Error {}
 
-// The injected seam, not `mock.module`: a module mock is process-global and Bun never restores it,
-// so it reaches whatever loads `node:child_process` after this file and decides by load order.
 const spawn = mock((_cmd: string, _args: string[], _opts: SpawnOptions): SpawnOutcome => ({ status: 0 }));
 
 const ambient = process.env.WRANGLER_BUILD_CONDITIONS;
@@ -1911,5 +1910,20 @@ describe("buildDevProfile", () => {
       JSON.stringify({ dev: { vars: { TURNSTILE_SECRET_KEY: PASSTHROUGH_VALUE, APP_KEY_A: PASSTHROUGH_VALUE, APP_KEY_ACTIVE: "B" } } }),
     );
     await expect(buildDevProfile(root)).rejects.toThrow(ownedRefusal("TURNSTILE_SECRET_KEY, APP_KEY_A, APP_KEY_ACTIVE"));
+  });
+});
+
+describe("forge cf dev --help", () => {
+  it("states each profile's default address, port and state directory as the settings defaults hold them", () => {
+    const command = createDevCommand();
+    const { dev, tests } = DEFAULTS;
+    expect([
+      command.description.includes(`env ${dev.env} on`),
+      command.description.includes(`https://${dev.ip}:${dev.port} where it states none`),
+      command.description.includes(`state in ${dev.persistTo})`),
+      command.description.includes(`env ${tests.env} on https://${tests.ip}:${tests.port}`),
+      command.description.includes(`state in ${tests.persistTo} cleared first`),
+      command.flags.tests?.description?.includes(`on port ${tests.port} `),
+    ]).toEqual([true, true, true, true, true, true]);
   });
 });

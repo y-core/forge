@@ -3,11 +3,11 @@ import type { Logger } from "../../logging/types";
 import type { Result } from "../../result/types";
 
 /** Determines which KV get overload to call and how to encode/decode the value. @public */
-export type KvValueType = "text" | "arrayBuffer";
+export type KVValueType = "text" | "arrayBuffer";
 
 /** Codec for encoding/decoding values stored in KV. @public */
-export interface KvCodec<T> {
-  readonly type: KvValueType;
+export interface KVCodec<T> {
+  readonly type: KVValueType;
   encode(value: T): string | ArrayBuffer;
   decode(raw: string | ArrayBuffer): T;
 }
@@ -60,10 +60,10 @@ export interface KVListResult<M = unknown> {
   cursor?: string;
 }
 
-/** @public */
+/** Options for `createKVStore`: a key prefix, a codec, a default TTL in seconds, and the logger for misses and decode failures. @public */
 export interface KVStoreOptions<T = unknown> {
   prefix?: string;
-  codec?: KvCodec<T>;
+  codec?: KVCodec<T>;
   defaultTtl?: number;
   logger?: Logger;
 }

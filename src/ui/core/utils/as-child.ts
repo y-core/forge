@@ -5,6 +5,8 @@ import { cn } from "./cn";
 import { mergeIdRefs } from "./id-refs";
 import type { AsChildOptions } from "./types";
 
+const NATIVE_DISABLED_ELEMENTS: readonly string[] = ["button", "fieldset", "input", "optgroup", "option", "select", "textarea"];
+
 const present = (node: JSXNode | undefined): boolean => node !== undefined && node !== null;
 
 const idRefList = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
@@ -36,6 +38,8 @@ export function cloneAsChild(children: JSXNode, options: AsChildOptions): JSXEle
   const childType = typeof children.type === "string" ? children.type : undefined;
   const isButton = childType === "button";
   const isAnchor = childType === "a" || (childType === undefined && children.props.href !== undefined);
+  const isComponent = childType === undefined && !isAnchor;
+  const takesDisabled = isComponent || (childType !== undefined && NATIVE_DISABLED_ELEMENTS.includes(childType));
   const childSlot = children.props["data-slot"];
   const ariaDisabled = options.props["aria-disabled"];
   const inert = options.disabled === true || ariaDisabled === true || ariaDisabled === "true";
@@ -46,10 +50,11 @@ export function cloneAsChild(children: JSXNode, options: AsChildOptions): JSXEle
       "aria-describedby": mergeIdRefs(idRefList(children.props["aria-describedby"]), [idRefList(options.props["aria-describedby"])]),
       "aria-labelledby": mergeIdRefs(idRefList(children.props["aria-labelledby"]), [idRefList(options.props["aria-labelledby"])]),
     }),
-    // `disabled` is button-only, and `rest` carries it through on compounds that do not destructure
-    // it out, so an `<a>` would come out `<a disabled aria-disabled="true">`.
-    ...(isButton || (childType === undefined && !isAnchor)
-      ? definedEntries({ disabled: options.disabled, type: options.type ?? children.props.type ?? (isButton ? "button" : undefined) })
+    ...(takesDisabled
+      ? definedEntries({
+          disabled: options.disabled,
+          ...(isButton || isComponent ? { type: options.type ?? children.props.type ?? (isButton ? "button" : undefined) } : {}),
+        })
       : { disabled: undefined, ...(options.disabled ? { "aria-disabled": "true", ...createStateAttrs({ disabled: true }) } : {}) }),
     ...(isAnchor && inert ? INERT_ANCHOR_PROPS : {}),
     ...(present(options.prefix) || present(options.suffix)

@@ -66,6 +66,10 @@ export function checkCoLocation(config: CoLocationCheckOptions): CheckResult {
       createFailure(`\`${file}\` is exempt from the co-location check, which its filename convention already does — delete the entry`),
     );
 
+  const tested = modules
+    .filter((module) => exempt.has(module.file) && module.candidates.some((candidate) => present.has(candidate)))
+    .map((module) => createFailure("is exempt from the co-location check but has a co-located test — delete the entry", { file: module.file }));
+
   const smuggled = modules
     .filter((module) => isDeclaredByName(module.file) && !module.candidates.some((candidate) => present.has(candidate)))
     .flatMap((module) => {
@@ -100,7 +104,7 @@ export function checkCoLocation(config: CoLocationCheckOptions): CheckResult {
 
   const judged = modules.filter((module) => !exempt.has(module.file) && !isDeclaredByName(module.file)).length;
   return createCheckResult(
-    [...stale, ...reasonless, ...redundant, ...smuggled, ...unrun, ...findings],
+    [...stale, ...reasonless, ...redundant, ...tested, ...smuggled, ...unrun, ...findings],
     `${judged - findings.length} of ${judged} modules have a co-located test`,
   );
 }

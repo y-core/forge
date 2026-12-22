@@ -322,8 +322,6 @@ export function createSigninActions<Bindings>(options: AuthWebOptions<Bindings>)
       if (!parsed.ok)
         return loadSignin(c, options, { email: parsed.error.values.email, fieldError: parsed.error.message, status: parsed.error.status });
 
-      // The address is on the session and not in the redirect: `complete` needs it back, and a query
-      // parameter carrying it lands in browser history, `Referer` and every proxy log on the way.
       services.signin.request(parsed.data.email, authNow(options), await authFactorCaller(session));
       markAuthSigninPending(session, parsed.data.email);
       return createAuthRedirect(c, authReturnQuery(c, options, options.paths.auth.verify.show()));
@@ -1121,13 +1119,12 @@ async function writeAdminUserChange(
   at: number,
   adminId: string,
 ): Promise<AuthStoreResult<AdminUserOutcome>> {
+  // Why `self` is refused here and not by the last-admin guard: AUTH_FLOWS.md §6.
   const self = adminId === user.id;
   if ("role" in change) {
     if (change.expectedRole !== (user.isAdmin ? "admin" : "member")) return ok("stale");
     const wantsAdmin = change.role === "admin";
     if (wantsAdmin === user.isAdmin) return ok("unchanged");
-    // Dropping your own role locks you out of the console mid-request, and the last-admin guard
-    // admits it wherever a second admin exists.
     if (!wantsAdmin && self) return ok("self");
     const written = wantsAdmin
       ? await services.admin.elevate({ id: user.id, at, adminId })
@@ -1141,8 +1138,6 @@ async function writeAdminUserChange(
   if (change.expectedStatus !== (active ? "active" : "deactivated")) return ok("stale");
   const wantsActive = change.status === "active";
   if (wantsActive === active) return ok("unchanged");
-  // Deactivating your own account signs you out of the console you are standing in, and the
-  // last-admin guard does not catch it: a deployment with two admins would admit it.
   if (!wantsActive && self) return ok("self");
   const written = wantsActive
     ? await services.admin.reactivate({ id: user.id, at, adminId })

@@ -28,7 +28,7 @@ interface NumberFieldButtonProps extends Omit<JSX.IntrinsicElements["button"], "
   children?: JSXNode | undefined;
 }
 
-const STEPPER_PAINT = "border-input bg-background text-foreground hover:bg-accent cursor-pointer";
+const stepperPaint = cn("cursor-pointer border-input bg-background text-foreground hover:bg-accent");
 
 const NumberFieldRoot: FC<NumberFieldRootProps> = ({ class: cls, children, "data-slot": inherited, ...rest }) => (
   <div data-slot={slotToken("number-field", inherited)} data-scope={NUMBER_FIELD_SCOPE} class={cn("inline-flex items-center gap-1", cls)} {...rest}>
@@ -67,7 +67,7 @@ const NumberFieldDecrement: FC<NumberFieldButtonProps> = ({
     data-slot={slotToken(NUMBER_FIELD_STEPPER_SLOTS.decrement, inherited)}
     aria-label={label}
     tabindex={-1}
-    class={cn(buttonBox({ size, shape: "icon" }), STEPPER_PAINT, cls)}
+    class={cn(buttonBox({ size, shape: "icon" }), stepperPaint, cls)}
     {...rest}>
     {children ?? "−"}
   </button>
@@ -86,7 +86,7 @@ const NumberFieldIncrement: FC<NumberFieldButtonProps> = ({
     data-slot={slotToken(NUMBER_FIELD_STEPPER_SLOTS.increment, inherited)}
     aria-label={label}
     tabindex={-1}
-    class={cn(buttonBox({ size, shape: "icon" }), STEPPER_PAINT, cls)}
+    class={cn(buttonBox({ size, shape: "icon" }), stepperPaint, cls)}
     {...rest}>
     {children ?? "+"}
   </button>

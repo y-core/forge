@@ -245,9 +245,22 @@ describe("pushDump()", () => {
   it("refuses a sidecar whose key lies outside the database's prefix, before any request", async () => {
     const { run, io, path } = await pulled("remote");
     io.files.set(path.replace(/\.sql$/, ".json"), JSON.stringify(sidecarOf(DUMP, { key: `elsewhere/${DB_ID}/${fixedFile}` })));
-    await expect(pushDump(run, source(run), path)).rejects.toThrow(`which is not under d1-backups/${DB_ID}/`);
+    await expect(pushDump(run, source(run), path)).rejects.toThrow(
+      `records the key elsewhere/${DB_ID}/${fixedFile}, which is not a dump forge db backup names under d1-backups/${DB_ID}/ — nothing was uploaded`,
+    );
     expect(io.restCalls).toEqual([]);
   });
+
+  for (const key of [`d1-backups/${DB_ID}/restores/${fixedFile}`, `d1-backups/${DB_ID}/notes/${fixedFile}`]) {
+    it(`refuses a sidecar key under the database's prefix that names no dump, ${key}, before any request`, async () => {
+      const { run, io, bucket, path } = await pulled("remote");
+      io.files.set(path.replace(/\.sql$/, ".json"), JSON.stringify(sidecarOf(DUMP, { key })));
+      await expect(pushDump(run, source(run), path)).rejects.toThrow(
+        `records the key ${key}, which is not a dump forge db backup names under d1-backups/${DB_ID}/ — nothing was uploaded`,
+      );
+      expect([io.restCalls, [...bucket.objects.keys()]]).toEqual([[], []]);
+    });
+  }
 
   it("refuses a key the bucket already holds, before any PUT", async () => {
     const { run, io, bucket, path } = await pulled("remote");

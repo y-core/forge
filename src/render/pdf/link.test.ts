@@ -35,8 +35,20 @@ describe("Link", () => {
 
   test("covers the width of its box, and the height the run it wraps advanced by", () => {
     const [link] = linksOf(wrapped({ uri: "https://example.org" }));
-    expect(link).toMatchObject({ x: MEASURE.x, width: MEASURE.width });
-    expect(link?.height).toBeGreaterThan(0);
+    const advance = openPdfElement(Text({ children: "The full terms" })).measure(MEASURE.width).height;
+    expect(link).toMatchObject({ x: MEASURE.x, width: MEASURE.width, height: advance });
+  });
+
+  test("covers each line of a run it wraps onto two lines with its own annotation, stacked one advance apart", () => {
+    const narrow: PdfBox = { ...MEASURE, width: 60 };
+    const text = openPdfElement(Text({ children: "The full terms" }));
+    const [first, second] = text.fragments(narrow).map((fragment) => fragment.advance);
+    const links = linksOf(wrapped({ uri: "https://example.org" }), narrow);
+    expect(text.measure(narrow.width).height).toBe((first ?? 0) + (second ?? 0));
+    expect(links.map(({ y, height }) => ({ y, height }))).toEqual([
+      { y: links[0]?.y, height: first },
+      { y: (links[0]?.y ?? 0) + (first ?? 0), height: second },
+    ]);
   });
 
   test("carries the destination it was given, whichever kind it is", () => {

@@ -15,7 +15,9 @@ type TextareaProps = Omit<JSX.IntrinsicElements["textarea"], "value" | "children
   TextareaContent & { field?: FieldDescriptor | undefined; size?: Size | undefined; invalid?: boolean | undefined; busy?: boolean | undefined };
 
 // `h-auto` and the two bounds are what content sizing needs, not taste: `UI_SSR_COMPONENTS.md` §1i.
-const TEXTAREA_BASE = "state-busy state-disabled state-invalid field-sizing-content field-chrome h-auto max-h-64 min-h-16 resize-y py-2 focus-ring";
+const textareaBase = cn(
+  "state-busy state-disabled field-sizing-content field-chrome h-auto max-h-64 min-h-16 resize-y state-invalid py-2 focus-ring",
+);
 
 /** A styled multi-line `<textarea>`, wired to a `FieldDescriptor` when one is passed. @public */
 export const Textarea: FC<TextareaProps> = ({
@@ -35,7 +37,7 @@ export const Textarea: FC<TextareaProps> = ({
     <textarea
       data-slot={slotToken("textarea", inherited)}
       {...createPresentationAttrs({ size })}
-      class={cn(TEXTAREA_BASE, FIELD_TEXT_SIZE[size], cls)}
+      class={cn(textareaBase, FIELD_TEXT_SIZE[size], cls)}
       {...resolved}
       {...createFieldStateProps(invalid, busy)}>
       {value ?? children}

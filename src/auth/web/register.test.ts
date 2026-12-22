@@ -67,6 +67,7 @@ interface AppSeed {
   readonly identityWrites?: string[];
   readonly fixedCsrf?: boolean;
   readonly csrfHeaderName?: string;
+  readonly csrfTokenField?: string;
   readonly signedIn?: { readonly sessions: AuthSessionStore; readonly at: number };
   readonly fresh?: boolean;
 }
@@ -116,7 +117,12 @@ function authApp(seed: AppSeed = {}): Forge {
     const ring = importKeyRing([CSRF_SECRET]);
     app.use(
       "*",
-      createCsrfMintStage({ ring: () => ring, subject: false, ...(seed.csrfHeaderName === undefined ? {} : { headerName: seed.csrfHeaderName }) }),
+      createCsrfMintStage({
+        ring: () => ring,
+        subject: false,
+        ...(seed.csrfHeaderName === undefined ? {} : { headerName: seed.csrfHeaderName }),
+        ...(seed.csrfTokenField === undefined ? {} : { tokenField: seed.csrfTokenField }),
+      }),
     );
   }
   return app;
@@ -407,6 +413,21 @@ describe("the CSRF header a renamed deployment writes into an hx-post row", () =
 
     const res = await fetch("/account/passkeys/c1/remove", { method: "POST", headers, body: new URLSearchParams() });
     expect(res.status).toBe(303);
+  });
+});
+
+describe("the CSRF field a renamed deployment names in a native form", () => {
+  const FIELD = "app_csrf";
+
+  it("renders the sign-out confirmation's token under the app's own field, and accepts a native POST carrying it there", async () => {
+    const app = authApp({ userId: "u1", csrfTokenField: FIELD });
+    registerAuth(app, defineAuthRoutes("/auth"), createFakeAuthWebOptions({ guards: false }));
+    const fetch = client(app);
+    const html = await (await fetch("/auth/signout")).text();
+    const hidden = attrsOf(html, 'data-slot="form-csrf"');
+
+    const res = await fetch("/auth/signout", formBody({ [hidden["name"] ?? ""]: hidden["value"] ?? "" }));
+    expect({ field: hidden["name"], status: res.status }).toEqual({ field: FIELD, status: 303 });
   });
 });
 

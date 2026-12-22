@@ -4,9 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { INVENTORY_SELECT } from "../../../storage/db/schema";
-import { execute } from "../../cli/execute";
 import { createDbCommands } from "../commands";
-import { bufferedIO, cfEnvelope, composed, createFakeDbIo, minimalWranglerConfig, schemaModelRows, REMOTE_AUTH } from "../db.fixture";
+import { cfEnvelope, composed, createFakeDbIo, minimalWranglerConfig, schemaModelRows, REMOTE_AUTH, runDbCli } from "../db.fixture";
 import type { FakeDbIo } from "../db.fixture";
 import { formatComposeHeader } from "../schema/header";
 import type { DbHostConfig, Home } from "../types";
@@ -75,19 +74,7 @@ const noTable = () => {
   throw new Error("no such table: _forge_migrations");
 };
 
-async function drive(
-  io: FakeDbIo,
-  argv: string[],
-  host: DbHostConfig = { schemas: ["schema.sql"], seeds: ["seeds"] },
-): Promise<{ out: string[]; err: string[]; code: number | null }> {
-  const buffer = bufferedIO();
-  try {
-    await execute(createDbCommands({ io, host }), argv, buffer);
-  } catch {
-    // `bufferedIO().exit` throws so an in-process run stops where the real CLI would.
-  }
-  return { out: [...buffer.out], err: [...buffer.err], code: buffer.code };
-}
+const drive = (io: FakeDbIo, argv: string[], host: DbHostConfig = { schemas: ["schema.sql"], seeds: ["seeds"] }) => runDbCli(io, argv, host);
 
 describe("forge db migrate", () => {
   it("mounts the three verbs under migrate", () => {

@@ -11,8 +11,6 @@ import { createSyncLifecycleCommand } from "./lifecycle/commands";
 import { createSecretCommand } from "./secrets/commands";
 import { createSyncZoneCommand } from "./zone/commands";
 
-type LooseFlags = Record<string, string | string[] | boolean | undefined>;
-
 /** The `forge cf` command tree: everything that talks to Cloudflare, under one noun. @public */
 export function createCfCommands(deps: CfCommandDeps = {}): CommandBase {
   const cf = createCommand({
@@ -24,7 +22,7 @@ export function createCfCommands(deps: CfCommandDeps = {}): CommandBase {
     name: "sync",
     description: `${SYNC_ACCOUNT_DESCRIPTION}. Defaults to the account scope; name a scope to be explicit`,
     flags: SYNC_ACCOUNT_FLAGS,
-    run: (_args, flags, ctx?: CliContext) => runSyncAccount(flags as LooseFlags, ctx),
+    run: (_args, flags, ctx?: CliContext) => runSyncAccount(flags, ctx),
   });
   addCommand(sync, createSyncAccountCommand());
   addCommand(sync, createSyncZoneCommand());

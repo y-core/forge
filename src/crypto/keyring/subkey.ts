@@ -8,8 +8,14 @@ import type { KeyRing, KeyRingKeyUse, KeyRingSubkeyRequest } from "./types";
 
 const SUBKEY_BYTES = 32;
 
-const subkeyCache = new WeakMap<KeyRing, Map<string, Promise<Uint8Array<ArrayBuffer>>>>();
-const importedCache = new WeakMap<KeyRing, Map<string, Promise<CryptoKey>>>();
+interface RingMemo {
+  readonly subkeys: Map<string, Promise<Uint8Array<ArrayBuffer>>>;
+  readonly imported: Map<string, Promise<CryptoKey>>;
+  readonly uses: Map<string, KeyRingKeyUse>;
+}
+
+// warden-allow code-rules-module-state — a memo keyed by the ring it derives from, which a ring never outlives
+const ringMemos = new WeakMap<KeyRing, RingMemo>();
 
 const IMPORTERS: Readonly<Record<KeyRingKeyUse, (bytes: Uint8Array<ArrayBuffer>) => Promise<CryptoKey>>> = {
   aead: importAeadKey,
@@ -20,11 +26,11 @@ function deriveSubkey(root: Uint8Array<ArrayBuffer>, subkeyLabel: string, purpos
   return hkdfExtract(root, utf8Encode(subkeyLabel)).then((prk) => hkdfExpand(prk, utf8Encode(`${subkeyLabel}/${purpose}`), SUBKEY_BYTES));
 }
 
-function cacheFor<T>(cache: WeakMap<KeyRing, Map<string, T>>, ring: KeyRing): Map<string, T> {
-  const held = cache.get(ring);
+function memoFor(ring: KeyRing): RingMemo {
+  const held = ringMemos.get(ring);
   if (held) return held;
-  const fresh = new Map<string, T>();
-  cache.set(ring, fresh);
+  const fresh: RingMemo = { subkeys: new Map(), imported: new Map(), uses: new Map() };
+  ringMemos.set(ring, fresh);
   return fresh;
 }
 
@@ -32,22 +38,33 @@ function cacheFor<T>(cache: WeakMap<KeyRing, Map<string, T>>, ring: KeyRing): Ma
 export function resolveKeyRingSubkey(ring: KeyRing, request: KeyRingSubkeyRequest): Promise<Uint8Array<ArrayBuffer>> | undefined {
   const root = lookupKeyRingKey(ring, request.kid);
   if (!root) return undefined;
-  const perRing = cacheFor(subkeyCache, ring);
+  const { subkeys } = memoFor(ring);
   const cacheKey = `${request.domain.subkeyLabel}\0${request.kid}\0${request.purpose}`;
-  const hit = perRing.get(cacheKey);
+  const hit = subkeys.get(cacheKey);
   if (hit) return hit;
-  return cachePendingUntilRejected(perRing, cacheKey, deriveSubkey(root, request.domain.subkeyLabel, request.purpose));
+  return cachePendingUntilRejected(subkeys, cacheKey, deriveSubkey(root, request.domain.subkeyLabel, request.purpose));
 }
 
-/** Resolves one purpose's subkey imported for `use`, caching the import as well as the derivation. @internal */
+function claimUse(ring: KeyRing, request: KeyRingSubkeyRequest, use: KeyRingKeyUse): void {
+  const { uses } = memoFor(ring);
+  const claimKey = `${request.domain.subkeyLabel}\0${request.purpose}`;
+  const claimed = uses.get(claimKey);
+  if (claimed === undefined) uses.set(claimKey, use);
+  else if (claimed !== use) {
+    throw new Error(
+      `resolveKeyRingKey: purpose "${request.purpose}" under ${request.domain.subkeyLabel} is already keyed for ${claimed}, so it cannot also key ${use} — name a separate purpose for each use (CRYPTOGRAPHY.md §7a).`,
+    );
+  }
+}
+
+/** Resolves one purpose's subkey imported for `use`, caching the import as well as the derivation; a purpose keys one use per ring, and a second throws. @internal */
 export function resolveKeyRingKey(ring: KeyRing, request: KeyRingSubkeyRequest, use: KeyRingKeyUse): Promise<CryptoKey> | undefined {
   const subkey = resolveKeyRingSubkey(ring, request);
   if (!subkey) return undefined;
-  const perRing = cacheFor(importedCache, ring);
-  // The algorithm is in the key because one subkey is imported under both: an AEAD key handed to
-  // `hmacSign` is a different `CryptoKey` with different usages, not the same one under a new name.
-  const cacheKey = `${use}\0${request.domain.subkeyLabel}\0${request.kid}\0${request.purpose}`;
-  const hit = perRing.get(cacheKey);
+  claimUse(ring, request, use);
+  const { imported } = memoFor(ring);
+  const cacheKey = `${request.domain.subkeyLabel}\0${request.kid}\0${request.purpose}`;
+  const hit = imported.get(cacheKey);
   if (hit) return hit;
-  return cachePendingUntilRejected(perRing, cacheKey, subkey.then(IMPORTERS[use]));
+  return cachePendingUntilRejected(imported, cacheKey, subkey.then(IMPORTERS[use]));
 }

@@ -609,6 +609,34 @@ describe("copyCuratedTree() — refusals, each before anything is written", () =
     );
   });
 
+  for (const [kind, pointTo] of [
+    ["an absolute", (root: string) => join(root, "real/package.json")],
+    ["a relative", () => "real/package.json"],
+  ] as const) {
+    it(`refuses a package.json that is ${kind} symbolic link, leaving the file it points at as it was`, () => {
+      const root = repo();
+      mkdirSync(join(root, "real"));
+      const original = read(root, "package.json");
+      writeFileSync(join(root, "real/package.json"), original, "utf-8");
+      rmSync(join(root, "package.json"));
+      symlinkSync(pointTo(root), join(root, "package.json"));
+
+      expect(refused({ root, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } })).toBe(
+        "package.json is a symbolic link — forge curate removes scripts only from a regular file",
+      );
+      expect(read(root, "real/package.json")).toBe(original);
+    });
+  }
+
+  it("refuses a package.json that is not valid JSON, naming the file", () => {
+    const root = repo();
+    writeFileSync(join(root, "package.json"), '{ "scripts": ', "utf-8");
+
+    expect(refused({ root, config: CURATE_FIXTURE_FEATURES, selection: { drop: ["showcase"] } })).toBe(
+      "package.json is not valid JSON — fix it before running forge curate",
+    );
+  });
+
   it("refuses to remove a script from a package.json whose scripts are not one entry per line", () => {
     const root = repo();
     writeFileSync(
@@ -1222,6 +1250,16 @@ describe("createCurateCommand()", () => {
       row("regenerated:", "(none)"),
       row("manifest:", "(kept, or outside the working tree)"),
     ]);
+  });
+
+  it("prints a control character in a reported path as a visible escape", async () => {
+    const root = repo(CURATE_FIXTURE_MANIFEST);
+    const target = `${freshTarget()}\u001b]0;owned\u0007`;
+    const { cli, out, codes } = io();
+    await execute(createCurateCommand(), [target, "--root", root], cli);
+
+    expect(codes).toEqual([]);
+    expect(out[0]).toBe(row("files:", `12 copied to ${target.replace("\u001b", "\\u001b").replace("\u0007", "\\u0007")}`));
   });
 
   it("makes a plain copy when --drop is not given", async () => {

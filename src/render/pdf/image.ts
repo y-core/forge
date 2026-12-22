@@ -300,8 +300,7 @@ function isWrittenSpace(space: string): boolean {
   return indexed !== null && last <= 255 && indexed[2]?.length === (last + 1) * 6;
 }
 
-/** The first field of an image or its mask that `createPdfImage` would never write, or nothing where every one is a form it writes. @internal */
-export function unwrittenImageField(image: PdfImage): string | undefined {
+function unwrittenSampleField(image: PdfImage): string | undefined {
   if (!Number.isInteger(image.width) || image.width < 1) return "width";
   if (!Number.isInteger(image.height) || image.height < 1) return "height";
   if (!WRITTEN_FILTERS.has(image.filter)) return "filter";
@@ -310,7 +309,21 @@ export function unwrittenImageField(image: PdfImage): string | undefined {
   if (!isWrittenSpace(image.colorSpace)) return "colorSpace";
   if (image.decodeParms !== undefined && !PREDICTOR_PARMS.test(image.decodeParms)) return "decodeParms";
   if (image.decode !== undefined && image.decode !== INVERTED_CMYK) return "decode";
-  return image.mask === undefined ? undefined : unwrittenImageField(image.mask);
+  return undefined;
+}
+
+function unwrittenMaskField(mask: PdfImage): string | undefined {
+  if (mask.filter !== "FlateDecode") return "filter";
+  if (mask.colorSpace !== "/DeviceGray") return "colorSpace";
+  if (mask.decodeParms !== undefined) return "decodeParms";
+  if (mask.decode !== undefined) return "decode";
+  if (mask.mask !== undefined) return "mask";
+  return unwrittenSampleField(mask);
+}
+
+/** The first field of an image or its mask that `createPdfImage` would never write, or nothing where every one is a form it writes. @internal */
+export function unwrittenImageField(image: PdfImage): string | undefined {
+  return unwrittenSampleField(image) ?? (image.mask === undefined ? undefined : unwrittenMaskField(image.mask));
 }
 
 /** One image as the object a page's resources point at, with its soft mask already numbered. @internal */

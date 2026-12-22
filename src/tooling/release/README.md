@@ -7,8 +7,8 @@ audience: consumer
 # `@y-core/forge/tooling/release`
 
 `forge release` resolves the next version from the commit subjects since the latest tag, promotes `CHANGELOG.md`, updates `package.json`, commits
-both and creates the tag. It pushes nothing: you push the commit and the tag from the host. It runs on Node.js or Bun only. To attach the command to
-a CLI of your own, import it:
+them with the changelog's sections file and creates the tag. It pushes nothing: you push the commit and the tag from the host. It runs on Node.js
+or Bun only. To attach the command to a CLI of your own, import it:
 
 ```ts
 import { createReleaseCommand } from "@y-core/forge/tooling/release";
@@ -84,8 +84,9 @@ export const releaseConfig = defineReleaseConfig({
 });
 ```
 
-`stageFiles` replaces the derived list, so name the changelog yourself. The config takes no `cwd`: pass `--root` instead
-([`BUILD_TOOLING.md`][bt-2h] §2h).
+`stageFiles` replaces the derived list, so name the changelog yourself. A release that promotes the changelog also commits its sections file,
+`config/changelog-sections.json` unless `sectionsFile` names another, and `stageFiles` cannot leave it out. The config takes no `cwd`: pass
+`--root` instead ([`BUILD_TOOLING.md`][bt-2h] §2h).
 
 ## Calling it from your own code
 

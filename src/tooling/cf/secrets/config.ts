@@ -1,4 +1,4 @@
-import { listSecretBindingNames } from "../../../config/secrets";
+import { listRootSlots, listSecretBindingNames } from "../../../config/secrets";
 import type { SecretDefinitions } from "../../../config/types";
 import { isLocalEnvironment, listDeployments } from "../config/environment";
 import type { ResolvedDeployment } from "../config/types";
@@ -19,7 +19,7 @@ function rootSlots(definitions: SecretDefinitions): Map<string, { root: string; 
   const slots = new Map<string, { root: string; slot: string }>();
   for (const [root, definition] of Object.entries(definitions)) {
     if (definition.kind !== "root") continue;
-    for (const slot of [`${root}_A`, `${root}_B`]) slots.set(slot, { root, slot });
+    for (const slot of listRootSlots(root)) slots.set(slot, { root, slot });
   }
   return slots;
 }

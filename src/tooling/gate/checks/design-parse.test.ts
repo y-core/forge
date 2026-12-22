@@ -374,7 +374,7 @@ describe("findSkippedClassPositions() — what the scan dropped unread", () => {
     expect(findSkippedClassPositions(source)).toEqual([{ line: 2, text: "cn(" }]);
   });
 
-  it("reports nothing for a position a trailing comment used to break", () => {
+  it("reports nothing for a call whose trailing comment holds an apostrophe", () => {
     const source = ["const a = cn(", `  "px-2 px-4", // don't reorder`, '  "py-2 py-4",', ");"].join("\n");
 
     expect(findSkippedClassPositions(source)).toEqual([]);

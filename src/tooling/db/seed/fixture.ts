@@ -6,7 +6,7 @@ import { declaredSeeds } from "../declared";
 import { sha256 } from "../digest";
 import { insertStatement } from "../literal";
 import { readSchemaInputs } from "../schema/compose";
-import { loadDesired } from "../schema/scratch";
+import { loadDesired, withScratchLocks } from "../schema/scratch";
 import { rowCountSelect, tableInfoSelect, toColumnInfo } from "../sql";
 import type { DbRunContext, Home, Place, SeedFixtureOptions, SeedFixtureOutcome } from "../types";
 import { parseSeedPlaces, seedVariablesIn } from "./files";
@@ -49,8 +49,21 @@ async function declaredColumns(run: DbRunContext, home: Home, tables: readonly s
 export async function composeSeedFixture(run: DbRunContext, options: SeedFixtureOptions): Promise<SeedFixtureOutcome> {
   const path = resolveDeclaredPath(run, options.path);
   const places = formatPlacesLine(options.places, options.path);
+  const states = readSchemaInputs(run).states;
+  const proven = await withScratchLocks(run, ["fixture"], "seed fixture", async () =>
+    proveFixture(run, await loadDesired(run, states, "fixture"), options, places),
+  );
+  run.io.mkdir(dirname(path));
+  run.io.writeText(path, proven.sql);
+  return { path, sha256: sha256(proven.sql), sql: proven.sql, tables: proven.tables };
+}
 
-  const home = await loadDesired(run, readSchemaInputs(run).states, "fixture");
+async function proveFixture(
+  run: DbRunContext,
+  home: Home,
+  options: SeedFixtureOptions,
+  places: string,
+): Promise<Pick<SeedFixtureOutcome, "sql" | "tables">> {
   const foreignKeys = Number((await queryOne(run.io, home, "SELECT foreign_keys FROM pragma_foreign_keys")).foreign_keys ?? 0);
   if (foreignKeys !== 1) {
     throw new CliError(
@@ -107,7 +120,5 @@ export async function composeSeedFixture(run: DbRunContext, options: SeedFixture
     }
   });
 
-  run.io.mkdir(dirname(path));
-  run.io.writeText(path, sql);
-  return { path, sha256: sha256(sql), sql, tables };
+  return { sql, tables };
 }

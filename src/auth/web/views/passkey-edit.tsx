@@ -24,6 +24,7 @@ export const PasskeyEditView: FC<PasskeyEditViewProps> = ({
   cancelPath,
   csrfToken,
   csrfHeader,
+  csrfField,
   fieldError,
   icon: AppIcon,
   class: cls,
@@ -50,6 +51,7 @@ export const PasskeyEditView: FC<PasskeyEditViewProps> = ({
     <Form
       csrfToken={csrfToken}
       csrfHeader={csrfHeader}
+      csrfField={csrfField}
       {...createHxAttrs({ patch: renamePath, target: `#${AUTH_PASSKEY_EDIT_ID}`, swap: "outerHTML" })}
       class='flex flex-col gap-6'>
       <FormField invalid={fieldError !== undefined}>

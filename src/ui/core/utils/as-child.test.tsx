@@ -116,6 +116,30 @@ describe("cloneAsChild — non-button children", () => {
 const Probe: FC<JSX.IntrinsicElements["button"]> = (props) => <button {...props} />;
 const ProbeLink: FC<JSX.IntrinsicElements["a"]> = ({ children, ...props }) => <a {...props}>{children}</a>;
 
+describe("cloneAsChild — a native form control keeps the disabled it takes", () => {
+  const controls = [
+    { tag: "input", child: <input type='submit' name='go' disabled />, enabled: <input type='submit' name='go' /> },
+    { tag: "select", child: <select name='plan' disabled />, enabled: <select name='plan' /> },
+    { tag: "textarea", child: <textarea name='note' disabled />, enabled: <textarea name='note' /> },
+  ];
+
+  for (const { tag, child, enabled } of controls) {
+    it(`a disabled <${tag}> child stays disabled under an enabled compound`, async () => {
+      expect(readAttributes(await render(cloneAsChild(child, base)))).toHaveProperty("disabled", "");
+    });
+
+    it(`a disabled compound disables an enabled <${tag}> child natively, not only through aria-disabled`, async () => {
+      const attributes = readAttributes(await render(cloneAsChild(enabled, { ...base, disabled: true })));
+      expect(attributes).toHaveProperty("disabled", "");
+      expect(attributes).not.toHaveProperty("aria-disabled");
+    });
+  }
+
+  it("never writes a button type onto an input child", async () => {
+    expect(readAttribute(await render(cloneAsChild(<input type='submit' />, { ...base, type: "button" })), "type")).toBe("submit");
+  });
+});
+
 describe("cloneAsChild — a component child renders its own disabled and type", () => {
   const cases = [
     {
@@ -305,7 +329,7 @@ describe("Toolbar.Link asChild — the compound that sets neither option", () =>
         </Toolbar.Link>,
       ),
     ).toBe(
-      '<button type="button" data-toolbar-item="" class="state-busy state-disabled inline-flex items-center justify-center gap-2 rounded-field border-field font-medium whitespace-nowrap focus-ring motion-safe:transition-colors h-control-sm px-3 text-sm [--tone:var(--color-foreground)] [--tone-fg:var(--color-background)] [--tone-text:var(--color-foreground)] [--tone-soft:var(--color-muted)] [--tone-soft-fg:var(--color-foreground)] [--tone-soft-border:var(--color-border)] border-transparent bg-transparent [--focus-ring:var(--color-ring)] text-foreground hover:bg-accent hover:text-accent-foreground underline-offset-4 hover:underline" data-slot="toolbar-link">Docs</button>',
+      '<button type="button" data-toolbar-item="" class="state-busy state-disabled inline-flex items-center justify-center gap-2 rounded-field border-field font-medium whitespace-nowrap focus-ring motion-safe:transition-colors h-control-sm px-3 text-sm [--tone-fg:var(--color-background)] [--tone-soft-border:var(--color-border)] [--tone-soft-fg:var(--color-foreground)] [--tone-soft:var(--color-muted)] [--tone-text:var(--color-foreground)] [--tone:var(--color-foreground)] border-transparent bg-transparent [--focus-ring:var(--color-ring)] text-foreground hover:bg-accent hover:text-accent-foreground underline-offset-4 hover:underline" data-slot="toolbar-link">Docs</button>',
     );
   });
 });

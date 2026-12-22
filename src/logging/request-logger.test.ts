@@ -158,7 +158,7 @@ describe("createRequestLogger — per-request summary record", () => {
     return app;
   }
 
-  it("emits one summary record with method, path, status, and duration", async () => {
+  it("emits one summary record with method, path, routePattern, status, and duration", async () => {
     const { records, channel } = makeCapture();
     const app = makeStatusApp(channel, 200);
 
@@ -167,6 +167,7 @@ describe("createRequestLogger — per-request summary record", () => {
     expect(records).toHaveLength(1);
     const summary = records[0]!;
     expect(summary.message).toBe("request.completed");
+    expect(Object.keys(summary.data ?? {})).toStrictEqual(["method", "path", "routePattern", "status", "duration"]);
     expect(summary.data?.method).toBe("GET");
     expect(summary.data?.path).toBe("/thing");
     expect(summary.data?.status).toBe(200);
@@ -269,11 +270,11 @@ describe("createRequestLogger — per-request summary record", () => {
     expect(records.map((r) => r.message)).toStrictEqual(["request.failed", "Unhandled error"]);
     const rec = records[0]!;
     expect(rec.level).toBe("error");
+    expect(Object.keys(rec.data ?? {})).toStrictEqual(["method", "path", "routePattern", "duration", "thrown"]);
     const error = rec.data?.thrown as { type: string; detail: string; stack?: string };
     expect(error.type).toBe("Error");
     expect(error.detail).toBe("middleware exploded");
     expect(typeof error.stack).toBe("string");
-    expect("status" in (rec.data ?? {})).toBe(false);
   });
 
   it("emits no record when the throw is a client abort", async () => {

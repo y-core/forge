@@ -9,21 +9,21 @@ describe("controls/Slider", () => {
   it("emits data-field on the range input", async () => {
     const out = await render(<Slider bind='fov' min={10} max={120} value={50} />);
     expect(out).toBe(
-      '<input data-slot="slider" type="range" data-size="md" class="state-disabled state-busy state-invalid w-full appearance-none rounded-full bg-transparent focus-ring cursor-pointer h-control-md text-sm" min="10" max="120" value="50" data-field="fov">',
+      '<input data-slot="slider" type="range" data-size="md" class="state-busy state-disabled w-full appearance-none rounded-full state-invalid bg-transparent focus-ring cursor-pointer h-control-md text-sm" min="10" max="120" value="50" data-field="fov">',
     );
   });
 
   it("passes min, max, value, and data-ref through", async () => {
     const out = await render(<Slider bind='fov' min={10} max={120} value={60} data-ref='fov-slider' />);
     expect(out).toBe(
-      '<input data-slot="slider" type="range" data-size="md" class="state-disabled state-busy state-invalid w-full appearance-none rounded-full bg-transparent focus-ring cursor-pointer h-control-md text-sm" min="10" max="120" value="60" data-ref="fov-slider" data-field="fov">',
+      '<input data-slot="slider" type="range" data-size="md" class="state-busy state-disabled w-full appearance-none rounded-full state-invalid bg-transparent focus-ring cursor-pointer h-control-md text-sm" min="10" max="120" value="60" data-ref="fov-slider" data-field="fov">',
     );
   });
 
   it("renders the output readout when output=true", async () => {
     const out = await render(<Slider bind='fov' min={10} max={120} value={75} output />);
     expect(out).toBe(
-      '<div data-slot="slider-wrapper" class="flex gap-2 items-center"><input data-slot="slider" type="range" data-size="md" class="state-disabled state-busy state-invalid w-full appearance-none rounded-full bg-transparent focus-ring cursor-pointer h-control-md text-sm" min="10" max="120" value="75" data-field="fov"><output data-slot="slider-output" aria-live="off" data-field="fov" class="text-sm text-muted-foreground tabular-nums">75</output></div>',
+      '<div data-slot="slider-wrapper" class="flex gap-2 items-center"><input data-slot="slider" type="range" data-size="md" class="state-busy state-disabled w-full appearance-none rounded-full state-invalid bg-transparent focus-ring cursor-pointer h-control-md text-sm" min="10" max="120" value="75" data-field="fov"><output data-slot="slider-output" aria-live="off" data-field="fov" class="text-sm text-muted-foreground tabular-nums">75</output></div>',
     );
   });
 });

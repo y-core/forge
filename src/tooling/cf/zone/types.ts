@@ -1,5 +1,7 @@
 import type { ZoneRule } from "../../../site/types";
+import type { ResolvedFlags } from "../../cli/types";
 import type { CfCredentialEnv, WranglerConfig } from "../types";
+import type { ZONE_FLAGS } from "./commands";
 
 /** A rule forge writes: a site builder's output plus the `ref` that marks it as forge's. @internal */
 export type OwnedZoneRule = ZoneRule & { ref: string };
@@ -94,3 +96,6 @@ export interface ZoneCommandDeps {
   readonly fetch?: typeof globalThis.fetch;
   readonly env?: CfCredentialEnv;
 }
+
+/** The flags a zone sync reads, as parsed or as `forge cf apply` passes them. @internal */
+export type SyncZoneFlags = Partial<ResolvedFlags<typeof ZONE_FLAGS>>;

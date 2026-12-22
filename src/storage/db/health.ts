@@ -39,7 +39,6 @@ export async function checkSchemaHealth(db: D1DatabaseLike): Promise<SchemaHealt
 /** How long a schema verdict is trusted before the next request reads it again. @internal */
 export const SCHEMA_RECHECK_MS = 60_000;
 
-// How long after a shared schema read started a reuse waits on it before reading afresh.
 const SCHEMA_READ_SETTLE_MS = 10_000;
 
 /** Creates the schema read a binding's monitor and health check share. @internal */

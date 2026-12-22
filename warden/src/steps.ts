@@ -29,7 +29,7 @@ export function createDocsStep(config: DocsCheckOptions, options: StepOptions = 
 /** Checks the changelog's headings against the current package version, and its released sections against their recorded digests. @public */
 export function createChangelogStep(config: ChangelogCheckOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep("validate-changelog", () => checkChangelog(config), options, {
-    watches: [config.file ?? "CHANGELOG.md", config.sectionsFile ?? "config/changelog-sections.json"],
+    watches: [config.file ?? "CHANGELOG.md", config.sectionsFile ?? "config/changelog-sections.json", "package.json"],
   });
 }
 

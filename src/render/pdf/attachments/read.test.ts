@@ -287,6 +287,17 @@ describe("readPdfAttachments refuses, as a failed Result and never a throw or a 
     { fault: "no /Params", entries: "/Type /EmbeddedFile /Subtype /text#2fplain" },
     { fault: "/Params without /ModDate", entries: "/Type /EmbeddedFile /Subtype /text#2fplain /Params << /Size 5 >>" },
     { fault: "a /ModDate that is not a date", entries: "/Type /EmbeddedFile /Subtype /text#2fplain /Params << /ModDate (yesterday) >>" },
+    ...[
+      "D:20261314085507Z",
+      "D:20260014085507Z",
+      "D:20260231085507Z",
+      "D:20261000085507Z",
+      "D:20261014245507Z",
+      "D:20261014086007Z",
+      "D:20261014085560Z",
+      "D:20261014085507+24'00'",
+      "D:20261014085507+02'60'",
+    ].map((date) => ({ fault: `a /ModDate out of range: ${date}`, entries: PLAIN.replace("D:20261014085507Z", date) })),
   ]) {
     test(`an attachment with ${fault}`, async () => {
       expect(await refusalOf(readPdfAttachments(noteFile(SPEC, embedded(entries))))).toContain("/ModDate");
@@ -303,6 +314,19 @@ describe("readPdfAttachments refuses, as a failed Result and never a throw or a 
   test("a file carrying more top-level objects than maxObjects", async () => {
     await expect(readPdfAttachments(noteFile(), { maxObjects: 4 })).resolves.toEqual({ ok: true, data: [NOTE] });
     expect(await refusalOf(readPdfAttachments(noteFile(), { maxObjects: 3 }))).toContain("more than 3 objects");
+  });
+
+  test("a file carrying more than 100,000 top-level objects when no limits are passed", async () => {
+    const padded = (count: number): Uint8Array<ArrayBuffer> =>
+      fileOf([
+        [1, CATALOG],
+        [2, "<< /Names [(note.txt) 3 0 R] >>"],
+        [3, SPEC],
+        [4, embedded()],
+        ...Array.from({ length: count - 4 }, (_unused, at) => [at + 5, "<< >>"] as const),
+      ]);
+    await expect(readPdfAttachments(padded(100_000))).resolves.toEqual({ ok: true, data: [NOTE] });
+    expect(await refusalOf(readPdfAttachments(padded(100_001)))).toContain("more than 100000 objects");
   });
 
   for (const [name, value] of [
@@ -392,6 +416,15 @@ describe("readPdfAttachments reads what a file declares", () => {
       await expect(readPdfAttachments(noteFile(spec))).resolves.toEqual({ ok: true, data: [{ ...NOTE, relationship: "Unspecified" }] });
     });
   }
+
+  test("reads a /ModDate of year 0050 as year 50, and 29 February of a leap year as written", async () => {
+    const dated = (date: string): Uint8Array<ArrayBuffer> => noteFile(SPEC, embedded(PLAIN.replace("D:20261014085507Z", date)));
+    const early = new Date(Date.UTC(2000, 0, 1));
+    early.setUTCFullYear(50);
+    await expect(readPdfAttachments(dated("D:0050"))).resolves.toEqual({ ok: true, data: [{ ...NOTE, modified: early }] });
+    const leap = new Date(Date.UTC(2028, 1, 29, 23, 59, 59));
+    await expect(readPdfAttachments(dated("D:20280229235959Z"))).resolves.toEqual({ ok: true, data: [{ ...NOTE, modified: leap }] });
+  });
 
   test("reads an /EmbeddedFiles tree that lists no file as an empty list", async () => {
     const file = fileOf([

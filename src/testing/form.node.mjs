@@ -263,8 +263,7 @@ async function hkdfExpand(prk, info, length) {
 
 // src/crypto/keyring/subkey.ts
 var SUBKEY_BYTES = 32;
-var subkeyCache = /* @__PURE__ */ new WeakMap();
-var importedCache = /* @__PURE__ */ new WeakMap();
+var ringMemos = /* @__PURE__ */ new WeakMap();
 var IMPORTERS = {
   aead: importAeadKey,
   hmac: importHmacKey
@@ -272,30 +271,42 @@ var IMPORTERS = {
 function deriveSubkey(root, subkeyLabel, purpose) {
   return hkdfExtract(root, utf8Encode(subkeyLabel)).then((prk) => hkdfExpand(prk, utf8Encode(`${subkeyLabel}/${purpose}`), SUBKEY_BYTES));
 }
-function cacheFor(cache, ring) {
-  const held = cache.get(ring);
+function memoFor(ring) {
+  const held = ringMemos.get(ring);
   if (held) return held;
-  const fresh = /* @__PURE__ */ new Map();
-  cache.set(ring, fresh);
+  const fresh = { subkeys: /* @__PURE__ */ new Map(), imported: /* @__PURE__ */ new Map(), uses: /* @__PURE__ */ new Map() };
+  ringMemos.set(ring, fresh);
   return fresh;
 }
 function resolveKeyRingSubkey(ring, request) {
   const root = lookupKeyRingKey(ring, request.kid);
   if (!root) return void 0;
-  const perRing = cacheFor(subkeyCache, ring);
+  const { subkeys } = memoFor(ring);
   const cacheKey = `${request.domain.subkeyLabel}\0${request.kid}\0${request.purpose}`;
-  const hit = perRing.get(cacheKey);
+  const hit = subkeys.get(cacheKey);
   if (hit) return hit;
-  return cachePendingUntilRejected(perRing, cacheKey, deriveSubkey(root, request.domain.subkeyLabel, request.purpose));
+  return cachePendingUntilRejected(subkeys, cacheKey, deriveSubkey(root, request.domain.subkeyLabel, request.purpose));
+}
+function claimUse(ring, request, use) {
+  const { uses } = memoFor(ring);
+  const claimKey = `${request.domain.subkeyLabel}\0${request.purpose}`;
+  const claimed = uses.get(claimKey);
+  if (claimed === void 0) uses.set(claimKey, use);
+  else if (claimed !== use) {
+    throw new Error(
+      `resolveKeyRingKey: purpose "${request.purpose}" under ${request.domain.subkeyLabel} is already keyed for ${claimed}, so it cannot also key ${use} \u2014 name a separate purpose for each use (CRYPTOGRAPHY.md \xA77a).`
+    );
+  }
 }
 function resolveKeyRingKey(ring, request, use) {
   const subkey = resolveKeyRingSubkey(ring, request);
   if (!subkey) return void 0;
-  const perRing = cacheFor(importedCache, ring);
-  const cacheKey = `${use}\0${request.domain.subkeyLabel}\0${request.kid}\0${request.purpose}`;
-  const hit = perRing.get(cacheKey);
+  claimUse(ring, request, use);
+  const { imported } = memoFor(ring);
+  const cacheKey = `${request.domain.subkeyLabel}\0${request.kid}\0${request.purpose}`;
+  const hit = imported.get(cacheKey);
   if (hit) return hit;
-  return cachePendingUntilRejected(perRing, cacheKey, subkey.then(IMPORTERS[use]));
+  return cachePendingUntilRejected(imported, cacheKey, subkey.then(IMPORTERS[use]));
 }
 
 // src/crypto/keyring/sign.ts

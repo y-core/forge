@@ -1,29 +1,17 @@
 import { describe, expect, it } from "bun:test";
-import { existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolve } from "node:path";
 
-import { MODERN_CSS_RULES } from "../../lint/modern-css-rules";
+import { checkModernCss } from "./modern-css";
 import { MODERN_CSS_DEFERRED } from "./modern-css-deferred";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+const root = resolve(import.meta.dir, "../../../..");
 
 describe("MODERN_CSS_DEFERRED", () => {
-  it("names an owner on every entry", () => {
-    expect(MODERN_CSS_DEFERRED.filter((entry) => entry.owner.trim() === "").map((entry) => entry.path)).toEqual([]);
-  });
+  it("holds only entries checkModernCss accepts against forge's own tree: owned, listed once, and each still violated", () => {
+    const refused = checkModernCss({ root, sources: ["src/ui"], deferred: MODERN_CSS_DEFERRED })
+      .findings.filter((finding) => finding.rule === undefined && finding.message.includes(" defers `"))
+      .map((finding) => finding.message);
 
-  it("names a rule the table defines on every entry", () => {
-    expect(MODERN_CSS_DEFERRED.filter((entry) => MODERN_CSS_RULES[entry.ruleId] === undefined).map((entry) => entry.path)).toEqual([]);
-  });
-
-  it("names a path that exists on every entry", () => {
-    expect(MODERN_CSS_DEFERRED.filter((entry) => !existsSync(resolve(root, entry.path))).map((entry) => entry.path)).toEqual([]);
-  });
-
-  it("carries no duplicate path and rule pair", () => {
-    const keys = MODERN_CSS_DEFERRED.map((entry) => `${entry.path} ${entry.ruleId}`);
-
-    expect(keys.length).toBe(new Set(keys).size);
+    expect(refused).toEqual([]);
   });
 });

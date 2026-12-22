@@ -32,6 +32,24 @@ describe("the tooling/gate entry, type-checked by a consumer with no optional pe
 });
 
 describe("the tooling/gate barrel", () => {
+  it("publishes none of the helpers the checks compose internally", () => {
+    const internal = [
+      "SHORTHAND_CLOSURE",
+      "expandGroupProperties",
+      "exportNamesFromLine",
+      "renderTableRow",
+      "canonicalizeModuleSource",
+      "convertFileUrlToPath",
+      "isModernCssSuppressed",
+      "findAspectRatioPadding",
+      "validateNoEnumeration",
+      "diffEdgeModules",
+      "isClassAnchor",
+    ];
+
+    expect(internal.filter((name) => Object.hasOwn(gate, name))).toEqual([]);
+  });
+
   it("publishes neither the color math `ui/contracts/theme` owns nor forge's own ICC module check", () => {
     const unpublished = ["computeContrastRatio", "computeRelativeLuminance", "checkIccProfile", "renderIccModule", "createIccProfileStep"];
 

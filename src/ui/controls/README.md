@@ -26,12 +26,12 @@ import { Resumable } from "@y-core/forge/ui/server";
 ```
 
 Register the scope `eager: true` and call `bindControls` in its `setup`
-([`ui/client`](../client/README.md#two-way-bind-every-control-under-one-root)). Import each control from `ui/core` or `ui/controls`, never both in one
-module.
+([`ui/client`](../client/README.md#two-way-bind-every-control-under-one-root)). Import controls as
+[`NAMESPACES.md` §5b](../../../docs/NAMESPACES.md#5b-uicore--ssr-components-only) rules.
 
 ## Bind a group or a number field
 
-`CheckboxGroup`, `RadioGroup` and `ToggleGroup` bind on each `.Item`, and `NumberField` on `.Input`. Add `field` too when the control also posts.
+Put `bind` on the part each control's TSDoc names. Add `field` too when the control also posts.
 
 ## See also
 

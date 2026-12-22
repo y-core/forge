@@ -158,14 +158,14 @@ function rateLimitWindow(name: string, entry: Record<string, unknown>): RateLimi
 
 /** Each top-level `ratelimits` binding's window; throws on a bad `simple` or a named env that changes a binding's `period`, which `Retry-After` reports. @internal */
 export function collectRateLimits(cfg: Record<string, unknown>): Record<string, RateLimitWindow> {
-  const table: Record<string, RateLimitWindow> = {};
+  const table = new Map<string, RateLimitWindow>();
   for (const entry of rateLimitEntries(cfg)) {
-    if (typeof entry.name === "string" && entry.name) table[entry.name] = rateLimitWindow(entry.name, entry);
+    if (typeof entry.name === "string" && entry.name) table.set(entry.name, rateLimitWindow(entry.name, entry));
   }
   const envs = cfg.env !== null && typeof cfg.env === "object" ? Object.entries(cfg.env) : [];
   for (const [envName, env] of envs) {
     for (const entry of rateLimitEntries(env)) {
-      const top = typeof entry.name === "string" ? table[entry.name] : undefined;
+      const top = typeof entry.name === "string" ? table.get(entry.name) : undefined;
       if (!top) continue;
       const period = getPath(entry, "simple.period");
       if (period === top.period) continue;
@@ -175,7 +175,7 @@ export function collectRateLimits(cfg: Record<string, unknown>): Record<string, 
       );
     }
   }
-  return table;
+  return Object.fromEntries(table);
 }
 
 function renderRateLimits(rateLimits: Readonly<Record<string, RateLimitWindow>>, key: (name: string) => string): string {

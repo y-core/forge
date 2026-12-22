@@ -43,8 +43,6 @@ describe("Toolbar", () => {
   });
 });
 
-// `role="toolbar"` takes no name from its items, and a page may hold several rails — so the name is
-// a required prop rather than an `aria-label` a caller may or may not remember to pass through.
 describe("Toolbar — the name it must be given", () => {
   it("cannot be rendered unnamed, and takes a reference where there is a heading to point at", async () => {
     // @ts-expect-error — one of `label` or `labelledby` is required.
@@ -60,8 +58,8 @@ describe("Toolbar.Button", () => {
     expect(await render(<Toolbar.Button>{`R&D's`}</Toolbar.Button>)).toBe(
       '<button type="button" data-slot="toolbar-button" class="state-busy state-disabled inline-flex items-center justify-center gap-2' +
         " rounded-field border-field font-medium whitespace-nowrap focus-ring motion-safe:transition-colors h-control-sm px-3 text-sm" +
-        " [--tone:var(--color-foreground)] [--tone-fg:var(--color-background)] [--tone-text:var(--color-foreground)]" +
-        " [--tone-soft:var(--color-muted)] [--tone-soft-fg:var(--color-foreground)] [--tone-soft-border:var(--color-border)]" +
+        " [--tone-fg:var(--color-background)] [--tone-soft-border:var(--color-border)] [--tone-soft-fg:var(--color-foreground)]" +
+        " [--tone-soft:var(--color-muted)] [--tone-text:var(--color-foreground)] [--tone:var(--color-foreground)]" +
         ' border-transparent bg-transparent [--focus-ring:var(--color-ring)] text-foreground hover:bg-accent hover:text-accent-foreground"' +
         ' data-toolbar-item="">R&amp;D&#39;s</button>',
     );

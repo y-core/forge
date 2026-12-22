@@ -124,3 +124,10 @@ export interface StateLockDeps {
   readonly heartbeat?: (path: string) => () => void;
   readonly trapSignals?: () => () => void;
 }
+
+/** One assignment in an env file, `line` 1-based. @internal */
+export interface EnvFileEntry {
+  key: string;
+  value: string;
+  line: number;
+}

@@ -58,7 +58,6 @@ Group findings by file, then by severity, critical first. **Never write a secret
 | Untrusted input is validated at the boundary | `BOUNDARIES.md` §3 |
 | No PII reaches a log record | `BOUNDARIES.md` §4 |
 | A security guard has both a pass and a fail test | `TESTING.md` §5a |
-| No comment outside the permitted budget | `CODE_RULES.md` §5a |
 | A behavioral claim deleted from a comment is landed as an assertion | `CODE_RULES.md` §5e, `TESTING.md` §3f |
 | No interface field carries a gloss that spells its own name back | `CODE_RULES.md` §5f |
 

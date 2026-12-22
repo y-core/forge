@@ -48,14 +48,18 @@ describe("warden steps", () => {
 });
 
 describe("warden steps — watches", () => {
-  it("derives the changelog row's watches from the two files it reads", () => {
-    expect(createChangelogStep({ root: "/nowhere", packageVersion: "1.0.0" }).watches).toEqual(["CHANGELOG.md", "config/changelog-sections.json"]);
+  it("derives the changelog row's watches from the files it reads, the manifest whose version it holds the top heading to included", () => {
+    expect(createChangelogStep({ root: "/nowhere", packageVersion: "1.0.0" }).watches).toEqual([
+      "CHANGELOG.md",
+      "config/changelog-sections.json",
+      "package.json",
+    ]);
   });
 
   it("honors the changelog row's file and sectionsFile overrides", () => {
     const step = createChangelogStep({ root: "/nowhere", packageVersion: "1.0.0", file: "HISTORY.md", sectionsFile: "meta/sections.json" });
 
-    expect(step.watches).toEqual(["HISTORY.md", "meta/sections.json"]);
+    expect(step.watches).toEqual(["HISTORY.md", "meta/sections.json", "package.json"]);
   });
 
   it("derives nothing for the rows that read paths across the tree", () => {

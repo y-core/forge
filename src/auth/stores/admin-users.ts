@@ -148,10 +148,12 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
         if ((written.data[0]?.rowsWritten ?? 0) > 0) return ok("changed");
         return stateRefusal(db, "adminUsers.setDeactivated", key, sql`deactivated_at IS NULL`, "unchanged");
       }
+      const deactivatedNow = sql`user_id IN (SELECT id FROM auth_users WHERE id = ${key} AND deactivated_at IS NOT NULL)`;
       const outcome = await db.batch([
         sql`UPDATE auth_users SET deactivated_at = ${at}, updated_at = ${at} WHERE id = ${key} AND deactivated_at IS NULL AND ${notLastAdmin}`,
         event,
-        authSessionRevocation(key, null, sql`user_id IN (SELECT id FROM auth_users WHERE id = ${key} AND deactivated_at IS NOT NULL)`),
+        authSessionRevocation(key, null, deactivatedNow),
+        accessTokenRevocation(key, at, deactivatedNow),
       ]);
       if (!outcome.ok) return err(storeError("adminUsers.setDeactivated", outcome.error));
       if ((outcome.data[0]?.rowsWritten ?? 0) > 0) return ok("changed");

@@ -32,7 +32,8 @@ const LOOPBACK = "127.0.0.1";
 const PORT_FLAG = /^[1-9]\d{0,4}$/;
 const MAX_PORT = 65535;
 
-const DEFAULTS: Record<DevProfileName, Omit<DevProfile, "name" | "with" | "vars" | "origin">> = {
+/** What each profile serves with where neither the wrangler config, the settings file nor a flag says otherwise. @internal */
+export const DEFAULTS: Readonly<Record<DevProfileName, Omit<DevProfile, "name" | "with" | "vars" | "origin">>> = {
   dev: { env: DEV_ENVIRONMENT, ip: LOOPBACK, port: 8787, liveReload: true, interactive: true, persistTo: ".wrangler/state", clearState: false },
   tests: {
     env: TEST_ENVIRONMENT,
@@ -68,7 +69,8 @@ function isStateDirectory(path: string): boolean {
 }
 
 function sharesDirectory(a: string, b: string): boolean {
-  const [shorter, longer] = [pathSegments(a), pathSegments(b)].sort((x, y) => x.length - y.length) as [string[], string[]];
+  const folded = (path: string) => pathSegments(path).map((part) => part.toLowerCase());
+  const [shorter, longer] = [folded(a), folded(b)].sort((x, y) => x.length - y.length) as [string[], string[]];
   return shorter.every((part, at) => longer[at] === part);
 }
 

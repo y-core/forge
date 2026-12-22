@@ -3,9 +3,63 @@
 // src/testing/harness.ts
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname as dirname2, join as join2, resolve as resolve3 } from "node:path";
-import process from "node:process";
+import { dirname as dirname2, join as join2, resolve as resolve4 } from "node:path";
 import { createTestHarness, experimental_readRawConfig } from "wrangler";
+
+// src/tooling/cf/secrets/fixtures.ts
+import { dirname, join, resolve as resolve2 } from "node:path";
+
+// src/tooling/cli/config-module.ts
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+async function loadConfigModule(request) {
+  const { root, path, explicit, what, exportName, option = "--config" } = request;
+  const resolved = resolve(root, path);
+  if (!existsSync(resolved)) {
+    if (explicit) throw new Error(`No ${what} at \`${path}\` \u2014 ${option} names a module that does not exist.`);
+    return void 0;
+  }
+  delete createRequire(import.meta.url).cache[resolved];
+  const module = await import(pathToFileURL(resolved).href);
+  const value = module[exportName];
+  if (value === void 0) {
+    throw new Error(`\`${path}\` has no \`${exportName}\` export \u2014 a ${what} module must export the value it holds as \`${exportName}\`.`);
+  }
+  return { value };
+}
+
+// src/tooling/cf/secrets/fixtures.ts
+var SECRETS_MODULE_DEFAULT = "src/app/secrets.ts";
+var FIXTURES_FILE = "secrets.fixtures.ts";
+function asFixtures(value, path) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`\`${path}\` does not export an object of fixture values as \`fixtures\`.`);
+  }
+  const notString = Object.entries(value).find(([, fixture]) => typeof fixture !== "string");
+  if (notString !== void 0) throw new Error(`\`${path}\` holds a fixture for \`${notString[0]}\` that is not a string.`);
+  return value;
+}
+function deriveSecretFixturesPath(module = SECRETS_MODULE_DEFAULT) {
+  return join(dirname(module), FIXTURES_FILE);
+}
+async function loadSecretFixtures(configPath, module) {
+  const path = deriveSecretFixturesPath(module);
+  const loaded = await loadConfigModule({
+    root: dirname(resolve2(configPath)),
+    path,
+    explicit: false,
+    what: "secrets fixtures",
+    exportName: "fixtures",
+    option: "--secrets"
+  });
+  return loaded === void 0 ? void 0 : asFixtures(loaded.value, path);
+}
+
+// src/testing/harness-config.ts
+import { resolve as resolve3 } from "node:path";
+import process from "node:process";
 
 // src/result/result.ts
 function ok(data) {
@@ -100,110 +154,7 @@ function appendForgeDev(current) {
 var FORGE_DEV_DEFINE = { name: "__FORGE_DEV__", value: "true" };
 var FORGE_DEV_DEFINE_ARG = `${FORGE_DEV_DEFINE.name}:${FORGE_DEV_DEFINE.value}`;
 
-// src/tooling/cf/secrets/fixtures.ts
-import { dirname, join, resolve as resolve2 } from "node:path";
-
-// src/tooling/cli/config-module.ts
-import { existsSync } from "node:fs";
-import { createRequire } from "node:module";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-async function loadConfigModule(request) {
-  const { root, path, explicit, what, exportName, option = "--config" } = request;
-  const resolved = resolve(root, path);
-  if (!existsSync(resolved)) {
-    if (explicit) throw new Error(`No ${what} at \`${path}\` \u2014 ${option} names a module that does not exist.`);
-    return void 0;
-  }
-  delete createRequire(import.meta.url).cache[resolved];
-  const module = await import(pathToFileURL(resolved).href);
-  const value = module[exportName];
-  if (value === void 0) {
-    throw new Error(`\`${path}\` has no \`${exportName}\` export \u2014 a ${what} module must export the value it holds as \`${exportName}\`.`);
-  }
-  return { value };
-}
-
-// src/tooling/cf/secrets/fixtures.ts
-var SECRETS_MODULE_DEFAULT = "src/app/secrets.ts";
-var FIXTURES_FILE = "secrets.fixtures.ts";
-function asFixtures(value, path) {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error(`\`${path}\` does not export an object of fixture values as \`fixtures\`.`);
-  }
-  const notString = Object.entries(value).find(([, fixture]) => typeof fixture !== "string");
-  if (notString !== void 0) throw new Error(`\`${path}\` holds a fixture for \`${notString[0]}\` that is not a string.`);
-  return value;
-}
-function deriveSecretFixturesPath(module = SECRETS_MODULE_DEFAULT) {
-  return join(dirname(module), FIXTURES_FILE);
-}
-async function loadSecretFixtures(configPath, module) {
-  const path = deriveSecretFixturesPath(module);
-  const loaded = await loadConfigModule({
-    root: dirname(resolve2(configPath)),
-    path,
-    explicit: false,
-    what: "secrets fixtures",
-    exportName: "fixtures",
-    option: "--secrets"
-  });
-  return loaded === void 0 ? void 0 : asFixtures(loaded.value, path);
-}
-
-// src/testing/harness-generation.ts
-var HARNESS_GENERATION_VAR = "FORGE_HARNESS_GENERATION";
-function refuseGenerationVar(vars, source) {
-  if (vars !== null && typeof vars === "object" && Object.hasOwn(vars, HARNESS_GENERATION_VAR)) {
-    throw new Error(`serveWorker: ${source} sets \`${HARNESS_GENERATION_VAR}\`, a var the harness reserves for itself`);
-  }
-}
-function withGeneration(input, generation) {
-  return {
-    ...input,
-    workers: input.workers.map(
-      (worker) => "config" in worker ? worker : { ...worker, vars: { ...worker.vars, [HARNESS_GENERATION_VAR]: String(generation) } }
-    )
-  };
-}
-function filterStampedNames(workers, names) {
-  return names.filter((_, index) => {
-    const worker = workers[index];
-    return worker !== void 0 && !("config" in worker);
-  });
-}
-var sleepFor = (ms) => new Promise((settle) => setTimeout(settle, ms));
-async function isServing(target, name, expected) {
-  const env = await target.getWorker(name).getEnv();
-  return env[HARNESS_GENERATION_VAR] === expected;
-}
-async function waitForGeneration(target, names, generation, { timeoutMs = 1e4, intervalMs = 25, now = Date.now, sleep = sleepFor } = {}) {
-  const expected = String(generation);
-  const deadline = now() + timeoutMs;
-  let stale = [...names];
-  for (; ; ) {
-    const serving = await Promise.all(stale.map((name) => isServing(target, name, expected).catch(() => false)));
-    stale = stale.filter((_, index) => !serving[index]);
-    if (stale.length === 0) return;
-    if (now() >= deadline) break;
-    await sleep(intervalMs);
-  }
-  const listed = stale.map((name) => `\`${name}\``).join(", ");
-  throw new Error(`serveWorker: update ${expected} did not reach ${listed} within ${timeoutMs} ms`);
-}
-function createStampedUpdate(update, target, names, nextGeneration, probe = {}) {
-  return async (next) => {
-    const generation = nextGeneration();
-    let stamped;
-    await update((current) => {
-      stamped = withGeneration(typeof next === "function" ? next(current) : next, generation);
-      return stamped;
-    });
-    await waitForGeneration(target, filterStampedNames(stamped?.workers ?? [], names), generation, probe);
-  };
-}
-
-// src/testing/harness.ts
+// src/testing/harness-config.ts
 function servedDeployment(raw) {
   return readTestDeployment(raw);
 }
@@ -359,6 +310,60 @@ function detachResponseBody(response) {
   });
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
 }
+
+// src/testing/harness-generation.ts
+var HARNESS_GENERATION_VAR = "FORGE_HARNESS_GENERATION";
+function refuseGenerationVar(vars, source) {
+  if (vars !== null && typeof vars === "object" && Object.hasOwn(vars, HARNESS_GENERATION_VAR)) {
+    throw new Error(`serveWorker: ${source} sets \`${HARNESS_GENERATION_VAR}\`, a var the harness reserves for itself`);
+  }
+}
+function withGeneration(input, generation) {
+  return {
+    ...input,
+    workers: input.workers.map(
+      (worker) => "config" in worker ? worker : { ...worker, vars: { ...worker.vars, [HARNESS_GENERATION_VAR]: String(generation) } }
+    )
+  };
+}
+function filterStampedNames(workers, names) {
+  return names.filter((_, index) => {
+    const worker = workers[index];
+    return worker !== void 0 && !("config" in worker);
+  });
+}
+var sleepFor = (ms) => new Promise((settle) => setTimeout(settle, ms));
+async function isServing(target, name, expected) {
+  const env = await target.getWorker(name).getEnv();
+  return env[HARNESS_GENERATION_VAR] === expected;
+}
+async function waitForGeneration(target, names, generation, { timeoutMs = 1e4, intervalMs = 25, now = Date.now, sleep = sleepFor } = {}) {
+  const expected = String(generation);
+  const deadline = now() + timeoutMs;
+  let stale = [...names];
+  for (; ; ) {
+    const serving = await Promise.all(stale.map((name) => isServing(target, name, expected).catch(() => false)));
+    stale = stale.filter((_, index) => !serving[index]);
+    if (stale.length === 0) return;
+    if (now() >= deadline) break;
+    await sleep(intervalMs);
+  }
+  const listed = stale.map((name) => `\`${name}\``).join(", ");
+  throw new Error(`serveWorker: update ${expected} did not reach ${listed} within ${timeoutMs} ms`);
+}
+function createStampedUpdate(update, target, names, nextGeneration, probe = {}) {
+  return async (next) => {
+    const generation = nextGeneration();
+    let stamped;
+    await update((current) => {
+      stamped = withGeneration(typeof next === "function" ? next(current) : next, generation);
+      return stamped;
+    });
+    await waitForGeneration(target, filterStampedNames(stamped?.workers ?? [], names), generation, probe);
+  };
+}
+
+// src/testing/harness.ts
 var harnessGeneration = 0;
 function issueHarnessGeneration() {
   harnessGeneration += 1;
@@ -381,7 +386,7 @@ function environmentOf(raw) {
   return env === void 0 ? {} : { env };
 }
 function writeDerivedConfig(path, raw, config) {
-  writeFileSync(path, JSON.stringify(resolveConfigPaths(raw, dirname2(resolve3(config)))));
+  writeFileSync(path, JSON.stringify(resolveConfigPaths(raw, dirname2(resolve4(config)))));
   return path;
 }
 async function serveWorker(options) {
@@ -442,16 +447,5 @@ async function serveWorker(options) {
   }
 }
 export {
-  createHarnessInput,
-  deriveCompanionConfig,
-  deriveHarnessConfig,
-  detachResponseBody,
-  enqueueStart,
-  resolveConfigPaths,
-  resolveHarnessSecrets,
-  resolveWorkerRequest,
-  serveWorker,
-  withDevConditions,
-  withSiteOrigin,
-  withWorkerVars
+  serveWorker
 };

@@ -18,7 +18,7 @@ export class SafeHtml {
   }
 }
 
-/** Type guard for a {@link SafeHtml} value. @public */
+/** An `instanceof` check, so a {@link SafeHtml} minted by a second bundled copy of this module answers `false`. @public */
 export function isSafeHtml(value: unknown): value is SafeHtml {
   return value instanceof SafeHtml;
 }

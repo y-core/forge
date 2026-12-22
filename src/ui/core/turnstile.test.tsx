@@ -9,13 +9,7 @@ import { Turnstile } from "./turnstile";
 
 const widget = (props: Omit<Parameters<typeof Turnstile>[0], "siteKey"> = {}) => render(<Turnstile siteKey='site-123' {...props} />);
 
-const MOUNT_ATTRS = {
-  "data-slot": "turnstile",
-  "data-scope": "turnstile",
-  "data-ref": "turnstile",
-  [TURNSTILE_ATTRS.sitekey]: "site-123",
-  [TURNSTILE_ATTRS.size]: "normal",
-};
+const MOUNT_ATTRS = { "data-slot": "turnstile", "data-scope": "turnstile", "data-ref": "turnstile", [TURNSTILE_ATTRS.sitekey]: "site-123" };
 
 const FRAME = 'data-ref="turnstile-frame"';
 
@@ -34,7 +28,7 @@ describe("Turnstile", () => {
     );
   });
 
-  it("hands the controller the sitekey and the size, and stamps no load, challenge or appearance at its default", async () => {
+  it("hands the controller the sitekey, and stamps no size, load, challenge or appearance at its default", async () => {
     expect(readAttributes(await widget())).toEqual(MOUNT_ATTRS);
   });
 

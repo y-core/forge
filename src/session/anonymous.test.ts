@@ -316,12 +316,13 @@ describe("createAnonymousSession — key rotation", () => {
   });
 
   it("refuses an empty cookie name", () => {
-    expect(() => createAnonymousSession({ cookieName: "", ring: () => importKeyRing([SECRET]) })).toThrow(
+    expect(() => createAnonymousSession({ cookieName: "", ring: () => importKeyRing([SECRET]), storage: "cookie" })).toThrow(
       "createAnonymousSession: cookieName must not be empty",
     );
   });
 
   it("refuses a call naming neither kv nor cookie storage", () => {
+    // @ts-expect-error — the options name a storage mode
     expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]) })).toThrow(
       'pass `kv` to hold session data server-side, or `storage: "cookie"`',
     );
@@ -392,9 +393,26 @@ describe("createAnonymousSession — key rotation", () => {
 
   it("refuses a call naming both kv and cookie storage", () => {
     const kv = () => createFakeSessionKV().kv;
+    // @ts-expect-error — kv and cookie storage are exclusive branches
     expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), kv, storage: "cookie" })).toThrow(
       'createAnonymousSession: pass either `kv` or `storage: "cookie"`, not both',
     );
+  });
+
+  const KV_ONLY = 'createAnonymousSession: `prefix` and `ttlSeconds` configure KV storage, and `storage: "cookie"` would ignore them';
+  it("refuses a KV ttlSeconds under cookie storage", () => {
+    // @ts-expect-error — ttlSeconds belongs to the kv branch
+    expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), storage: "cookie", ttlSeconds: 3600 })).toThrow(KV_ONLY);
+  });
+
+  it("refuses a KV prefix under cookie storage", () => {
+    // @ts-expect-error — prefix belongs to the kv branch
+    expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), storage: "cookie", prefix: "s" })).toThrow(KV_ONLY);
+  });
+
+  it("accepts a prefix and ttlSeconds under kv storage", () => {
+    const kv = () => createFakeSessionKV().kv;
+    expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), kv, prefix: "s", ttlSeconds: 3600 })).not.toThrow();
   });
 });
 

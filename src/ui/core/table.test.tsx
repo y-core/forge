@@ -158,12 +158,12 @@ describe("Table.Row", () => {
     expect(readAttribute(html, "data-tone")).toBe("success");
     expect(diffClasses(html, await render(<Table.Row>r</Table.Row>))).toEqual({
       added: [
-        "[--tone:var(--color-success)]",
         "[--tone-fg:var(--color-success-foreground)]",
-        "[--tone-text:var(--color-success-text)]",
-        "[--tone-soft:var(--color-status-success-subtle)]",
-        "[--tone-soft-fg:var(--color-status-success-subtle-foreground)]",
         "[--tone-soft-border:var(--color-status-success-border)]",
+        "[--tone-soft-fg:var(--color-status-success-subtle-foreground)]",
+        "[--tone-soft:var(--color-status-success-subtle)]",
+        "[--tone-text:var(--color-success-text)]",
+        "[--tone:var(--color-success)]",
         "border-(--tone-soft-border)",
         "bg-(--tone-soft)",
         "text-(--tone-soft-fg)",

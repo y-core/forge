@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { chmodSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync, statSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 
 import { gateFixtureRoot } from "./gate.fixture";
@@ -92,9 +92,11 @@ describe("fixMarkdown()", () => {
 
   it("does not write a file the rules would not change", () => {
     const root = fixture({ "docs/a.md": CLEAN });
-    chmodSync(join(root, "docs/a.md"), 0o444);
+    const past = new Date("2000-01-01T00:00:00Z");
+    utimesSync(join(root, "docs/a.md"), past, past);
+    fixMarkdown({ root, sources: ["docs"] });
 
-    expect(() => fixMarkdown({ root, sources: ["docs"] })).not.toThrow();
+    expect(statSync(join(root, "docs/a.md")).mtimeMs).toBe(past.getTime());
     expect(readFileSync(join(root, "docs/a.md"), "utf-8")).toBe(CLEAN);
   });
 

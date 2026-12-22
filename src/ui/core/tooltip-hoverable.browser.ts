@@ -6,6 +6,7 @@ import type { Page } from "@playwright/test";
 
 import { render } from "../../testing/render";
 import { mount } from "../client/browser.fixture";
+import { TOOLTIP_HIDE_DELAY_MS } from "../client/tooltip";
 import { Tooltip } from "./tooltip";
 
 declare global {
@@ -16,10 +17,9 @@ declare global {
 
 const EXPOSE = { expose: { forgeResume: "./ui/client/resume", forgeCoreClient: "./ui/core/client" } };
 const CSS = ["./ui/assets/css/forge-ui.css"];
+const PAST_HIDE_DELAY_MS = 4 * TOOLTIP_HIDE_DELAY_MS;
 
 const renderMarkup = (trigger: Partial<Parameters<typeof Tooltip.Trigger>[0]> = {}) =>
-  // Wide and tall, and far from the trigger, so the pointer has real distance to cross — a tooltip
-  // abutting its trigger would pass by accident.
   render(
     Tooltip({
       children: [
@@ -42,8 +42,7 @@ test.describe("Tooltip — WCAG 2.1 SC 1.4.13 Hoverable", { tag: "@cross-engine"
     await expect.poll(() => isOpen(page)).toBe(true);
 
     await page.hover("#tip");
-    // Well past the 100 ms hide delay the leave from the trigger armed.
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(PAST_HIDE_DELAY_MS);
 
     expect(await isOpen(page)).toBe(true);
   });

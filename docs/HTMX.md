@@ -28,9 +28,9 @@ the caller is allowed. A mutation route still needs `createOriginProtection` or 
 URL with `"#"`. On `hx-get`, `"#"` names the current page: htmx would issue a real request and swap the answer, which turns a loud refusal into a
 silent wrong success. `src/render/jsx/render-to-string.test.ts` pins the exclusion on one value carried by both `href` and `hx-push-url`.
 
-**A script URL is removed instead, which fails closed.** The renderer and `bindAttr` remove a request verb whose value `isBoundScriptUrl`
-(`src/ui/contracts/bind-contract.ts`) matches. `createHxHeaders` omits an `HX-Redirect`, `HX-Push-Url` or `HX-Replace-Url` value that `sanitizeUrl`
-refuses, because htmx navigates to those with no renderer in between.
+**A script URL is removed instead, which fails closed.** The renderer, `bindAttr` and `createHxAttrs` remove a request verb whose value
+`isBoundScriptUrl` (`src/ui/contracts/bind-contract.ts`) matches. `createHxHeaders` omits an `HX-Redirect`, `HX-Push-Url` or `HX-Replace-Url` value
+that `sanitizeUrl` refuses, because htmx navigates to those with no renderer in between.
 
 **Runtime layers sit beneath the removal, and none is the control.** The `forge-htmx` extension (`src/ui/client/htmx-security.ts`) cancels a request
 whose URL begins `js:` or `javascript:`, which htmx 4 would evaluate as script

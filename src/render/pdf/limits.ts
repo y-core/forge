@@ -22,10 +22,10 @@ export const ATTACHMENT_RELATIONSHIPS: ReadonlySet<string> = new Set<PdfAttachme
   "Unspecified",
 ]);
 
-/** The fewest lines a paragraph leaves at the foot of a page before it is moved whole. */
+/** The `orphans` a render is held to when the caller names none. */
 export const DEFAULT_ORPHANS = 2;
 
-/** The fewest lines a paragraph carries onto the next page. */
+/** The `widows` a render is held to when the caller names none. */
 export const DEFAULT_WIDOWS = 2;
 
 /** The language a tagged document declares when the caller names none. */

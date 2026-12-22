@@ -11,7 +11,7 @@ import type { ToggleGroupType } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { fillPartProps } from "./utils/part-props";
-import { PRESSED_PAINT } from "./utils/recipes";
+import { pressedPaint } from "./utils/recipes";
 
 type ToggleGroupProps = ContainerNaming &
   JSX.IntrinsicElements["fieldset"] & { orientation?: Orientation | undefined; type?: ToggleGroupType | undefined };
@@ -28,22 +28,21 @@ type ToggleGroupItemProps = Omit<JSX.IntrinsicElements["input"], "type" | "child
   size?: Size | undefined;
 };
 
-const GROUP_BASE = "group/toggle-group flex justify-center min-w-0 border-0 m-0 p-0";
+const groupBase = cn("group/toggle-group m-0 flex min-w-0 justify-center border-0 p-0");
 
-const ITEM_BASE =
+const itemBase = cn(
   // warden-allow forge-ui-one-radius — a joined group's segment squares its inner corners so the group keeps one radius
-  "bg-transparent border-input cursor-pointer rounded-none hover:text-accent-foreground " +
-  "group-data-[orientation=horizontal]/toggle-group:border-s-0 " +
-  "group-data-[orientation=horizontal]/toggle-group:first:border-s-(length:--border-width) " +
-  "group-data-[orientation=horizontal]/toggle-group:first:rounded-s-field " +
-  "group-data-[orientation=horizontal]/toggle-group:last:rounded-e-field " +
-  "group-data-[orientation=vertical]/toggle-group:border-t-0 " +
-  "group-data-[orientation=vertical]/toggle-group:first:border-t-(length:--border-width) " +
-  "group-data-[orientation=vertical]/toggle-group:first:rounded-t-field " +
-  "group-data-[orientation=vertical]/toggle-group:last:rounded-b-field";
+  "cursor-pointer rounded-none border-input bg-transparent hover:text-accent-foreground",
+  "group-data-[orientation=horizontal]/toggle-group:border-s-0",
+  "group-data-[orientation=horizontal]/toggle-group:first:border-s-(length:--border-width)",
+  "group-data-[orientation=horizontal]/toggle-group:first:rounded-s-field",
+  "group-data-[orientation=horizontal]/toggle-group:last:rounded-e-field",
+  "group-data-[orientation=vertical]/toggle-group:border-t-0",
+  "group-data-[orientation=vertical]/toggle-group:first:border-t-(length:--border-width)",
+  "group-data-[orientation=vertical]/toggle-group:first:rounded-t-field",
+  "group-data-[orientation=vertical]/toggle-group:last:rounded-b-field",
+);
 
-// A `<fieldset>` with no legend is an unnamed group, and this one renders none: the name is required
-// rather than optional so a group cannot announce itself as "group" and nothing else.
 const ToggleGroupRoot: FC<PropsWithChildren<ToggleGroupProps>> = ({
   class: cls,
   orientation = "horizontal",
@@ -60,7 +59,7 @@ const ToggleGroupRoot: FC<PropsWithChildren<ToggleGroupProps>> = ({
     data-scope={TOGGLE_GROUP_SCOPE}
     {...(type === "multiple" ? { [TOGGLE_GROUP_MULTIPLE_ATTR]: "" } : {})}
     {...createStateAttrs({ orientation })}
-    class={cn(GROUP_BASE, orientation === "vertical" && "flex-col", cls)}
+    class={cn(groupBase, orientation === "vertical" && "flex-col", cls)}
     {...rest}>
     {fillPartProps(children, new Map([[ToggleGroupItem, { type }]]))}
   </fieldset>
@@ -79,7 +78,7 @@ const ToggleGroupItem: FC<PropsWithChildren<ToggleGroupItemProps>> = ({
 }) => (
   <label
     data-slot='toggle-group-item'
-    class={resolveButtonClasses({ tone: "neutral", appearance: "ghost", size, class: cn(ITEM_BASE, PRESSED_PAINT, cls) })}>
+    class={resolveButtonClasses({ tone: "neutral", appearance: "ghost", size, class: cn(itemBase, pressedPaint, cls) })}>
     <input
       data-slot={slotToken("toggle-group-input", inherited)}
       type={type === "multiple" ? "checkbox" : "radio"}

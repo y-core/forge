@@ -34,7 +34,7 @@ off the `data-scope` element itself, and wrapping that element in `Resumable` wo
 ### 2b. Theme controller and FOUC prevention
 
 **`ui/chrome` renders the pre-paint `FOUC_SCRIPT` and `ThemeToggle` on the server; `ui/chrome/client` is a side-effect module** that registers the
-`theme` and `navbar` scopes. The script's hash goes in the CSP `script-src`
+`theme` and `navbar` scopes. `FOUC_SCRIPT_HASH`, the script's hash, goes in the CSP `script-src`
 ([`SECURITY_HARDENING.md` §2a](./SECURITY_HARDENING.md#2a-createsecurityheaders-factory-pattern)). The script and the client read storage by one
 rule, so they never paint different themes.
 

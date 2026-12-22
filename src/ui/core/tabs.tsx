@@ -64,8 +64,6 @@ const TabsRoot: FC<TabsRootProps> = ({
 const TabsList: FC<TabsListProps> = ({ orientation = "horizontal", label, labelledby, class: cls, children, "data-slot": inherited, ...rest }) => (
   <div
     role='tablist'
-    // APG asks a tablist for a name, and a page with two tab sets gives a reader nothing to tell them
-    // apart without one — so it is required rather than forwarded if the caller happens to pass it.
     {...createNameAttrs({ label, labelledby })}
     data-slot={slotToken("tabs-list", inherited)}
     aria-orientation={orientation}

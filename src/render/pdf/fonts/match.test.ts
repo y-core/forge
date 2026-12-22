@@ -61,6 +61,21 @@ describe("weight matching follows the CSS rules", () => {
   });
 });
 
+describe("a weight or stretch that is not a finite number fails by its name", () => {
+  for (const { request, message } of [
+    { request: { weight: Number.NaN }, message: "Inter was asked for weight NaN — pass a CSS weight such as 400, or leave it unset" },
+    {
+      request: { weight: Number.POSITIVE_INFINITY },
+      message: "Inter was asked for weight Infinity — pass a CSS weight such as 400, or leave it unset",
+    },
+    { request: { stretch: Number.NaN }, message: "Inter was asked for stretch NaN — pass a CSS stretch percentage such as 100, or leave it unset" },
+  ]) {
+    test(message, () => {
+      expect(matchFace([face(400)], { family: "Inter", ...request })).toEqual({ ok: false, error: { kind: "invalid-request", message } });
+    });
+  }
+});
+
 describe("a missing style fails by name, and is never synthesized", () => {
   test("a requested italic the family does not ship is an error, not a sheared roman", () => {
     const found = matchFace([face(400, "normal")], { family: "Inter", style: "italic" });

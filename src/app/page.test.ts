@@ -59,13 +59,13 @@ const NameSchema = v.strictObject({ name: v.pipe(v.string(), v.minLength(1, "Nam
 
 function refusal(...fields: readonly string[]): string {
   const items = fields.map((field) => `<li>${field}</li>`).join("");
-  return `<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5">${items}</ul></div>`;
+  return `<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone-fg:var(--color-destructive-foreground)] [--tone-soft-border:var(--color-status-danger-border)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-text:var(--color-destructive-text)] [--tone:var(--color-destructive)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5">${items}</ul></div>`;
 }
 
 const APP_BOUNDARY_500 = "<!DOCTYPE html><html><body><h1>500 Internal Server Error</h1><p>An unexpected error occurred.</p></body></html>";
 
 const ACTION_500_FRAGMENT =
-  '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Something went wrong. Please try again."><p>Something went wrong. Please try again.</p></div>';
+  '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone-fg:var(--color-destructive-foreground)] [--tone-soft-border:var(--color-status-danger-border)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-text:var(--color-destructive-text)] [--tone:var(--color-destructive)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Something went wrong. Please try again."><p>Something went wrong. Please try again.</p></div>';
 
 describe("definePage", () => {
   it("renders the view with loader data", async () => {
@@ -147,8 +147,6 @@ describe("definePage", () => {
     expect(res.headers.get("cache-control")).toBe("private, max-age=10");
   });
 
-  // One URL answers both a full page and an htmx fragment, so a cached answer must be keyed on the
-  // two request headers that choose between them. The http namespace's Vary lowercases each name.
   for (const { name, own, expected } of [
     { name: "a response stating no Vary", own: {}, expected: "hx-request, hx-request-type" },
     {
@@ -163,7 +161,7 @@ describe("definePage", () => {
     },
     { name: "a response that varies on everything, left as it is", own: { vary: "*" }, expected: "*" },
   ]) {
-    it(`keys a cached page on the htmx request headers for ${name}`, async () => {
+    it(`keys a cached page on the htmx request headers that choose page or fragment, lowercased, for ${name}`, async () => {
       const app = makeApp(definePage(pageRoute, { cache: { maxAge: 300 }, view: () => new Response("ok", { headers: own }) }));
 
       const res = await app.request("/test");
@@ -500,7 +498,7 @@ describe("definePage", () => {
 describe("definePage — the schema pipeline", () => {
   it("renders exactly this refusal, which is the literal every other case here is asserted against", () => {
     expect(refusal("name")).toBe(
-      '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5"><li>name</li></ul></div>',
+      '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone-fg:var(--color-destructive-foreground)] [--tone-soft-border:var(--color-status-danger-border)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-text:var(--color-destructive-text)] [--tone:var(--color-destructive)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="mt-2 list-disc ps-5"><li>name</li></ul></div>',
     );
   });
 
@@ -685,7 +683,7 @@ describe("definePage — a refusal carries the page's own headers", () => {
 
     expect(res.status).toBe(413);
     expect(await res.text()).toBe(
-      '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="The submitted form is too large. Please reduce its size and try again."><p>The submitted form is too large. Please reduce its size and try again.</p></div>',
+      '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone-fg:var(--color-destructive-foreground)] [--tone-soft-border:var(--color-status-danger-border)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-text:var(--color-destructive-text)] [--tone:var(--color-destructive)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="The submitted form is too large. Please reduce its size and try again."><p>The submitted form is too large. Please reduce its size and try again.</p></div>',
     );
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-page")).toBe("value");
@@ -702,7 +700,7 @@ describe("definePage — a refusal carries the page's own headers", () => {
 
     expect(res.status).toBe(400);
     expect(await res.text()).toBe(
-      '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Unable to process the form data. Please try again."><p>Unable to process the form data. Please try again.</p></div>',
+      '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone-fg:var(--color-destructive-foreground)] [--tone-soft-border:var(--color-status-danger-border)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-text:var(--color-destructive-text)] [--tone:var(--color-destructive)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="Unable to process the form data. Please try again."><p>Unable to process the form data. Please try again.</p></div>',
     );
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(res.headers.get("x-page")).toBe("value");
@@ -837,7 +835,7 @@ describe("definePage — the submission sequence's options are the page's own", 
     const res = await submit(app, `name=${"x".repeat(2000)}`);
     expect(res.status).toBe(413);
     expect(await res.text()).toBe(
-      '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone:var(--color-destructive)] [--tone-fg:var(--color-destructive-foreground)] [--tone-text:var(--color-destructive-text)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft-border:var(--color-status-danger-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="The submitted form is too large. Please reduce its size and try again."><p>The submitted form is too large. Please reduce its size and try again.</p></div>',
+      '<div class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 text-sm [--tone-fg:var(--color-destructive-foreground)] [--tone-soft-border:var(--color-status-danger-border)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-text:var(--color-destructive-text)] [--tone:var(--color-destructive)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-announce-failure="The submitted form is too large. Please reduce its size and try again."><p>The submitted form is too large. Please reduce its size and try again.</p></div>',
     );
     expect(calls).toEqual([]);
   });
@@ -1416,7 +1414,7 @@ describe("definePage — error reporting", () => {
     expect(capture.records.map((r) => r.message)).toEqual(["Unhandled error"]);
   });
 
-  it("logs exactly once, to the context's request logger as the page, when onError recovers", async () => {
+  it("logs exactly once, at warn, to the context's request logger as the page, when onError recovers", async () => {
     const capture = captureLogs();
     const app = makeApp(
       definePage(pageRoute, {
@@ -1432,7 +1430,7 @@ describe("definePage — error reporting", () => {
     expect(capture.records.length).toBe(1);
     const record = capture.records[0]!;
     expect(record.data?.source).toBe("page");
-    expect(record.level).toBe("error");
+    expect(record.level).toBe("warn");
     expect(record.message).toBe("Page handler threw");
     const error = record.data?.thrown as { type: string; detail: string; stack?: string };
     expect(error.type).toBe("Error");
@@ -1458,10 +1456,10 @@ describe("definePage — error reporting", () => {
     expect(res.status).toBe(500);
     expect(await res.text()).toBe(APP_BOUNDARY_500);
 
-    const attribution = capture.records.find((r) => r.message === "definePage onError threw")!;
+    expect(capture.records.map((r) => r.message)).toEqual(["definePage onError threw", "Unhandled error"]);
+    const attribution = capture.records[0]!;
     expect(attribution.level).toBe("error");
     expect(attribution.data).toMatchObject({ thrown: { detail: "hook exploded" }, original: { detail: "view exploded" } });
-    expect(capture.records.some((r) => r.message === "Unhandled error")).toBe(true);
   });
 });
 

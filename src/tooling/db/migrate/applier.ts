@@ -9,7 +9,6 @@ export async function applyMigrations(
   migrations: readonly Migration[],
   options: { label: string; record: boolean },
 ): Promise<void> {
-  if (migrations.length === 0) return;
   for (const migration of migrations) {
     await applyRecordedSql(run, home, {
       label: options.label,

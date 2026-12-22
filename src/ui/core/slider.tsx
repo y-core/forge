@@ -65,8 +65,8 @@ export function sanitizeRangeValue(attrs: Pick<JSX.IntrinsicElements["input"], "
 }
 
 // `cursor-pointer` is a `cn` argument of its own, never part of this literal: it conflicts with `state-busy`.
-const SLIDER_BASE = "state-disabled state-busy state-invalid w-full appearance-none rounded-full bg-transparent focus-ring";
-const SLIDER_VERTICAL = "[writing-mode:vertical-lr] [direction:rtl] h-22 w-8";
+const sliderBase = cn("state-busy state-disabled w-full appearance-none rounded-full state-invalid bg-transparent focus-ring");
+const sliderVertical = cn("h-22 w-8 [direction:rtl] [writing-mode:vertical-lr]");
 
 /** A range `<input>`, optionally paired with an `<output>` readout of its value. @public */
 export const Slider: FC<SliderProps> = ({
@@ -82,7 +82,7 @@ export const Slider: FC<SliderProps> = ({
 }) => {
   const resolved = field ? mergeFieldControlProps(props, field) : props;
   const isVertical = orientation === "vertical";
-  const sliderCls = cn(SLIDER_BASE, "cursor-pointer", FIELD_SIZE[size], isVertical && SLIDER_VERTICAL, cls);
+  const sliderCls = cn(sliderBase, "cursor-pointer", FIELD_SIZE[size], isVertical && sliderVertical, cls);
   // Published beside the class rather than left to it: whether an engine derives orientation for its
   // accessibility tree from `writing-mode` is unverified, and the attribute costs nothing.
   const axis = isVertical ? { "aria-orientation": "vertical", ...createStateAttrs({ orientation }) } : {};

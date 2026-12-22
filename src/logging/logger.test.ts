@@ -601,6 +601,22 @@ describe("createLogger — the default channel-error reporter", () => {
     expect(JSON.parse(capturedErrors[0]!).message).toBe("log record redaction failed");
   });
 
+  it("withholds a redaction failure's message and stack, which can quote the value the pass could not mask", () => {
+    const log = createLogger("svc", { channels: [{ write: () => {} }] });
+
+    log.info("x", {
+      user: {
+        toJSON(): never {
+          throw new TypeError("cannot serialize user a@b.test");
+        },
+      },
+    });
+
+    expect(capturedErrors).toHaveLength(1);
+    expect(capturedErrors[0]).not.toContain("a@b.test");
+    expect(JSON.parse(capturedErrors[0]!).thrown).toStrictEqual({ type: "TypeError" });
+  });
+
   it("reports a non-Error rejection reason without throwing", async () => {
     const log = createLogger("svc", { channels: [{ write: () => Promise.reject("binding is undefined") }] });
 

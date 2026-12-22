@@ -415,6 +415,7 @@ const PLANTS = [
   "See [the source](../../src/a.ts) for the rule.",
   'bun test && echo "EXIT:$?"',
   "let current = null;",
+  "const seen = new Map<string, number>();",
   "export function makeClient() {}",
   "// eslint-disable-next-line no-shadow -- see the note above",
   "  debugger; // eslint-disable-line",
@@ -545,6 +546,7 @@ const PLANTS = [
   "    void flush(batch).catch(() => undefined);",
   'import steps from "../config/steps.config";',
   'await mock.module("./csrf", () => ({ verifyCsrfToken: () => true }));',
+  'mock.module("node:child_process", () => ({ spawnSync }));',
   'spyOn(crypto.subtle, "verify").mockResolvedValue(true);',
   'const BROWSER_SET = { testDir: "tests/e2e", testMatch: "**/*.browser.ts" };',
   'import { expect, test } from "@playwright/test";',
@@ -800,8 +802,15 @@ describe("narrowed detectors", () => {
     },
     {
       id: "code-rules-module-state",
-      hits: [["src/render/pdf/icc.ts", "let decoded: Uint8Array<ArrayBuffer> | undefined;"]],
+      hits: [
+        ["src/render/pdf/icc.ts", "let decoded: Uint8Array<ArrayBuffer> | undefined;"],
+        ["src/ui/assets/glyphs.ts", "const spriteGlyphs = new Map<string, GlyphSource>();"],
+        ["src/form/parse-form-data.ts", "const cache = new WeakMap<Request, CachedParse>();"],
+        ["src/ui/core/utils/part-props.ts", "export const aliases: Map<ComponentFn, () => void> = new Map();"],
+      ],
       misses: [
+        ["src/form/parse-form-data.ts", "  const cache = new WeakMap<Request, CachedParse>();"],
+        ["src/render/pdf/text.ts", "const WIN_ANSI: ReadonlyMap<number, number> = new Map(["],
         ["src/ui/client/signal.ts", "let flushing = false;"],
         ["src/auth/client/passkey.ts", "let prfHandler: PasskeyPrfHandler | null = null;"],
         ["src/auth/web/web.fixture.ts", "let realFetch: typeof globalThis.fetch | undefined;"],

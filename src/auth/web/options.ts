@@ -1,9 +1,9 @@
 import { readTurnstileKey, turnstileVerifyOptions } from "../../app/turnstile";
 import { createContextVar } from "../../context/accessor";
 import type { AppContext, ContextVar } from "../../context/types";
-import { CSRF_HEADER_DEFAULT, TURNSTILE_FIELD_DEFAULT } from "../../form/constants";
+import { CSRF_FIELD_DEFAULT, CSRF_HEADER_DEFAULT, TURNSTILE_FIELD_DEFAULT } from "../../form/constants";
 import { issueCsrfToken } from "../../form/csrf";
-import { csrfHeaderCtx } from "../../form/csrf-context";
+import { csrfFieldCtx, csrfHeaderCtx } from "../../form/csrf-context";
 import { sanitizeRedirectPath } from "../../http/redirect-path";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
@@ -17,6 +17,7 @@ import type { AuthBrand, AuthPasskeyContract, AuthTopBar, AuthTurnstileWidget } 
 
 type AuthServicesMemo = ContextVar<Promise<AuthRequestSurface>>;
 
+// warden-allow code-rules-module-state — a memo keyed by the options object it derives from, never by a request
 const authServicesMemos = new WeakMap<object, AuthServicesMemo>();
 
 function readServicesMemo(resolver: object): AuthServicesMemo {
@@ -90,10 +91,14 @@ export function authReturnQuery<Bindings>(c: AppContext<Bindings>, options: Auth
   return asked === null ? path : `${path}?${new URLSearchParams({ [authReturnParam(options)]: asked }).toString()}`;
 }
 
-/** The header a rendered form must send its token on, absent when the CSRF policy uses the default. @internal */
-export function authCsrfHeader<Bindings>(c: AppContext<Bindings>): { csrfHeader?: string } {
+/** The header and field a rendered form must carry its token on, each absent where the CSRF policy uses the default. @internal */
+export function authCsrfNames<Bindings>(c: AppContext<Bindings>): { csrfHeader?: string; csrfField?: string } {
   const csrfHeader = csrfHeaderCtx.getOptional(c);
-  return csrfHeader === undefined || csrfHeader === CSRF_HEADER_DEFAULT ? {} : { csrfHeader };
+  const csrfField = csrfFieldCtx.getOptional(c);
+  return {
+    ...(csrfHeader === undefined || csrfHeader === CSRF_HEADER_DEFAULT ? {} : { csrfHeader }),
+    ...(csrfField === undefined || csrfField === CSRF_FIELD_DEFAULT ? {} : { csrfField }),
+  };
 }
 
 /** The top bar drawing `brand` on a page `resolveAuthView` does not resolve, absent with no brand to draw. @internal */

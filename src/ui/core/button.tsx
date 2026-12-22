@@ -73,8 +73,6 @@ export const Button: FC<ButtonProps> = ({
   const className = resolveButtonClasses({ tone, appearance, size, shape, class: cls });
   // `aria-disabled` beside `aria-busy`: a reader told only "busy" is not told the control is unavailable.
   const busy = loading ? { "aria-busy": "true", "aria-disabled": "true", ...createStateAttrs({ busy: true, disabled: true }) } : {};
-  // The invoker is withheld rather than gated, the rule `createMenuItemAttrs` states: the platform runs
-  // `command` before any listener forge owns, so there is no sink downstream of it to refuse.
   const invoker = loading ? { command: undefined, commandfor: undefined } : {};
   // warden-allow forge-ui-state-spinner-label — the button's own label names the wait
   const spinner = loading && loadingIcon ? <Spinner icon={loadingIcon} size={size ?? "md"} /> : null;

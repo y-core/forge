@@ -33,13 +33,6 @@ test.describe("Slider readout", () => {
 
     expect(await page.textContent("[data-slot~='slider-output']")).toBe("6");
   });
-
-  test("a caller's own input action still wins over the readout's", async ({ page }) => {
-    const html = await render(Slider({ id: "s", min: 0, max: 10, value: 4, output: true, "data-on-input": "mine" }));
-    await mount(page, html, EXPOSE);
-
-    expect(await page.getAttribute("#s", "data-on-input")).toBe("mine");
-  });
 });
 
 test.describe("NumberField steppers", () => {

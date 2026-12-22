@@ -46,6 +46,10 @@ describe("findClosingBracket() — the bracket it closes", () => {
     { source: "cn(`${{ a: 1 }}`)", label: "a nested brace inside an interpolation" },
     { source: "{ a }", label: "a brace span" },
     { source: '{ cn("}") }', label: "an unmatched brace inside a string" },
+    { source: 'cn(/\\)/, "a")', label: "an unmatched closing paren inside a regex" },
+    { source: 'cn(/\\(/, "a")', label: "an unmatched opening paren inside a regex" },
+    { source: "{ re: /[}]/g }", label: "an unmatched brace inside a regex class" },
+    { source: "cn(a / b, c / d)", label: "division, which opens no regex" },
   ];
 
   for (const { source, label } of balanced) {

@@ -84,7 +84,7 @@ describe("formatHelp()", () => {
     ]);
   });
 
-  it("shows an inherited persistent flag, which the parser accepts and the help used to hide", () => {
+  it("shows an inherited persistent flag, which the parser accepts", () => {
     const root = createCommand({ name: "root", flags: { config: { type: "string", short: "c", description: "Config path", persistent: true } } });
     const sub = createCommand({ name: "sub", flags: { force: { type: "boolean", description: "Force it" } } });
     addCommand(root, sub);

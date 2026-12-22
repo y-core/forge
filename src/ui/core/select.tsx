@@ -23,8 +23,8 @@ type SelectOptGroupProps = JSX.IntrinsicElements["optgroup"];
 
 // The caller's class dresses the wrapper, not the `<select>`: the chevron is positioned against the
 // wrapper's end edge, and a width the wrapper and the control did not share would strand it outside.
-const SELECT_WRAPPER = "group/select relative w-full state-disabled";
-const SELECT_CHROME = "state-busy state-invalid field-chrome appearance-none";
+const selectWrapper = cn("group/select state-disabled relative w-full");
+const selectChrome = cn("state-busy field-chrome appearance-none state-invalid");
 
 const SelectRoot: FC<PropsWithChildren<SelectProps>> = ({
   class: cls,
@@ -42,12 +42,12 @@ const SelectRoot: FC<PropsWithChildren<SelectProps>> = ({
   const listbox = rows !== undefined;
 
   return (
-    <div data-slot='select-wrapper' class={cn(SELECT_WRAPPER, cls)}>
+    <div data-slot='select-wrapper' class={cn(selectWrapper, cls)}>
       <select
         data-slot={slotToken("select", inherited)}
         {...createPresentationAttrs({ size })}
         size={rows}
-        class={cn(SELECT_CHROME, listbox ? "h-full" : "pe-10", "focus-ring", listbox ? FIELD_TEXT_SIZE[size] : FIELD_SIZE[size])}
+        class={cn(selectChrome, listbox ? "h-full" : "pe-10", "focus-ring", listbox ? FIELD_TEXT_SIZE[size] : FIELD_SIZE[size])}
         {...resolved}
         {...createFieldStateProps(invalid, busy)}>
         {children}

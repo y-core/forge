@@ -14,7 +14,16 @@ import type { CaptureResult, Command } from "../cli/types";
 import { worktreeChanges, worktreeFiles, worktreeHash, worktreeHead } from "../cli/worktree";
 import { stylePlain } from "../term/color";
 import type { Colorize } from "../term/types";
-import { readReceipt, readStamps, receiptCovers, recordReceipt, resolveReceiptPath, stepTableDigest, withdrawReceipt } from "./receipt";
+import {
+  installedForgeDigest,
+  readReceipt,
+  readStamps,
+  receiptCovers,
+  recordReceipt,
+  resolveReceiptPath,
+  stepTableDigest,
+  withdrawReceipt,
+} from "./receipt";
 import {
   parseCommandFailures,
   mapFindingFailures,
@@ -442,14 +451,16 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
       const base = tree === undefined ? undefined : worktreeHead(cwd);
       const root = resolve(cwd);
       const digest = stepTableDigest(table.data);
+      const forge = tree === undefined || !keepsReceipt ? undefined : installedForgeDigest();
       if (flags.reuse === true) {
         const required = steps.filter((step) => selection.data.reach[step.label] !== "untouched").map((step) => step.label);
         const receipt = tree === undefined || !keepsReceipt ? undefined : readReceipt(cwd);
         if (
           receipt !== undefined &&
           tree !== undefined &&
+          forge !== undefined &&
           stamped.stale.size === 0 &&
-          receiptCovers(receipt, { tree, tier, root, table: digest, base, labels: required })
+          receiptCovers(receipt, { tree, tier, root, table: digest, forge, base, labels: required })
         ) {
           log(formatReused(banner, receipt, style));
           if (flags.json === true) console.log("[]");
@@ -559,7 +570,7 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
         };
         writeFileSync(join(reportDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`, "utf-8");
       }
-      if (unscoped && tree !== undefined && keepsReceipt) {
+      if (unscoped && tree !== undefined && forge !== undefined) {
         if (!green) {
           const stuck = resolveReceiptPath(cwd);
           if (!withdrawReceipt(cwd) && stuck !== undefined) log(formatReceiptStuck(stuck, style));
@@ -569,6 +580,7 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
             tier,
             root,
             table: digest,
+            forge,
             ...(base === undefined ? {} : { base }),
             labels,
             ...(Object.keys(stamped.recorded).length === 0 ? {} : { stamps: stamped.recorded }),

@@ -171,6 +171,16 @@ describe("renderAuthNav token", () => {
   });
 });
 
+describe("renderAuthNav under a policy that renames its token field", () => {
+  it("names the sign-out form's hidden token after the policy's field", async () => {
+    const renamed = createCsrfMintStage({ ring: () => importKeyRing([HEX_SECRET]), subject: (c) => sessionCtx.get(c).id, tokenField: "app_csrf" });
+    const state = await signoutNav()(await navContext({ identity: createFakeIdentity(), policy: renamed }));
+    const html = await render(signoutControl(state, false));
+
+    expect(attrOf(html, 'data-slot="form-csrf"', "name")).toBe("app_csrf");
+  });
+});
+
 describe("renderAuthNav on a request no CSRF policy covers", () => {
   async function uncoveredControl(options: Partial<Omit<AuthNavOptions, "signoutPath">> = {}, inMenu = false): Promise<string> {
     return render(signoutControl(await signoutNav(options)(await navContext({ identity: createFakeIdentity(), policy: null })), inMenu));

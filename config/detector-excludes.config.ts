@@ -14,7 +14,15 @@ export const detectorExcludes = defineDetectorExcludes({
   ],
   rules: {
     "code-rules-module-state": {
-      globs: ["src/ui/client/**", "src/auth/client/**", "src/testing/d1/**", "src/testing/harness.ts"],
+      globs: [
+        "src/ui/client/**",
+        "src/auth/client/**",
+        "src/testing/d1/**",
+        "src/testing/harness.ts",
+        "src/testing/harness-config.ts",
+        "src/render/markdown/editor/**/client/**",
+        "src/ui/chrome/client.ts",
+      ],
       reason: "Browser modules hold one visitor's page state, and the test harness holds one test's; neither serves a request.",
     },
     "code-rules-named-exports": {
@@ -22,7 +30,7 @@ export const detectorExcludes = defineDetectorExcludes({
       reason: "The lint plugin is loaded by the linter through a default export.",
     },
     "library-architecture-web-apis-only": {
-      globs: ["src/testing/d1/**", "src/testing/harness.ts", "src/testing/snapshot.ts", "src/ui/assets/build/**"],
+      globs: ["src/testing/d1/**", "src/testing/harness.ts", "src/testing/harness-config.ts", "src/testing/snapshot.ts", "src/ui/assets/build/**"],
       reason: "The test harness runs under Bun and the asset builder at build time; neither reaches a Worker.",
     },
     "library-architecture-waituntil-covers-work": {

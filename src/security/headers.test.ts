@@ -310,6 +310,12 @@ describe("createSecurityHeaders — directive validation", () => {
     expect(() => createSecurityHeaders(mergeSecurityHeaders({}, { scriptSrc: [unsafeInline] }))).toThrow(inertInlineMessage("scriptSrc"));
   });
 
+  it("accepts unsafeInline stated in the merge's base, which extra sources append to", () => {
+    const merged = mergeSecurityHeaders({ scriptSrc: ["'self'", unsafeInline] }, { scriptSrc: ["https://cdn.example"] });
+    expect(merged.scriptSrc).toEqual(["'self'", unsafeInline, "https://cdn.example"]);
+    expect(() => createSecurityHeaders(merged)).not.toThrow();
+  });
+
   it("accepts unsafeInline on scriptSrc stated without a nonce", () => {
     expect(() => createSecurityHeaders({ scriptSrc: ["'self'", unsafeInline] })).not.toThrow();
   });

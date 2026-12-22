@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 
 import { worktreeGitPath } from "../cli/worktree";
 import { GATE_TIERS } from "./types";
@@ -17,7 +18,7 @@ function isStamps(value: unknown): value is Readonly<Record<string, string>> {
 
 function isReceipt(value: unknown): value is GateReceipt {
   if (typeof value !== "object" || value === null) return false;
-  const { tree, tier, root, table, base, labels, stamps } = value as Record<string, unknown>;
+  const { tree, tier, root, table, forge, base, labels, stamps } = value as Record<string, unknown>;
   return (
     typeof tree === "string" &&
     OBJECT_ID.test(tree) &&
@@ -25,6 +26,8 @@ function isReceipt(value: unknown): value is GateReceipt {
     root !== "" &&
     typeof table === "string" &&
     DIGEST.test(table) &&
+    typeof forge === "string" &&
+    DIGEST.test(forge) &&
     (base === undefined || (typeof base === "string" && OBJECT_ID.test(base))) &&
     GATE_TIERS.some((known) => known === tier) &&
     Array.isArray(labels) &&
@@ -110,9 +113,18 @@ export function recordReceipt(cwd: string, receipt: GateReceipt): void {
     agreesWith(existing.stamps, receipt.stamps)
   )
     return;
-  const { tree, tier, root, table, base, labels } = receipt;
+  const { tree, tier, root, table, forge, base, labels } = receipt;
   const stamps = mergeStamps(readStamps(cwd), receipt.stamps);
-  writeRecord(path, { tree, tier, root, table, ...(base === undefined ? {} : { base }), labels, ...(stamps === undefined ? {} : { stamps }) });
+  writeRecord(path, {
+    tree,
+    tier,
+    root,
+    table,
+    forge,
+    ...(base === undefined ? {} : { base }),
+    labels,
+    ...(stamps === undefined ? {} : { stamps }),
+  });
 }
 
 /** Where the receipt for the work tree at `cwd` lives, as `git rev-parse --git-path` places it, or `undefined` outside a git work tree. */
@@ -135,12 +147,49 @@ export function stepTableDigest(tiers: ResolvedTiers): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
-/** Answers whether `receipt` vouches for a run of `wanted.labels` at `wanted.tier` over `wanted.tree`, from the same root and table; a `runtime` receipt also needs `wanted.base`. */
+const forgePackageRoot = resolve(import.meta.dir, "../../..");
+
+const FORGE_SOURCE_DIRS = ["src", "warden", "config"];
+
+const FORGE_DIGESTS = new Map<string, string>();
+
+/** Digests the forge package at `packageRoot` — its manifest and every file of its source directories — once per process, so a receipt names the forge that judged the tree. */
+export function installedForgeDigest(packageRoot: string = forgePackageRoot): string {
+  const known = FORGE_DIGESTS.get(packageRoot);
+  if (known !== undefined) return known;
+  const digest = digestPackage(packageRoot);
+  FORGE_DIGESTS.set(packageRoot, digest);
+  return digest;
+}
+
+function digestPackage(packageRoot: string): string {
+  const files = FORGE_SOURCE_DIRS.flatMap((dir) => {
+    try {
+      return readdirSync(join(packageRoot, dir), { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile() && !relative(packageRoot, entry.parentPath).split("/").includes("node_modules"))
+        .map((entry) => relative(packageRoot, join(entry.parentPath, entry.name)));
+    } catch {
+      return [];
+    }
+  });
+  const hash = createHash("sha256");
+  for (const file of ["package.json", ...files.sort()]) {
+    hash.update(`${file}\0`);
+    try {
+      hash.update(readFileSync(join(packageRoot, file)));
+    } catch {
+      hash.update("\0absent");
+    }
+  }
+  return hash.digest("hex");
+}
+
+/** Answers whether `receipt` vouches for a run of `wanted.labels` at `wanted.tier` over `wanted.tree`, from the same root, table and installed forge; a `runtime` receipt also needs `wanted.base`. */
 export function receiptCovers(
   receipt: GateReceipt,
-  wanted: { tree: string; tier: GateTier; root: string; table: string; base?: string | undefined; labels: readonly string[] },
+  wanted: { tree: string; tier: GateTier; root: string; table: string; forge: string; base?: string | undefined; labels: readonly string[] },
 ): boolean {
   if (receipt.tier === "runtime" && receipt.base !== wanted.base) return false;
-  if (receipt.root !== wanted.root || receipt.table !== wanted.table) return false;
+  if (receipt.root !== wanted.root || receipt.table !== wanted.table || receipt.forge !== wanted.forge) return false;
   return receipt.tree === wanted.tree && rank(receipt.tier) >= rank(wanted.tier) && wanted.labels.every((label) => receipt.labels.includes(label));
 }

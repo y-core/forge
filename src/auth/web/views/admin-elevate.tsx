@@ -13,7 +13,16 @@ import type { AdminElevateViewProps } from "./types";
 const TAKEN_ID = "admin-elevate-reason";
 
 /** The first-admin claim: one explicit confirmation, disabled with its reason once an admin exists. @public */
-export const AdminElevateView: FC<AdminElevateViewProps> = ({ adminCount, paths, csrfToken, csrfHeader, icon: AppIcon, class: cls, level }) => {
+export const AdminElevateView: FC<AdminElevateViewProps> = ({
+  adminCount,
+  paths,
+  csrfToken,
+  csrfHeader,
+  csrfField,
+  icon: AppIcon,
+  class: cls,
+  level,
+}) => {
   const taken = adminCount > 0;
   const Heading = `h${level ?? 1}` as "h1";
   const copy = AUTH_COPY.admin.elevate;
@@ -34,7 +43,7 @@ export const AdminElevateView: FC<AdminElevateViewProps> = ({ adminCount, paths,
             <Alert.Description>{copy.closedReason}</Alert.Description>
           </Alert>
         ) : null}
-        <Form action={paths.elevate.submit()} csrfToken={csrfToken} csrfHeader={csrfHeader} class='flex flex-col gap-2'>
+        <Form action={paths.elevate.submit()} csrfToken={csrfToken} csrfHeader={csrfHeader} csrfField={csrfField} class='flex flex-col gap-2'>
           <input type='hidden' name='confirm' value='yes' />
           <Button type='submit' class='self-start' disabled={taken} data-ref='elevate-submit' aria-describedby={taken ? TAKEN_ID : undefined}>
             {copy.submit}

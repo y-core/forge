@@ -271,7 +271,7 @@ export const LogTableBody: FC<LogTableBodyProps> = ({ id, rows, loadMoreAction, 
 
 function emptyMessage(filtered: boolean, more: boolean): string {
   if (!filtered) return "No log entries have been recorded yet.";
-  // Filtering is per page, so an empty filtered page with more to come is not an empty result.
+  // Filtering is per page (STRUCTURED_LOGGING.md §2g).
   return more
     ? "No log entries match these filters on this page. Load more to keep searching."
     : "No log entries match these filters — the stream itself may not be empty.";

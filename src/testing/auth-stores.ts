@@ -833,9 +833,9 @@ async function checkAccessTokenFindByHash({ stores }: AuthStoreConformanceFixtur
 
   expect(must(await setDeactivated(true))).toBe("changed");
   expect(must(await stores.accessTokens.findByHash(hashOf(50)))).toBeNull();
-  expect(must(await stores.accessTokens.listByUser(user.id))[0]?.revokedAt).toBeNull();
+  expect(must(await stores.accessTokens.listByUser(user.id))[0]?.revokedAt).toBe(T0 + 1);
   expect(must(await setDeactivated(false))).toBe("changed");
-  expect(must(await stores.accessTokens.findByHash(hashOf(50)))?.id).toBe(token.id);
+  expect(must(await stores.accessTokens.findByHash(hashOf(50)))?.revokedAt).toBe(T0 + 1);
 }
 
 async function checkStoreContract(fixture: AuthStoreConformanceFixture): Promise<void> {

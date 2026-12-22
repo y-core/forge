@@ -9,8 +9,6 @@ import { worktreeFixture } from "../cli/worktree.fixture";
 import * as git from "./git";
 import { ReleaseError } from "./types";
 
-// The injected seam, not `mock.module`: a module mock is process-global and Bun never restores it,
-// so it reaches whatever loads `node:child_process` after this file and decides by load order.
 const mockSpawnSync = mock<SpawnSync>(() => answered(""));
 
 function answered(stdout: string): SpawnOutcome {
@@ -332,20 +330,28 @@ describe("readFileAtRef()", () => {
 });
 
 describe("createTag()", () => {
-  it("spawns git with the correct arg array", () => {
+  it("reads tag.gpgSign, then spawns git with the tag name alone when it is not true", () => {
     mockSpawnSync.mockReturnValue(answered(""));
     mockSpawnSync.mockClear();
     createTag("/cwd", "v1.2.3");
-    expect(mockSpawnSync.mock.calls).toHaveLength(1);
-    expect(mockSpawnSync.mock.calls[0]![0]).toBe("git");
-    expect(mockSpawnSync.mock.calls[0]![1]).toEqual(["tag", "v1.2.3"]);
+    expect(mockSpawnSync.mock.calls.map((call) => [call[0], call[1]])).toEqual([
+      ["git", ["config", "--bool", "tag.gpgSign"]],
+      ["git", ["tag", "v1.2.3"]],
+    ]);
+  });
+
+  it("signs the tag with its name as the message when tag.gpgSign is true", () => {
+    mockSpawnSync.mockClear();
+    mockSpawnSync.mockReturnValueOnce(answered("true\n")).mockReturnValue(answered(""));
+    createTag("/cwd", "v1.2.3");
+    expect(mockSpawnSync.mock.calls[1]![1]).toEqual(["tag", "-s", "-m", "v1.2.3", "v1.2.3"]);
   });
 
   it("passes shell metacharacters in tag names as-is without interpretation", () => {
     mockSpawnSync.mockReturnValue(answered(""));
     mockSpawnSync.mockClear();
     createTag("/cwd", "v1.0.0; rm -rf /");
-    expect(mockSpawnSync.mock.calls[0]![1]).toEqual(["tag", "v1.0.0; rm -rf /"]);
+    expect(mockSpawnSync.mock.calls[1]![1]).toEqual(["tag", "v1.0.0; rm -rf /"]);
   });
 });
 
@@ -542,6 +548,37 @@ describe("commit() against a real repository", () => {
 
       expect(caught(() => git.commit(root, "chore: release 1.0.1", FILES)).message).toStartWith("git commit-tree failed:");
       expect(readGit(root, ["rev-parse", "HEAD"])).toBe(before);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("createTag() against a real repository", () => {
+  function tagFixture(config: string): string {
+    const root = worktreeFixture({ "package.json": "{}\n" });
+    const gitConfig = join(root, ".git", "config");
+    writeFileSync(gitConfig, readFileSync(gitConfig, "utf-8") + `[user]\n\tname = gate\n\temail = gate@fixture.invalid\n${config}`);
+    return root;
+  }
+
+  it("creates the tag on HEAD when tag.gpgSign is unset", () => {
+    const root = tagFixture("");
+    try {
+      git.createTag(root, "v1.0.0");
+      expect(git.gitExec(root, ["tag", "--list"])).toBe("v1.0.0");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("asks the signing program under tag.gpgSign, rather than an editor for a message, and creates no tag when it refuses", () => {
+    const root = tagFixture("[tag]\n\tgpgSign = true\n[gpg]\n\tprogram = false\n");
+    try {
+      const message = caught(() => git.createTag(root, "v1.0.0")).message;
+      expect(message).toStartWith("git tag failed:");
+      expect(message).not.toContain("no tag message");
+      expect(git.gitExec(root, ["tag", "--list"])).toBe("");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

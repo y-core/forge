@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { DEFAULT_THEME_PREF, THEME_ATTR, THEME_PREFS } from "../contracts/theme-toggle-contract";
 import { DARK_CLASS, DARK_THEME_PREF } from "../contracts/theme-toggle-contract";
-import { FOUC_SCRIPT, THEME_STORAGE_KEY } from "./theme";
+import { FOUC_SCRIPT, FOUC_SCRIPT_HASH, THEME_STORAGE_KEY } from "./theme";
 
 describe("theme constants", () => {
   it("exposes the documented constant values", () => {
@@ -10,6 +10,13 @@ describe("theme constants", () => {
     expect(THEME_ATTR).toBe("data-theme-preference");
     expect(DARK_CLASS).toBe("dark");
     expect(DEFAULT_THEME_PREF).toBe("system");
+  });
+});
+
+describe("FOUC_SCRIPT_HASH", () => {
+  it("is the SHA-256 source expression of FOUC_SCRIPT as it stands", async () => {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(FOUC_SCRIPT));
+    expect(FOUC_SCRIPT_HASH).toBe(`'sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}'`);
   });
 });
 

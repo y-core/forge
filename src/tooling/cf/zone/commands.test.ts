@@ -584,9 +584,9 @@ describe("describePhaseFailure", () => {
       cfErrors: [{ code: 10000, message: "Authentication error" }],
     });
     expect(describePhaseFailure(error, "http_request_firewall_custom", "read")).toEqual({
-      error: "auth failed (code 10000) — token rejected, or missing Zone → Zone WAF: Edit",
+      error: "auth failed (code 10000) — token rejected, or missing Zone → Zone WAF → Edit",
       errorDetail:
-        "http_request_firewall_custom: Authentication error. Cloudflare returns one code for a rejected token and for a valid token missing a permission. Confirm the token itself with GET /user/tokens/verify: if it is active, this is a permission — most often Account → Account Rulesets: Edit, which unlocks both phases and which zone-level scopes alone do not cover, then Zone → Zone WAF: Edit. Note that Zone → Zone: Read reads the zone but not its rulesets.",
+        "http_request_firewall_custom: Authentication error. Cloudflare returns one code for a rejected token and for a valid token missing a permission. Confirm the token itself with GET /user/tokens/verify: if it is active, this is a permission — most often Account → Account Rulesets → Edit, which unlocks both phases and which zone-level scopes alone do not cover, then Zone → Zone WAF → Edit. Note that Zone → Zone → Read reads the zone but not its rulesets.",
     });
   });
 
@@ -648,7 +648,7 @@ describe("sync zone — the token from CLOUDFLARE_API_TOKEN alone", () => {
     expect([exits, err, requests]).toEqual([
       [1],
       [
-        "Error: CLOUDFLARE_API_TOKEN is not set. Export it; the token needs Zone → Zone WAF:Edit and Dynamic Redirect:Edit, plus Zone:Read. Make it at https://dash.cloudflare.com/profile/api-tokens",
+        "Error: CLOUDFLARE_API_TOKEN is not set. Export it; the token needs Account → Account Rulesets → Edit, Zone → Zone WAF → Edit, Zone → Dynamic Redirect → Edit, Zone → Zone → Read. Make it at https://dash.cloudflare.com/profile/api-tokens",
       ],
       [],
     ]);

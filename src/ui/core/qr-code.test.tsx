@@ -90,4 +90,14 @@ describe("QrCode", () => {
       new RangeError("<QrCode> value is 2332 UTF-8 bytes; level M holds at most 2331."),
     );
   });
+
+  it("renders the fallback instead of throwing when the value does not fit", async () => {
+    const html = await render(<QrCode value={"x".repeat(2332)} label='Too long' fallback={<p>Code unavailable</p>} />);
+    expect(html).toBe("<p>Code unavailable</p>");
+  });
+
+  it("ignores the fallback when the value fits", async () => {
+    const html = await render(<QrCode value={SHORT_URI} label='Setup code' fallback={<p>Code unavailable</p>} />);
+    expect(html).toBe(await render(<QrCode value={SHORT_URI} label='Setup code' />));
+  });
 });

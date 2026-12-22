@@ -1,15 +1,17 @@
 import { cloneElement, Fragment, isValidElement } from "../../../render/jsx/element";
 import type { ComponentFn, JSXElement, JSXNode } from "../../../render/jsx/types";
 
-const PART_ALIASES = new WeakMap<ComponentFn, ComponentFn>();
+const partAlias: unique symbol = Symbol("forge.part-alias");
+
+type AliasedPart = ComponentFn & { [partAlias]?: ComponentFn };
 
 /** Let `wrapper` receive the props a root fills into `part`. @internal */
 export function aliasPart(wrapper: ComponentFn, part: ComponentFn): void {
-  PART_ALIASES.set(wrapper, part);
+  (wrapper as AliasedPart)[partAlias] = part;
 }
 
-function fillsFor(type: ComponentFn, fills: ReadonlyMap<ComponentFn, Record<string, unknown>>): Record<string, unknown> | undefined {
-  return fills.get(type) ?? fills.get(PART_ALIASES.get(type) ?? type);
+function fillsFor(type: AliasedPart, fills: ReadonlyMap<ComponentFn, Record<string, unknown>>): Record<string, unknown> | undefined {
+  return fills.get(type) ?? fills.get(type[partAlias] ?? type);
 }
 
 function undefinedOnly(element: JSXElement, fill: Record<string, unknown>): Record<string, unknown> {

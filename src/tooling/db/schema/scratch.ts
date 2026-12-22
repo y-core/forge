@@ -26,6 +26,17 @@ export function acquireScratchLock(run: DbRunContext, side: ScratchSide, verb: s
   return acquireApplyLock(run.io, { dir: scratchDir(localScratchConfig(run.config), side) }, verb);
 }
 
+/** Runs `work` holding each named scratch side's lock, giving every one back however it ends. @internal */
+export async function withScratchLocks<T>(run: DbRunContext, sides: readonly ScratchSide[], verb: string, work: () => Promise<T>): Promise<T> {
+  const releases: (() => void)[] = [];
+  try {
+    for (const side of sides) releases.push(acquireScratchLock(run, side, verb));
+    return await work();
+  } finally {
+    for (const release of releases.reverse()) release();
+  }
+}
+
 /** A fresh, empty scratch database for one side. @internal */
 export async function composeScratchHome(run: DbRunContext, side: ScratchSide): Promise<Home> {
   const config = localScratchConfig(run.config);

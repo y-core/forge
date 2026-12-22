@@ -101,8 +101,8 @@ import { createSecurityHeaders, nonceKey, wasmUnsafeEval } from "@y-core/forge/s
 app.use("*", createSecurityHeaders({ scriptSrc: ["'self'", nonceKey, wasmUnsafeEval] }));
 ```
 
-To use `unsafeInline`, state the directive without the nonce: `scriptSrc: ["'self'", unsafeInline]`. A merge backfills the nonce, so name
-the whole directive in the merge.
+To use `unsafeInline`, state the directive without the nonce: `scriptSrc: ["'self'", unsafeInline]`. Put it in the base options, never in a
+merge's extra: a merge appends to the base's directive, or to the nonce-bearing default when the base states none.
 
 ## Rolling out a stricter policy in report-only first
 

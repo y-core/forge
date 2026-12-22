@@ -113,7 +113,8 @@ export interface PdfRenderError {
     | "pdfa"
     | "attachment"
     | "artwork"
-    | "geometry";
+    | "geometry"
+    | "qr-code";
   message: string;
 }
 
@@ -706,6 +707,8 @@ export interface PdfBlock {
   audit?: PdfElementAudit | undefined;
   /** The elements this one contains, which lets an audit read past a wrapper. */
   children?: readonly PdfElement[] | undefined;
+  /** Why the data this element was given cannot be drawn, which the render returns in place of any bytes. */
+  refusal?: PdfRenderError | undefined;
 }
 
 interface PdfElementAudit {

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { basename, dirname, join, resolve } from "node:path";
 
-import { listD1Backups, deriveSidecarKey } from "../../../storage/backup/list";
+import { deriveDatabasePrefix, deriveSidecarKey, listD1Backups, readBackupKey } from "../../../storage/backup/list";
 import { parseSidecar, readSidecarValue } from "../../../storage/backup/sidecar";
 import type { D1BackupRecord, D1BackupSidecar } from "../../../storage/backup/types";
 import { CliError } from "../../cli/errors";
@@ -95,9 +95,12 @@ function assertDumpBelongs(source: DumpSource, sidecar: D1BackupSidecar, sidecar
       `${sidecarPath} records a dump of database ${sidecar.databaseId}, not of ${source.databaseId} — nothing was uploaded`,
     );
   }
-  const under = `${source.prefix}/${source.databaseId}/`;
-  if (!sidecar.key.startsWith(under)) {
-    throw new CliError("invalid-args", `${sidecarPath} records the key ${sidecar.key}, which is not under ${under} — nothing was uploaded`);
+  const options = { databaseId: source.databaseId, prefix: source.prefix };
+  if (readBackupKey({ key: sidecar.key, size: sidecar.size, complete: false }, options) === null) {
+    throw new CliError(
+      "invalid-args",
+      `${sidecarPath} records the key ${sidecar.key}, which is not a dump forge db backup names under ${deriveDatabasePrefix(options)} — nothing was uploaded`,
+    );
   }
 }
 

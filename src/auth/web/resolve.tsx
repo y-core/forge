@@ -35,7 +35,7 @@ import {
 import { authCtx, authFactorCaller, authSignedInAt, NO_SESSION } from "./identity";
 import {
   authNow,
-  authCsrfHeader,
+  authCsrfNames,
   authEnrollable,
   authPasskeyContract,
   authReplaceableTotp,
@@ -308,8 +308,7 @@ export function authStepUpStale<Bindings>(c: AppContext<Bindings>, identity: Aut
   return fresh === undefined || !stepUpHolds(identity.stepUpAt, fresh.maxAgeMs, fresh.now);
 }
 
-// A stolen cookie could otherwise enroll the thief's own factor while one is owed. A user holding a
-// factor re-proves it; one holding none has only the sign-in, so it is the sign-in that must be recent.
+// Why a held factor is passed before any enrollment: AUTH_FLOWS.md §9b.
 /** What refuses enrolling `kind` on the onboarding pages, or `null` when this session may. @internal */
 export async function authOnboardingRefusal<Bindings>(
   c: AppContext<Bindings>,
@@ -403,7 +402,7 @@ async function resolveSignin<Bindings>(
     submitPath: authReturnQuery(c, options, submitPath),
     signupPath: authReturnQuery(c, options, auth.signup()),
     csrfToken: await issueCsrfToken(c, submitPath),
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
     email: state.email,
     fieldError: state.fieldError,
     error: state.error,
@@ -436,7 +435,7 @@ async function resolveSignup<Bindings>(
     addsSecondFactor,
     ...(codeWidth(services.factors.primary.codeDigits) === undefined ? {} : { codeDigits: codeWidth(services.factors.primary.codeDigits) }),
     csrfToken: await issueCsrfToken(c, submitPath),
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
     email: state.email,
     fieldError: state.fieldError,
     error: state.error,
@@ -452,7 +451,7 @@ async function resolveSignoutConfirm<Bindings>(
   _state: AuthPageState,
 ): Promise<Result<AuthViewProps["signoutConfirm"], Response>> {
   const submitPath = options.paths.auth.signout();
-  return ok({ submitPath, csrfToken: await issueCsrfToken(c, submitPath), ...authCsrfHeader(c) });
+  return ok({ submitPath, csrfToken: await issueCsrfToken(c, submitPath), ...authCsrfNames(c) });
 }
 
 async function resolveUnlock<Bindings>(
@@ -468,7 +467,7 @@ async function resolveUnlock<Bindings>(
     submitPath,
     signinPath: options.paths.auth.signin(),
     csrfToken: await issueCsrfToken(c, submitPath),
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
     token: valid ? token : null,
     icon: options.icon,
   });
@@ -534,7 +533,7 @@ async function resolveVerify<Bindings>(
     resent: c.url.searchParams.has(AUTH_RESENT_PARAM),
     ...(reproof && c.method === "GET" && !c.url.searchParams.has(AUTH_RESENT_PARAM) ? { codeSent: false } : {}),
     ...(resendWaitMs === undefined ? {} : { resendWaitMs }),
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
     email: state.email,
     fieldError: state.fieldError,
     error: state.error ?? (demand.locked && c.method === "GET" ? AUTH_FACTOR_LOCKED_NOTICE : undefined),
@@ -562,7 +561,7 @@ async function resolveEnrollPasskey<Bindings>(
   return ok({
     contract: await authPasskeyContract(c, "registration", auth.enroll.ceremony.begin(), auth.enroll.ceremony.finish(), redirect.data),
     exit: { kind: "signout", path: auth.signout(), csrfToken: await issueCsrfToken(c, auth.signout()) },
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
     email: identity.email,
     error: state.error,
     icon: options.icon,
@@ -587,7 +586,7 @@ async function resolveAccountEnrollPasskey<Bindings>(
   return ok({
     contract: await authPasskeyContract(c, "registration", account.passkeyCeremony.begin(), account.passkeyCeremony.finish(), redirect.data),
     exit: { kind: "back", path: account.passkeys() },
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
     email: identity.email,
     error: state.error,
     icon: options.icon,
@@ -620,7 +619,7 @@ async function passkeyPage<Bindings>(
     enrollPath: account.passkeyEnroll(),
     backupPrompt: only === undefined && listed.data.length === 1,
     error: state.error,
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
     icon: options.icon,
   });
 }
@@ -667,7 +666,7 @@ async function resolvePasskeyEdit<Bindings>(
     renamePath: account.passkeyRename({ id }),
     cancelPath: account.passkeys(),
     csrfToken: await issueCsrfToken(c, account.passkeyRename({ id })),
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
     fieldError: state.fieldError,
     icon: options.icon,
   });
@@ -701,7 +700,7 @@ async function totpViewProps<Bindings>(
     ...(targets.removePath === undefined ? {} : { removePath: targets.removePath }),
     ...(targets.replacePath === undefined ? {} : { replacePath: targets.replacePath }),
     csrfToken: await issueCsrfToken(c, new URL(posts, c.url).pathname),
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
     mandatory,
     ...(codeWidth(service.codeDigits) === undefined ? {} : { codeDigits: codeWidth(service.codeDigits) }),
     ...(service.codePeriodSeconds === null ? {} : { codePeriodSeconds: service.codePeriodSeconds }),
@@ -836,7 +835,7 @@ async function resolveEmailChange<Bindings>(
     submitPath,
     accountPath: account.passkeys(),
     csrfToken: await issueCsrfToken(c, submitPath),
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
     email: state.email,
     fieldError: state.fieldError,
     error: state.error,
@@ -866,7 +865,7 @@ async function resolveEmailChangeConfirm<Bindings>(
     signinPath: options.paths.auth.signin(),
     accountPath: options.paths.account.home(),
     csrfToken: await issueCsrfToken(c, submitPath),
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
     icon: options.icon,
   });
 }
@@ -947,8 +946,8 @@ async function resolveAdminUserFactors<Bindings>(
   const path = options.paths.admin.users.resetFactors({ id: found.data.id });
   const unlockPath = options.paths.admin.users.clearLocks({ id: found.data.id });
   return factorsPanel(c, options, found.data.id, {
-    reset: { path, csrfToken: await issueCsrfToken(c, path), ...authCsrfHeader(c) },
-    clearLocks: { path: unlockPath, csrfToken: await issueCsrfToken(c, unlockPath), ...authCsrfHeader(c) },
+    reset: { path, csrfToken: await issueCsrfToken(c, path), ...authCsrfNames(c) },
+    clearLocks: { path: unlockPath, csrfToken: await issueCsrfToken(c, unlockPath), ...authCsrfNames(c) },
     ...refusal,
   });
 }
@@ -979,7 +978,7 @@ async function resolveRecoveryCodes<Bindings>(
     ...(stagedCode === undefined ? {} : { stagedCode }),
     confirmPath: authReturnQuery(c, options, confirmPath),
     confirmToken: await issueCsrfToken(c, confirmPath),
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
     fieldError: state.fieldError,
     error: state.error,
     host: c.url.hostname,
@@ -1006,7 +1005,7 @@ async function resolveAccountSessions<Bindings>(
     revokeToken: await issueCsrfToken(c, revokePath),
     revokeOthersPath,
     revokeOthersToken: await issueCsrfToken(c, revokeOthersPath),
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
   });
 }
 
@@ -1109,7 +1108,7 @@ async function adminUserPage<Bindings>(
     paths: admin,
     csrfToken: await issueCsrfToken(c, admin.users.update({ id: found.data.id })),
     removeToken: await issueCsrfToken(c, admin.users.remove({ id: found.data.id })),
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
     icon: options.icon,
   });
 }
@@ -1129,7 +1128,7 @@ async function resolveAdminElevate<Bindings>(
     adminCount: counted.data,
     paths: admin,
     csrfToken: await issueCsrfToken(c, admin.elevate.submit()),
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
     icon: options.icon,
   });
 }

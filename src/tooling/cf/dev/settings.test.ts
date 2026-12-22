@@ -226,6 +226,7 @@ describe("readDevSettings — the state directory `--tests` clears", () => {
     { dev: { persistTo: ".wrangler/test-state/x" } },
     { dev: { persistTo: ".wrangler/a" }, tests: { persistTo: ".wrangler/a/b" } },
     { dev: { persistTo: ".wrangler/a/b" }, tests: { persistTo: "./.wrangler/a" } },
+    { dev: { persistTo: ".wrangler/State" }, tests: { persistTo: ".wrangler/state/tests" } },
   ];
   for (const settings of overlapping) {
     it(`refuses ${JSON.stringify(settings)}, whose tests state shares a directory with dev's`, () => {
@@ -588,7 +589,6 @@ describe("composeDevProfile — a run's override", () => {
   const DEFAULT: Record<Key, string | number> = { ip: DEV.ip, port: DEV.port, origin: DEV.origin };
 
   for (const key of keys) {
-    // The dev profile's ip and port come from the wrangler config's `dev` block, its origin from the settings section.
     const layer = (on: boolean): [DevSettings, DevBlock] => {
       if (!on) return [{}, {}];
       return key === "origin" ? [{ dev: { origin: LAYER.origin } }, {}] : [{}, { [key]: LAYER[key] }];

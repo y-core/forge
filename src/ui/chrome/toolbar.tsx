@@ -24,9 +24,9 @@ interface RenderCtx<G extends string> {
   seq: { n: number };
 }
 
-const FLYOUT_CLS = "min-w-52 p-2 pb-2.5";
-const FLYOUT_TITLE_CLS = "px-0.5 pt-0.5 pb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase";
-const FLYOUT_BODY_CLS = "flex max-h-[60vh] flex-col items-stretch gap-3.5 overflow-y-auto px-0.5 pt-1 pb-0.5";
+const flyoutCls = cn("min-w-52 p-2 pb-2.5");
+const flyoutTitleCls = cn("px-0.5 pt-0.5 pb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase");
+const flyoutBodyCls = cn("flex max-h-[60vh] flex-col items-stretch gap-3.5 overflow-y-auto px-0.5 pt-1 pb-0.5");
 const FLYOUT_SIDE: Record<ToolbarPlacement, PhysicalSide> = { left: "right", right: "left", top: "bottom", bottom: "top" };
 
 function isVerticalPlacement(placement: ToolbarPlacement): boolean {
@@ -47,7 +47,7 @@ function actionAttrs<A extends string, G extends string>(item: ToolbarAction<A, 
   if (commandTarget === undefined) {
     throw new Error(`Toolbar: the action "${item.label}" dispatches a command, but the rail has no commandTarget to send it to.`);
   }
-  return createCommandAttrs<A>(item.action, commandTarget);
+  return createCommandAttrs<A>({ action: item.action, target: commandTarget });
 }
 
 function renderItem<A extends string, G extends string>(item: ToolbarItem<A, G>, ctx: RenderCtx<G>): JSXNode {
@@ -91,8 +91,8 @@ function renderItem<A extends string, G extends string>(item: ToolbarItem<A, G>,
         align='start'
         labelledby={`${id}-title`}
         data-compact={compact ? "" : undefined}
-        class={FLYOUT_CLS}>
-        <div data-slot='toolbar-flyout-title' class={cn(FLYOUT_TITLE_CLS, "flex items-center justify-between gap-2")}>
+        class={flyoutCls}>
+        <div data-slot='toolbar-flyout-title' class={cn(flyoutTitleCls, "flex items-center justify-between gap-2")}>
           <span id={`${id}-title`}>{label}</span>
           {/* Unmarked on purpose: roving focus queries the whole rail subtree, so a toolbar-item
               marker here would splice flyout buttons into the rail's arrow-key ring. */}
@@ -111,7 +111,7 @@ function renderItem<A extends string, G extends string>(item: ToolbarItem<A, G>,
             </Button>
           )}
         </div>
-        <div data-slot='toolbar-flyout-body' class={FLYOUT_BODY_CLS}>
+        <div data-slot='toolbar-flyout-body' class={flyoutBodyCls}>
           {content}
         </div>
       </Popover.Content>

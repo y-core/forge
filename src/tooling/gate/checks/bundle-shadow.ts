@@ -10,7 +10,6 @@ const RELATIVE_SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*)(["'`])(\.{1,2}\/[^"'
 
 const MODULE_EXTENSION = /\.(?:[cm]?[jt]sx?|json)$/;
 
-// Bun 1.4.4's order inside `node_modules`: each of these is loaded ahead of a `.ts` with the same stem.
 const SHADOWING_EXTENSIONS = [".mjs", ".js", ".cjs"] as const;
 
 /** The `.mjs`, `.js` and `.cjs` files an extensionless `specifier` imported from `file` could load, repo-relative. @internal */

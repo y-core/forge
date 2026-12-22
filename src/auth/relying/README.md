@@ -134,7 +134,7 @@ app.use("/notes/*", requireAuth({ services, factors: services.factors, signinPat
 - **`clientId` is your client's UUID, never its slug.**
 - **`isAdmin` is `true` exactly when the grant's role is `admin`.** Read the role from `authGrantCtx`.
 - **Pass the kit's `returnParam` to `requireFreshStepUp` too**, if you set one.
-- **Set `cacheMs`, at most `30_000`, to reuse a resolved session.** A revocation may lag that long ([`AUTH_CENTRAL.md`][ac] §6).
+- **Set `cacheMs` to reuse a resolved session.** A revocation may lag that long ([`AUTH_CENTRAL.md`][ac] §6).
 
 ## Requiring a role
 

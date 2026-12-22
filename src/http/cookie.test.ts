@@ -21,8 +21,12 @@ describe("COOKIE_ATTRIBUTES_DEFAULT", () => {
 });
 
 describe("createUnsignedCookie — attributes", () => {
-  it("serializes an unprefixed name with Path=/ and SameSite=Lax, and neither HttpOnly nor Secure", async () => {
-    expect(await createUnsignedCookie("c").serialize("v")).toBe("c=dg==; Path=/; SameSite=Lax");
+  it("serializes an unprefixed name with Path=/, SameSite=Lax and Secure, and no HttpOnly so script can read it", async () => {
+    expect(await createUnsignedCookie("c").serialize("v")).toBe("c=dg==; Path=/; SameSite=Lax; Secure");
+  });
+
+  it("drops Secure when the caller opts out with secure: false", async () => {
+    expect(await createUnsignedCookie("c", { secure: false }).serialize("v")).toBe("c=dg==; Path=/; SameSite=Lax");
   });
 
   it("overrides every attribute it names", async () => {
@@ -140,8 +144,8 @@ describe("createUnsignedCookie — the __Host- and __Secure- prefixes", () => {
   }
 
   for (const name of ["__Secure_u", "x__Secure-u", "__Host", "_Host-u"]) {
-    it(`does not treat ${name} as prefixed, so leaves it without Secure`, async () => {
-      expect(await createUnsignedCookie(name, { domain: "example.com", path: "/app" }).serialize("v")).toBe(
+    it(`does not treat ${name} as prefixed, so lets it drop Secure and set a domain and path`, async () => {
+      expect(await createUnsignedCookie(name, { domain: "example.com", path: "/app", secure: false }).serialize("v")).toBe(
         `${name}=dg==; Domain=example.com; Path=/app; SameSite=Lax`,
       );
     });
@@ -194,8 +198,7 @@ describe("createUnsignedCookie — the __Host- and __Secure- prefixes", () => {
     );
   });
 
-  it("leaves an unprefixed name's secure flag as given", async () => {
-    expect(await createUnsignedCookie("theme").serialize("v")).not.toContain("Secure");
-    expect(await createUnsignedCookie("theme", { secure: false }).serialize("v")).not.toContain("Secure");
+  it("lets an unprefixed name drop Secure per call", async () => {
+    expect(await createUnsignedCookie("theme").serialize("v", { secure: false })).not.toContain("Secure");
   });
 });

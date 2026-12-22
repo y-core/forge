@@ -1,23 +1,9 @@
-import { convertOklabToLinearSrgb, applySrgbGamma, convertToSrgbGamut } from "../../contracts/theme/color";
-
-function clip01(c: number): number {
-  if (c < 0) return 0;
-  if (c > 1) return 1;
-  return c;
-}
-
-/** Converts OKLCh to sRGB [r,g,b] in [0,1], gamut-mapping by chroma reduction. @internal */
-export function convertOklchToSrgb(l: number, c: number, h: number): [number, number, number] {
-  const mapped = convertToSrgbGamut(l, c, h);
-  const hRad = (mapped.h * Math.PI) / 180;
-  const linear = convertOklabToLinearSrgb(mapped.l, mapped.c * Math.cos(hRad), mapped.c * Math.sin(hRad));
-  return [applySrgbGamma(clip01(linear[0])), applySrgbGamma(clip01(linear[1])), applySrgbGamma(clip01(linear[2]))];
-}
+import { convertOklchToSrgb } from "../../contracts/theme/color";
 
 /** Converts [r,g,b] or [r,g,b,a] in [0,1] to `#rrggbb`, with an `aa` byte appended only when alpha is below 1. @public */
 export function convertRgbToHex(rgb: [number, number, number] | [number, number, number, number]): string {
   const byte = (c: number) =>
-    Math.round(clip01(c) * 255)
+    Math.round(Math.min(Math.max(c, 0), 1) * 255)
       .toString(16)
       .padStart(2, "0");
   const [r, g, b, a = 1] = rgb;
@@ -133,18 +119,34 @@ function parseColorMix(value: string): [number, number, number, number] | null {
     const o1 = parseOklchArgs(first.color);
     const o2 = parseOklchArgs(second.color);
     if (!o1 || !o2) return null;
-    const l = o1.l + (o2.l - o1.l) * t;
-    const c = o1.c + (o2.c - o1.c) * t;
+    const mixed = mixPremultiplied({ values: [o1.l, o1.c], alpha: o1.alpha }, { values: [o2.l, o2.c], alpha: o2.alpha }, t);
+    const [l = 0, c = 0] = mixed.values;
     // An achromatic operand's hue is powerless (CSS Color 4 §4.4), so the mix takes the other one's.
     const h = interpolateHue(o1.c === 0 ? o2.h : o1.h, o2.c === 0 ? o1.h : o2.h, t);
     const [r, g, b] = convertOklchToSrgb(l, c, h);
-    return [r, g, b, (o1.alpha + (o2.alpha - o1.alpha) * t) * alphaScale];
+    return [r, g, b, mixed.alpha * alphaScale];
   }
 
   const c1 = parseColor(first.color);
   const c2 = parseColor(second.color);
   if (!c1 || !c2) return null;
-  return [c1[0] + (c2[0] - c1[0]) * t, c1[1] + (c2[1] - c1[1]) * t, c1[2] + (c2[2] - c1[2]) * t, (c1[3] + (c2[3] - c1[3]) * t) * alphaScale];
+  const mixed = mixPremultiplied({ values: c1.slice(0, 3), alpha: c1[3] }, { values: c2.slice(0, 3), alpha: c2[3] }, t);
+  const [r = 0, g = 0, b = 0] = mixed.values;
+  return [r, g, b, mixed.alpha * alphaScale];
+}
+
+function mixPremultiplied(
+  first: { values: readonly number[]; alpha: number },
+  second: { values: readonly number[]; alpha: number },
+  t: number,
+): { values: number[]; alpha: number } {
+  const alpha = first.alpha + (second.alpha - first.alpha) * t;
+  const values = first.values.map((v1, i) => {
+    if (alpha === 0) return 0;
+    const v2 = second.values[i] ?? 0;
+    return (v1 * first.alpha + (v2 * second.alpha - v1 * first.alpha) * t) / alpha;
+  });
+  return { values, alpha };
 }
 
 /** Parses a CSS color literal to normalized [r,g,b,a] in [0,1], or null. @public */

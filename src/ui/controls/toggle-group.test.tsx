@@ -5,10 +5,10 @@ import { render } from "../../testing/render";
 import { resolveButtonClasses } from "../core/button";
 import { ToggleGroup } from "./toggle-group";
 
-const GROUP_CLASS = "group/toggle-group flex justify-center min-w-0 border-0 m-0 p-0";
+const GROUP_CLASS = "group/toggle-group m-0 flex min-w-0 justify-center border-0 p-0";
 
 const ITEM_SEGMENT =
-  "bg-transparent border-input cursor-pointer rounded-none hover:text-accent-foreground " +
+  "cursor-pointer rounded-none border-input bg-transparent hover:text-accent-foreground " +
   "group-data-[orientation=horizontal]/toggle-group:border-s-0 " +
   "group-data-[orientation=horizontal]/toggle-group:first:border-s-(length:--border-width) " +
   "group-data-[orientation=horizontal]/toggle-group:first:rounded-s-field " +

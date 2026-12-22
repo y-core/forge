@@ -62,8 +62,8 @@ describe("Filter", () => {
     expect(diffClasses(await item(), await chip())).toEqual({
       added: [
         "cursor-pointer",
-        "has-[:checked]:border-primary",
         "group-has-[:checked]/filter:not-has-[:checked]:not-has-[:focus]:sr-only",
+        "has-[:checked]:border-primary",
         "has-[:checked]:bg-primary",
         "has-[:checked]:text-primary-foreground",
         "has-[:checked]:hover:bg-primary",

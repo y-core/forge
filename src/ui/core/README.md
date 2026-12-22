@@ -47,7 +47,7 @@ import { Button, Form, FormField, Input } from "@y-core/forge/ui/core";
 </Form>;
 ```
 
-- Pass `csrfHeader` when your CSRF policy renamed the header.
+- Pass `csrfField={csrfFieldCtx.getOptional(c)}` and `csrfHeader={csrfHeaderCtx.getOptional(c)}`: `Form` cannot see a policy that renamed them.
 - If a submit button's `formmethod` is GET, do not pass `csrfToken`: the token would land in the URL.
 - For a DELETE that also works without JavaScript, keep a POST `Form` and put `hx-delete` and the CSRF `hx-headers` on the submit `Button`. That
   route needs a POST handler too.
@@ -77,7 +77,8 @@ Unrecognized props land on the root element. `style` is dropped, so set runtime 
 
 Pair a trigger's `for` with the surface's `id`. Name every `Dialog` and `Drawer` with `titled` (and a `.Title`), `label` or `labelledby`.
 `openModal` opens a modal; `open` is non-modal and closes only through a control you render. In tests, assert `[open]` and `:popover-open`. A
-`Tabs.Content` wrapped in your own element switches only once `mountTabs` runs.
+`Tabs.Content` wrapped in your own element needs the `tabs` scope awake
+([`UI_SSR_COMPONENTS.md` §2d](../../../docs/UI_SSR_COMPONENTS.md#2d-scoped-components-require-the-client-scope-import)).
 
 ## Put a popover or menu in running text
 
@@ -168,6 +169,9 @@ const schema = v.object({ code: v.pipe(createFormDigits(), v.length(6)) });
 
 `<QrCode value={otpauthUri} label='Authenticator setup code' />` draws the code as server-side SVG. The encoder is
 [`render/qr`](../../render/qr/README.md).
+
+A value too long for the error-correction level throws a `RangeError` while rendering. When the value carries user input, pass `fallback`,
+which renders in its place.
 
 ## Copy, download or print a value
 

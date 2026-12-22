@@ -9,9 +9,9 @@ const dot = (props: Omit<Parameters<typeof Status>[0], "label"> = {}) => render(
 describe("Status", () => {
   it("renders the whole dot exactly, its label escaped and the caller class merged last", async () => {
     expect(await render(<Status label={`R&D's`} class='ring-2' />)).toBe(
-      '<span role="img" aria-label="R&amp;D&#39;s" data-slot="status" data-tone="neutral" class="[--tone:var(--color-foreground)]' +
-        " [--tone-fg:var(--color-background)] [--tone-text:var(--color-foreground)] [--tone-soft:var(--color-muted)]" +
-        " [--tone-soft-fg:var(--color-foreground)] [--tone-soft-border:var(--color-border)] inline-block rounded-selector" +
+      '<span role="img" aria-label="R&amp;D&#39;s" data-slot="status" data-tone="neutral" class="[--tone-fg:var(--color-background)]' +
+        " [--tone-soft-border:var(--color-border)] [--tone-soft-fg:var(--color-foreground)] [--tone-soft:var(--color-muted)]" +
+        " [--tone-text:var(--color-foreground)] [--tone:var(--color-foreground)] inline-block rounded-selector" +
         ' bg-(--tone) size-2.5 ring-2"></span>',
     );
   });
@@ -32,20 +32,20 @@ describe("Status", () => {
   it("swaps the whole tone palette rather than overlaying a second one", async () => {
     expect(diffClasses(await dot({ tone: "success" }), await dot())).toEqual({
       added: [
-        "[--tone:var(--color-success)]",
         "[--tone-fg:var(--color-success-foreground)]",
-        "[--tone-text:var(--color-success-text)]",
-        "[--tone-soft:var(--color-status-success-subtle)]",
-        "[--tone-soft-fg:var(--color-status-success-subtle-foreground)]",
         "[--tone-soft-border:var(--color-status-success-border)]",
+        "[--tone-soft-fg:var(--color-status-success-subtle-foreground)]",
+        "[--tone-soft:var(--color-status-success-subtle)]",
+        "[--tone-text:var(--color-success-text)]",
+        "[--tone:var(--color-success)]",
       ],
       dropped: [
-        "[--tone:var(--color-foreground)]",
         "[--tone-fg:var(--color-background)]",
-        "[--tone-text:var(--color-foreground)]",
-        "[--tone-soft:var(--color-muted)]",
-        "[--tone-soft-fg:var(--color-foreground)]",
         "[--tone-soft-border:var(--color-border)]",
+        "[--tone-soft-fg:var(--color-foreground)]",
+        "[--tone-soft:var(--color-muted)]",
+        "[--tone-text:var(--color-foreground)]",
+        "[--tone:var(--color-foreground)]",
       ],
     });
   });

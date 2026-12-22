@@ -15,12 +15,12 @@ import type { SessionListViewProps } from "./types";
 /** The id on the session list's root. @public */
 export const AUTH_SESSION_LIST_ID = "auth-session-list";
 
-type SessionRowProps = Pick<SessionListViewProps, "revokePath" | "revokeToken" | "csrfHeader"> & {
+type SessionRowProps = Pick<SessionListViewProps, "revokePath" | "revokeToken" | "csrfHeader" | "csrfField"> & {
   readonly row: AuthSessionRecord;
   readonly current: boolean;
 };
 
-const SessionRow: FC<SessionRowProps> = ({ row, current, revokePath, revokeToken, csrfHeader }) => (
+const SessionRow: FC<SessionRowProps> = ({ row, current, revokePath, revokeToken, csrfHeader, csrfField }) => (
   <Table.Row data-ref='session'>
     <Table.Cell>
       <span class='flex flex-col'>
@@ -52,7 +52,7 @@ const SessionRow: FC<SessionRowProps> = ({ row, current, revokePath, revokeToken
     </Table.Cell>
     <Table.Cell class='text-end'>
       {current ? null : (
-        <Form action={revokePath} csrfToken={revokeToken} csrfHeader={csrfHeader} data-ref='session-revoke'>
+        <Form action={revokePath} csrfToken={revokeToken} csrfHeader={csrfHeader} csrfField={csrfField} data-ref='session-revoke'>
           <input type='hidden' name='session' value={row.id} />
           <Button type='submit' tone='neutral' appearance='ghost' size='sm'>
             {AUTH_COPY.sessions.revoke}
@@ -72,6 +72,7 @@ export const SessionListView: FC<SessionListViewProps> = ({
   revokeOthersPath,
   revokeOthersToken,
   csrfHeader,
+  csrfField,
   class: cls,
   level,
   topBar,
@@ -88,7 +89,12 @@ export const SessionListView: FC<SessionListViewProps> = ({
       description={AUTH_COPY.sessions.description}
       action={
         others ? (
-          <Form action={revokeOthersPath} csrfToken={revokeOthersToken} csrfHeader={csrfHeader} data-ref='sessions-revoke-others'>
+          <Form
+            action={revokeOthersPath}
+            csrfToken={revokeOthersToken}
+            csrfHeader={csrfHeader}
+            csrfField={csrfField}
+            data-ref='sessions-revoke-others'>
             <Button type='submit' class='w-full'>
               {AUTH_COPY.sessions.revokeOthers}
             </Button>
@@ -114,6 +120,7 @@ export const SessionListView: FC<SessionListViewProps> = ({
               revokePath={revokePath}
               revokeToken={revokeToken}
               csrfHeader={csrfHeader}
+              csrfField={csrfField}
             />
           ))}
         </Table.Body>

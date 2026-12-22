@@ -1825,7 +1825,7 @@ describe("the verify page's recovery-standing lookup", () => {
   }
 });
 
-describe("the verify page's resend control after a `?resent` stamp", () => {
+describe("the verify page's resend notice after a `?resent` stamp, with the control always live", () => {
   const NOW = 10_000_000;
   const WINDOW_MS = 45_000;
   const ASKED = "If another code was due, it is on its way — check your inbox.";
@@ -1843,20 +1843,20 @@ describe("the verify page's resend control after a `?resent` stamp", () => {
 
   const STAMPS = [
     {
-      label: "holds the control inside the window and names the wait still left",
+      label: "names the wait still left inside the window",
       query: `?resent=${NOW - 15_000}`,
-      expected: { notice: `${ASKED} You can ask again in 30 seconds.`, disabled: "" },
+      expected: { notice: `${ASKED} You can ask again in 30 seconds.`, disabled: undefined },
     },
     {
-      label: "re-opens the control once the window has fully elapsed",
+      label: "names no wait once the window has fully elapsed",
       query: `?resent=${NOW - WINDOW_MS}`,
       expected: { notice: ASKED, disabled: undefined },
     },
-    { label: "re-opens the control long after the window", query: `?resent=${NOW - 3_600_000}`, expected: { notice: ASKED, disabled: undefined } },
+    { label: "names no wait long after the window", query: `?resent=${NOW - 3_600_000}`, expected: { notice: ASKED, disabled: undefined } },
     {
-      label: "reads a stamp dated into the future as now, holding the control for one whole window",
+      label: "reads a stamp dated into the future as now, naming one whole window",
       query: `?resent=${NOW + 3_600_000}`,
-      expected: { notice: `${ASKED} You can ask again in 45 seconds.`, disabled: "" },
+      expected: { notice: `${ASKED} You can ask again in 45 seconds.`, disabled: undefined },
     },
     {
       label: "shows the notice with the control live for an unparseable stamp",
@@ -1875,7 +1875,7 @@ describe("the verify page's resend control after a `?resent` stamp", () => {
     });
   }
 
-  it("leaves the control live inside what would be a window when the factor enforces no reissue wait", async () => {
+  it("names no wait inside what would be a window when the factor enforces no reissue wait", async () => {
     expect(await resendControl(`?resent=${NOW - 1_000}`, null)).toEqual({ notice: ASKED, disabled: undefined });
   });
 });

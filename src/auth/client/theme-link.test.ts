@@ -4,9 +4,11 @@ import { FakeEvent, createFakeTree } from "../../ui/client/dom.fixture";
 import { THEME_ATTR } from "../../ui/contracts/theme-toggle-contract";
 import { mountThemeLink, withThemeParam } from "./theme-link";
 
+const BASE = "https://app.example/app/settings?tab=profile";
+
 function page(theme?: string) {
   const { doc, el } = createFakeTree();
-  Object.assign(doc, { documentElement: doc.root });
+  Object.assign(doc, { documentElement: doc.root, baseURI: BASE });
   if (theme !== undefined) doc.root.setAttribute(THEME_ATTR, theme);
   return { doc, el };
 }
@@ -23,6 +25,10 @@ describe("withThemeParam", () => {
       expected: "https://auth.example/account?client=app&theme=dark",
     },
     { label: "an href already naming a theme", theme: "dark", href: "/auth/signin?theme=light", expected: "/auth/signin?theme=dark" },
+    { label: "a document-relative path", theme: "dark", href: "signin", expected: "/app/signin?theme=dark" },
+    { label: "a query-only href", theme: "dark", href: "?tab=auth", expected: "/app/settings?tab=auth&theme=dark" },
+    { label: "a fragment-only href", theme: "dark", href: "#top", expected: "/app/settings?tab=profile&theme=dark#top" },
+    { label: "an absolute URL on the page's own origin", theme: "light", href: "https://app.example/auth", expected: "/auth?theme=light" },
   ]) {
     it(`sets the page's preference on ${label}`, () => {
       const { el } = page(theme);

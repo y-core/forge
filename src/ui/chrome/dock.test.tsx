@@ -10,7 +10,7 @@ import type { DockItem } from "./types";
 const icon = createIcon("/sprite.svg", { "icon-home": "0 0 24 24", "icon-search": "0 0 24 24" });
 const href = (key: string) => `/route/${key}`;
 
-const ROOT = "fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] h-(--forge-dock-reserve)";
+const ROOT = "fixed inset-x-0 bottom-0 z-40 h-(--forge-dock-reserve) border-t border-border bg-background pb-[env(safe-area-inset-bottom)]";
 const LIST = '<ul data-slot="dock-list" class="m-0 grid h-full list-none auto-cols-fr grid-flow-col p-0">';
 const ITEM =
   "flex h-full flex-col items-center justify-center gap-1 text-xs text-muted-foreground focus-ring aria-[current]:font-semibold aria-[current]:text-foreground";
@@ -57,7 +57,7 @@ describe("Dock", () => {
 
   it("takes a label, merges a caller class last, composes an inherited data-slot, and forwards attributes with escaped values", async () => {
     expect(await render(<Dock items={[]} resolveHref={href} icon={icon} label={`R&D's`} class='static' data-slot='tabs' data-note='a&b' />)).toBe(
-      `<nav aria-label="R&amp;D&#39;s" data-slot="dock tabs" data-size="md" data-hide-above="md" class="inset-x-0 bottom-0 z-40 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] h-(--forge-dock-reserve) md:hidden static" data-note="a&amp;b">${LIST}</ul></nav>`,
+      `<nav aria-label="R&amp;D&#39;s" data-slot="dock tabs" data-size="md" data-hide-above="md" class="inset-x-0 bottom-0 z-40 h-(--forge-dock-reserve) border-t border-border bg-background pb-[env(safe-area-inset-bottom)] md:hidden static" data-note="a&amp;b">${LIST}</ul></nav>`,
     );
   });
 

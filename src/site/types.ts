@@ -52,7 +52,7 @@ const ZoneConfigSchema = v.object({
   allow: v.optional(ZoneAllowSchema),
 });
 
-/** The `siteConfig` export of a `config/site.config.ts`. @public */
+/** The `siteConfig` export of the site config. @public */
 export const SiteConfigSchema = v.object({
   origin: v.pipe(
     v.string(),
@@ -78,7 +78,7 @@ export type Changefreq = v.InferOutput<typeof ChangefreqSchema>;
 export type SitemapOverride = v.InferOutput<typeof SitemapOverrideSchema>;
 /** The robots block of a site config. @public */
 export type RobotsConfig = v.InferOutput<typeof RobotsConfigSchema>;
-/** @public */
+/** The sitemap block of a site config. @public */
 export type SitemapConfig = v.InferOutput<typeof SitemapConfigSchema>;
 /** The terminating action a WAF allow-list rule takes on traffic it does not recognize. @public */
 export type ZoneAction = v.InferOutput<typeof ZoneActionSchema>;
@@ -88,10 +88,10 @@ export type ZonePatternRefusal = "catch-all" | "host" | "search" | "malformed" |
 export type ZoneConfig = v.InferOutput<typeof ZoneConfigSchema>;
 /** A {@link ZoneConfig} whose `apex` has been filled in from the origin. @public */
 export type ResolvedZoneConfig = Omit<ZoneConfig, "apex"> & { apex: string };
-/** What a consumer writes in `config/site.config.ts`. @public */
+/** What a consumer writes in the site config. @public */
 export type SiteConfig = v.InferInput<typeof SiteConfigSchema>;
 
-/** A site config as the renderers consume it: `robots.sitemap` and `sitemap` defaulted, `zone` resolved or `null` when the config has none. @public */
+/** A site config as the renderers consume it. @public */
 export interface ResolvedSiteConfig {
   origin: string;
   pages: readonly string[];

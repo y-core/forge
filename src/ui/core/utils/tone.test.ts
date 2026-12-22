@@ -5,7 +5,7 @@ import { cn } from "./cn";
 import { resolveToneSurfaceClasses, toneTokens, resolveToneClasses } from "./tone";
 
 const NEUTRAL =
-  "[--tone:var(--color-foreground)] [--tone-fg:var(--color-background)] [--tone-text:var(--color-foreground)] [--tone-soft:var(--color-muted)] [--tone-soft-fg:var(--color-foreground)] [--tone-soft-border:var(--color-border)]";
+  "[--tone-fg:var(--color-background)] [--tone-soft-border:var(--color-border)] [--tone-soft-fg:var(--color-foreground)] [--tone-soft:var(--color-muted)] [--tone-text:var(--color-foreground)] [--tone:var(--color-foreground)]";
 
 describe("resolveToneClasses", () => {
   it("defaults to neutral solid", () => {
@@ -26,7 +26,7 @@ describe("resolveToneClasses", () => {
 
   it("lets a later tone property replace an earlier one through cn, since each custom property is its own conflict group", () => {
     expect(cn(resolveToneClasses({ tone: "primary", appearance: "link" }), "[--tone-text:var(--color-info-text)]")).toBe(
-      "[--tone:var(--color-primary)] [--tone-fg:var(--color-primary-foreground)] [--tone-soft:var(--color-primary-soft)] [--tone-soft-fg:var(--color-primary-soft-foreground)] [--tone-soft-border:var(--color-primary-soft-border)] border-transparent bg-transparent text-(--tone-text) [--focus-ring:var(--color-ring)] underline-offset-4 hover:underline [--tone-text:var(--color-info-text)]",
+      "[--tone-fg:var(--color-primary-foreground)] [--tone-soft-border:var(--color-primary-soft-border)] [--tone-soft-fg:var(--color-primary-soft-foreground)] [--tone-soft:var(--color-primary-soft)] [--tone:var(--color-primary)] border-transparent bg-transparent text-(--tone-text) underline-offset-4 [--focus-ring:var(--color-ring)] hover:underline [--tone-text:var(--color-info-text)]",
     );
     expect(cn(resolveToneClasses({ appearance: "outline" }), "bg-muted")).toBe(
       `${NEUTRAL} border-(--tone-text) text-(--tone-text) [--focus-ring:var(--color-ring)] hover:bg-(--tone-soft) bg-muted`,

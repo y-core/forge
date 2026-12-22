@@ -33,7 +33,8 @@ async function readSeedHistory(run: DbRunContext): Promise<SeedRecord[]> {
   }));
 }
 
-function selectSeedDir(run: DbRunContext, dir: string): DeclaredPath {
+/** The declared seeds directory `--dir` names, refused when config/db.config.ts declares none it matches. @internal */
+export function selectSeedDir(run: DbRunContext, dir: string): DeclaredPath {
   const declared = declaredSeeds(run);
   const wanted = dir.startsWith("@") ? null : resolve(run.config.root, dir);
   const match = declared.find((entry) => entry.declared === dir || (wanted !== null && resolve(entry.path) === wanted));
@@ -83,6 +84,7 @@ async function confirmSeed(run: DbRunContext, plan: SeedPlan): Promise<void> {
     consequence: "Seeds are ordinary SQL against a deployed database; the undo is `forge db bookmark restore`.",
     yes: run.yes,
     print: resolveConfirmPrinter(run),
+    ...run.io.terminal,
     cancelMessage: "Seed canceled; the database is unchanged.",
   });
 }
@@ -161,8 +163,8 @@ export async function runSeedStatus(run: DbRunContext, options: { dir?: string |
 }
 
 /** Forgets one directory's seed records, or every one. @internal */
-export async function runSeedReset(run: DbRunContext, source?: string | undefined): Promise<void> {
-  const where = source === undefined ? "" : ` WHERE source = ${quoteSqlLiteral(selectSeedDir(run, source).declared)}`;
+export async function runSeedReset(run: DbRunContext, source?: DeclaredPath | undefined): Promise<void> {
+  const where = source === undefined ? "" : ` WHERE source = ${quoteSqlLiteral(source.declared)}`;
   const release = acquireApplyLock(run.io, run.home, "seed");
   try {
     await ensureCompanionTables(run.io, run.home);

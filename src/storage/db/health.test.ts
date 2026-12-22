@@ -505,7 +505,6 @@ describe("createSchemaHealthMonitor()", () => {
       },
     };
 
-    // `request()` drains `waitUntil` before it returns, so it is not used here.
     const { executionCtx, pending: deferred, drain } = collectExecutionContext();
 
     const res = await app(logger).fetch(new Request("http://localhost/"), { DB: slow }, executionCtx);

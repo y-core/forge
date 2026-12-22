@@ -119,7 +119,7 @@ export function deriveFieldDescribedBy(name: string, options: FieldDescribedByOp
   ]);
 }
 
-/** Merges field descriptor wiring into control props. @public */
+/** Fills a control's `id`, `name`, `disabled` and `aria-invalid` from the field where the caller left them unset, and appends the field's ids to the caller's `aria-describedby`. @public */
 export function mergeFieldControlProps<T extends FieldControlProps>(props: T, field: FieldDescriptor): T {
   const invalid = !isBlankMessage(field.error);
   const describedBy = deriveFieldDescribedBy(field.name, {

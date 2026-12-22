@@ -1,12 +1,12 @@
 import { basename, dirname, relative, resolve } from "node:path";
 
-import { assessSecretValues } from "../../../config/secrets";
+import { assessSecretValues, listRootSlots } from "../../../config/secrets";
 import type { ProvidedSecretDefinition, SecretDefinitions } from "../../../config/types";
 import { renderTable } from "../../term/table";
 import type { TableOptions, TableRow, TableSection } from "../../term/types";
 import type { WranglerConfig } from "../types";
 import { describeSecretsProblem, assessSecretsConfig, SECRETS_SYNC_ALTERNATIVE } from "./config";
-import { localSecretPaths, localSecretsExposure, readDeclaredProvided, readGenerated, readProvided } from "./local";
+import { describeLocalSecretsRemedy, localSecretPaths, localSecretsExposure, readDeclaredProvided, readGenerated, readProvided } from "./local";
 import { detectStraySecretFiles } from "./stray";
 import type {
   LocalSecretsProblem,
@@ -68,33 +68,18 @@ function providedRow(name: string, definition: ProvidedSecretDefinition<unknown>
   return { name, kind: "provided", root: null, state, next: [`source: ${definition.source}`, fix, SANDBOX_NOTE, ...egress] };
 }
 
+const PROBLEM_STATES: Readonly<Record<LocalSecretsProblem["kind"], SecretStatusState>> = {
+  "loose-permissions": "loose-permissions",
+  "undeclared-provided": "undeclared",
+  malformed: "invalid",
+  tracked: "tracked",
+  unignored: "unignored",
+  "git-failed": "git-failed",
+};
+
 function problemRow(problem: LocalSecretsProblem, appDir: string): SecretStatusRow {
   const name = relative(appDir, problem.path);
-  switch (problem.kind) {
-    case "loose-permissions": {
-      const mode = problem.mode.toString(8).padStart(3, "0");
-      const fix = name.endsWith(".json") ? "chmod 600" : "chmod 700";
-      return { name, kind: "file", root: null, state: "loose-permissions", next: [`${fix} ${name}: it is ${mode}, readable beyond its owner`] };
-    }
-    case "undeclared-provided":
-      return { name, kind: "file", root: null, state: "undeclared", next: [`remove ${problem.key} from ${name}: no provided secret declares it`] };
-    case "malformed": {
-      const what = problem.key === null ? "it is not one JSON object" : `${problem.key} is not a string`;
-      return { name, kind: "file", root: null, state: "invalid", next: [`fix ${name}: ${what}`] };
-    }
-    case "tracked":
-      return {
-        name,
-        kind: "file",
-        root: null,
-        state: "tracked",
-        next: [`untrack it: \`git rm --cached ${name}\``, "add `.forge/` to .gitignore", "if a commit holds it, treat each value in it as leaked"],
-      };
-    case "unignored":
-      return { name, kind: "file", root: null, state: "unignored", next: ["add `.forge/` to .gitignore: git would commit this file"] };
-    case "git-failed":
-      return { name, kind: "file", root: null, state: "git-failed", next: [`repair the repository: git could not list it (${problem.reason})`] };
-  }
+  return { name, kind: "file", root: null, state: PROBLEM_STATES[problem.kind], next: [...describeLocalSecretsRemedy(problem, appDir)] };
 }
 
 function strayNext(stray: StraySecretFile, name: string, providedPath: string): string[] {
@@ -157,7 +142,7 @@ export function assessLocalSecrets(input: {
       const row = providedRow(name, definition, states.get(name) ?? "missing", at);
       return [unboundRow(row, definition.optional === true, served, at)];
     }
-    return [`${name}_A`, `${name}_B`].map((slot) => unboundRow(slotRow(slot, name, states.get(slot) ?? "missing"), false, served, at));
+    return listRootSlots(name).map((slot) => unboundRow(slotRow(slot, name, states.get(slot) ?? "missing"), false, served, at));
   });
   const problems = uniqueProblems([
     ...localSecretsExposure(configPath),
@@ -177,7 +162,7 @@ function planRows(row: SecretsPlanRow, definitions: SecretDefinitions, env: stri
   const sync = `run \`${describeSyncCommand(env)}\``;
   switch (row.kind) {
     case "root":
-      return [`${row.name}_A`, `${row.name}_B`].map((slot): SecretStatusRow => {
+      return listRootSlots(row.name).map((slot): SecretStatusRow => {
         const missing = row.missing.includes(slot);
         return {
           name: slot,

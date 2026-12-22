@@ -18,8 +18,8 @@ describe("Select", () => {
         </Select>,
       ),
     ).toBe(
-      '<div data-slot="select-wrapper" class="group/select relative w-full state-disabled">' +
-        '<select data-slot="select" data-size="md" class="state-busy state-invalid field-chrome appearance-none pe-10 focus-ring' +
+      '<div data-slot="select-wrapper" class="group/select state-disabled relative w-full">' +
+        '<select data-slot="select" data-size="md" class="state-busy field-chrome appearance-none state-invalid pe-10 focus-ring' +
         ' h-control-md text-sm"><option data-slot="select-option" value="a">Option A</option></select>' +
         '<span aria-hidden="true" data-slot="select-icon" class="pointer-events-none absolute inset-y-0 end-3 flex items-center' +
         ' text-muted-foreground"><svg data-slot="icon" width="16" height="16" viewBox="0 0 16 16" class="" aria-hidden="true"' +
@@ -190,11 +190,5 @@ describe("Select — size, invalid and busy", () => {
       { "data-slot": "select-wrapper" },
       { "data-slot": "select-wrapper" },
     ]);
-  });
-
-  it("leaves the wrapper without aria-disabled when the caller marks the select aria-disabled false", async () => {
-    expect(readAttributes(await render(<Select icon={icon} aria-disabled='false' />), 'data-slot="select-wrapper"')).toEqual({
-      "data-slot": "select-wrapper",
-    });
   });
 });

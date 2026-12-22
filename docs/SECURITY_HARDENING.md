@@ -99,6 +99,10 @@ add a `security → ui/contracts` dependency. Each policy has one sink:
 ([`HTMX.md`](./HTMX.md#7a-url-valued-hx-attributes-are-never-rewritten) §7a), and forge renders only escaped server markup. Forge creates no
 `default` policy, so every other sink write is refused.
 
+**`forge-markdown` also returns its input unchanged, and its one control is the app's `dialect.html`.** The policy cannot tell `dialect.html`'s
+output from any other string, so an app whose `dialect.html` does not sanitize hands one reader's `<img onerror>` to another reader's `innerHTML`
+under an enforcing policy. Write `dialect.html` as `renderMarkdownHtml` under an allowlist schema, which escapes raw HTML and refuses unsafe URLs.
+
 **An htmx page under Trusted Types carries no `hx-on:*` attribute or `js:` value**, which htmx compiles outside any policy
 ([`HTMX.md`](./HTMX.md#7b-evaluated-htmx-attributes-run-as-script) §7b). **It carries no `<script src>` in swapped content**, a boosted body
 included, because htmx copies script attributes outside the policy and loses the swap. `createPageShell` puts its scripts in `<head>` for this

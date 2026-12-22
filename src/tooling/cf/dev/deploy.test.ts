@@ -49,7 +49,6 @@ function wranglerRun(_cmd: string, args: string[], _opts: SpawnOptions): SpawnOu
   return { status: bundle.status };
 }
 
-// The injected seam, not `mock.module`: a module mock is process-global and Bun never restores it.
 const spawn = mock(wranglerRun);
 
 const ambient = {
@@ -363,7 +362,7 @@ describe("forge cf preview — the `previews` block it requires", () => {
 });
 
 describe("forge cf deploy — refused before anything is spawned", () => {
-  const cases: { name: string; files?: Record<string, string>; env?: string; lines: string[] }[] = [
+  const cases: { name: string; files?: Record<string, string>; env?: string; lines: string[]; findings?: number }[] = [
     {
       name: "`forge-dev` in the shell",
       env: "workerd,forge-dev",
@@ -391,11 +390,31 @@ describe("forge cf deploy — refused before anything is spawned", () => {
       ],
     },
     {
-      name: "`WRANGLER_CI_OVERRIDE_NAME` in `.env`",
+      name: "`WRANGLER_CI_OVERRIDE_NAME` in `.env`, judged against the config's Worker as wrangler would read it",
       files: { ".env": 'A=1\nWRANGLER_CI_OVERRIDE_NAME="other-worker"\n' },
       lines: [
         ".env:2: `.env` sets `WRANGLER_CI_OVERRIDE_NAME`, which selects the Worker wrangler uploads without forge's checks reading it",
         "  drop it from `.env`, and set it in the shell, where forge's checks read it",
+        "wrangler.jsonc: `WRANGLER_CI_OVERRIDE_NAME` names the Worker `other-worker`, but the config deploys `t`, and wrangler would upload to `other-worker` in its place",
+        "  Workers Builds sets it to the Worker the build is connected to: rename the config's Worker or reconnect the build, so the Worker wrangler uploads is the one forge judged and checked",
+      ],
+      findings: 2,
+    },
+    {
+      name: "`WRANGLER_CI_OVERRIDE_NAME` in `.env` in dotenv's colon form",
+      files: { ".env": "WRANGLER_CI_OVERRIDE_NAME: t\n" },
+      lines: [
+        ".env:1: `.env` sets `WRANGLER_CI_OVERRIDE_NAME`, which selects the Worker wrangler uploads without forge's checks reading it",
+        "  drop it from `.env`, and set it in the shell, where forge's checks read it",
+      ],
+    },
+    {
+      name: "`forge-dev` in `.env` backtick-quoted, with a trailing comment",
+      files: { ".env": "# WRANGLER_BUILD_CONDITIONS=forge-dev\nWRANGLER_BUILD_CONDITIONS: `workerd,forge-dev` # armed\n" },
+      lines: [
+        ".env:2: `.env` sets `WRANGLER_BUILD_CONDITIONS` with `forge-dev`, and wrangler loads it into every deploy",
+        "  wrangler reads `.env`, `.env.local` and `.env.<env>[.local]` into its own environment, so a deploy inherits the condition as it would an exported one",
+        "  drop `forge-dev` from it",
       ],
     },
     {
@@ -405,12 +424,12 @@ describe("forge cf deploy — refused before anything is spawned", () => {
     },
   ];
 
-  for (const { name, files, env, lines } of cases) {
+  for (const { name, files, env, lines, findings = 1 } of cases) {
     it(`refuses ${name}`, async () => {
       if (files !== undefined) write(files);
       if (env !== undefined) process.env.WRANGLER_BUILD_CONDITIONS = env;
       const { exits, err } = await run([]);
-      expect([exits, err, calls().length]).toEqual([[1], [...lines, refusal(1)], 0]);
+      expect([exits, err, calls().length]).toEqual([[1], [...lines, refusal(findings)], 0]);
     });
   }
 });
@@ -583,6 +602,7 @@ const secretsSource = join(import.meta.dir, "../../../config/secrets.ts");
 const validationSource = join(import.meta.dir, "../../../validation/validation.ts");
 const SECRETS_BLOCK = { secrets: { required: ["APP_KEY_A", "APP_KEY_B", "API_KEY"] }, vars: { APP_KEY_ACTIVE: "A" } };
 const READ_ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "read-token" };
+const BUILDS_READ_ENV = { ...READ_ENV, WORKERS_CI: "1" };
 const SCRIPTS = "https://api.cloudflare.com/client/v4/accounts/acc/workers/scripts";
 
 describe("forge cf deploy — the deployed secrets pre-check", () => {
@@ -609,7 +629,7 @@ export const secrets = defineSecrets({
   }
 
   const deployWith = (remote: { fetch: typeof globalThis.fetch; env: Record<string, string> }) => (spawnFn?: SpawnSync, cwd?: string) =>
-    createDeployCommand(spawnFn, cwd, remote);
+    createDeployCommand(spawnFn, cwd, { fetch: remote.fetch, env: { WORKERS_CI: "1", ...remote.env } });
 
   it("refuses before the dry run spawns while the Worker lacks a declared secret, printing the steps", async () => {
     declare();
@@ -630,9 +650,8 @@ export const secrets = defineSecrets({
 
   it("refuses outside Workers Builds before the secrets pre-check sends any request, and before any spawn", async () => {
     declare();
-    delete process.env.WORKERS_CI;
     const { fetch, sent } = cloudflare(["APP_KEY_A", "APP_KEY_B", "API_KEY"]);
-    const { exits, err } = await run(["--env", "staging"], deployWith({ fetch, env: READ_ENV }));
+    const { exits, err } = await run(["--env", "staging"], deployWith({ fetch, env: { ...READ_ENV, WORKERS_CI: "" } }));
     expect([exits, sent, calls(), err[0], err.at(-1)]).toEqual([
       [1],
       [],
@@ -676,9 +695,11 @@ export const secrets = defineSecrets({
 
   it("reads CLOUDFLARE_ENV for its hazard checks from the same source as its secrets check", async () => {
     declare();
-    process.env.WRANGLER_CI_OVERRIDE_NAME = "t-staging";
     const { fetch, sent } = cloudflare(["APP_KEY_A", "APP_KEY_B", "API_KEY"]);
-    const { exits, err } = await run([], deployWith({ fetch, env: { ...READ_ENV, CLOUDFLARE_ENV: "staging" } }));
+    const { exits, err } = await run(
+      [],
+      deployWith({ fetch, env: { ...READ_ENV, CLOUDFLARE_ENV: "staging", WRANGLER_CI_OVERRIDE_NAME: "t-staging" } }),
+    );
     expect([exits, err, sent]).toEqual([[], [], [`GET ${SCRIPTS}/t-staging/secrets`]]);
   });
 
@@ -831,7 +852,7 @@ export const secrets = defineSecrets({
     return { fetch, sent };
   }
 
-  const ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: TOKEN };
+  const ENV = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: TOKEN, WORKERS_CI: "1" };
   const READY = ["APP_KEY_A", "APP_KEY_B", "API_KEY"];
 
   for (const { word, create, published } of verbs) {
@@ -893,7 +914,7 @@ export const secrets = defineSecrets({
     it(`forge cf ${word} runs no pre-check, and needs no credential, when no declaration sits beside the config`, async () => {
       write(config({ previews: {} }));
       const { fetch, sent } = cloudflare([]);
-      const { exits } = await run([], using({ fetch, env: {} }));
+      const { exits } = await run([], using({ fetch, env: { WORKERS_CI: "1" } }));
       expect([exits, sent, argvs()]).toEqual([[], [], [DRY_RUN, published]]);
     });
 
@@ -941,8 +962,10 @@ const VERBS = [
 
 type Verb = (typeof VERBS)[number]["word"];
 
-const withRemote = (create: (typeof VERBS)[number]["create"], fetch: typeof globalThis.fetch) => (spawnFn?: SpawnSync, cwd?: string) =>
-  create(spawnFn, cwd, { fetch, env: READ_ENV });
+const withRemote =
+  (create: (typeof VERBS)[number]["create"], fetch: typeof globalThis.fetch, env: Record<string, string> = {}) =>
+  (spawnFn?: SpawnSync, cwd?: string) =>
+    create(spawnFn, cwd, { fetch, env: { ...BUILDS_READ_ENV, ...env } });
 
 describe("each deploy verb — never reads `.forge/settings.json`", () => {
   const planted = [
@@ -1053,9 +1076,8 @@ describe("each deploy verb — WRANGLER_CI_OVERRIDE_NAME", () => {
 
   it("refuses an override naming another Worker before any request or spawn", async () => {
     declareForEveryVerb();
-    process.env.WRANGLER_CI_OVERRIDE_NAME = "other";
     const { fetch, sent } = readyCloudflare();
-    const { exits, err } = await run([], withRemote(createDeployCommand, fetch));
+    const { exits, err } = await run([], withRemote(createDeployCommand, fetch, { WRANGLER_CI_OVERRIDE_NAME: "other" }));
     expect([exits, err, calls(), sent]).toEqual([[1], [elsewhere("other", "t"), DETAIL, refusal(1)], [], []]);
   });
 

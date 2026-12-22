@@ -2,7 +2,7 @@ import type { ModernCssReportedId, ModernCssRuleId } from "../../lint/types";
 import { maskComments, findLineAtIndex, createSuppressionReader } from "./source-scan";
 import type { CssBlock, ModernCssFinding } from "./types";
 
-/** A `/* modern-css-allow: <rule> — <reason> *​/` comment on `line` or the one above it. @public */
+/** A `/* modern-css-allow: <rule> — <reason> *​/` comment on `line` or the one above it. @internal */
 export const isModernCssSuppressed: (lines: readonly string[], line: number, ruleId: ModernCssReportedId) => boolean =
   createSuppressionReader("modern-css-allow");
 
@@ -50,7 +50,7 @@ export function findCssBlocks(css: string): CssBlock[] {
 
 const PERCENT_PADDING = /(?<![\w-])padding-bottom\s*:\s*(\d+(?:\.\d+)?%)/g;
 
-/** Percentage bottom padding standing in for a ratio box. @public */
+/** Percentage bottom padding standing in for a ratio box. @internal */
 export function findAspectRatioPadding(source: string, file: string): ModernCssFinding[] {
   const css = maskComments(source);
   const lines = source.split("\n");

@@ -25,9 +25,9 @@ describe("Button", () => {
     expect(await render(<Button data-testid='b' aria-label='R&D'>{`R&D's`}</Button>)).toBe(
       '<button type="button" data-slot="button" class="state-busy state-disabled inline-flex items-center justify-center gap-2 rounded-field' +
         " border-field font-medium whitespace-nowrap focus-ring motion-safe:transition-colors h-control-md px-4 text-sm" +
-        " [--tone:var(--color-primary)] [--tone-fg:var(--color-primary-foreground)] [--tone-text:var(--color-primary-text)]" +
-        " [--tone-soft:var(--color-primary-soft)] [--tone-soft-fg:var(--color-primary-soft-foreground)]" +
-        " [--tone-soft-border:var(--color-primary-soft-border)] border-transparent bg-(--tone) text-(--tone-fg) [--focus-ring:var(--tone-fg)]" +
+        " [--tone-fg:var(--color-primary-foreground)] [--tone-soft-border:var(--color-primary-soft-border)] [--tone-soft-fg:var(--color-primary-soft-foreground)]" +
+        " [--tone-soft:var(--color-primary-soft)] [--tone-text:var(--color-primary-text)]" +
+        " [--tone:var(--color-primary)] border-transparent bg-(--tone) text-(--tone-fg) [--focus-ring:var(--tone-fg)]" +
         ' hover:bg-[color-mix(in_oklab,var(--tone),var(--color-background)_12%)]" data-testid="b" aria-label="R&amp;D">R&amp;D&#39;s</button>',
     );
   });
@@ -44,20 +44,20 @@ describe("Button", () => {
   it("swaps the whole tone palette rather than overlaying a second one", async () => {
     expect(diffClasses(await render(<Button tone='destructive'>Delete</Button>), await render(<Button>Click</Button>))).toEqual({
       added: [
-        "[--tone:var(--color-destructive)]",
         "[--tone-fg:var(--color-destructive-foreground)]",
-        "[--tone-text:var(--color-destructive-text)]",
-        "[--tone-soft:var(--color-status-danger-subtle)]",
-        "[--tone-soft-fg:var(--color-status-danger-subtle-foreground)]",
         "[--tone-soft-border:var(--color-status-danger-border)]",
+        "[--tone-soft-fg:var(--color-status-danger-subtle-foreground)]",
+        "[--tone-soft:var(--color-status-danger-subtle)]",
+        "[--tone-text:var(--color-destructive-text)]",
+        "[--tone:var(--color-destructive)]",
       ],
       dropped: [
-        "[--tone:var(--color-primary)]",
         "[--tone-fg:var(--color-primary-foreground)]",
-        "[--tone-text:var(--color-primary-text)]",
-        "[--tone-soft:var(--color-primary-soft)]",
-        "[--tone-soft-fg:var(--color-primary-soft-foreground)]",
         "[--tone-soft-border:var(--color-primary-soft-border)]",
+        "[--tone-soft-fg:var(--color-primary-soft-foreground)]",
+        "[--tone-soft:var(--color-primary-soft)]",
+        "[--tone-text:var(--color-primary-text)]",
+        "[--tone:var(--color-primary)]",
       ],
     });
   });
@@ -114,7 +114,7 @@ describe("Button", () => {
 
   it("renders the link appearance as underlined tone text with no fill of its own", async () => {
     expect(diffClasses(await render(<Button appearance='link'>Docs</Button>), await render(<Button>Click</Button>))).toEqual({
-      added: ["bg-transparent", "text-(--tone-text)", "[--focus-ring:var(--color-ring)]", "underline-offset-4", "hover:underline"],
+      added: ["bg-transparent", "text-(--tone-text)", "underline-offset-4", "[--focus-ring:var(--color-ring)]", "hover:underline"],
       dropped: [
         "bg-(--tone)",
         "text-(--tone-fg)",

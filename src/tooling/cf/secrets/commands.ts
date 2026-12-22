@@ -1,4 +1,4 @@
-import { dirname, resolve } from "node:path";
+import { dirname } from "node:path";
 import process, { exit } from "node:process";
 
 import { createCommand, addCommand } from "../../cli/command";
@@ -6,12 +6,11 @@ import { CliError } from "../../cli/errors";
 import type { CliContext, CommandBase } from "../../cli/types";
 import { stylePlain } from "../../term/color";
 import { resolveServedProfile } from "../dev/command";
-import { locateWorkerConfig } from "../dev/unarmed";
-import type { WranglerConfig } from "../types";
 import { readServedSecrets } from "./config";
 import { runSecretDelete } from "./delete";
 import { SECRETS_MODULE_DEFAULT } from "./fixtures";
-import { loadDeclaredSecrets, loadRemoteSecretStatus } from "./remote";
+import { loadDeclaredSecrets, loadRemoteSecretStatus, readRemoteSecretStatus } from "./remote";
+import { isRemoteTarget, locateSecretsConfig, requireDeclaredSecrets } from "./resolve";
 import { runSecretRotate } from "./rotate";
 import { runSecretSet } from "./set";
 import { assessLocalSecrets, renderSecretStatus } from "./status";
@@ -87,14 +86,8 @@ const DELETE_FLAGS = {
   remote: { type: "boolean" as const, description: "Delete it from the top-level deployed Worker; refused in a workspace" },
 };
 
-function locate(root: string, config: string | undefined): { configPath: string; config: WranglerConfig } {
-  const located = locateWorkerConfig(root, config);
-  if ("message" in located) throw new CliError("invalid-args", [located.message, ...located.detail].join("\n"));
-  return { configPath: resolve(root, located.file), config: located.config };
-}
-
 async function statusReport(root: string, flags: { config: string | undefined; secrets: string | undefined }): Promise<SecretStatusReport> {
-  const { configPath, config } = locate(root, flags.config);
+  const { configPath, config } = locateSecretsConfig(root, flags.config);
   const definitions = await loadDeclaredSecrets(configPath, flags.secrets);
   const { served } = resolveServedProfile(dirname(configPath), config, "dev");
   return assessLocalSecrets({ configPath, definitions: definitions ?? {}, config, served: readServedSecrets(config, served) });
@@ -106,7 +99,7 @@ export async function readDeployedSecretStatus(
   flags: { config: string | undefined; secrets: string | undefined; env: string | undefined },
   deps: SecretCommandDeps,
 ): Promise<SecretStatusReport | undefined> {
-  const { configPath, config } = locate(root, flags.config);
+  const { configPath, config } = locateSecretsConfig(root, flags.config);
   return loadRemoteSecretStatus({
     configPath,
     config,
@@ -122,12 +115,15 @@ async function remoteReport(
   flags: { config: string | undefined; secrets: string | undefined; env: string | undefined },
   deps: SecretCommandDeps,
 ): Promise<SecretStatusReport> {
-  const report = await readDeployedSecretStatus(root, flags, deps);
-  if (report !== undefined) return report;
-  throw new CliError(
-    "invalid-args",
-    `no secrets declaration at ${flags.secrets ?? SECRETS_MODULE_DEFAULT} beside the config, so no deployed secret is declared to check`,
-  );
+  const { configPath, config } = locateSecretsConfig(root, flags.config);
+  const definitions = await requireDeclaredSecrets(configPath, flags.secrets, "no deployed secret is declared to check");
+  return readRemoteSecretStatus({
+    definitions,
+    config,
+    env: flags.env ?? null,
+    ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+    credentials: deps.env ?? process.env,
+  });
 }
 
 function printStatus(report: SecretStatusReport, json: boolean, ctx: CliContext | undefined): void {
@@ -148,9 +144,7 @@ export function createSecretCommand(deps: SecretCommandDeps = {}): CommandBase {
       "Show each declared secret's local state under .forge/secrets — ok, missing, invalid or generated on first run — with the next step for each that is not ready, and each stray secret file. With --env X or --remote, show the deployed Worker's instead, with the ordered steps that make it ready to deploy. Exits non-zero while any step remains; under --check, only while a provided value is missing",
     flags: STATUS_FLAGS,
     async run(_args, flags, ctx) {
-      if (flags.env !== undefined && flags.remote)
-        throw new CliError("invalid-args", "--env names an environment's Worker and --remote the top level's; pass one");
-      const remote = flags.env !== undefined || flags.remote;
+      const remote = isRemoteTarget(flags);
       if (flags.check && !remote)
         throw new CliError("invalid-args", "--check judges a deployed Worker; pass --env X, or --remote for the top level");
       const root = deps.cwd ?? process.cwd();

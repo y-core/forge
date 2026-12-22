@@ -9,7 +9,7 @@ import { createPresentationAttrs } from "../contracts/vocabulary";
 import type { PanelAppearance } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
-import { DISMISS_BUTTON } from "./utils/recipes";
+import { dismissButton } from "./utils/recipes";
 import { resolveToneSurfaceClasses } from "./utils/tone";
 
 type AlertProps = JSX.IntrinsicElements["div"] & {
@@ -48,7 +48,7 @@ const AlertRoot: FC<AlertProps> = ({
         data-slot='alert-dismiss'
         aria-label={dismissLabel}
         {...createScopeAttrs<"dismiss">({ onClick: "dismiss" })}
-        class={DISMISS_BUTTON}>
+        class={dismissButton}>
         <span aria-hidden='true' class='text-base leading-none'>
           ×
         </span>

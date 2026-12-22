@@ -12,14 +12,14 @@ import type { ThemeToggleProps } from "./types";
 
 const ICON_PX: Record<Size, number> = { sm: 16, md: 20, lg: 24 };
 
-const TOGGLE_BASE = "rounded-field p-2 text-foreground focus-ring hover:bg-accent motion-safe:transition";
+const toggleBase = cn("rounded-field p-2 text-foreground focus-ring hover:bg-accent motion-safe:transition");
 
 /** One button that cycles the theme light -> dark -> system. @public */
 export const ThemeToggle: FC<ThemeToggleProps> = ({ icon: Icon, size = "md", labels, class: cls }) => {
   const px = ICON_PX[size];
   return (
     <Resumable name={THEME_SCOPE} state={{ pref: DEFAULT_THEME_PREF }}>
-      <button type='button' class={cn(TOGGLE_BASE, cls)} {...createScopeAttrs<ThemeAction>({ onClick: "cycleTheme" })}>
+      <button type='button' class={cn(toggleBase, cls)} {...createScopeAttrs<ThemeAction>({ onClick: "cycleTheme" })}>
         <span class='theme-light-icon'>
           <Icon name='sun' width={px} height={px} />
           <span class='sr-only'>{labels?.light ?? LABEL_DEFAULTS.themeLight}</span>

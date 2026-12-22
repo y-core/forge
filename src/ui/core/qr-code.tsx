@@ -26,9 +26,10 @@ function formatModulePath(matrix: QrMatrix): string {
 }
 
 /** A QR Code drawn on the server as one SVG path, dark on a light plate in either theme, with its quiet zone. @public */
-export const QrCode: FC<QrCodeProps> = ({ value, label, ecc = "M", class: cls, "data-slot": inherited, ...rest }) => {
+export const QrCode: FC<QrCodeProps> = ({ value, label, ecc = "M", fallback, class: cls, "data-slot": inherited, ...rest }) => {
   const encoded = encodeQr(value, { ecc });
   if (!encoded.ok) {
+    if (fallback !== undefined) return <>{fallback}</>;
     throw new RangeError(`<QrCode> value is ${encoded.error.bytes} UTF-8 bytes; level ${ecc} holds at most ${encoded.error.maxBytes}.`);
   }
   const side = encoded.data.size + QR_QUIET_ZONE * 2;

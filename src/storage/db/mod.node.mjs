@@ -361,6 +361,9 @@ var BUILT_IN_STEMS = [
   "apikey",
   "accesskey",
   "privatekey",
+  "signingkey",
+  "encryptionkey",
+  "masterkey",
   "credential",
   "signature",
   "hmac",
@@ -449,7 +452,9 @@ function serializeError(err) {
 var PENDING_CAP = 1e3;
 var REDACTION_OFF = "allow-unredacted-logs";
 function reportLoggerFailure(error, message) {
-  console.error(JSON.stringify({ thrown: serializeError(error), level: "error", prefix: "logger", message, timestamp: (/* @__PURE__ */ new Date()).toISOString() }));
+  const serialized = serializeError(error);
+  const thrown = message === "log record redaction failed" ? { type: serialized.type } : serialized;
+  console.error(JSON.stringify({ thrown, level: "error", prefix: "logger", message, timestamp: (/* @__PURE__ */ new Date()).toISOString() }));
 }
 function createLogger(prefix, options) {
   const core = {
@@ -1001,7 +1006,11 @@ async function sha256(data) {
 }
 
 // src/storage/db/schema.ts
-var MANAGED_TABLE_PREFIXES = ["_forge_", "sqlite_", "_cf_"];
+var PLATFORM_TABLE_PREFIXES = ["sqlite_", "_cf_"];
+var MANAGED_TABLE_PREFIXES = ["_forge_", ...PLATFORM_TABLE_PREFIXES];
+function excludeNamePrefixes(column, prefixes) {
+  return prefixes.map((prefix) => `${column} NOT LIKE '${prefix.replaceAll("_", "\\_")}%' ESCAPE '\\'`).join(" AND ");
+}
 function isManagedObject(name) {
   return MANAGED_TABLE_PREFIXES.some((prefix) => name.startsWith(prefix));
 }
@@ -1020,7 +1029,7 @@ function compareCodePoints(a, b) {
 function buildSchemaFingerprintInput(objects) {
   return objects.filter((object) => !isManagedObject(object.name)).sort((a, b) => compareCodePoints(a.type, b.type) || compareCodePoints(a.name, b.name)).map((object) => `${object.type}	${object.name}	${object.tblName}	${object.sql ?? ""}`).join("\n");
 }
-var INVENTORY_SELECT = "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY type, name";
+var INVENTORY_SELECT = `SELECT type, name, tbl_name, sql FROM sqlite_master WHERE ${excludeNamePrefixes("name", PLATFORM_TABLE_PREFIXES)} ORDER BY type, name`;
 function toSchemaObjects(rows) {
   return rows.map((row) => ({
     type: String(row.type ?? ""),

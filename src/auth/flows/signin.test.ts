@@ -319,6 +319,21 @@ describe("createSigninFlow — anti-enumeration on complete", () => {
     expect(unknown.outcome).toEqual({ ok: false, error: "unrecognized" });
   });
 
+  it("refuses a null binding on the known and unknown branches alike, before reading the user store", async () => {
+    const caller = createFakeFactorCaller(null);
+    const outcomes = [];
+    for (const [world, email] of [
+      [scene(), EMAIL],
+      [scene([]), "nobody@example.com"],
+      [scene([DEACTIVATED]), EMAIL],
+    ] as const) {
+      const outcome = await flow(world, "none", [], err("unavailable" as const)).complete(email, "000000", AT, caller);
+      outcomes.push({ outcome, reads: world.users.reads, verified: world.primary.verified.length, decoyed: world.decoyed });
+    }
+    const refused = { outcome: { ok: false, error: "unavailable" }, reads: [], verified: 0, decoyed: [] };
+    expect(outcomes).toEqual([refused, refused, refused]);
+  });
+
   it("carries every other refusal through unfolded, so an operator still reads the true reason", async () => {
     const expired = await flow(scene(), "none", [], err("expired" as const)).complete(EMAIL, "000000", AT, createFakeFactorCaller());
     expect(expired).toEqual({ ok: false, error: "expired" });

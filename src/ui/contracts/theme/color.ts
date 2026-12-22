@@ -103,12 +103,18 @@ export function schemeOklch(color: Oklch): Oklch {
   return { l: color.l, c: Math.floor(color.c * scale) / scale, h: color.h };
 }
 
-/** OKLCh → `#rrggbb`. @public */
-export function convertOklchToHex(l: number, c: number, h: number): string {
+/** Converts OKLCh to sRGB [r,g,b] in [0,1], gamut-mapping by chroma reduction. @internal */
+export function convertOklchToSrgb(l: number, c: number, h: number): [number, number, number] {
   const mapped = convertToSrgbGamut(l, c, h);
   const hRad = (mapped.h * Math.PI) / 180;
-  const [r, g, b] = convertOklabToLinearSrgb(mapped.l, mapped.c * Math.cos(hRad), mapped.c * Math.sin(hRad));
-  return `#${byte(applySrgbGamma(r))}${byte(applySrgbGamma(g))}${byte(applySrgbGamma(b))}`;
+  const linear = convertOklabToLinearSrgb(mapped.l, mapped.c * Math.cos(hRad), mapped.c * Math.sin(hRad));
+  return [applySrgbGamma(clip01(linear[0])), applySrgbGamma(clip01(linear[1])), applySrgbGamma(clip01(linear[2]))];
+}
+
+/** OKLCh → `#rrggbb`. @public */
+export function convertOklchToHex(l: number, c: number, h: number): string {
+  const [r, g, b] = convertOklchToSrgb(l, c, h);
+  return `#${byte(r)}${byte(g)}${byte(b)}`;
 }
 
 function channels(hex: string): [number, number, number] {

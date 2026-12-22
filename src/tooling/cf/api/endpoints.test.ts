@@ -64,8 +64,24 @@ describe("workerSettings", () => {
     expect(workerSettings("acc-1", "wörker")).toBe("/accounts/acc-1/workers/scripts/w%C3%B6rker/settings");
   });
 
-  it("builds a path from empty segments rather than dropping them", () => {
-    expect(workerSettings("", "")).toBe("/accounts//workers/scripts//settings");
+  it.each(["", ".", ".."])("refuses %j as a segment, which would resolve the path elsewhere", (segment) => {
+    expect(() => workerSettings(segment, "w")).toThrow("is not an account id this tool addresses");
+    expect(() => workerSettings("acc-1", segment)).toThrow("is not a path segment this tool addresses");
+  });
+});
+
+describe("every builder that takes a name", () => {
+  it.each([
+    ["workerBuildSettings", () => workerBuildSettings("acc", "..")],
+    ["workerPreview", () => workerPreview("acc", "t", "..")],
+    ["workerVersion", () => workerVersion("acc", "w", "..")],
+    ["d1DatabasePath", () => d1DatabasePath("acc", "..")],
+    ["kvNamespacePath", () => kvNamespacePath("acc", "..")],
+    ["queuePath", () => queuePath("acc", "..")],
+    ["r2BucketPath", () => r2BucketPath("acc", "..")],
+    ["zoneRulesetEntrypoint", () => zoneRulesetEntrypoint("..", ZONE_PHASES.firewall)],
+  ])("%s refuses a .. segment", (_name, build) => {
+    expect(build).toThrow("this tool addresses");
   });
 });
 

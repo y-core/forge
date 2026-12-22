@@ -81,7 +81,6 @@ interface HitTargetReport {
 
 interface HitTargetParticipant {
   markup: () => JSXNode;
-  waivedSlots?: Record<string, string>;
 }
 
 type HitTargetEntry = HitTargetParticipant | { noTarget: string };
@@ -595,25 +594,19 @@ test.describe("forge-ui-hit-target — every pointer target clears the 28px Floo
   });
 
   for (const { key, participant } of participantsWithMarkup) {
-    test(`${key} — no unwaived pointer target is under 28px in either shape at either viewport, and no waiver is stale`, async ({ page }) => {
-      const waived = participant.waivedSlots ?? {};
-      const breached = new Set<string>();
-      const unwaived: string[] = [];
+    test(`${key} — no pointer target is under the floor in either shape at either viewport`, async ({ page }) => {
+      const breaches: string[] = [];
       let measured = 0;
       for (const [shape, css] of Object.entries(HIT_TARGET_SHAPES)) {
         for (const viewport of HIT_TARGET_VIEWPORTS) {
           await page.setViewportSize(viewport);
           const report = await sweep(page, participant.markup(), css);
           measured += report.measured;
-          for (const breach of report.breaches) {
-            breached.add(breach.target);
-            if (!(breach.target in waived)) unwaived.push(`${breach.target} ${breach.width}×${breach.height} @${viewport.width} ${shape}`);
-          }
+          breaches.push(...report.breaches.map((breach) => `${breach.target} ${breach.width}×${breach.height} @${viewport.width} ${shape}`));
         }
       }
       expect(measured).toBeGreaterThan(0);
-      expect(unwaived).toEqual([]);
-      expect(Object.keys(waived).filter((slot) => !breached.has(slot))).toEqual([]);
+      expect(breaches).toEqual([]);
     });
   }
 });

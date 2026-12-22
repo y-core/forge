@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
 import { createConsoleChannel, withLevels, withMinLevel, withRedaction } from "./channels";
+import { createLogger } from "./logger";
 import type { LogChannel, LogRecord } from "./types";
 import { LOG_LEVELS } from "./types";
 
@@ -334,5 +335,15 @@ describe("createConsoleChannel — a record built by hand rather than by dispatc
     void ch.write(makeRecord({ data: { to: new URL("https://app.example.com/reset?token=SECRET") } }));
 
     expect(JSON.parse(captured[0]!).to).toBe("https://app.example.com/reset");
+  });
+});
+
+describe("createConsoleChannel — a record from a logger with redaction off", () => {
+  it("narrows a URL, because with no clone built the console replacer is the only narrowing left", () => {
+    createLogger("t", { redact: "allow-unredacted-logs" }).info("x", { link: new URL("https://app.example.com/reset?token=SECRET") });
+
+    expect(captured).toHaveLength(1);
+    expect(captured[0]).not.toContain("SECRET");
+    expect(JSON.parse(captured[0]!).link).toBe("https://app.example.com/reset");
   });
 });

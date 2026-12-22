@@ -99,9 +99,9 @@ describe("EmailChangeView once the confirmation has gone out", () => {
     const html = await emailChange({ sentTo: "grace@example.com" });
     expect(elementOf(html, "div", 'data-tone="success"')).toBe(
       '<div data-slot="alert" data-tone="success" data-appearance="soft" class="relative grid gap-1.5 rounded-box border-field py-3 ps-4 pe-4 ' +
-        "text-sm [--tone:var(--color-success)] [--tone-fg:var(--color-success-foreground)] [--tone-text:var(--color-success-text)] " +
-        "[--tone-soft:var(--color-status-success-subtle)] [--tone-soft-fg:var(--color-status-success-subtle-foreground)] " +
-        "[--tone-soft-border:var(--color-status-success-border)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) " +
+        "text-sm [--tone-fg:var(--color-success-foreground)] [--tone-soft-border:var(--color-status-success-border)] [--tone-soft-fg:var(--color-status-success-subtle-foreground)] " +
+        "[--tone-soft:var(--color-status-success-subtle)] [--tone-text:var(--color-success-text)] " +
+        "[--tone:var(--color-success)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) " +
         '[--focus-ring:var(--color-ring)]" data-ref="email-change-sent">' +
         '<svg data-slot="icon" class="size-4" aria-hidden="true"><use href="/assets/icons.svg#icon-mail"></use></svg>' +
         '<div data-slot="alert-title" class="leading-none font-medium tracking-tight">Confirmation sent</div>' +

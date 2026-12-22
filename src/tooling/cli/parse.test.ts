@@ -197,7 +197,7 @@ describe("splitList()", () => {
 describe("repeatable flags", () => {
   const repeatable = { only: { type: "string" as const, multiple: true as const } };
 
-  it("collects every occurrence, where the last used to be kept in silence", () => {
+  it("collects every occurrence of a repeated flag, not only the last", () => {
     expect(parseArgs(["--only", "a", "--only", "b", "--only", "c"], repeatable).flags.only).toEqual(["a", "b", "c"]);
   });
 

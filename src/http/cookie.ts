@@ -4,7 +4,7 @@ import { Cookie, SetCookie } from "./headers";
 import type { SetCookieInit } from "./headers";
 import type { CookieAttributes, ResolvedAttributes, UnsignedCookie, UnsignedCookieOptions } from "./types";
 
-/** The attributes every framework-set cookie carries unless its caller overrides them. @public */
+/** The attributes forge's own cookies carry; `createUnsignedCookie` applies only `path`, `sameSite` and `secure`, so spread this for `httpOnly`. @public */
 export const COOKIE_ATTRIBUTES_DEFAULT = { path: "/", sameSite: "Lax", httpOnly: true, secure: true } as const satisfies CookieAttributes;
 
 // Not `crypto/primitives`' shared TEXT_DECODER: that one is lenient, so malformed bytes would decode to
@@ -99,8 +99,12 @@ export function setCookie(name: string, wire: string, attributes: ResolvedAttrib
 /** Creates an unsigned cookie: the value is base64-encoded on the wire but carries no authentication. @public */
 export function createUnsignedCookie(name: string, options?: UnsignedCookieOptions): UnsignedCookie {
   if (name === "") throw new Error("createUnsignedCookie: name must not be empty");
-  const defaults: CookieAttributes = { path: COOKIE_ATTRIBUTES_DEFAULT.path, sameSite: COOKIE_ATTRIBUTES_DEFAULT.sameSite, ...options };
-  if (SECURE_REQUIRED_PREFIX.test(name)) defaults.secure ??= true;
+  const defaults: CookieAttributes = {
+    path: COOKIE_ATTRIBUTES_DEFAULT.path,
+    sameSite: COOKIE_ATTRIBUTES_DEFAULT.sameSite,
+    ...options,
+    secure: options?.secure ?? COOKIE_ATTRIBUTES_DEFAULT.secure,
+  };
   refuseHostPrefixScope("createUnsignedCookie", name, defaults);
   refuseInsecurePrefix("createUnsignedCookie", name, defaults);
 

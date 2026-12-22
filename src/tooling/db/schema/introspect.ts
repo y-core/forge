@@ -1,18 +1,14 @@
-import { isManagedObject } from "../../../storage/db/schema";
+import { compareCodePoints, excludeNamePrefixes, isManagedObject, MANAGED_TABLE_PREFIXES } from "../../../storage/db/schema";
 import { CliError } from "../../cli/errors";
 import { queryBatches } from "../d1";
 import type { DbIo, Home } from "../types";
 import { normalizeDdlText, splitCreateTableBody, sqlIdentifierKey } from "./normalize";
 import type { CreateTableParts, SchemaColumn, SchemaForeignKey, SchemaIndex, SchemaModel, SchemaTable, SchemaTrigger, SchemaView } from "./types";
 
-function ownFilter(): string {
-  // D1's authorizer refuses a pragma function on `sqlite_*` and `_cf_*`; an unescaped `_` is LIKE's single-character wildcard.
-  return `m.name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND m.name NOT LIKE '\\_cf\\_%' ESCAPE '\\' AND m.name NOT LIKE '\\_forge\\_%' ESCAPE '\\'`;
-}
-
 /** The reads a model is built from, sent as one batch however many tables there are. @internal */
 export function schemaModelSelects(): { inventory: string; columns: string; indexList: string; indexColumns: string; foreignKeys: string } {
-  const own = ownFilter();
+  // D1's authorizer refuses a pragma function on `sqlite_*` and `_cf_*`, so the managed names are kept out in SQL, not after the read.
+  const own = excludeNamePrefixes("m.name", MANAGED_TABLE_PREFIXES);
   return {
     inventory: `SELECT type, name, tbl_name, sql FROM sqlite_master m WHERE ${own} ORDER BY type, name`,
     columns: `SELECT m.name AS tbl, x.cid, x.name, x.type, x."notnull", x.dflt_value, x.pk, x.hidden FROM sqlite_master m JOIN pragma_table_xinfo(m.name) x WHERE m.type = 'table' AND ${own} ORDER BY m.name, x.cid`,
@@ -27,7 +23,7 @@ const text = (row: Row, key: string): string => String(row[key] ?? "");
 const num = (row: Row, key: string): number => Number(row[key] ?? 0);
 
 function byName<T extends { name: string }>(items: T[]): T[] {
-  return items.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return items.sort((a, b) => compareCodePoints(a.name, b.name));
 }
 
 function columnsOf(table: string, parts: CreateTableParts, rows: readonly Row[]): SchemaColumn[] {

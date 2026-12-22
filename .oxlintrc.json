@@ -266,6 +266,7 @@
       "files": [
         "src/tooling/**",
         "src/testing/harness.ts",
+        "src/testing/harness-config.ts",
         "src/testing/d1/**",
         "src/**/*.test.ts",
         "src/**/*.test.tsx",
@@ -690,6 +691,7 @@
       "files": [
         "src/tooling/**",
         "src/testing/harness.ts",
+        "src/testing/harness-config.ts",
         "src/testing/d1/**",
         "src/testing/snapshot.ts",
         "src/ui/assets/build/**",

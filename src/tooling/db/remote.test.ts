@@ -513,15 +513,15 @@ describe("Time Travel", () => {
     }
   });
 
-  it("answers a restore whose transport failed as unknown, having sent it once", async () => {
+  it("answers a restore whose transport failed as unknown, having sent it once, quoting none of the transport's text", async () => {
     const io = remoteIo();
     io.restRules.push({
       match: (url) => url.includes("/time_travel/restore"),
       reply: () => {
-        throw new Error("connection reset");
+        throw new Error("connection reset by tok-secret");
       },
     });
-    expect(await restoreDeployedBookmark(io, REMOTE, { bookmark: "B" })).toEqual({ kind: "unknown", reason: "Network error: connection reset" });
+    expect(await restoreDeployedBookmark(io, REMOTE, { bookmark: "B" })).toEqual({ kind: "unknown", reason: "network error" });
     expect(io.restCalls).toHaveLength(1);
   });
 
@@ -598,6 +598,17 @@ describe("Time Travel", () => {
     replyTo(io, "/time_travel/bookmark", cfEnvelope({ bookmark: "b" }));
     await readDeployedBookmark(io, REMOTE, "2026-02-28T10:30");
     expect(new URL(io.restCalls[0]?.url ?? "").searchParams.get("timestamp")).toBe(new Date(2026, 1, 28, 10, 30).toISOString());
+  });
+
+  it("refuses a fraction on the minutes, which ISO 8601 reads as seconds and Date does not, and accepts one on the seconds", async () => {
+    const io = remoteIo();
+    replyTo(io, "/time_travel/bookmark", cfEnvelope({ bookmark: "b" }));
+    expect((await capture(() => readDeployedBookmark(io, REMOTE, "2026-02-28T10:00.5Z"))).message).toBe(
+      '--timestamp "2026-02-28T10:00.5Z" is not a timestamp — an ISO 8601 date-time, or seconds since the epoch',
+    );
+    expect(io.restCalls).toEqual([]);
+    await readDeployedBookmark(io, REMOTE, "2026-02-28T10:00:00.5Z");
+    expect(new URL(io.restCalls[0]?.url ?? "").searchParams.get("timestamp")).toBe("2026-02-28T10:00:00.500Z");
   });
 
   it("refuses a timestamp that is not a date before any request", async () => {

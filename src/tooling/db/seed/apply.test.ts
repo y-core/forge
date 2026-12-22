@@ -4,10 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { INVENTORY_SELECT } from "../../../storage/db/schema";
-import { execute } from "../../cli/execute";
-import { createDbCommands } from "../commands";
 import {
-  bufferedIO,
   cfEnvelope,
   cfRefusal,
   createFakeDbIo,
@@ -16,6 +13,7 @@ import {
   schemaModelRows,
   REMOTE_AUTH,
   REMOTE_ENV,
+  runDbCli,
 } from "../db.fixture";
 import type { FakeDbIo, FakeRestCall } from "../db.fixture";
 import { sha256 } from "../digest";
@@ -118,15 +116,7 @@ function sent(io: FakeDbIo, flag: "--command" | "--file"): string[] {
 
 const timeTravelCalls = (io: FakeDbIo) => io.restCalls.filter((call) => call.url.includes("/time_travel/bookmark"));
 
-async function run(io: FakeDbIo, argv: string[]): Promise<ReturnType<typeof bufferedIO>> {
-  const cli = bufferedIO();
-  try {
-    await execute(createDbCommands({ io, host: { seeds: ["seeds"] } }), argv, cli);
-  } catch (err) {
-    if (!(err instanceof Error) || !err.message.startsWith("exit ")) throw err;
-  }
-  return cli;
-}
+const run = (io: FakeDbIo, argv: string[]) => runDbCli(io, argv, { seeds: ["seeds"] });
 
 describe("db seed apply", () => {
   it("loads each pending seed from a scratch file, records it with its raw hash, and leaves no expanded text behind", async () => {
@@ -261,7 +251,7 @@ describe("db seed apply --target remote", () => {
   it("refuses without --yes and no terminal, before touching the database", async () => {
     const root = appRoot();
     const io = withTimeTravel(seedIo(root, [], { "001_ops.sql": REMOTE_USERS }));
-    const { value: cli } = await onStdin(false, "", () => run(io, ["seed", "apply", "--root", root, "--target", "remote"]));
+    const { value: cli } = await onStdin(io, false, "", () => run(io, ["seed", "apply", "--root", root, "--target", "remote"]));
 
     expect(cli.code).toBe(1);
     expect(cli.err.join("\n")).toContain(
@@ -493,7 +483,7 @@ describe("db seed apply — a seed that changes the schema", () => {
       reply: () => cfEnvelope({ bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7ab1" }),
     });
     indexOnCopy(io);
-    const { value: cli } = await onStdin(false, "", () => run(io, ["seed", "apply", "--root", root, "--target", "remote"]));
+    const { value: cli } = await onStdin(io, false, "", () => run(io, ["seed", "apply", "--root", root, "--target", "remote"]));
 
     expect(cli.code).toBe(1);
     expect(cli.err.join("\n")).toContain("seeds:001_index changes the schema of app-db (remote)");

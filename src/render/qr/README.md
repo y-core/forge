@@ -14,9 +14,8 @@ import { encodeQr } from "@y-core/forge/render/qr";
 
 ## Getting started
 
-Use [`QrCode`](../../ui/core/README.md#show-a-qr-code) from `@y-core/forge/ui/core`, which encodes and draws the symbol as SVG. A `value` too long
-for any symbol throws a `RangeError` while rendering. To draw one into a PDF, use [`QrCode`](../pdf/README.md#drawing-a-qr-code) from
-`@y-core/forge/render/pdf`.
+Use [`QrCode`](../../ui/core/README.md#show-a-qr-code) from `@y-core/forge/ui/core`, which encodes and draws the symbol as SVG. To draw one
+into a PDF, use [`QrCode`](../pdf/README.md#drawing-a-qr-code) from `@y-core/forge/render/pdf`.
 
 ```tsx
 import { QrCode } from "@y-core/forge/ui/core";

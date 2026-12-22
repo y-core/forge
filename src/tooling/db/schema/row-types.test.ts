@@ -89,8 +89,8 @@ describe("columnRowType()", () => {
     expect([typeOf("BLOB", { strict: true }), typeOf("BLOB")]).toEqual(["number[]", "number | string | number[]"]);
   });
 
-  it("reads a column with no declared type as any value", () => {
-    expect(typeOf("")).toBe("number | string | number[]");
+  it("reads a column with no declared type, or one of whitespace only, as any value", () => {
+    expect([typeOf(""), typeOf(" ")]).toEqual(["number | string | number[]", "number | string | number[]"]);
   });
 
   it("reads REAL and NUMERIC affinities as a number or the text SQLite keeps when it is not one, on a plain table", () => {

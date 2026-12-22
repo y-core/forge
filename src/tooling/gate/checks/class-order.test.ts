@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
 
-import { checkClassOrder, findDroppedToken, validateClassOrder } from "./class-order";
+import { checkClassOrder, findBareClassConstants, findDroppedToken, validateClassOrder } from "./class-order";
 import { gateFixtureRoot } from "./gate.fixture";
 
 const roots: string[] = [];
@@ -39,6 +39,53 @@ describe("findDroppedToken", () => {
 
   it("returns null for the wrapping utilities a color once displaced", () => {
     expect(findDroppedToken("text-sm text-muted-foreground text-pretty")).toBe(null);
+  });
+});
+
+describe("findBareClassConstants", () => {
+  it("names a module-level string const handed to cn or a class attribute, with its line", () => {
+    const source =
+      'import { cn } from "./cn";\nconst BASE = "flex p-4";\nconst ROW = "gap-2";\nconst A = () => <div class={cn(BASE, "x")}><b class={ROW} /></div>;\n';
+
+    expect(findBareClassConstants(source)).toEqual([
+      { name: "BASE", line: 2 },
+      { name: "ROW", line: 3 },
+    ]);
+  });
+
+  it("names a template literal with no interpolation, as it does a quoted string", () => {
+    const source = "const BASE = `flex p-4`;\nconst A = () => <div class={BASE} />;\n";
+
+    expect(findBareClassConstants(source)).toEqual([{ name: "BASE", line: 1 }]);
+  });
+
+  it("names a const reached through an object's class property", () => {
+    const source = 'const RAIL = "h-full";\nconst props = { class: RAIL };\n';
+
+    expect(findBareClassConstants(source)).toEqual([{ name: "RAIL", line: 1 }]);
+  });
+
+  it("passes an interpolated template literal, whose value is not one literal", () => {
+    const source = "const LINE = `w-px ${rule}`;\nconst A = () => <div class={LINE} />;\n";
+
+    expect(findBareClassConstants(source)).toEqual([]);
+  });
+
+  it("passes a const already wrapped in cn, and a string const no class position reads", () => {
+    const source = 'const base = cn("flex p-4");\nconst LABEL = "Save";\nconst A = () => <div class={cn(base)} aria-label={LABEL} />;\n';
+
+    expect(findBareClassConstants(source)).toEqual([]);
+  });
+});
+
+describe("validateClassOrder — bare class constants", () => {
+  it("fails a bare class constant in source, and leaves one in a test file alone", () => {
+    const source = 'const BASE = "flex p-4";\nconst A = () => <div class={BASE} />;\n';
+
+    expect(validateClassOrder("src/a.tsx", source).map(({ message, line }) => ({ message, line }))).toEqual([
+      { message: "class constant is a bare string, so no class position reads it", line: 1 },
+    ]);
+    expect(validateClassOrder("src/a.test.tsx", source)).toEqual([]);
   });
 });
 

@@ -10,7 +10,7 @@ import type { AuthNotice } from "./types";
 
 const MAIN_CLASS = "flex min-h-dvh w-full justify-center bg-muted sm:items-start";
 const FRAME_CLASS =
-  "sm:min-h-auth-frame flex min-h-dvh w-full max-w-md flex-col bg-card sm:my-10 sm:rounded-auth-frame sm:border sm:border-border sm:shadow-sm";
+  "sm:min-h-auth-frame sm:rounded-auth-frame flex min-h-dvh w-full max-w-md flex-col bg-card sm:my-10 sm:border sm:border-border sm:shadow-sm";
 const TOP_BAR_OPEN = '<header data-slot="auth-top-bar" class="flex h-14 shrink-0 items-center justify-between gap-4 px-6">';
 const COLUMN_OPEN = '<div data-slot="auth-layout-column" class="flex flex-1 flex-col gap-8 px-6 pt-4 pb-10">';
 const UP = { href: "/account", label: "Account", kind: "up" } as const;
@@ -30,7 +30,7 @@ describe("AuthLayout", () => {
       framed: frame.filter((cls) => /rounded|border|shadow|my-|min-h-auth-frame/.test(cls)),
     }).toEqual({
       width: ["w-full", "max-w-md"],
-      framed: ["sm:min-h-auth-frame", "sm:my-10", "sm:rounded-auth-frame", "sm:border", "sm:border-border", "sm:shadow-sm"],
+      framed: ["sm:min-h-auth-frame", "sm:rounded-auth-frame", "sm:my-10", "sm:border", "sm:border-border", "sm:shadow-sm"],
     });
   });
 

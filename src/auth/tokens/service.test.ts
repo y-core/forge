@@ -261,7 +261,7 @@ describe("createAccessTokenService — list and revoke", () => {
 describe("createAccessTokenService — over the D1 stores, against SQLite", () => {
   const ADMIN_ID = "01a08574-257c-71bd-8eb7-f399ec130d32";
 
-  it("stops verifying a token the moment its owner is deactivated, and verifies it again on reactivation", async () => {
+  it("stops verifying a token the moment its owner is deactivated, and never again, because the deactivation revoked it", async () => {
     const sqlite = await openAuthSqlite();
     try {
       await sqlite.signUp(USER_ID);
@@ -288,7 +288,7 @@ describe("createAccessTokenService — over the D1 stores, against SQLite", () =
         deactivation: ok("changed"),
         whileDeactivated: "unknown",
         reactivation: ok("changed"),
-        after: USER_ID,
+        after: "revoked",
       });
     } finally {
       await sqlite.dispose();

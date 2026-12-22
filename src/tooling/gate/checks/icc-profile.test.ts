@@ -26,12 +26,14 @@ function profileOf(over: Partial<{ length: number; device: string; signature: st
   return bytes;
 }
 
+const CONFIG = { profile: "profile.icc", module: "icc.ts", fixer: "bun run gen:icc" };
+
 function checked(profile: Uint8Array, module?: string): ReturnType<typeof checkIccProfile> {
   const root = mkdtempSync(resolve(tmpdir(), "forge-icc-"));
   roots.push(root);
   writeFileSync(resolve(root, "profile.icc"), profile);
-  writeFileSync(resolve(root, "icc.ts"), module ?? renderIccModule("profile.icc", profile));
-  return checkIccProfile({ root, profile: "profile.icc", module: "icc.ts" });
+  writeFileSync(resolve(root, "icc.ts"), module ?? renderIccModule(CONFIG, profile));
+  return checkIccProfile({ root, ...CONFIG });
 }
 
 describe("the committed ICC module is held against the profile beside it", () => {
@@ -40,20 +42,35 @@ describe("the committed ICC module is held against the profile beside it", () =>
   });
 
   test("fails where the profile was replaced without regenerating the module", () => {
-    const stale = renderIccModule("profile.icc", profileOf());
+    const stale = renderIccModule(CONFIG, profileOf());
     expect(checked(profileOf({ device: "prtr" }), stale).findings).not.toEqual([]);
   });
 
   test("fails where the module carries the profile's bytes but a hand edit beside them", () => {
-    const edited = renderIccModule("profile.icc", profileOf()).replace("let decoded", "// edited by hand\nlet decoded");
+    const edited = renderIccModule(CONFIG, profileOf()).replace("let decoded", "// edited by hand\nlet decoded");
     expect(checked(profileOf(), edited).findings.at(0)?.message).toBe("the committed ICC module no longer carries the profile beside it");
+  });
+
+  test("passes where a formatter rewrapped the module, leaving every literal as generated", () => {
+    const rewrapped = renderIccModule(CONFIG, profileOf()).replace("const ENCODED =\n  ", "const ENCODED = ");
+    expect(rewrapped).not.toBe(renderIccModule(CONFIG, profileOf()));
+    expect(checked(profileOf(), rewrapped).findings).toEqual([]);
+  });
+
+  test("names the configured fixer in the failure", () => {
+    const stale = renderIccModule(CONFIG, profileOf());
+    expect(
+      checked(profileOf({ device: "prtr" }), stale)
+        .findings.at(0)
+        ?.detail?.at(-1),
+    ).toBe("run `bun run gen:icc` and review the diff");
   });
 
   test("fails where the module is missing altogether", () => {
     const root = mkdtempSync(resolve(tmpdir(), "forge-icc-"));
     roots.push(root);
     writeFileSync(resolve(root, "profile.icc"), profileOf());
-    expect(checkIccProfile({ root, profile: "profile.icc", module: "absent.ts" }).findings).not.toEqual([]);
+    expect(checkIccProfile({ root, ...CONFIG, module: "absent.ts" }).findings).not.toEqual([]);
   });
 });
 

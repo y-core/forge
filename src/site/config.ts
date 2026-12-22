@@ -2,7 +2,7 @@ import { v } from "../validation/mod";
 import type { ResolvedSiteConfig, SiteConfig } from "./types";
 import { SiteConfigSchema } from "./types";
 
-/** Types the `siteConfig` export of a `config/site.config.ts`. @public */
+/** Types the `siteConfig` export of the site config. @public */
 export function defineSiteConfig(config: SiteConfig): SiteConfig {
   return config;
 }
@@ -15,7 +15,6 @@ export function resolveSiteConfig(config: SiteConfig): ResolvedSiteConfig {
     pages: parsed.pages,
     robots: { rules: parsed.robots.rules, sitemap: parsed.robots.sitemap ?? false },
     sitemap: { exclude: parsed.sitemap?.exclude ?? [], entries: parsed.sitemap?.entries ?? {} },
-    // `new URL` cannot throw: the schema has already refused an origin that is not an absolute URL.
     zone: parsed.zone ? { ...parsed.zone, apex: parsed.zone.apex ?? new URL(parsed.origin).hostname } : null,
   };
 }

@@ -16,6 +16,7 @@ export const UnlockView: FC<UnlockViewProps> = ({
   signinPath,
   csrfToken,
   csrfHeader,
+  csrfField,
   token,
   icon: AppIcon,
   class: cls,
@@ -37,7 +38,7 @@ export const UnlockView: FC<UnlockViewProps> = ({
     </AuthViewFrame>
   ) : (
     <AuthViewFrame class={cls} level={level} topBar={topBar} heading={AUTH_COPY.unlock.heading} description={AUTH_COPY.unlock.description}>
-      <Form action={submitPath} csrfToken={csrfToken} csrfHeader={csrfHeader} class='flex flex-col gap-6'>
+      <Form action={submitPath} csrfToken={csrfToken} csrfHeader={csrfHeader} csrfField={csrfField} class='flex flex-col gap-6'>
         <input type='hidden' name='token' value={token} />
         <Button type='submit' class='w-full' data-ref='unlock'>
           {AUTH_COPY.unlock.submit}

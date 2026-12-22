@@ -363,7 +363,9 @@ describe("checkDevBoundary — rule C, only a dev module imports a dev-only one"
     mkdirSync(join(config.root, "node_modules", "@y-core", "forge"), { recursive: true });
     writeFileSync(join(config.root, "node_modules", "@y-core", "forge", "package.json"), JSON.stringify({ forge: { devOnly: ["./tooling/*"] } }));
 
-    expect(checkDevBoundary({ ...config, packages: ["@y-core/forge"] }).ok).toBe(false);
+    expect(checkDevBoundary({ ...config, packages: ["@y-core/forge"] }).findings.map((finding) => [finding.file, finding.message])).toEqual([
+      ["src/worker.ts", "dev-only module imported — `@y-core/forge/tooling/gate` resolves to `@y-core/forge/tooling/gate`"],
+    ]);
   });
 
   it("reports a forbidden subpath reached through a `#` entry whose deployed target is the bare specifier, `*` substituted", () => {

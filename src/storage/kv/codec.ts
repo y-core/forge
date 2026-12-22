@@ -1,17 +1,17 @@
-import type { KvCodec } from "./types";
+import type { KVCodec } from "./types";
 
 /** Default codec, JSON in both directions. @public */
-export function createJsonCodec<T = unknown>(): KvCodec<T> {
+export function createJsonCodec<T = unknown>(): KVCodec<T> {
   return { type: "text", encode: (value) => JSON.stringify(value), decode: (raw) => JSON.parse(raw as string) as T };
 }
 
 /** Identity codec for plain string values. @public */
-export function createTextCodec(): KvCodec<string> {
+export function createTextCodec(): KVCodec<string> {
   return { type: "text", encode: (value) => value, decode: (raw) => raw as string };
 }
 
 /** Raw bytes codec — stores as ArrayBuffer. @public */
-export function createBytesCodec(): KvCodec<Uint8Array> {
+export function createBytesCodec(): KVCodec<Uint8Array> {
   return {
     type: "arrayBuffer",
     // Copy only the view's own window: handing over `value.buffer` would store the whole backing buffer and disclose the bytes around a subarray.

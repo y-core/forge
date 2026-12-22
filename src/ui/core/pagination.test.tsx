@@ -88,24 +88,24 @@ describe("Pagination.Item", () => {
       ),
     ).toEqual({
       added: [
-        "[--tone:var(--color-primary)]",
         "[--tone-fg:var(--color-primary-foreground)]",
-        "[--tone-text:var(--color-primary-text)]",
-        "[--tone-soft:var(--color-primary-soft)]",
-        "[--tone-soft-fg:var(--color-primary-soft-foreground)]",
         "[--tone-soft-border:var(--color-primary-soft-border)]",
+        "[--tone-soft-fg:var(--color-primary-soft-foreground)]",
+        "[--tone-soft:var(--color-primary-soft)]",
+        "[--tone-text:var(--color-primary-text)]",
+        "[--tone:var(--color-primary)]",
         "bg-(--tone)",
         "text-(--tone-fg)",
         "[--focus-ring:var(--tone-fg)]",
         "hover:bg-[color-mix(in_oklab,var(--tone),var(--color-background)_12%)]",
       ],
       dropped: [
-        "[--tone:var(--color-foreground)]",
         "[--tone-fg:var(--color-background)]",
-        "[--tone-text:var(--color-foreground)]",
-        "[--tone-soft:var(--color-muted)]",
-        "[--tone-soft-fg:var(--color-foreground)]",
         "[--tone-soft-border:var(--color-border)]",
+        "[--tone-soft-fg:var(--color-foreground)]",
+        "[--tone-soft:var(--color-muted)]",
+        "[--tone-text:var(--color-foreground)]",
+        "[--tone:var(--color-foreground)]",
         "bg-transparent",
         "[--focus-ring:var(--color-ring)]",
         "text-foreground",
@@ -226,8 +226,6 @@ describe("Pagination.Previous and Pagination.Next", () => {
   });
 });
 
-// `Icon` is `aria-hidden` by default and `children` is optional, so without a required `label` an
-// icon-only step link would carry no accessible name at all.
 describe("Pagination.Previous and Pagination.Next — the name is unavoidable", () => {
   it("names a step link once, from its label, hiding the visible text a reader would otherwise hear twice", async () => {
     const html = await render(

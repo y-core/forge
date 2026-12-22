@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { assessSecretValues } from "../../../config/secrets";
 import type { RootSecretDefinition } from "../../../config/types";
 import { CliError } from "../../cli/errors";
 import { execute } from "../../cli/execute";
@@ -31,7 +32,6 @@ const LATEST_AT = "2027-03-10T00:00:00Z";
 const flipMs = Date.parse(FLIP_AT);
 const SETTLED = flipMs + 30 * DAY_MS;
 
-// Each is 32 bytes over eight distinct byte values, so the local store takes it as a valid generated slot.
 const LOCAL_A = "0123456789abcdef".repeat(4);
 const LOCAL_B = "fedcba9876543210".repeat(4);
 
@@ -1086,6 +1086,11 @@ describe("forge cf secret rotate — local", () => {
     return app;
   }
 
+  it("seeds slots the local store keeps as valid, so a rotation regenerates only the one it names", () => {
+    const root: RootSecretDefinition = { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] };
+    expect([...assessSecretValues({ APP_KEY: root }, { APP_KEY_A: LOCAL_A, APP_KEY_B: LOCAL_B }).values()]).toEqual(["ok", "ok"]);
+  });
+
   const generatedOf = (app: string) =>
     JSON.parse(readFileSync(join(app, ".forge", "secrets", "generated.json"), "utf-8")) as Record<string, string>;
 
@@ -1179,9 +1184,7 @@ describe("forge cf secret rotate — local", () => {
     const run = await runRotate(app, ["APP_KEY"], { env: { IS_SANDBOX: "1" } });
     expect([run.exits, run.err, readFileSync(join(app, ".forge", "secrets", "generated.json"), "utf-8"), wranglerOf(app)]).toEqual([
       [1],
-      [
-        "Error: nothing was written: .forge/secrets/generated.json is readable beyond its owner (mode 644): `chmod 600 .forge/secrets/generated.json`",
-      ],
+      ["Error: nothing was written: .forge/secrets/generated.json: chmod 600 .forge/secrets/generated.json: it is 644, readable beyond its owner"],
       before,
       wranglerSource(selectors("A", "A", "A")),
     ]);
@@ -1196,7 +1199,7 @@ describe("forge cf secret rotate — local", () => {
       [1],
       [],
       [
-        "Error: nothing was written: .forge/secrets/generated.json is not ignored by git, so `git add -A` would commit it: add `.forge/` to .gitignore; .forge/secrets/provided.json is not ignored by git, so `git add -A` would commit it: add `.forge/` to .gitignore",
+        "Error: nothing was written: .forge/secrets/generated.json: add `.forge/` to .gitignore: git would commit this file; .forge/secrets/provided.json: add `.forge/` to .gitignore: git would commit this file",
       ],
       before,
       wranglerSource(selectors("A", "A", "A")),
@@ -1211,7 +1214,7 @@ describe("forge cf secret rotate — local", () => {
     expect([run.exits, run.err, readFileSync(join(app, ".forge", "secrets", "generated.json"), "utf-8"), wranglerOf(app)]).toEqual([
       [1],
       [
-        "Error: nothing was written: .forge/secrets/generated.json is tracked by git, so its values would be committed: `git rm --cached .forge/secrets/generated.json`, then add `.forge/` to .gitignore",
+        "Error: nothing was written: .forge/secrets/generated.json: untrack it: `git rm --cached .forge/secrets/generated.json`; add `.forge/` to .gitignore; if a commit holds it, treat each value in it as leaked",
       ],
       before,
       wranglerSource(selectors("A", "A", "A")),

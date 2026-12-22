@@ -21,7 +21,7 @@ export { buildSite } from "./site";
 export type { SpriteBuildResult, SpriteGroupResult } from "./types";
 export { buildSprites, spriteCacheDir } from "./sprites";
 export type { BuildState } from "./types";
-export { hasChanged, loadState, markBuilt, saveState } from "./state";
+export { loadState, saveState } from "./state";
 export type {
   AssetsConfig,
   CopyEntry,

@@ -19,7 +19,7 @@ import { readAuthSubmission } from "./actions";
 import { AUTH_COPY } from "./content";
 import { approvalCode, createAuthFormShape, signApprovalCode } from "./guards";
 import { markApproval, NO_SESSION } from "./identity";
-import { authBrandTopBar, authCsrfHeader, notFound, turnstileCheckFor, turnstileWidgetFor } from "./options";
+import { authBrandTopBar, authCsrfNames, notFound, turnstileCheckFor, turnstileWidgetFor } from "./options";
 import { APPROVAL_RETURN_PARAM, authWithQuery } from "./paths";
 import { createAuthRedirect } from "./redirect";
 import { renderAuthDocument } from "./render";
@@ -104,7 +104,7 @@ async function renderPrompt<Bindings>(
   const props = {
     submitPath: returnTo === "" ? approval.path : authWithQuery(approval.path, APPROVAL_RETURN_PARAM, returnTo),
     csrfToken: await issueCsrfToken(c, approval.path),
-    ...authCsrfHeader(c),
+    ...authCsrfNames(c),
     fieldError,
     turnstile: await turnstileWidgetFor(c, approval.turnstile, APPROVAL_TURNSTILE_ACTION),
     icon: approval.icon,

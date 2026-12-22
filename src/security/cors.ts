@@ -63,13 +63,21 @@ function appendVary(headers: Headers, token: string): void {
   if (!present) headers.set("Vary", `${existing}, ${token}`);
 }
 
-function refuseNonTokenHeaderNames(option: string, names: readonly string[], header: string): void {
-  for (const name of names) {
-    if (!HEADER_NAME_TOKEN.test(name)) {
+function refuseNonTokens(option: string, values: readonly string[], kind: string, header: string): void {
+  for (const value of values) {
+    if (!HEADER_NAME_TOKEN.test(value)) {
       throw new Error(
-        `createCors: ${option} entry ${JSON.stringify(name)} is not a header name — an RFC 9110 token has no whitespace, comma or control character, and one that did would split or corrupt ${header}.`,
+        `createCors: ${option} entry ${JSON.stringify(value)} is not a ${kind} — an RFC 9110 token has no whitespace, comma or control character, and one that did would split or corrupt ${header}.`,
       );
     }
+  }
+}
+
+function refuseCredentialedWildcard(option: string, values: readonly string[], consequence: string): void {
+  if (values.includes("*")) {
+    throw new Error(
+      `createCors: cannot use wildcard ${option} "*" with credentials: true — a credentialed response reads "*" as a header named "*", so ${consequence}.`,
+    );
   }
 }
 
@@ -85,12 +93,12 @@ export function createCors<Bindings = Record<string, unknown>>(options: CorsOpti
   } = options;
 
   const policySource = resolveOriginPolicySource(origins, credentials);
-  refuseNonTokenHeaderNames("allowedHeaders", allowedHeaders, "Access-Control-Allow-Headers");
-  refuseNonTokenHeaderNames("exposedHeaders", exposedHeaders, "Access-Control-Expose-Headers");
-  if (credentials && exposedHeaders.includes("*")) {
-    throw new Error(
-      'createCors: cannot use wildcard exposedHeaders "*" with credentials: true — a credentialed response reads "*" as a header named "*", so it would expose nothing.',
-    );
+  refuseNonTokens("methods", methods, "method", "Access-Control-Allow-Methods");
+  refuseNonTokens("allowedHeaders", allowedHeaders, "header name", "Access-Control-Allow-Headers");
+  refuseNonTokens("exposedHeaders", exposedHeaders, "header name", "Access-Control-Expose-Headers");
+  if (credentials) {
+    refuseCredentialedWildcard("allowedHeaders", allowedHeaders, "a preflight would allow only the CORS-safelisted request headers");
+    refuseCredentialedWildcard("exposedHeaders", exposedHeaders, "it would expose nothing");
   }
   const exposeHeaderValue = exposedHeaders.length > 0 ? exposedHeaders.join(", ") : undefined;
 

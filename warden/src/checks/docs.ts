@@ -14,12 +14,13 @@ import {
   countSubpathsByReadme,
   DOC_SIZE,
   README_SIZE,
+  readWrapWidth,
   type SizeBand,
   validateDocSize,
   validateProseLength,
   validateReadmeStatesNoRule,
 } from "./docs-brevity";
-import { findSubpathCitations, parseDeferrals } from "./docs-parse";
+import { createSubpathResolver, findSubpathCitations, parseDeferrals } from "./docs-parse";
 import {
   validateHeadingCase,
   validateSpelling,
@@ -462,6 +463,7 @@ export function checkDocs(config: DocsCheckOptions): CheckResult {
   const docSize = config.docSize ?? DOC_SIZE;
   const readmeSize = config.readmeSize ?? README_SIZE;
   const descriptionMax = config.descriptionMax ?? 200;
+  const width = readWrapWidth(root);
   const documentedNonExports = new Set(config.documentedNonExports ?? []);
   const unbound = new Set(config.unboundSubpaths ?? []);
 
@@ -469,23 +471,11 @@ export function checkDocs(config: DocsCheckOptions): CheckResult {
   const proseBound = new Set<string>();
 
   const exportSubpaths = new Set(Object.keys(config.exports).filter((key) => !key.includes("*")));
-  const exportPatterns = Object.entries(config.exports)
-    .filter(([key]) => key.includes("*"))
-    .map(([key, value]) => {
-      const target = typeof value === "string" ? value : (value.import ?? value.types);
-      const [keyPrefix = "", keySuffix = ""] = key.split("*");
-      const [targetPrefix = "", targetSuffix = ""] = (target ?? "").split("*");
-      return { keyPrefix, keySuffix, targetPrefix, targetSuffix };
-    });
-
+  const resolveSubpath = createSubpathResolver(config.exports);
   const isExportSubpath = (subpath: string): boolean => {
     if (exportSubpaths.has(subpath)) return true;
-    return exportPatterns.some(({ keyPrefix, keySuffix, targetPrefix, targetSuffix }) => {
-      if (!subpath.startsWith(keyPrefix) || !subpath.endsWith(keySuffix)) return false;
-      if (subpath.length < keyPrefix.length + keySuffix.length) return false;
-      const star = subpath.slice(keyPrefix.length, subpath.length - keySuffix.length);
-      return existsSync(resolve(root, `${targetPrefix}${star}${targetSuffix}`));
-    });
+    const target = resolveSubpath(subpath);
+    return target !== undefined && existsSync(resolve(root, target));
   };
 
   const files: string[] = [];
@@ -520,8 +510,6 @@ export function checkDocs(config: DocsCheckOptions): CheckResult {
   const isGoverning = (file: string): boolean =>
     file.startsWith(`${decisionsDir}/`) || file === guideIndexOwner || extraDirs.some(({ dir }) => file === dir || file.startsWith(`${dir}/`));
 
-  // Which tree a citing file's reader stands in — the whole of what a bare cross-tree citation has
-  // to go on. A file under no kind-scoped root reads this repository's own documents.
   const declaredKindOf = (file: string): DocKind | undefined => extraDirs.find(({ dir }) => file === dir || file.startsWith(`${dir}/`))?.kind;
 
   const isNumbered = (file: string): boolean =>
@@ -542,8 +530,6 @@ export function checkDocs(config: DocsCheckOptions): CheckResult {
       return file === dir || file.startsWith(`${dir}/`);
     });
 
-  // Which extra frontmatter keys this file owes, by the directory it sits in. A file under no rule
-  // owes none and may carry none — the allowed-key set is closed either way.
   const frontmatterRules = (file: string): Omit<FrontmatterRule, "dir" | "fileName">[] =>
     (config.requiredFrontmatter ?? [])
       .filter((rule) => file === rule.dir || file.startsWith(`${rule.dir}/`))
@@ -834,7 +820,10 @@ export function checkDocs(config: DocsCheckOptions): CheckResult {
     const isReadme = basename(file) === "README.md";
     if (numbered || isReadme || file === guideIndexOwner) findings.push(...validateProseLength(file, stripped));
     if (isReadme) {
-      findings.push(...validateReadmeStatesNoRule(file, stripped), ...validateDocSize(file, source, readmeSize, readmeSubpaths.get(file) ?? 1));
+      findings.push(
+        ...validateReadmeStatesNoRule(file, stripped),
+        ...validateDocSize(file, source, readmeSize, { scale: readmeSubpaths.get(file) ?? 1, width }),
+      );
     }
 
     const rules = frontmatterRules(file);
@@ -846,7 +835,7 @@ export function checkDocs(config: DocsCheckOptions): CheckResult {
       ...validatePaths(file, stripped, root),
       ...validateNoOpeningMap(file, stripped),
       ...validateSectionTitleLength(file, stripped),
-      ...validateDocSize(file, source, docSize),
+      ...validateDocSize(file, source, docSize, { width }),
     );
     if (config.kind !== undefined) findings.push(...validateDefinitionBlock(file, stripped));
   }

@@ -29,7 +29,8 @@ Name the plugin subpath in `.oxlintrc.json`, and turn on each rule you want; eve
 }
 ```
 
-The subpath resolves to a committed bundle, so you run no bundling step of your own.
+The subpath resolves to the plugin's TypeScript source, which `bun lint` loads as it is on Bun 1.5.0 or later; a linter that cannot load
+TypeScript cannot load the plugin.
 
 ## Choosing which rules to turn on
 
@@ -48,9 +49,8 @@ To apply a rule to one part of the tree only, add an `overrides` entry:
 { "overrides": [{ "files": ["src/ui/core/*.tsx"], "rules": { "forge/optional-prop-undefined": "error" } }] }
 ```
 
-`@y-core/forge/tooling/oxlint.base.json`, the base your `.oxlintrc.json` extends, already scopes some rules. It turns `sql-delete-authorized` on for
-your runtime source, and lifts `import/no-default-export` and `import/no-namespace` for the files a runtime or tool loads by default. Read that file
-for the globs. A Worker entry or a Playwright setup module at any other path needs an `overrides` entry of your own that turns
+`@y-core/forge/tooling/oxlint.base.json`, the base your `.oxlintrc.json` extends, already scopes some rules; read that file for which rules and
+globs. A Worker entry or a Playwright setup module at any other path needs an `overrides` entry of your own that turns
 `import/no-default-export` off.
 
 ### Annotating a `DELETE`

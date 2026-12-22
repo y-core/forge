@@ -130,6 +130,8 @@ export interface QrCodeProps extends Omit<JSX.IntrinsicElements["svg"], "childre
   /** What the code is for, announced in place of the image. */
   label: string;
   ecc?: QrEcc | undefined;
+  /** Rendered in place of the symbol when `value` is too long for `ecc`; without it, an over-long value throws a `RangeError`. */
+  fallback?: JSXNode | undefined;
 }
 
 /** The edge the layers behind the first child fan out towards. @public */

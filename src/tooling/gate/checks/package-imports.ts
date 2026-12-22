@@ -129,6 +129,14 @@ export function importTargets(imports: PackageImports, specifier: string): strin
   return [...new Set(files)];
 }
 
+/** Every bare package specifier a `#` specifier resolves to under any condition, `*` substituted, or none when no `imports` key matches it. @internal */
+export function importPackageTargets(imports: PackageImports, specifier: string): string[] {
+  const match = matchImports(imports, specifier);
+  if (match === null) return [];
+  const packages = everyTarget(match.value).filter((target) => !target.startsWith("./") && !target.startsWith("#"));
+  return [...new Set(packages.map((target) => (match.star === null ? target : target.replaceAll("*", match.star))))];
+}
+
 function namesCondition(value: unknown, condition: string): boolean {
   if (Array.isArray(value)) return value.some((nested) => namesCondition(nested, condition));
   if (!isConditions(value)) return false;

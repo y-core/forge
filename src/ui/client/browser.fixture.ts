@@ -18,7 +18,6 @@ interface MountOptions {
   origin?: string;
 }
 
-/** `@playwright/test`'s `test`, re-exported beside the harness. */
 export { test };
 
 const bundles = new Map<string, Promise<string>>();
@@ -114,6 +113,41 @@ export function paintedHex(page: Page, value: string): Promise<string> {
     const [r = 0, g = 0, b = 0] = context.getImageData(0, 0, 1, 1).data;
     return `#${[r, g, b].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
   }, value);
+}
+
+/** The `r,g,b` key a CSS color value paints as, comparable with {@link pixelAt}. */
+export async function paintedRgb(page: Page, value: string): Promise<string> {
+  const hex = await paintedHex(page, value);
+  return [1, 3, 5].map((index) => Number.parseInt(hex.slice(index, index + 2), 16)).join(",");
+}
+
+/** A screenshot decoded to RGBA: `width` and `height` in device pixels, `scale` device pixels per CSS pixel. */
+export interface ScreenshotPixels {
+  readonly width: number;
+  readonly height: number;
+  readonly scale: number;
+  readonly data: readonly number[];
+}
+
+/** Screenshots `clip`, given in CSS pixels, and decodes it to RGBA pixels. */
+export async function screenshotPixels(page: Page, clip: { x: number; y: number; width: number; height: number }): Promise<ScreenshotPixels> {
+  const png = Array.from(await page.screenshot({ type: "png", clip }));
+  return page.evaluate(
+    async ({ shot, cssWidth }) => {
+      const bitmap = await createImageBitmap(new Blob([new Uint8Array(shot)], { type: "image/png" }));
+      const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d") as OffscreenCanvasRenderingContext2D;
+      context.drawImage(bitmap, 0, 0);
+      const data = Array.from(context.getImageData(0, 0, bitmap.width, bitmap.height).data);
+      return { width: bitmap.width, height: bitmap.height, scale: bitmap.width / cssWidth, data };
+    },
+    { shot: png, cssWidth: clip.width },
+  );
+}
+
+/** The `r,g,b` key of the device pixel at (`x`, `y`) of a decoded screenshot. */
+export function pixelAt(pixels: ScreenshotPixels, x: number, y: number): string {
+  const i = (y * pixels.width + x) * 4;
+  return `${pixels.data[i]},${pixels.data[i + 1]},${pixels.data[i + 2]}`;
 }
 
 /** `CSS.escape` for a utility class name. */

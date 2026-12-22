@@ -6,8 +6,10 @@ import { a11yLivePoliteness } from "./a11y-live-politeness.ts";
 const live = (value: Parameters<typeof attribute>[1]) => element("div", attribute("aria-live", value));
 
 describe("a11y-live-politeness", () => {
-  it("asks an `assertive` region to state why it interrupts", () => {
-    expect(runRule(a11yLivePoliteness, live(literal("assertive")))[0]).toContain('`aria-live="assertive"` interrupts the reader');
+  it("reports an `assertive` region, offering `polite` or a suppression", () => {
+    expect(runRule(a11yLivePoliteness, live(literal("assertive")))[0]).toContain(
+      '`aria-live="assertive"` interrupts the reader — use `polite`, or suppress this rule where the interruption is the point',
+    );
   });
 
   it("reports a value that is neither `polite` nor `assertive`", () => {

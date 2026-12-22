@@ -27,9 +27,9 @@ interface BreadcrumbsSeparatorProps extends Omit<JSX.IntrinsicElements["li"], "c
   children?: JSXNode | undefined;
 }
 
-const LIST_BASE = "flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground";
-const ITEM_BASE = "inline-flex items-center gap-1.5";
-const LINK_BASE = "focus-ring inline-flex min-h-control-sm items-center rounded-sm hover:text-foreground";
+const listBase = cn("flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground");
+const itemBase = cn("inline-flex items-center gap-1.5");
+const linkBase = cn("inline-flex min-h-control-sm items-center rounded-sm focus-ring hover:text-foreground");
 
 const BreadcrumbsRoot: FC<BreadcrumbsRootProps> = ({
   label = LABEL_DEFAULTS.breadcrumbs,
@@ -40,7 +40,7 @@ const BreadcrumbsRoot: FC<BreadcrumbsRootProps> = ({
 }) => {
   return (
     <nav aria-label={label} data-slot={slotToken("breadcrumbs", inherited)} class={cls} {...rest}>
-      <ol data-slot='breadcrumbs-list' class={LIST_BASE}>
+      <ol data-slot='breadcrumbs-list' class={listBase}>
         {children}
       </ol>
     </nav>
@@ -51,14 +51,14 @@ const BreadcrumbsItem: FC<BreadcrumbsItemProps> = ({ current = false, class: cls
   <li
     data-slot={slotToken("breadcrumbs-item", inherited)}
     {...createCurrentAttrs(current)}
-    class={cn(ITEM_BASE, current && "font-medium text-foreground", cls)}
+    class={cn(itemBase, current && "font-medium text-foreground", cls)}
     {...rest}>
     {children}
   </li>
 );
 
 const BreadcrumbsLink: FC<BreadcrumbsLinkProps> = ({ asChild = false, class: cls, children, "data-slot": inherited, ...rest }) => {
-  const className = cn(LINK_BASE, cls);
+  const className = cn(linkBase, cls);
   const slot = slotToken("breadcrumbs-link", inherited);
 
   if (asChild) {

@@ -52,6 +52,7 @@ export const AuthIssuerMembersView: FC<AuthIssuerMembersViewProps> = ({
   fieldError,
   csrfToken,
   csrfHeader,
+  csrfField,
   routes,
   icon,
 }) => {
@@ -68,6 +69,7 @@ export const AuthIssuerMembersView: FC<AuthIssuerMembersViewProps> = ({
         action={routes.clients.addMember.href({ id })}
         csrfToken={csrfToken}
         csrfHeader={csrfHeader}
+        csrfField={csrfField}
         class='flex flex-wrap items-start gap-2'
         data-ref='issuer-member-add'>
         <MemberField name='email' label='Email address' value={email} fieldError={fieldError} icon={icon} />
@@ -132,6 +134,7 @@ export const AuthIssuerUserGrantsView: FC<AuthIssuerUserGrantsViewProps> = ({
   putToken,
   revokeToken,
   csrfHeader,
+  csrfField,
   routes,
   icon: AppIcon,
 }) => {
@@ -173,7 +176,7 @@ export const AuthIssuerUserGrantsView: FC<AuthIssuerUserGrantsViewProps> = ({
                   </Badge>
                 </Table.Cell>
                 <Table.Cell>
-                  <Form action={putPath} csrfToken={putToken} csrfHeader={csrfHeader} class='flex items-center gap-2'>
+                  <Form action={putPath} csrfToken={putToken} csrfHeader={csrfHeader} csrfField={csrfField} class='flex items-center gap-2'>
                     <input type='hidden' name='client_id' value={client.id} />
                     <FormField class='w-40'>
                       <FormField.Label name='role' scope={client.slug} class='sr-only'>
@@ -188,7 +191,7 @@ export const AuthIssuerUserGrantsView: FC<AuthIssuerUserGrantsViewProps> = ({
                 </Table.Cell>
                 <Table.Cell>
                   {grant === null ? null : (
-                    <Form action={revokePath} csrfToken={revokeToken} csrfHeader={csrfHeader}>
+                    <Form action={revokePath} csrfToken={revokeToken} csrfHeader={csrfHeader} csrfField={csrfField}>
                       <input type='hidden' name='client_id' value={client.id} />
                       <Button type='submit' tone='destructive' appearance='outline' data-ref='issuer-grant-revoke'>
                         Revoke

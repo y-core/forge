@@ -104,8 +104,8 @@ createPdfRenderer({
 
 - **Paper**: a named size from `pdfPageSizes`, or `points: [width, height]` in portrait. `resolvePdfPage` settles a page spec into points.
 - **Page count**: a document longer than `maxPages` fails with kind `"max-pages"` and produces no bytes. The default is `DEFAULT_PDF_MAX_PAGES`.
-- **Page breaks**: `orphans` and `widows` set the fewest lines of a paragraph left at the foot of a page and carried onto the next. A word wider
-  than its column overflows; pass `Text({ breakWord: true })` to let that run be cut.
+- **Page breaks**: `orphans` and `widows` default to `DEFAULT_ORPHANS` and `DEFAULT_WIDOWS`. A word wider than its column overflows; pass
+  `Text({ breakWord: true })` to let that run be cut.
 - **Compression**: on by default. `compress: false` writes a `%PDF-1.4` file that you can read in a text editor. In a test, assert what a stream
   inflates to, not its compressed bytes.
 - **Metadata**: `"standard"` writes `/Info`, `/ID`, an XMP packet and an outline built from the headings.
@@ -192,7 +192,7 @@ of the shape's box.
 ## Drawing a QR code
 
 `QrCode` encodes `value` and draws the symbol with its quiet zone. Give it `size`, the whole side in points, or `moduleSize`, one module's side.
-`alt` is what a reader announces.
+`alt` is what a reader announces. A `value` too long for any symbol fails the render with kind `"qr-code"`.
 
 ```tsx
 /** @jsxImportSource @y-core/forge/render/pdf */
@@ -379,8 +379,8 @@ safe to log, because it names an attachment only by its position.
 
 ## Gotchas
 
-- `Row`, `Table`, `Field` and `QrCode` throw a `RangeError` when called with more cells than tracks, a field outside its row, or a value too
-  long for any symbol. `QrCode` also throws one on a size that is not a finite number above 0. Fix the call.
+- `Row`, `Table`, `Field` and `QrCode` throw a `RangeError` when called with more cells than tracks, a field outside its row, or a `QrCode`
+  size that is not a finite number above 0. Fix the call.
 - If you pass a face whose `sfnt` is missing to `fonts`, `render` and `auditPdf` throw a `TypeError`. Check `sfnt` before you pass the face.
 - If you write an adapter for `PdfEmbeddedMetrics`, give `bbox`, `ascent` and `descent` in the face's own units. The engine scales them.
 - If a tagged render writes metadata, its XMP packet declares PDF/UA whether or not `auditPdf` passes. Gate the render on an empty audit.

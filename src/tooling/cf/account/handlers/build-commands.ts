@@ -30,6 +30,12 @@ const WRONG_VERB = { production_settings: "which does not deploy production", pr
 
 const CI = { permission: WORKERS_CI_PERMISSION } as const;
 
+const UNCHECKED_REMEDY = "the deploy commands are unchecked, so --check fails until the token holds that permission";
+
+function uncheckedRow(detail: string): SyncResult {
+  return { resourceType: "build_commands", binding: BINDING, action: "unavailable", remote: false, detail };
+}
+
 type LocalScripts = { kind: "scripts"; scripts: PackageScripts } | { kind: "refused"; detail: string };
 
 function commandRow(label: string, key: BuildScope["key"], raw: string | null | undefined, scripts: PackageScripts): SyncResult {
@@ -80,9 +86,7 @@ async function reconcileBuildCommands(scripts: PackageScripts, ctx: HandlerConte
       return { results: [{ resourceType: "build_commands", binding: BINDING, action: "unavailable", detail: surfaceDetail(read.detail) }] };
     case "settings-failed": {
       const failure = surfaceDetail(describeCfFailure(read.error, ctx.scriptName, CI));
-      if (classifyCfError(read.error) === "auth") {
-        return { results: [], notes: [`${failure} — the Workers Builds deploy commands are unchecked`] };
-      }
+      if (classifyCfError(read.error) === "auth") return { results: [uncheckedRow(`${failure} — ${UNCHECKED_REMEDY}`)] };
       return { results: [{ resourceType: "build_commands", binding: BINDING, action: "error", detail: failure }] };
     }
     case "read": {
@@ -102,9 +106,8 @@ async function previewCommands(
   const previews = await readPreviews(createCfClient(ctx.auth, ctx.fetch), ctx.auth.accountId, tag);
   if (previews.kind === "list-failed") {
     const failure = describeCfFailure(previews.error, ctx.scriptName, CI);
-    if (classifyCfError(previews.error) === "auth") {
-      return { results: base, notes: [`${surfaceDetail(failure)} — each Preview's own deploy command is unchecked`] };
-    }
+    if (classifyCfError(previews.error) === "auth")
+      return { results: [...base, uncheckedRow(`${surfaceDetail("previews", failure)} — ${UNCHECKED_REMEDY}`)] };
     return {
       results: [...base, { resourceType: "build_commands", binding: BINDING, action: "error", detail: surfaceDetail("previews", failure) }],
     };

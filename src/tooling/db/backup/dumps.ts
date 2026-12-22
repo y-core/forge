@@ -17,7 +17,8 @@ import { restTransfer } from "./rest-transfer";
 import { splitDumpStatements } from "./split";
 import type { BackupPorts, CensusDatabase, DumpSource, WritableBackupBucket } from "./types";
 
-const DEFAULT_BACKUP_BINDING = "BACKUPS";
+/** The R2 binding the dumps are in when `--bucket` names none. @internal */
+export const DEFAULT_BACKUP_BINDING = "BACKUPS";
 
 function dumpDatabaseId(run: Pick<DbRunContext, "home" | "config">): string {
   if (run.home.place === "standby") return `standby:${run.home.database}`;

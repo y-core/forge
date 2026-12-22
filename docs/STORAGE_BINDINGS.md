@@ -110,7 +110,7 @@ every cascading child in one statement. `remove` in `src/auth/stores/admin-users
 ([`DATABASE_MANAGEMENT.md` §5](./DATABASE_MANAGEMENT.md#5-the-migration-lint-rules)).
 
 <!-- rule:forge-sql-delete-authorised --> A removed row is gone for good, so the authority is written where the statement is.
-`forge/sql-delete-authorized` is opt-in, and forge's consumer baseline turns it on over runtime source.
+`forge/sql-delete-authorized` is opt-in; forge's consumer baseline, `src/tooling/config/oxlint.base.json`, turns it on.
 
 **A write that matches no row succeeds, and the batch commits around it.** Prefer a `CHECK` such as `quantity >= 0`, so the write itself fails.
 Where the schema cannot express the invariant, put `requireRowsWritten()` directly after the write it protects: it reads `changes()`, which reports

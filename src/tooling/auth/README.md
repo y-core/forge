@@ -76,7 +76,8 @@ The previous secret works until you retire it, once every deployment holds the n
 forge auth client rotate task-forge --retire-previous --target remote
 ```
 
-If setting the new secret on the app fails, the app keeps the previous one. Fix the cause, retire the previous secret, then rotate again.
+If setting the new secret on the app fails, the app keeps the previous one. Fix the cause, retire the previous secret, then rotate again. The
+auth host refuses the app between the two, since retiring discards the only secret it holds.
 
 ## Disabling an app
 

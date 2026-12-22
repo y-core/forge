@@ -1,6 +1,6 @@
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
-import { assertWholeAtLeastOne, readEpochSeconds } from "../webhook";
+import { assertWholeAtLeastOne, readEpochSeconds } from "../signature-limits";
 import { deriveJwkThumbprint, importEd25519Jwk, verifyEd25519Signature } from "./key";
 import { composeSignatureBase, createFieldDictionaryReader } from "./signature-base";
 import { parseStructuredDictionary, parseStructuredItem, serializeStructuredItem } from "./structured-field";

@@ -10,7 +10,7 @@ export interface ServeOptions {
 
 /** Options for verifySignedObjectUrl: the context a link is bound to. @public */
 export interface SignedUrlVerifyOptions {
-  /** Binds the link to this name rather than to the URL's path; mint and verify shall pass the same one. */
+  /** Binds the link to this name rather than to the URL's path. */
   scope?: string;
 }
 

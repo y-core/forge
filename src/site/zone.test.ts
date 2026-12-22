@@ -375,8 +375,6 @@ describe("buildRedirectRule", () => {
   });
 
   it("holds the target expression to the same per-rule limit as the match expression", () => {
-    // Long enough that the target expression is over the limit while the match expression, which is
-    // eighteen characters shorter, is still under it.
     const apex = `${"a".repeat(EXPRESSION_MAX_CHARS - 40)}.com`;
     expect(`(http.host in {"www.${apex}"})`.length).toBeLessThanOrEqual(EXPRESSION_MAX_CHARS);
     expect(() => buildRedirectRule({ from: [`www.${apex}`], apex })).toThrow(/over Cloudflare's per-rule limit/);

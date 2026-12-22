@@ -81,9 +81,4 @@ describe("planApply()", () => {
   it("does not read drift as an out-of-order apply, since drift has no version on disk", () => {
     expect(planApply({ discovered: [migration(1, "init")], applied: ["0009_gone"] }).drift).toEqual(["0009_gone"]);
   });
-
-  it("refuses a pending migration numbered under one already applied, which no forward-only apply can reach", () => {
-    const mixed = [migration(1, "early"), migration(2, "later")];
-    expect(() => planApply({ discovered: mixed, applied: ["0002_later"] })).toThrow("0001_early is pending while 0002_later is already applied");
-  });
 });

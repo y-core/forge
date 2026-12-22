@@ -19,7 +19,7 @@ export function hasTailwind(): boolean {
   }
 }
 
-/** Turns a `file://` URL into a decoded path, and leaves a path alone. @public */
+/** Turns a `file://` URL into a decoded path, and leaves a path alone. @internal */
 export const convertFileUrlToPath = (url: string): string => (url.startsWith("file://") ? fileURLToPath(url) : url);
 
 /** Compiles the stylesheet at `entry` into the design system it declares. @public */
@@ -52,7 +52,7 @@ function stripLayout(code: string): string {
   return code.replace(/\s+/g, "").replace(/,([\]}])/g, "$1");
 }
 
-/** The comparable form of a generated module: whitespace and trailing commas outside a string literal removed, every literal kept byte for byte. @public */
+/** The comparable form of a generated module: whitespace and trailing commas outside a string literal removed, every literal kept byte for byte. @internal */
 export function canonicalizeModuleSource(source: string): string {
   const parts: string[] = [];
   let code = "";

@@ -3,6 +3,9 @@ import { createHash } from "node:crypto";
 import { CliError } from "../../cli/errors";
 import type { DumpMeter } from "./types";
 
+/** How long a dump download may go without a byte before it fails. @internal */
+export const BACKUP_IDLE_TIMEOUT_MS = 60_000;
+
 const INSERT = /^INSERT INTO "((?:[^"]|"")*)" \(/;
 
 const AFTER_DATA = /^CREATE\s+(UNIQUE\s+INDEX|INDEX|TRIGGER|VIEW|TEMP|TEMPORARY)\b/i;

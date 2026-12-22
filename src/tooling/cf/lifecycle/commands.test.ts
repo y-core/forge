@@ -21,7 +21,7 @@ const FOREIGN: R2LifecycleRule = {
   futureField: { nested: [1, "two"] },
 };
 
-function fake(rules: unknown[]) {
+function fake(rules: readonly unknown[]) {
   const calls: { method: string; body: unknown }[] = [];
   const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
     expect(String(input)).toBe(URL_OF);
@@ -42,6 +42,15 @@ describe("syncLifecycle()", () => {
     const { client, calls } = fake([FOREIGN]);
     const { written } = await syncLifecycle(client, "acct", "app-backups", RETENTION, true);
     expect([written, calls[1]]).toEqual([true, { method: "PUT", body: { rules: [FOREIGN, desiredLifecycleRule(RETENTION)] } }]);
+  });
+
+  it.each([
+    { answer: "an expiry with no condition", rules: [{ ...FOREIGN, deleteObjectsTransition: {} }] },
+    { answer: "a storage-class move with no condition", rules: [{ ...FOREIGN, storageClassTransitions: [{ storageClass: "InfrequentAccess" }] }] },
+  ])("refuses $answer, writing nothing", async ({ rules }) => {
+    const { client, calls } = fake(rules);
+    await expect(syncLifecycle(client, "acct", "app-backups", RETENTION, true)).rejects.toThrow("unexpected response shape");
+    expect(calls.map((call) => call.method)).toEqual(["GET"]);
   });
 
   it("writes nothing when forge's rule is already in place", async () => {
@@ -71,6 +80,17 @@ describe("describeLifecycle()", () => {
       "  wanted: Infrequent Access after 30 days, expire after 90 days",
       "  read-only; --commit writes the bucket's lifecycle rules, every other rule kept",
     ]);
+  });
+
+  it("describes a dashboard-set Date condition by its date, never as NaN days", () => {
+    const rule = desiredLifecycleRule(RETENTION);
+    const before: R2LifecycleRule = {
+      ...rule,
+      deleteObjectsTransition: { condition: { type: "Date", date: "2027-01-01T00:00:00Z" } },
+      storageClassTransitions: [{ condition: { type: "Date", date: "2026-12-31T00:00:00Z" }, storageClass: "InfrequentAccess" }],
+    };
+    const [, now] = describeLifecycle({ bucket: "app-backups", rule, before, rules: [rule], action: "would-update" }, false);
+    expect(now).toBe("  now:    Infrequent Access on 2026-12-31T00:00:00Z, expire on 2027-01-01T00:00:00Z");
   });
 });
 

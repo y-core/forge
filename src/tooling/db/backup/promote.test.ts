@@ -6,10 +6,8 @@ import { join } from "node:path";
 import { createFakeBackupBucket } from "../../../storage/backup/backup.fixture";
 import type { WranglerConfig } from "../../cf/types";
 import { writeFileAtomic } from "../../cf/write-atomic";
-import { execute } from "../../cli/execute";
 import { stylePlain } from "../../term/color";
-import { createDbCommands } from "../commands";
-import { bufferedIO, createFakeDbIo, onStdin, r2RestRules } from "../db.fixture";
+import { createFakeDbIo, onStdin, r2RestRules, runDbCli } from "../db.fixture";
 import type { FakeDbIo } from "../db.fixture";
 import { appHome } from "../home";
 import type { DbConfig, DbRunContext } from "../types";
@@ -72,22 +70,12 @@ function diskIo(report: unknown): FakeDbIo {
   return io;
 }
 
-async function runCli(io: FakeDbIo, argv: string[]): Promise<{ out: string[]; err: string[]; code: number | null }> {
-  const buffer = bufferedIO();
-  try {
-    await execute(createDbCommands({ io }), argv, buffer);
-  } catch {
-    // `bufferedIO().exit` throws so a failing run stops here rather than ending the process.
-  }
-  return buffer;
-}
-
 const REMOTE = ["--target", "remote", "--db", "DB"];
 
 describe("forge db promote", () => {
   it("points the binding at the restored database the report in R2 names, changing nothing else in the file", async () => {
     const root = appRoot();
-    const buffer = await runCli(diskIo(REPORT), ["promote", "--root", root, ...REMOTE, "--restored", REPORT.databaseId, "--yes"]);
+    const buffer = await runDbCli(diskIo(REPORT), ["promote", "--root", root, ...REMOTE, "--restored", REPORT.databaseId, "--yes"]);
 
     expect(buffer.err).toEqual([]);
     expect(readFileSync(join(root, "wrangler.jsonc"), "utf-8")).toBe(
@@ -108,7 +96,7 @@ describe("forge db promote", () => {
     const root = appRoot();
     chmodSync(join(root, "wrangler.jsonc"), 0o644);
 
-    const buffer = await runCli(diskIo(REPORT), ["promote", "--root", root, ...REMOTE, "--restored", REPORT.databaseId, "--yes"]);
+    const buffer = await runDbCli(diskIo(REPORT), ["promote", "--root", root, ...REMOTE, "--restored", REPORT.databaseId, "--yes"]);
 
     expect([buffer.err, statSync(join(root, "wrangler.jsonc")).mode & 0o777]).toEqual([[], 0o644]);
   });
@@ -116,7 +104,7 @@ describe("forge db promote", () => {
   it("refuses a restore whose report holds a mismatch, writing nothing", async () => {
     const root = appRoot();
     const report = { ...REPORT, mismatches: ["notes holds 1 rows, but the dump holds 2"] };
-    const buffer = await runCli(diskIo(report), ["promote", "--root", root, ...REMOTE, "--restored", REPORT.databaseId, "--yes"]);
+    const buffer = await runDbCli(diskIo(report), ["promote", "--root", root, ...REMOTE, "--restored", REPORT.databaseId, "--yes"]);
 
     expect(buffer.err.join("\n")).toContain(
       "app-db-restore-1 differs from the dump it was restored from, so it is not promoted:\n  notes holds 1 rows",
@@ -134,7 +122,7 @@ describe("forge db promote", () => {
       [{ ...REPORT, name: "a b" }, `names database "a b", which is not a D1 database name`],
     ] as const) {
       const root = appRoot();
-      const buffer = await runCli(diskIo(report), ["promote", "--root", root, ...REMOTE, "--restored", REPORT.databaseId, "--yes"]);
+      const buffer = await runDbCli(diskIo(report), ["promote", "--root", root, ...REMOTE, "--restored", REPORT.databaseId, "--yes"]);
       expect([buffer.err.join("\n").includes(message), readFileSync(join(root, "wrangler.jsonc"), "utf-8")]).toEqual([true, CONFIG]);
     }
   });
@@ -142,7 +130,7 @@ describe("forge db promote", () => {
   it("refuses a report whose databaseId is not --restored, writing nothing", async () => {
     const root = appRoot();
     const other = "2f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
-    const buffer = await runCli(diskIo({ ...REPORT, databaseId: other }), [
+    const buffer = await runDbCli(diskIo({ ...REPORT, databaseId: other }), [
       "promote",
       "--root",
       root,
@@ -161,7 +149,7 @@ describe("forge db promote", () => {
   it("refuses a --restored that is not a D1 id before it asks R2 for anything, and edits nothing", async () => {
     const root = appRoot();
     const io = diskIo(REPORT);
-    const buffer = await runCli(io, ["promote", "--root", root, ...REMOTE, "--restored", "i-7", "--yes"]);
+    const buffer = await runDbCli(io, ["promote", "--root", root, ...REMOTE, "--restored", "i-7", "--yes"]);
 
     expect([buffer.err, io.restCalls, readFileSync(join(root, "wrangler.jsonc"), "utf-8")]).toEqual([
       [`Error: --restored "i-7" is not a D1 id`],
@@ -173,7 +161,7 @@ describe("forge db promote", () => {
   it("refuses a --restored with no report in R2, editing nothing", async () => {
     const root = appRoot();
     const missing = "2f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
-    const buffer = await runCli(diskIo(REPORT), ["promote", "--root", root, ...REMOTE, "--restored", missing, "--yes"]);
+    const buffer = await runDbCli(diskIo(REPORT), ["promote", "--root", root, ...REMOTE, "--restored", missing, "--yes"]);
 
     expect([buffer.err, readFileSync(join(root, "wrangler.jsonc"), "utf-8")]).toEqual([
       [
@@ -189,7 +177,7 @@ describe("forge db promote", () => {
     const bucket = createFakeBackupBucket();
     await bucket.put(restoreReportKey({ prefix: "ops/backups", databaseId: OLD_ID, restoredId: REPORT.databaseId }), JSON.stringify(REPORT));
     io.restRules.unshift(...r2RestRules(bucket));
-    const buffer = await runCli(io, ["promote", "--root", root, ...REMOTE, "--prefix", "ops/backups/", "--restored", REPORT.databaseId, "--yes"]);
+    const buffer = await runDbCli(io, ["promote", "--root", root, ...REMOTE, "--prefix", "ops/backups/", "--restored", REPORT.databaseId, "--yes"]);
 
     expect([buffer.err, readFileSync(join(root, "wrangler.jsonc"), "utf-8").includes(`"database_id": "${REPORT.databaseId}"`)]).toEqual([[], true]);
   });
@@ -197,7 +185,7 @@ describe("forge db promote", () => {
   it("writes nothing when the confirmation is declined", async () => {
     const root = appRoot();
     const io = diskIo(REPORT);
-    await onStdin(true, "n", () => runCli(io, ["promote", "--root", root, ...REMOTE, "--restored", REPORT.databaseId]));
+    await onStdin(io, true, "n", () => runDbCli(io, ["promote", "--root", root, ...REMOTE, "--restored", REPORT.databaseId]));
     expect(readFileSync(join(root, "wrangler.jsonc"), "utf-8")).toBe(CONFIG);
   });
 
@@ -214,7 +202,7 @@ describe("forge db promote", () => {
       "app-db-old",
       "--yes",
     ];
-    const buffer = await runCli(diskIo(null), argv);
+    const buffer = await runDbCli(diskIo(null), argv);
     expect(buffer.err).toEqual([]);
     expect(readFileSync(join(root, "wrangler.jsonc"), "utf-8")).toContain(`"database_id": "2f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a"`);
   });
@@ -229,7 +217,7 @@ describe("forge db promote", () => {
       [[...REMOTE, "--database-id", OLD_ID, "--database-name", "app-db"], `DB already points at app-db (${OLD_ID})`],
     ] as const) {
       const root = appRoot();
-      const buffer = await runCli(diskIo(null), ["promote", "--root", root, ...argv, "--yes"]);
+      const buffer = await runDbCli(diskIo(null), ["promote", "--root", root, ...argv, "--yes"]);
       expect([buffer.err.join("\n").includes(message), readFileSync(join(root, "wrangler.jsonc"), "utf-8")]).toEqual([true, CONFIG]);
     }
   });

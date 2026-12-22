@@ -1,7 +1,7 @@
 import type { D1BackupCensus, D1BackupSidecar } from "../../../storage/backup/types";
 import { CliError } from "../../cli/errors";
 import { takeD1Census } from "./census";
-import { meterDump } from "./meter";
+import { BACKUP_IDLE_TIMEOUT_MS, meterDump } from "./meter";
 import { restPutRefusal } from "./rest-bucket";
 import { backupKey, pruneD1Backups, writeSidecar } from "./store";
 import type { D1BackupOptions } from "./types";
@@ -27,7 +27,7 @@ function checkOptions(options: D1BackupOptions): void {
 async function exportAndStore(options: D1BackupOptions, bookmark: string, census: D1BackupCensus): Promise<D1BackupSidecar> {
   const key = backupKey({ prefix: options.prefix, databaseId: options.databaseId, at: options.at, bookmark });
   const dump = await options.transfer.openExport(bookmark);
-  const meter = meterDump(dump.body, options.idleTimeoutMs ?? 60_000);
+  const meter = meterDump(dump.body, options.idleTimeoutMs ?? BACKUP_IDLE_TIMEOUT_MS);
   const httpMetadata = { contentType: "application/sql" };
   if (options.upload === "whole") {
     await options.bucket.put(key, await new Response(meter.body).bytes(), { httpMetadata });

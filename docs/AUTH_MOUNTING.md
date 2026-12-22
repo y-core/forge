@@ -195,13 +195,11 @@ Choose central mode when apps in one Cloudflare account share one set of account
 
 ### 9a. Mounting the auth host
 
-The auth host is an embedded mount plus the issuer's channels and admin pages ([`src/auth/issuer/README.md`](../src/auth/issuer/README.md)). **The
-back channel entrypoint's export name is part of every app's binding**, so it stays fixed once an app binds to it.
+The auth host is an embedded mount plus the issuer's channels and admin pages ([`src/auth/issuer/README.md`](../src/auth/issuer/README.md)).
 
 ### 9b. Mounting a central-mode app
 
-An app keeps a user's id as a plain `user_id`, because the auth rows live on the auth host
-([`src/auth/relying/README.md`](../src/auth/relying/README.md)).
+The how-to is [`src/auth/relying/README.md`](../src/auth/relying/README.md).
 
 ### 9c. Registering an app with the auth host
 

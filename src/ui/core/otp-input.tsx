@@ -25,9 +25,12 @@ type OtpInputProps = Omit<JSX.IntrinsicElements["input"], "size" | "type" | "chi
 
 // Two elements because the cell grid must end at the field's border while the editor runs `--otp-pad`
 // past it, to hold the caret after the last glyph's own letter-spacing.
-const FRAME = "state-disabled state-invalid focus-ring otp-cells inline-flex overflow-x-clip rounded-field border-field border-input bg-background";
-const EDITOR =
-  "state-busy otp-editor -my-(--border-width) h-[calc(100%+2*var(--border-width))] shrink-0 border-0 bg-transparent font-mono text-foreground outline-none tabular-nums";
+const frameBase = cn(
+  "state-disabled inline-flex otp-cells overflow-x-clip rounded-field border-field state-invalid border-input bg-background focus-ring",
+);
+const editorBase = cn(
+  "state-busy -my-(--border-width) otp-editor h-[calc(100%+2*var(--border-width))] shrink-0 border-0 bg-transparent font-mono text-foreground tabular-nums outline-none",
+);
 
 const EDITOR_SIZE: Record<Size, string> = { sm: "text-sm", md: "text-base", lg: "text-lg" };
 
@@ -58,14 +61,14 @@ export const OtpInput: FC<OtpInputProps> = ({
       data-scope={OTP_INPUT_SCOPE}
       {...{ [OTP_LENGTH_ATTR]: length }}
       {...createPresentationAttrs({ size })}
-      class={cn(FRAME, FIELD_HEIGHT[size], LENGTH_CLASS[length], cls)}>
+      class={cn(frameBase, FIELD_HEIGHT[size], LENGTH_CLASS[length], cls)}>
       <input
         data-slot={slotToken(OTP_INPUT_SLOT, inherited)}
         type='text'
         inputmode='numeric'
         autocomplete='one-time-code'
         {...createPresentationAttrs({ size })}
-        class={cn(EDITOR, EDITOR_SIZE[size])}
+        class={cn(editorBase, EDITOR_SIZE[size])}
         {...resolved}
         {...createFieldStateProps(invalid, busy)}
       />

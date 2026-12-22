@@ -9,7 +9,7 @@ import { resolveButtonClasses } from "./button";
 import type { FilterAppearance } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
-import { PRESSED_PAINT } from "./utils/recipes";
+import { pressedPaint } from "./utils/recipes";
 
 interface FilterOwnProps extends Omit<JSX.IntrinsicElements["form"], "children"> {
   /** Renders a `<fieldset>` for a filter inside the consumer's own form, whose clear empties only its chips once the client scope runs. */
@@ -39,20 +39,20 @@ interface FilterResetProps extends Omit<JSX.IntrinsicElements["button"], "type" 
   children?: JSXNode | undefined;
 }
 
-const ROOT = "group/filter m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0";
+const filterRoot = cn("group/filter m-0 flex min-w-0 flex-wrap items-center gap-2 border-0 p-0");
 
-const ITEM_STATE = "cursor-pointer has-[:checked]:border-primary group-has-[:checked]/filter:not-has-[:checked]:not-has-[:focus]:sr-only";
+const itemState = cn("cursor-pointer group-has-[:checked]/filter:not-has-[:checked]:not-has-[:focus]:sr-only has-[:checked]:border-primary");
 
-const RESET_STATE = "hidden group-has-[:checked]/filter:inline-flex";
+const resetState = cn("hidden group-has-[:checked]/filter:inline-flex");
 
-const GROUP = "flex min-w-0 flex-wrap items-center gap-2";
+const filterGroup = cn("flex min-w-0 flex-wrap items-center gap-2");
 
 const FilterRoot: FC<FilterOwnProps> = ({ nested = false, class: cls, children, "data-slot": inherited, ...rest }) => {
   // The form owns the reset and the radiogroup owns only the chips: `radiogroup` allows no owned child
   // but a `radio`, so a reset inside it is an `aria-required-children` violation in a consumer's axe run.
   const Tag = nested ? "fieldset" : "form";
   return (
-    <Tag data-slot={slotToken("filter", inherited)} data-scope={FILTER_SCOPE} class={cn(ROOT, cls)} {...rest}>
+    <Tag data-slot={slotToken("filter", inherited)} data-scope={FILTER_SCOPE} class={cn(filterRoot, cls)} {...rest}>
       {children}
     </Tag>
   );
@@ -65,7 +65,7 @@ const FilterGroup: FC<FilterGroupProps> = ({ label, labelledby, class: cls, chil
     role='radiogroup'
     {...createNameAttrs({ label, labelledby })}
     data-slot={slotToken("filter-group", inherited)}
-    class={cn(GROUP, cls)}
+    class={cn(filterGroup, cls)}
     {...rest}>
     {children}
   </div>
@@ -82,7 +82,7 @@ const FilterItem: FC<FilterItemProps> = ({
   "data-slot": inherited,
   ...rest
 }) => (
-  <label data-slot='filter-item' class={resolveButtonClasses({ tone: "neutral", appearance, size, class: cn(ITEM_STATE, PRESSED_PAINT, cls) })}>
+  <label data-slot='filter-item' class={resolveButtonClasses({ tone: "neutral", appearance, size, class: cn(itemState, pressedPaint, cls) })}>
     <input
       data-slot={slotToken(FILTER_SLOTS.input, inherited)}
       type='radio'
@@ -101,7 +101,7 @@ const FilterReset: FC<FilterResetProps> = ({ size = "sm", class: cls, children, 
     type='reset'
     data-slot={slotToken(FILTER_SLOTS.reset, inherited)}
     aria-label={ariaLabel}
-    class={resolveButtonClasses({ tone: "neutral", appearance: "ghost", size, shape: "circle", class: cn(RESET_STATE, cls) })}
+    class={resolveButtonClasses({ tone: "neutral", appearance: "ghost", size, shape: "circle", class: cn(resetState, cls) })}
     {...rest}>
     {children ?? [ariaLabel === undefined ? <span class='sr-only'>{LABEL_DEFAULTS.filterReset}</span> : null, <span aria-hidden='true'>×</span>]}
   </button>

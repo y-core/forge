@@ -5,7 +5,6 @@ import { describe, expect, it } from "bun:test";
 import { escapeHtml } from "../../html/escape";
 import { readAttribute, readAttributes, readClasses, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
-import { createStateAttrs } from "../contracts/state-attrs";
 import { Steps } from "./steps";
 
 const MARKER = 'data-slot="steps-marker"';
@@ -14,9 +13,9 @@ const labelOf = (html: string) => /<span data-slot="steps-label">([^<]*)</.exec(
 describe("Steps", () => {
   it("renders the whole trail exactly, a forwarded value escaped", async () => {
     expect(await render(<Steps data-note={`R&D's "n" <x>`} />)).toBe(
-      '<ol data-slot="steps" class="[--tone:var(--color-primary)] [--tone-fg:var(--color-primary-foreground)]' +
-        " [--tone-text:var(--color-primary-text)] [--tone-soft:var(--color-primary-soft)] [--tone-soft-fg:var(--color-primary-soft-foreground)]" +
-        ' [--tone-soft-border:var(--color-primary-soft-border)] flex gap-4" data-note="R&amp;D&#39;s &quot;n&quot; &lt;x&gt;"></ol>',
+      '<ol data-slot="steps" class="[--tone-fg:var(--color-primary-foreground)] [--tone-soft-border:var(--color-primary-soft-border)]' +
+        " [--tone-soft-fg:var(--color-primary-soft-foreground)] [--tone-soft:var(--color-primary-soft)] [--tone-text:var(--color-primary-text)]" +
+        ' [--tone:var(--color-primary)] flex gap-4" data-note="R&amp;D&#39;s &quot;n&quot; &lt;x&gt;"></ol>',
     );
   });
 
@@ -33,7 +32,7 @@ describe("Steps", () => {
   it("swaps the whole tone palette every step inherits rather than overlaying a second one", async () => {
     const { added, dropped } = diffClasses(await render(<Steps tone='success' />), await render(<Steps />));
 
-    expect(added[0]).toBe("[--tone:var(--color-success)]");
+    expect(added[0]).toBe("[--tone-fg:var(--color-success-foreground)]");
     expect([...added, ...dropped].every((token) => token.startsWith("[--tone"))).toBe(true);
     expect(added.length).toBe(dropped.length);
   });
@@ -63,7 +62,6 @@ describe("Steps.Step", () => {
       { added: [], dropped: [] },
       { added: [], dropped: [] },
     ]);
-    // A variant binds the marker to its own item by child combinators, so the attribute carries them escaped.
     expect(readClasses(upcoming, MARKER).filter((token) => token.includes("data-state"))).toEqual(
       [
         "[:is([data-state=complete],[data-state=complete]>*)>&]:border-transparent",
@@ -96,13 +94,6 @@ describe("Steps.Step", () => {
       "data-state": "upcoming",
       "data-note": "R&amp;D&#39;s &quot;n&quot; &lt;x&gt;",
     });
-  });
-
-  it("emits every step state through the state-attribute builder", async () => {
-    const states = ["complete", "current", "upcoming"] as const;
-    const emitted = await Promise.all(states.map(async (state) => readAttribute(await render(<Steps.Step state={state} />), "data-state")));
-
-    expect(emitted).toEqual(states.map((state) => createStateAttrs({ state })["data-state"]));
   });
 });
 

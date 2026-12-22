@@ -61,13 +61,14 @@ const AuthNoticeToast: FC<{ readonly notice: AuthNotice }> = ({ notice }) => (
 );
 
 // The frame's corner is a phone's, rounder than the box step: the named exception in `src/ui/design/reference/05-depth.md` §5a.
-const AUTH_FRAME_CLASSES =
-  "sm:min-h-auth-frame flex min-h-dvh w-full max-w-md flex-col bg-card sm:my-10 sm:rounded-auth-frame sm:border sm:border-border sm:shadow-sm";
+const authFrameClasses = cn(
+  "sm:min-h-auth-frame sm:rounded-auth-frame flex min-h-dvh w-full max-w-md flex-col bg-card sm:my-10 sm:border sm:border-border sm:shadow-sm",
+);
 
 /** The auth page frame: one phone-width column filling a small screen, framed like a phone from `sm:` up, under a top bar holding the brand and the way back. @public */
 export const AuthLayout: FC<AuthLayoutProps> = ({ id, topBar, class: cls, children }) => (
   <main id={id} data-slot='auth-layout' class={cn("flex min-h-dvh w-full justify-center bg-muted sm:items-start", cls)}>
-    <div data-slot='auth-layout-frame' class={AUTH_FRAME_CLASSES}>
+    <div data-slot='auth-layout-frame' class={authFrameClasses}>
       <TopBarHeader topBar={topBar} />
       {topBar?.notice === undefined ? null : <AuthNoticeToast notice={topBar.notice} />}
       <div data-slot='auth-layout-column' class='flex flex-1 flex-col gap-8 px-6 pt-4 pb-10'>

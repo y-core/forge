@@ -4,7 +4,7 @@ import type { OtpauthTotpUri } from "../../html/otpauth";
 /** A node in the forge SSR JSX tree. @public */
 export type JSXNode = JSXElement | SafeHtml | string | number | boolean | null | undefined | JSXNode[];
 
-/** Component function — accepts any props object, returns a (possibly async) node. @internal */
+/** @internal */
 // eslint-disable-next-line typescript/no-explicit-any -- JSX runtime must accept any component signature at the type-erasure level
 export type ComponentFn = (...args: any[]) => unknown | Promise<unknown>;
 
@@ -18,7 +18,7 @@ export interface JSXElement {
   readonly [kJsxElement]: true;
 }
 
-/** Function component: receives props, returns a JSX element (or null for no output). @public */
+/** @public */
 export type FC<P = Record<string, unknown>> = (props: P & { children?: JSXNode | undefined }) => JSXElement | null;
 
 /** A component's own props with the optional `children` slot the JSX transform fills from nested markup. @public */

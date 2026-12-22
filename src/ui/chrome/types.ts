@@ -13,7 +13,7 @@ export interface DockItem<G extends string = string> {
   icon: G;
   /** Marks the destination the reader is on: `aria-current="page"` plus `data-selected`. */
   current?: boolean | undefined;
-  /** Presentational visibility tokens, not access control: the item is shown only when one is in the active set, but its markup is sent to every viewer. */
+  /** Visibility tokens: the item is shown only when one is in the active set. */
   filters?: string[] | undefined;
 }
 
@@ -30,7 +30,7 @@ export interface DockProps<G extends string = string> extends Omit<JSX.Intrinsic
   label?: string | undefined;
   size?: Size | undefined;
   hideAbove?: DockHideAbove | undefined;
-  /** The tokens held at first paint; server-hidden only, with no runtime re-sync, and never a substitute for a route guard. */
+  /** The tokens held at first paint; server-hidden only, with no runtime re-sync. */
   activeFilters?: string[] | undefined;
 }
 
@@ -49,7 +49,7 @@ export interface NavLink {
 export interface NavMenu {
   readonly label: string;
   readonly items: readonly NavItem[];
-  /** Presentational visibility tokens, not access control: the menu is shown only when one is in the active set, but its markup is sent to every viewer. */
+  /** Visibility tokens: the menu is shown only when one is in the active set. */
   readonly filters?: readonly string[] | undefined;
 }
 
@@ -60,7 +60,7 @@ export type NavSlotRender = (place: { inMenu: boolean }) => JSXNode;
 export interface NavSlot {
   readonly slot: JSXNode | NavSlotRender | string;
   readonly label?: string | undefined;
-  /** Presentational visibility tokens, not access control: the slot is shown only when one is in the active set, but its markup is sent to every viewer. */
+  /** Visibility tokens: the slot is shown only when one is in the active set. */
   readonly filters?: readonly string[] | undefined;
 }
 
@@ -71,7 +71,7 @@ export interface NavMegaMenu {
   readonly groups: readonly NavGroup[];
   /** Which edge of the trigger the panel aligns to; `end` keeps a wide panel on the last bar item inside the viewport. */
   readonly align?: Align | undefined;
-  /** Presentational visibility tokens, not access control: the megamenu is shown only when one is in the active set, but its markup is sent to every viewer. */
+  /** Visibility tokens: the megamenu is shown only when one is in the active set. */
   readonly filters?: readonly string[] | undefined;
 }
 
@@ -83,7 +83,7 @@ export interface NavGroup {
   readonly heading: string;
   /** Renders as visible bar links. */
   readonly group: readonly (NavLink | NavSlot)[];
-  /** Presentational visibility tokens, not access control: the group is shown only when one is in the active set, but its markup is sent to every viewer. */
+  /** Visibility tokens: the group is shown only when one is in the active set. */
   readonly filters?: readonly string[] | undefined;
 }
 
@@ -279,7 +279,7 @@ interface NavbarSharedProps extends Omit<JSX.IntrinsicElements["nav"], "children
   resolveHref: (key: string) => string;
   /** Content for each `NavSlot` whose `slot` is a key; a key with no entry renders nothing. */
   slots?: Record<string, JSXNode | NavSlotRender> | undefined;
-  /** The tokens held at first paint, deciding which `filters` items render unhidden; never a substitute for a route guard. */
+  /** The tokens held at first paint, deciding which `filters` items render unhidden. */
   activeFilters?: string[] | undefined;
   /** Desktop edge to pin the bar to; defaults to `"top"`, or `"left"` when `collapsible="always"`. */
   placement?: NavPlacement | undefined;

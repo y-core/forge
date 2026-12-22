@@ -9,8 +9,8 @@ const area = (props: Parameters<typeof Textarea>[0] = {}) => render(<Textarea {.
 describe("Textarea", () => {
   it("renders the whole control exactly, with its initial text escaped", async () => {
     expect(await render(<Textarea>{`R&D's <x>`}</Textarea>)).toBe(
-      '<textarea data-slot="textarea" data-size="md" class="state-busy state-disabled state-invalid field-sizing-content field-chrome' +
-        ' h-auto max-h-64 min-h-16 resize-y py-2 focus-ring text-sm">R&amp;D&#39;s &lt;x&gt;</textarea>',
+      '<textarea data-slot="textarea" data-size="md" class="state-busy state-disabled field-sizing-content field-chrome h-auto' +
+        ' max-h-64 min-h-16 resize-y state-invalid py-2 focus-ring text-sm">R&amp;D&#39;s &lt;x&gt;</textarea>',
     );
   });
 

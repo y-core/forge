@@ -56,7 +56,7 @@ describe("encodeAuthOtpUnlockToken / decodeAuthOtpUnlockToken", () => {
     expect(outcomes).toEqual(refused.map(() => ({ ok: false, error: "unrecognized" })));
   });
 
-  it("refuses a well-formed unlock payload sealed under the email-change link's `identity` purpose, which a caller of `encodeAuthToken` may seal", async () => {
+  it("refuses a well-formed unlock payload sealed under the email-change link's `identity` purpose", async () => {
     const borrowed = await sealed(["otp-unlock", USER_ID, String(AT)], "identity");
     expect(await decodeAuthOtpUnlockToken(keys, borrowed, AT)).toEqual({ ok: false, error: "unrecognized" });
   });

@@ -14,7 +14,7 @@ import { createGateBinCommand, createGateCommand, DEFAULT_STEPS_CONFIG } from ".
 import { createCheckResult, createFailure } from "./finding";
 import { PLAYWRIGHT_RESULTS } from "./playwright-results";
 import { createCloudflareWorkerSteps } from "./presets";
-import { withdrawReceipt, readReceipt, recordReceipt, stepTableDigest } from "./receipt";
+import { installedForgeDigest, withdrawReceipt, readReceipt, recordReceipt, stepTableDigest } from "./receipt";
 import { listRequirements } from "./steps";
 import { createTierRef, resolveTiers } from "./tiers";
 import type { CommandStep, GateRunReport, Step, StepResults, StepTiers, TestFailure } from "./types";
@@ -84,10 +84,12 @@ function ladder(statics: readonly Step[], runtime: readonly Step[] = []): StepTi
   return { static: statics, unit: [createTierRef("static")], runtime: [createTierRef("unit"), ...runtime], scheduled: [createTierRef("runtime")] };
 }
 
-function placeOf(table: readonly Step[] | StepTiers, cwd: string): { root: string; table: string } {
+const forgeDigest = installedForgeDigest();
+
+function placeOf(table: readonly Step[] | StepTiers, cwd: string): { root: string; table: string; forge: string } {
   const resolved = resolveTiers(isStepRows(table) ? ladder(table) : table);
   if (!resolved.ok) throw new Error(resolved.error);
-  return { root: cwd, table: stepTableDigest(resolved.data) };
+  return { root: cwd, table: stepTableDigest(resolved.data), forge: forgeDigest };
 }
 
 async function run(
@@ -165,7 +167,7 @@ describe("createGateCommand() — resolving the tier", () => {
   const trivial: Step = { label: "alpha", run: () => createCheckResult([], "") };
   const flags = createGateCommand({ cwd: "/nowhere", tiers: { static: [trivial] } }).flags;
 
-  it("refuses an unrecognized --tier, the retired `deploy` included, naming the four it knows and running nothing", async () => {
+  it("refuses an unrecognized --tier such as `deploy`, naming the four it knows and running nothing", async () => {
     const called: string[] = [];
     const recording: Step = { label: "alpha", run: () => (called.push("alpha"), createCheckResult([], "")) };
     const { logs, code } = await run([recording], { tier: "deploy" });
@@ -177,7 +179,7 @@ describe("createGateCommand() — resolving the tier", () => {
     });
   });
 
-  it("refuses the retired `release` tier, which is `scheduled` now, with no alias", async () => {
+  it("refuses `--tier release` as an unknown tier, aliasing it to no other", async () => {
     const { logs, code } = await run([trivial], { tier: "release" });
 
     expect({ logs, code }).toEqual({ logs: ['Unknown --tier: "release". Known tiers: static, unit, runtime, scheduled.'], code: 1 });
@@ -212,7 +214,7 @@ describe("createGateCommand() — resolving the tier", () => {
     });
   });
 
-  it("knows neither --mode nor --full, so a retired spelling is refused as an unknown flag", () => {
+  it("refuses --mode and --full as unknown flags", () => {
     expect(() => parseArgs(["--mode", "full"], flags)).toThrow("Unknown flag: --mode");
     expect(() => parseArgs(["--full"], flags)).toThrow("Unknown flag: --full");
   });
@@ -488,7 +490,7 @@ describe("createGateCommand() — --fix", () => {
     expect(logs.at(-1)).toBe("0 fixed, 1 without a fixer — re-run `bun run verify` to confirm.");
   });
 
-  it("counts a check without a fixer unfixable, as it always did", async () => {
+  it("counts a check without a fixer unfixable", async () => {
     const { logs } = await run([passing("validate-thing")], { fix: true });
 
     expect(logs.some((line) => line.includes("fix:validate-thing"))).toBe(false);
@@ -1391,7 +1393,7 @@ describe("createGateCommand() — a runtime row whose `stamp` names an input out
     expect(spawned(root)).toBeUndefined();
   });
 
-  it("runs the row whole when the receipt records no stamps, as one written before stamps were", async () => {
+  it("runs the row whole when the receipt records no stamps", async () => {
     const root = cleanClone();
     const base = worktreeHead(root);
     recordReceipt(root, {

@@ -181,7 +181,8 @@ export function tagExists(cwd: string, tag: string, spawn?: SpawnSync): boolean 
   return gitExec(cwd, ["tag", "--list", tag], spawn) !== "";
 }
 
-/** Creates a git tag named `tag` on HEAD. */
+/** Creates a git tag named `tag` on HEAD: under `tag.gpgSign`, a signed tag whose message is its name, since git asks an editor for one otherwise. */
 export function createTag(cwd: string, tag: string, spawn?: SpawnSync): void {
-  gitExec(cwd, ["tag", tag], spawn);
+  const signed = captureStreams("git", ["config", "--bool", "tag.gpgSign"], { cwd }, spawn).stdout.trim() === "true";
+  gitExec(cwd, ["tag", ...(signed ? ["-s", "-m", tag] : []), tag], spawn);
 }

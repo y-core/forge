@@ -35,7 +35,6 @@ describe("fetchURL()", () => {
 
   it("does not call fetch when the file on disk already matches the pin", async () => {
     dest = join(tmpdir(), `forge-assets-skip-${Date.now()}`);
-    // `write` from "bun" bypasses any node:fs.writeFileSync mock left installed by another test file.
     await write(dest, "existing content");
 
     const { fetch, asked } = createFakeFetch(() => new Response("fresh", { status: 200 }));

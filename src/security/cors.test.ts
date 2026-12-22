@@ -348,6 +348,28 @@ describe("createCors exposedHeaders", () => {
     );
   });
 
+  it("throws synchronously when a wildcard allowedHeaders is combined with credentials", () => {
+    expect(() => createCors({ origins: [ORIGIN], credentials: true, allowedHeaders: ["*"] })).toThrow(
+      'createCors: cannot use wildcard allowedHeaders "*" with credentials: true — a credentialed response reads "*" as a header named "*", so a preflight would allow only the CORS-safelisted request headers.',
+    );
+  });
+
+  it("accepts a wildcard allowedHeaders when credentials is off", () => {
+    expect(() => createCors({ origins: [ORIGIN], allowedHeaders: ["*"] })).not.toThrow();
+  });
+
+  for (const method of ["", "GET POST", "GET,POST", "PATCH\r\nX: y"]) {
+    it(`throws synchronously for the non-token method ${JSON.stringify(method)}`, () => {
+      expect(() => createCors({ origins: [ORIGIN], methods: [method] })).toThrow(
+        `createCors: methods entry ${JSON.stringify(method)} is not a method — an RFC 9110 token`,
+      );
+    });
+  }
+
+  it("accepts custom token methods", () => {
+    expect(() => createCors({ origins: [ORIGIN], methods: ["GET", "PROPFIND"] })).not.toThrow();
+  });
+
   for (const name of ["", "X Total", "ETag,Link", "X-A\r\nSet-Cookie: a=b", "Über"]) {
     it(`throws synchronously for the non-token name ${JSON.stringify(name)}`, () => {
       expect(() => createCors({ origins: [ORIGIN], exposedHeaders: [name] })).toThrow(

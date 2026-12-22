@@ -46,23 +46,8 @@ export const stepsConfig = defineStepsConfig({ tiers: { ...preset, static: [mySt
 ```
 
 `createCloudflareWorkerSteps(options?)` gates a Worker application, and `createLibrarySteps({ root, pkg })` a library published under an
-`exports` map. Each option of the Worker preset turns on the rows for one thing your repository has, and its TSDoc names them:
-
-| You have | State |
-| --- | --- |
-| A `wrangler.jsonc` for this gate to read | `workerConfig` |
-| An assets pipeline | `assetConfig` |
-| Runtime types you supply yourself | `wranglerTypes: false` |
-| An env schema written elsewhere, or none | `envSchema` |
-| A secrets declaration away from `src/app/secrets.ts`, or none | `secrets` ([below](#holding-secrets-to-the-declaration)) |
-| A suite split into several sets | `testSets` |
-| `ui/*` components and a Tailwind stylesheet | `design` |
-| Contrast pairs this repository draws | `contrast`, built with `createAppContrastConfig()` |
-| A directory the rest of `src/` may not import | `importBoundary`, `ssrBoundary` or `vendorDir` |
-| Markdown, or `.tsx` compiled under a consumer's tsconfig | `markdown`, `jsx` |
-| Cloned `.claude/` trees | `warden: true` |
-| D1 schemas, Playwright specs, workerd specs | `db`, `browser`, `workerd` |
-| A Playwright project of your own | `integration` ([below](#running-a-playwright-project-of-your-own)) |
+`exports` map. Each option of the Worker preset turns on the rows for one thing your repository has: `CloudflareWorkerStepOptions` names
+each option and the rows it turns on, in its TSDoc.
 
 The documentation, changelog and design rows come from `createWardenAppSteps` in `@y-core/forge/warden/steps`; merge them onto your table.
 
@@ -141,27 +126,15 @@ from `tooling/release`, `tooling/curate` and `tooling/cf`. If a test loads a fil
 
 ## Running and narrowing a run
 
-```bash
-bun run verify                     # the `runtime` tier, fail-fast
-bun run verify --tier unit         # any other tier
-bun run verify --list              # print the resolved selection, run nothing
-bun run verify --only lint,test    # run the named rows whole (scoped)
-bun run verify --fix               # run each selected step's fixer instead
-bun run verify --reuse             # answer at once if this exact tree already passed
-bun run verify --affected          # run only the steps this change touches (scoped)
-bun run verify --json              # print only the failures, as { step, rule, file, line, message }
-bun run verify:scheduled --report tmp/gate/ # write tmp/gate/report.json and every step's log
-```
-
 `forge verify --help` lists every flag. `createGateCommand` embeds the gate where the binary cannot serve:
 
 ```ts
 import { execute, resolveAppRoot } from "@y-core/forge/tooling/cli";
 import { createGateCommand } from "@y-core/forge/tooling/gate";
 
-import steps from "./config/steps.config";
+import { stepsConfig } from "./config/steps.config";
 
-await execute(createGateCommand({ cwd: resolveAppRoot(), tiers: steps.tiers }));
+await execute(createGateCommand({ cwd: resolveAppRoot(), tiers: stepsConfig.tiers, gateInputs: stepsConfig.inputs }));
 ```
 
 ## Running only what a change touches
@@ -181,9 +154,8 @@ export const stepsConfig = defineStepsConfig({
 
 ## Requiring a tool that may be missing
 
-A row declares `requires: { tool, hint }`, or a list of them, for a tool the machine may not have. Below `runtime` an absent tool skips the
-row, and from `runtime` up it fails. `hint` is printed verbatim, so it carries its own verb: `` hint: "run `bun add -d esbuild`" ``. `probe`
-defaults to whether `<tool> --version` exits 0; when you pass one, probe for the thing itself, not the CLI that uses it.
+A row declares `requires` for a tool the machine may not have; `StepBase.requires` and `StepRequirement` say what each field does and how
+an absent tool ends the row at each tier. When you pass a `probe`, probe for the thing itself, not the CLI that uses it.
 
 `createBrowserStep` requires the Playwright server that `PW_TEST_CONNECT_WS_ENDPOINT` names. It and `createWorkerdStep` spawn the installed
 `playwright test`, so declare both projects in your `playwright.config.ts` and make your `test:browser` and `test:workerd` scripts match.
@@ -249,9 +221,9 @@ reaches under `--affected`:
 
 ```ts
 import { resolveTiers, selectStepRuns } from "@y-core/forge/tooling/gate";
-import steps from "./steps.config";
+import { stepsConfig } from "./steps.config";
 
-const resolved = resolveTiers(steps.tiers);
+const resolved = resolveTiers(stepsConfig.tiers);
 if (!resolved.ok) throw new Error(resolved.error);
 const touched = selectStepRuns(resolved.data, { tier: "unit", changed: ["src/ui/x.tsx"] });
 if (touched.ok) expect(touched.data.steps.map((s) => s.label)).not.toContain("validate-exposure");

@@ -8,8 +8,6 @@ export const LOOPBACK_ALLOWANCE = "http://localhost and http://127.0.0.1 are all
 export const BaseUrlConfigSchema = v.pipe(
   v.string(),
   v.url(),
-  // The message names the requirement, never the env key that supplies the value: which key that is
-  // belongs to the consumer, and the refusal's own `<field>:` prefix already locates it.
   createVouchedCheck((urlStr: string) => {
     try {
       return isHttpsOrLoopback(new URL(urlStr));

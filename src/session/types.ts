@@ -20,18 +20,29 @@ export interface SessionCookieOptions {
   rotating?: boolean;
 }
 
-/** @public */
-export interface AnonymousSessionOptions<Bindings = Record<string, unknown>> extends KVSessionStorageOptions, SessionCookieOptions {
+interface AnonymousSessionShared<Bindings> extends SessionCookieOptions {
   cookieName?: string;
   /** Resolves the key ring that signs the cookie from the request env; its active key signs and every key on it verifies. */
   ring: KeyRingResolver<Bindings>;
-  /** Resolves the KV binding that holds the session data from the request env; exactly one of this and `storage` must be given. */
-  kv?: (env: Bindings) => SessionKVBinding;
-  /** Serializes all session data into the cookie itself, accepting that it rides on every request and cannot be revoked before its expiry. */
-  storage?: "cookie";
   /** Cookie lifetime in seconds, enforced by the signature as well as announced by `Max-Age`; also the default KV TTL when `ttlSeconds` is not set. */
   maxAge?: number;
 }
+
+/** One branch per storage mode, so the KV-only `prefix` and `ttlSeconds` are refused under cookie storage. @public */
+export type AnonymousSessionOptions<Bindings = Record<string, unknown>> =
+  | (AnonymousSessionShared<Bindings> &
+      KVSessionStorageOptions & {
+        /** Resolves the KV binding that holds the session data from the request env. */
+        kv: (env: Bindings) => SessionKVBinding;
+        storage?: never;
+      })
+  | (AnonymousSessionShared<Bindings> & {
+      /** Serializes all session data into the cookie itself, accepting that it rides on every request and cannot be revoked before its expiry. */
+      storage: "cookie";
+      kv?: never;
+      prefix?: never;
+      ttlSeconds?: never;
+    });
 
 /** Minimal structural KV surface the session store needs; any Workers `KVNamespace` satisfies it. @public */
 export interface SessionKVBinding {

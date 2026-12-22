@@ -291,5 +291,5 @@ kind, which is why the reset takes an administrator. An administrator cannot res
 
 **There is no timing-safe compare, and none is missing.** A token is looked up by the SHA-256 of the whole token. Lookup time therefore tells an
 attacker about the hash of a value they chose, and nothing about a token they do not hold. **Every token is revoked in the batch of a confirmed
-address change, a spent recovery code or the administrator's reset.** A token stolen before the change would otherwise outlive it. The change's own
-event and notice stand for the revocation.
+address change, a spent recovery code, a deactivation or the administrator's reset.** A token stolen before the change would otherwise outlive it,
+and one a deactivation left live would work again on reactivation. The change's own event and notice stand for the revocation.

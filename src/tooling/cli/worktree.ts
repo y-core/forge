@@ -95,8 +95,9 @@ function parseCatFileBatch(bytes: Uint8Array, count: number): (string | null)[] 
   return contents;
 }
 
-/** The content commit `ref` holds at each of `files`, relative to `cwd`, in one git call: `null` for a path the commit holds no file at, `undefined` outside a work tree or where `ref` names no commit. */
+/** The content commit `ref` holds at each of `files`, relative to `cwd`, in one git call: `null` for a path the commit holds no file at, `undefined` outside a work tree, where `ref` names no commit, or where a path holds a newline, which one `cat-file --batch` line cannot name. */
 export function worktreeSourcesAt(cwd: string, files: readonly string[], ref = "HEAD"): Map<string, string | null> | undefined {
+  if (files.some((path) => path.includes("\n"))) return undefined;
   if (!git(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]).ok) return undefined;
   if (files.length === 0) return new Map();
   const input = files.map((path) => `${ref}:./${path}\n`).join("");

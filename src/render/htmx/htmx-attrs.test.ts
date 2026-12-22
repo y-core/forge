@@ -102,6 +102,19 @@ describe("createHxAttrs drops what htmx evaluates as script", () => {
     }
   });
 
+  it("drops a request verb whose URL is a js: or javascript: script, in any casing and after whitespace", () => {
+    for (const url of ["javascript:alert(1)", "js:alert(1)", "  JavaScript:alert(1)", "\tjAvAsCrIpT:alert(1)"]) {
+      expect(createHxAttrs({ get: url, post: url, put: url, patch: url, delete: url, target: "#out" })).toEqual({ "hx-target": "#out" });
+    }
+  });
+
+  it("keeps a request verb whose path only mentions a scheme after its start", () => {
+    expect(createHxAttrs({ get: "/search?q=javascript:x", post: "https://example.org/js:notes" })).toEqual({
+      "hx-get": "/search?q=javascript:x",
+      "hx-post": "https://example.org/js:notes",
+    });
+  });
+
   it("keeps a confirm that only mentions a scheme after its start", () => {
     expect(createHxAttrs({ confirm: "Delete js:notes?" })).toEqual({ "hx-confirm": "Delete js:notes?" });
   });

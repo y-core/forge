@@ -21,9 +21,9 @@ export const AUTH_PASSKEY_LIST_ID = "auth-passkey-list";
 const mandatoryId = (credentialId: string): string => `passkey-mandatory-${credentialId}`;
 
 type PasskeyCardProps = PasskeyRow &
-  Pick<PasskeyListViewProps, "mandatory" | "paths" | "csrfHeader"> & { readonly level: NonNullable<PasskeyListViewProps["level"]> };
+  Pick<PasskeyListViewProps, "mandatory" | "paths" | "csrfHeader" | "csrfField"> & { readonly level: NonNullable<PasskeyListViewProps["level"]> };
 
-const PasskeyCard: FC<PasskeyCardProps> = ({ credential, csrfToken, mandatory, paths, csrfHeader, level }) => {
+const PasskeyCard: FC<PasskeyCardProps> = ({ credential, csrfToken, mandatory, paths, csrfHeader, csrfField, level }) => {
   const Heading = `h${level}` as "h3";
   return (
     <li data-ref='credential'>
@@ -60,6 +60,7 @@ const PasskeyCard: FC<PasskeyCardProps> = ({ credential, csrfToken, mandatory, p
             <Form
               csrfToken={csrfToken}
               csrfHeader={csrfHeader}
+              csrfField={csrfField}
               {...createHxAttrs({ post: paths.passkeyRemove({ id: credential.id }), target: `#${AUTH_PASSKEY_LIST_ID}`, swap: "outerHTML" })}>
               <Button
                 type='submit'
@@ -88,6 +89,7 @@ export const PasskeyListView: FC<PasskeyListViewProps> = ({
   backupPrompt,
   error,
   csrfHeader,
+  csrfField,
   icon: AppIcon,
   class: cls,
   level,
@@ -143,6 +145,7 @@ export const PasskeyListView: FC<PasskeyListViewProps> = ({
                 mandatory={mandatory}
                 paths={paths}
                 csrfHeader={csrfHeader}
+                csrfField={csrfField}
                 level={nestedHeadingLevel(section)}
               />
             ))}

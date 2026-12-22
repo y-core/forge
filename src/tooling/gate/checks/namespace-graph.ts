@@ -82,7 +82,7 @@ export function validateNoValueCycles(edges: DeclaredGraph["edges"]): Finding[] 
     );
 }
 
-/** The failure text each enumeration finding produces, in the order `findEnumerations` reports them. @public */
+/** The failure text each enumeration finding produces, in the order `findEnumerations` reports them. @internal */
 export function validateNoEnumeration(lines: readonly string[], doc: string, namespaces: readonly string[], sourceDir = "src"): Finding[] {
   const findings: Finding[] = [];
   for (const finding of findEnumerations(lines, namespaces, sourceDir)) {

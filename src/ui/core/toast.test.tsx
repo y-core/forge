@@ -19,8 +19,8 @@ describe("Toast", () => {
       ),
     ).toBe(
       '<div data-slot="toast" data-tone="neutral" data-appearance="soft" class="pointer-events-auto relative flex w-full items-start gap-3 rounded-box border-field' +
-        " py-4 ps-4 pe-4 shadow-lg [--tone:var(--color-foreground)] [--tone-fg:var(--color-background)] [--tone-text:var(--color-foreground)]" +
-        " [--tone-soft:var(--color-muted)] [--tone-soft-fg:var(--color-foreground)] [--tone-soft-border:var(--color-border)]" +
+        " py-4 ps-4 pe-4 shadow-lg [--tone-fg:var(--color-background)] [--tone-soft-border:var(--color-border)] [--tone-soft-fg:var(--color-foreground)]" +
+        " [--tone-soft:var(--color-muted)] [--tone-text:var(--color-foreground)] [--tone:var(--color-foreground)]" +
         " border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" +
         '" id="t1" data-testid="toast" data-note="a&amp;b">' +
         '<div data-slot="toast-body" class="flex-1 space-y-1">Hello</div></div>',
@@ -49,10 +49,10 @@ describe("Toast", () => {
         };
       }),
     ).toEqual([
-      { tone: "success", palette: "[--tone:var(--color-success)]", beyondPalette: [] },
-      { tone: "info", palette: "[--tone:var(--color-info)]", beyondPalette: [] },
-      { tone: "warning", palette: "[--tone:var(--color-warning)]", beyondPalette: [] },
-      { tone: "destructive", palette: "[--tone:var(--color-destructive)]", beyondPalette: [] },
+      { tone: "success", palette: "[--tone-fg:var(--color-success-foreground)]", beyondPalette: [] },
+      { tone: "info", palette: "[--tone-fg:var(--color-info-foreground)]", beyondPalette: [] },
+      { tone: "warning", palette: "[--tone-fg:var(--color-warning-foreground)]", beyondPalette: [] },
+      { tone: "destructive", palette: "[--tone-fg:var(--color-destructive-foreground)]", beyondPalette: [] },
     ]);
   });
 

@@ -16,8 +16,9 @@ type FileInputProps = Omit<JSX.IntrinsicElements["input"], "size" | "type"> & {
   busy?: boolean | undefined;
 };
 
-const FILE_INPUT_BASE =
-  "state-busy state-disabled state-invalid field-chrome focus-ring file:me-3 file:h-full file:border-0 file:bg-transparent file:font-medium file:text-foreground";
+const fileInputBase = cn(
+  "state-busy state-disabled field-chrome state-invalid focus-ring file:me-3 file:h-full file:border-0 file:bg-transparent file:font-medium file:text-foreground",
+);
 
 /** A styled `<input type="file">`, wired to a `FieldDescriptor` when one is passed. @public */
 export const FileInput: FC<FileInputProps> = ({
@@ -36,7 +37,7 @@ export const FileInput: FC<FileInputProps> = ({
       type='file'
       data-slot={slotToken("file-input", inherited)}
       {...createPresentationAttrs({ size })}
-      class={cn(FILE_INPUT_BASE, FIELD_SIZE[size], cls)}
+      class={cn(fileInputBase, FIELD_SIZE[size], cls)}
       {...resolved}
       {...createFieldStateProps(invalid, busy)}
     />

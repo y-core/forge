@@ -1,35 +1,12 @@
-import { describe, expect, it, mock } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { buildRasters, buildRastersWith } from "./rasters";
+import { buildRastersWith } from "./rasters";
+import { createFakeSharp } from "./sharp.fixture";
 
 const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 315 95" width="315" height="95"><rect width="315" height="95" fill="#123456"/></svg>`;
-
-interface Call {
-  resize: Record<string, number>;
-  dest: string;
-}
-
-async function createFakeSharp(): Promise<Call[]> {
-  const calls: Call[] = [];
-  // `mock.module` is process-global, so this stub answers both `toFile` and `toBuffer`, a superset of the one `icons.test.ts` registers.
-  await mock.module("sharp", () => ({
-    default: () => ({
-      resize: (resize: Record<string, number>) => ({
-        png: () => ({
-          toFile: async (dest: string) => {
-            calls.push({ resize, dest });
-            writeFileSync(dest, "PNG");
-          },
-          toBuffer: async () => new TextEncoder().encode("PNG"),
-        }),
-      }),
-    }),
-  }));
-  return calls;
-}
 
 async function withTmp(label: string, run: (dirs: { tmpDir: string; publicDir: string; from: string }) => Promise<void>): Promise<void> {
   const tmpDir = join(tmpdir(), `forge-rasters-${label}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -46,42 +23,44 @@ async function withTmp(label: string, run: (dirs: { tmpDir: string; publicDir: s
 
 describe("buildRasters()", () => {
   it("asks for the width alone when only a width is given, leaving the ratio to derive the rest", async () => {
-    const calls = await createFakeSharp();
+    const sharp = createFakeSharp();
     await withTmp("width-only", async ({ publicDir, from }) => {
-      await buildRasters([{ from, to: "logo.png", width: 360 }], publicDir);
-      expect(calls.map((c) => c.resize)).toEqual([{ width: 360 }]);
+      await buildRastersWith([{ from, to: "logo.png", width: 360 }], publicDir, sharp.loadRasterizer);
+      expect(sharp.runs.map((run) => run.resize)).toEqual([{ width: 360 }]);
     });
   });
 
   it("asks for the height alone when only a height is given, leaving the ratio to derive the rest", async () => {
-    const calls = await createFakeSharp();
+    const sharp = createFakeSharp();
     await withTmp("height-only", async ({ publicDir, from }) => {
-      await buildRasters([{ from, to: "logo.png", height: 190 }], publicDir);
-      expect(calls.map((c) => c.resize)).toEqual([{ height: 190 }]);
+      await buildRastersWith([{ from, to: "logo.png", height: 190 }], publicDir, sharp.loadRasterizer);
+      expect(sharp.runs.map((run) => run.resize)).toEqual([{ height: 190 }]);
     });
   });
 
   it("passes both dimensions verbatim when both are given", async () => {
-    const calls = await createFakeSharp();
+    const sharp = createFakeSharp();
     await withTmp("both", async ({ publicDir, from }) => {
-      await buildRasters([{ from, to: "logo.png", width: 200, height: 200 }], publicDir);
-      expect(calls.map((c) => c.resize)).toEqual([{ width: 200, height: 200 }]);
+      await buildRastersWith([{ from, to: "logo.png", width: 200, height: 200 }], publicDir, sharp.loadRasterizer);
+      expect(sharp.runs.map((run) => run.resize)).toEqual([{ width: 200, height: 200 }]);
     });
   });
 
   it("creates missing intermediate destination directories", async () => {
-    await createFakeSharp();
+    const sharp = createFakeSharp();
     await withTmp("nested", async ({ publicDir, from }) => {
-      await buildRasters([{ from, to: "email/logo@2x.png", width: 315 }], publicDir);
+      await buildRastersWith([{ from, to: "email/logo@2x.png", width: 315 }], publicDir, sharp.loadRasterizer);
       expect(existsSync(join(publicDir, "email", "logo@2x.png"))).toBe(true);
     });
   });
 
   it("throws when the destination escapes publicDir (joinWithinBase guard)", async () => {
-    await createFakeSharp();
+    const sharp = createFakeSharp();
     await withTmp("escape", async ({ tmpDir, publicDir, from }) => {
       mkdirSync(publicDir, { recursive: true });
-      await expect(buildRasters([{ from, to: "../evil.png", width: 100 }], publicDir)).rejects.toThrow(/escapes the asset root/);
+      await expect(buildRastersWith([{ from, to: "../evil.png", width: 100 }], publicDir, sharp.loadRasterizer)).rejects.toThrow(
+        /escapes the asset root/,
+      );
       expect(existsSync(join(tmpDir, "evil.png"))).toBe(false);
     });
   });
@@ -99,17 +78,18 @@ describe("buildRasters()", () => {
   });
 
   it("rasterizes every entry in the list", async () => {
-    const calls = await createFakeSharp();
+    const sharp = createFakeSharp();
     await withTmp("multi", async ({ publicDir, from }) => {
-      await buildRasters(
+      await buildRastersWith(
         [
           { from, to: "a.png", width: 315 },
           { from, to: "b.png", height: 95 },
         ],
         publicDir,
+        sharp.loadRasterizer,
       );
       expect(readdirSync(publicDir).sort()).toEqual(["a.png", "b.png"]);
-      expect(calls.map((c) => c.resize)).toEqual([{ width: 315 }, { height: 95 }]);
+      expect(sharp.runs.map((run) => run.resize)).toEqual([{ width: 315 }, { height: 95 }]);
     });
   });
 });

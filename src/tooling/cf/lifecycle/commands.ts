@@ -13,7 +13,7 @@ import { locateWranglerConfig } from "../config/locate";
 import { loadWranglerConfig } from "../config/parse";
 import type { R2BucketConfig } from "../types";
 import { desiredLifecycleRule, planLifecycle, readLifecycleRetention } from "./plan";
-import type { LifecyclePlan, LifecycleRetention, R2LifecycleRule } from "./types";
+import type { LifecyclePlan, LifecycleRetention, R2LifecycleCondition, R2LifecycleRule } from "./types";
 
 /** The bucket a `--bucket` names: the bucket an `r2_buckets` binding of that name points at, else the name itself. @internal */
 export function resolveLifecycleBucket(buckets: readonly R2BucketConfig[] | undefined, named: string): string {
@@ -38,12 +38,20 @@ export async function syncLifecycle(
   return { plan, written: true };
 }
 
+function describeCondition(condition: R2LifecycleCondition): string {
+  if (condition.type === "Age" && typeof condition.maxAge === "number") return `after ${condition.maxAge / 86_400} days`;
+  if (condition.type === "Date" && typeof condition.date === "string") return `on ${condition.date}`;
+  return `on a ${JSON.stringify(condition.type)} condition`;
+}
+
 function describe(rule: R2LifecycleRule | null): string {
   if (rule === null) return "none";
-  const days = (seconds: number) => `${seconds / 86_400} days`;
   const parts = [
-    ...(rule.storageClassTransitions ?? []).map((transition) => `Infrequent Access after ${days(transition.condition.maxAge)}`),
-    ...(rule.deleteObjectsTransition === undefined ? [] : [`expire after ${days(rule.deleteObjectsTransition.condition.maxAge)}`]),
+    ...(rule.storageClassTransitions ?? []).map(
+      (transition) =>
+        `${transition.storageClass === "InfrequentAccess" ? "Infrequent Access" : transition.storageClass} ${describeCondition(transition.condition)}`,
+    ),
+    ...(rule.deleteObjectsTransition === undefined ? [] : [`expire ${describeCondition(rule.deleteObjectsTransition.condition)}`]),
   ];
   return `${parts.join(", ") || "no transition"}${rule.enabled ? "" : " (disabled)"}`;
 }

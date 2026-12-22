@@ -340,12 +340,14 @@ describe("createBuildCommandsHandler — what it cannot judge", () => {
     expect(filterPendingRows(results)).toEqual([]);
   });
 
-  it("notes a token without Workers CI instead of failing the run", async () => {
+  it("leaves a token without Workers CI pending, so --check fails closed while a plain run still passes", async () => {
     const { results, notes } = await reconcile(withScripts({}), { failSettings: { status: 400, codes: [10000] } });
-    expect(results).toEqual([]);
-    expect(notes).toHaveLength(1);
-    expect(notes?.[0]).toContain('"Workers CI"');
-    expect(notes?.[0]).toEndWith("— the Workers Builds deploy commands are unchecked");
+    expect(notes).toBeUndefined();
+    expect(results).toHaveLength(1);
+    expect(results[0]?.action).toBe("unavailable");
+    expect(results[0]?.detail).toContain('"Workers CI"');
+    expect(results[0]?.detail).toEndWith("so --check fails until the token holds that permission");
+    expect(filterPendingRows(results)).toEqual(results);
     expect(isRunFailing(results)).toBe(false);
   });
 
@@ -439,12 +441,15 @@ describe("createBuildCommandsHandler — each Preview's own command", () => {
     expect(isRunFailing(results)).toBe(true);
   });
 
-  it("notes a listing refused for auth, keeping the base rows", async () => {
+  it("adds a pending row for a listing refused for auth, keeping the base rows", async () => {
     const { results, notes } = await previewsOf({ failPreviews: { status: 400, codes: [10000] } });
-    expect(results).toEqual(BASE_ROWS);
-    expect(notes).toHaveLength(1);
-    expect(notes?.[0]).toContain("Workers CI");
-    expect(notes?.[0]).toContain("unchecked");
+    expect(notes).toBeUndefined();
+    expect(results.slice(0, BASE_ROWS.length)).toEqual(BASE_ROWS);
+    const refused = results.slice(BASE_ROWS.length);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]?.detail).toContain("Workers CI");
+    expect(refused[0]?.detail).toContain("unchecked");
+    expect(filterPendingRows(refused)).toEqual(refused);
   });
 
   it("skips a Preview deleted after the listing and reports the rest", async () => {

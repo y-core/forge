@@ -24,15 +24,17 @@ const SigninEmailForm: FC<{
   submitPath: string;
   csrfToken: string;
   csrfHeader?: string | undefined;
+  csrfField?: string | undefined;
   email: string | undefined;
   fieldError: string | undefined;
   turnstile: AuthTurnstileWidget | undefined;
   icon: ForgeIcon<"alert">;
-}> = ({ submitPath, csrfToken, csrfHeader, email, fieldError, turnstile, icon: AppIcon }) => (
+}> = ({ submitPath, csrfToken, csrfHeader, csrfField, email, fieldError, turnstile, icon: AppIcon }) => (
   <Form
     action={submitPath}
     csrfToken={csrfToken}
     csrfHeader={csrfHeader}
+    csrfField={csrfField}
     {...createHxAttrs({ post: submitPath, target: `#${AUTH_SIGNIN_ID}`, swap: "outerHTML" })}
     class='flex flex-col gap-6'>
     <FormField invalid={fieldError !== undefined}>
@@ -60,6 +62,7 @@ export const SigninView: FC<SigninViewProps> = ({
   signupPath,
   csrfToken,
   csrfHeader,
+  csrfField,
   email,
   fieldError,
   error,
@@ -99,6 +102,7 @@ export const SigninView: FC<SigninViewProps> = ({
       submitPath={submitPath}
       csrfToken={csrfToken}
       csrfHeader={csrfHeader}
+      csrfField={csrfField}
       email={email}
       fieldError={fieldError}
       turnstile={turnstile}

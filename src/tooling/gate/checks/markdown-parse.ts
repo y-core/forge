@@ -106,8 +106,7 @@ function alignmentOf(cell: string): string {
   return "---";
 }
 
-/** Renders one table row in the compact form: one pipe, one space, the cell, one space. @public */
-export function renderTableRow(row: TableRow, indent: string): string {
+function renderTableRow(row: TableRow, indent: string): string {
   const cells = row.kind === "delimiter" ? row.cells.map(alignmentOf) : row.cells;
   return `${indent}| ${cells.join(" | ")} |`;
 }

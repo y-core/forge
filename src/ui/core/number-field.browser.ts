@@ -113,7 +113,6 @@ test("the buttons are optional: the input alone is a working number field", asyn
 });
 
 test("increment still steps up when its slot carries a second token", async ({ page }) => {
-  // The fixture's `data-slot` carries a second token deliberately: the controller matches with `~=`.
   const html = await render(
     NumberField({
       children: [

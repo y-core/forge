@@ -378,7 +378,7 @@ test.describe("Tabs — the boot tab stop follows the selection", () => {
     expect(await focusedId(page)).toBe("p-b-tab");
   });
 
-  test("the first arrow keypress moves relative to the selected tab", async ({ page }) => {
+  test("the first arrow keypress moves relative to the selected tab, onto a disabled tab that takes focus, not selection", async ({ page }) => {
     await mount(page, `<button id="before">b</button>${await tabsMarkup({ selected: "b" })}`, EXPOSE);
     await start(page);
 
@@ -386,7 +386,6 @@ test.describe("Tabs — the boot tab stop follows the selection", () => {
     await page.keyboard.press("Tab");
     await page.keyboard.press("ArrowRight");
 
-    // One step from the selected tab lands on the disabled one, which holds focus and not selection.
     expect(await focusedId(page)).toBe("p-c-tab");
     expect(await tabsState(page)).toEqual({ selected: ["p-b-tab"], dataSelected: ["p-b-tab"], visiblePanels: ["p-b"] });
   });

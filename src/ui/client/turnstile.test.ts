@@ -456,6 +456,7 @@ describe("mountTurnstile — challenge='submit' holds the form's own press only"
     try {
       const scene = mountedScene({ action: "/contact", method: "post" }, { [TURNSTILE_ATTRS.challenge]: TURNSTILE_CHALLENGE_ON_SUBMIT });
 
+      expect(scene.calls.params).not.toBeNull();
       expect(scene.calls.params?.execution).toBeUndefined();
       expect(warnings.mock.calls.map(([text]) => String(text))).toContain(
         '[turnstile] challenge="submit" needs an htmx submission on the form; falling back to challenge="render"',

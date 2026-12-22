@@ -6,7 +6,7 @@ import process3 from "node:process";
 import { devices } from "@playwright/test";
 
 // src/tooling/cf/dev/settings.ts
-import { existsSync as existsSync3, readFileSync as readFileSync3 } from "node:fs";
+import { existsSync as existsSync3, readFileSync as readFileSync2 } from "node:fs";
 import { isAbsolute, join as join3, normalize, resolve as resolve3 } from "node:path";
 
 // src/result/result.ts
@@ -50,7 +50,7 @@ function declaresEnvironment(config, env) {
 }
 
 // src/tooling/cf/dev/unarmed.ts
-import { existsSync as existsSync2, readdirSync, readFileSync as readFileSync2, statSync } from "node:fs";
+import { existsSync as existsSync2 } from "node:fs";
 import { dirname, join as join2, relative, resolve as resolve2 } from "node:path";
 
 // src/tooling/cf/config/locate.ts
@@ -321,7 +321,8 @@ function isStateDirectory(path) {
   return parts.length >= 2 && parts[0] === ".wrangler" && !parts.includes("..");
 }
 function sharesDirectory(a, b) {
-  const [shorter, longer] = [pathSegments(a), pathSegments(b)].sort((x, y) => x.length - y.length);
+  const folded = (path) => pathSegments(path).map((part) => part.toLowerCase());
+  const [shorter, longer] = [folded(a), folded(b)].sort((x, y) => x.length - y.length);
   return shorter.every((part, at) => longer[at] === part);
 }
 var notArray = (schema) => v.pipe(
@@ -441,7 +442,7 @@ function readDevSettings(configDir) {
   if (!existsSync3(path)) return ok({});
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync3(path, "utf-8"));
+    parsed = JSON.parse(readFileSync2(path, "utf-8"));
   } catch {
     return err({ kind: "unreadable" });
   }

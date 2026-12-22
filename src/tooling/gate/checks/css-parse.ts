@@ -30,7 +30,7 @@ const DECIMAL = /-\d+\.\d+$/;
 
 const VARIANT = /^(?:[a-z][a-z0-9-]*:)+[a-z0-9[]/;
 
-/** Whether one whitespace-separated token reads as a Tailwind utility. @public */
+/** Whether one whitespace-separated token reads as a Tailwind utility. @internal */
 export function isClassAnchor(token: string): boolean {
   const base = token.replace(/^(?:[a-z][a-z0-9-]*:)+/, "");
   // A `/` or `.` is a path's mark unless it is a fraction, an opacity or a decimal step.

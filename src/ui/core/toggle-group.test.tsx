@@ -67,10 +67,10 @@ describe("ToggleGroup.Item", () => {
   it("renders the whole item exactly, caller class merged last and children escaped", async () => {
     expect(await render(<ToggleGroup.Item name='n' value='v' class='extra-cls'>{`R&D's <view>`}</ToggleGroup.Item>)).toBe(
       '<label data-slot="toggle-group-item" class="state-busy state-disabled inline-flex items-center justify-center gap-2 border-field' +
-        " font-medium whitespace-nowrap focus-ring motion-safe:transition-colors h-control-sm px-3 text-sm [--tone:var(--color-foreground)]" +
-        " [--tone-fg:var(--color-background)] [--tone-text:var(--color-foreground)] [--tone-soft:var(--color-muted)]" +
-        " [--tone-soft-fg:var(--color-foreground)] [--tone-soft-border:var(--color-border)] [--focus-ring:var(--color-ring)] text-foreground" +
-        " hover:bg-accent bg-transparent border-input cursor-pointer rounded-none hover:text-accent-foreground" +
+        " font-medium whitespace-nowrap focus-ring motion-safe:transition-colors h-control-sm px-3 text-sm [--tone-fg:var(--color-background)]" +
+        " [--tone-soft-border:var(--color-border)] [--tone-soft-fg:var(--color-foreground)] [--tone-soft:var(--color-muted)]" +
+        " [--tone-text:var(--color-foreground)] [--tone:var(--color-foreground)] [--focus-ring:var(--color-ring)] text-foreground" +
+        " hover:bg-accent cursor-pointer rounded-none border-input bg-transparent hover:text-accent-foreground" +
         " group-data-[orientation=horizontal]/toggle-group:border-s-0 group-data-[orientation=horizontal]/toggle-group:first:border-s-(length:--border-width)" +
         " group-data-[orientation=horizontal]/toggle-group:first:rounded-s-field" +
         " group-data-[orientation=horizontal]/toggle-group:last:rounded-e-field group-data-[orientation=vertical]/toggle-group:border-t-0" +

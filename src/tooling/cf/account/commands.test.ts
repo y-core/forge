@@ -35,19 +35,6 @@ const isGridLine = (line: string) => /^[┌│├└]/.test(line.trimStart());
 
 const CREDENTIALS = { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "tok" } as const;
 
-async function withCredentials<T>(body: () => Promise<T>): Promise<T> {
-  const saved = Object.keys(CREDENTIALS).map((name) => [name, process.env[name]] as const);
-  Object.assign(process.env, CREDENTIALS);
-  try {
-    return await body();
-  } finally {
-    for (const [name, value] of saved) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-  }
-}
-
 const noteUnder = (lines: readonly string[], title: string) => lines[lines.indexOf(title) + 1]?.trim();
 
 describe("createSyncAccountCommand()", () => {
@@ -619,8 +606,7 @@ describe("isRunFailing()", () => {
 });
 
 describe("credentials, from the environment alone", () => {
-  const cmd = createSyncAccountCommand();
-  type Flags = Parameters<NonNullable<typeof cmd.run>>[1];
+  type Flags = Parameters<NonNullable<ReturnType<typeof createSyncAccountCommand>["run"]>>[1];
   const NAMES = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"] as const;
 
   function makeProject(config: object): string {
@@ -635,17 +621,16 @@ describe("credentials, from the environment alone", () => {
     flags: Record<string, unknown>,
     config: object = { name: "proj", kv_namespaces: [{ binding: "KV" }] },
   ): Promise<{ error: unknown; requests: { url: string; authorization: string | null }[] }> {
-    const saved = { fetch: globalThis.fetch, log: console.log, exitCode: process.exitCode, env: NAMES.map((name) => process.env[name]) };
+    const saved = { log: console.log, exitCode: process.exitCode };
     const requests: { url: string; authorization: string | null }[] = [];
-    for (const name of NAMES) delete process.env[name];
-    Object.assign(process.env, env);
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       requests.push({ url: String(input), authorization: new Headers(init?.headers).get("Authorization") });
       return Response.json(
         { success: false, errors: [{ code: 1, message: "no request leaves this test" }], messages: [], result: null },
         { status: 409 },
       );
     }) as unknown as typeof globalThis.fetch;
+    const cmd = createSyncAccountCommand({ fetch, env });
     console.log = () => {};
     try {
       await cmd.run?.([], { config: makeProject(config), resources: ["kv_namespaces"], json: true, ...flags } as Flags);
@@ -653,14 +638,8 @@ describe("credentials, from the environment alone", () => {
     } catch (error) {
       return { error, requests };
     } finally {
-      globalThis.fetch = saved.fetch;
       console.log = saved.log;
       process.exitCode = saved.exitCode ?? 0;
-      for (const [index, name] of NAMES.entries()) {
-        const value = saved.env[index];
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
-      }
     }
   }
 
@@ -776,9 +755,6 @@ describe("credentials, from the environment alone", () => {
 });
 
 describe("a secrets declaration defineSecrets refuses", () => {
-  const cmd = createSyncAccountCommand();
-  type Flags = Parameters<NonNullable<typeof cmd.run>>[1];
-
   it("refuses --commit before any create request, leaving wrangler.jsonc byte-identical", async () => {
     const dir = mkdtempSync(join(tmpdir(), "forge-cli-"));
     roots.push(dir);
@@ -788,22 +764,22 @@ describe("a secrets declaration defineSecrets refuses", () => {
     const secrets = join(dir, "secrets.ts");
     writeFileSync(secrets, `export const secrets = { definitions: { APP_KEY: { kind: "root", domain: "app" } } };\n`, "utf-8");
 
-    const saved = { fetch: globalThis.fetch, log: console.log };
     const requests: { method: string; url: string }[] = [];
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       requests.push({ method: init?.method ?? "GET", url: String(input) });
       const result = (init?.method ?? "GET") === "GET" ? [] : { id: "created-id", title: "PROJ_KV" };
       return new Response(JSON.stringify({ success: true, errors: [], messages: [], result }));
     }) as unknown as typeof globalThis.fetch;
+    const cmd = createSyncAccountCommand({ fetch, env: CREDENTIALS });
+    const saved = console.log;
     console.log = () => {};
     let error: unknown;
     try {
-      await withCredentials(async () => cmd.run?.([], { config, secrets, commit: true, json: true } as Flags));
+      await cmd.run?.([], { config, secrets, commit: true, json: true } as Parameters<NonNullable<typeof cmd.run>>[1]);
     } catch (caught) {
       error = caught;
     } finally {
-      globalThis.fetch = saved.fetch;
-      console.log = saved.log;
+      console.log = saved;
     }
 
     expect(String(error)).toContain("defineSecrets: APP_KEY declares no rotation guard");
@@ -813,8 +789,8 @@ describe("a secrets declaration defineSecrets refuses", () => {
 });
 
 describe("Workers Builds deploy commands under --check", () => {
-  const cmd = createSyncAccountCommand();
-  type Flags = Parameters<NonNullable<typeof cmd.run>>[1];
+  type Flags = Parameters<NonNullable<ReturnType<typeof createSyncAccountCommand>["run"]>>[1];
+  const REFUSED = { status: 403, body: { success: false, errors: [{ code: 10000, message: "Authentication error" }], messages: [], result: null } };
 
   function makeProject(scripts: Record<string, string>): string {
     const dir = mkdtempSync(join(tmpdir(), "forge-cli-"));
@@ -837,8 +813,9 @@ describe("Workers Builds deploy commands under --check", () => {
     scripts: Record<string, string>,
     flags: Record<string, unknown>,
     previewCommand?: string,
+    refuse?: "settings" | "previews",
   ): Promise<number> {
-    const saved = { fetch: globalThis.fetch, log: console.log, exitCode: process.exitCode };
+    const saved = { log: console.log, exitCode: process.exitCode };
     process.exitCode = 0;
     const settings =
       previewCommand === undefined
@@ -848,17 +825,20 @@ describe("Workers Builds deploy commands under --check", () => {
             previews_base_config: { deploy_command: "forge cf preview" },
             previews_enabled: true,
           };
-    globalThis.fetch = (async (input: string | URL | Request) => {
+    const fetch = (async (input: string | URL | Request) => {
+      const path = new URL(String(input)).pathname;
+      const refused = refuse === "previews" ? path.endsWith("/previews") : refuse === "settings" && path.endsWith("/builds/workers/t1");
+      if (refused) return Response.json(REFUSED.body, { status: REFUSED.status });
       const result = answer(input, settings, previewCommand ?? "");
       return new Response(JSON.stringify({ success: true, errors: [], messages: [], result }));
     }) as unknown as typeof globalThis.fetch;
+    const cmd = createSyncAccountCommand({ fetch, env: CREDENTIALS });
     console.log = () => {};
     try {
       const config = makeProject(scripts);
-      await withCredentials(async () => cmd.run?.([], { config, resources: ["build_commands"], json: true, ...flags } as Flags));
+      await cmd.run?.([], { config, resources: ["build_commands"], json: true, ...flags } as Flags);
       return Number(process.exitCode ?? 0);
     } finally {
-      globalThis.fetch = saved.fetch;
       console.log = saved.log;
       process.exitCode = saved.exitCode ?? 0;
     }
@@ -883,6 +863,17 @@ describe("Workers Builds deploy commands under --check", () => {
   it("exits 0 on a status run with the same Preview command", async () => {
     expect(await exitCodeOf("forge cf deploy", {}, {}, "npx wrangler preview")).toBe(0);
   });
+
+  it.each(["settings", "previews"] as const)(
+    "fails closed under --check when the token cannot read the %s, and passes a status run",
+    async (refuse) => {
+      const preview = refuse === "previews" ? "forge cf preview" : undefined;
+      expect([
+        await exitCodeOf("forge cf deploy", {}, { check: true }, preview, refuse),
+        await exitCodeOf("forge cf deploy", {}, {}, preview, refuse),
+      ]).toEqual([1, 0]);
+    },
+  );
 });
 
 describe("forge cf sync account — through the parser", () => {
@@ -922,12 +913,11 @@ export const secrets = defineSecrets({
     argv: readonly string[],
     options: { deployed?: Record<string, readonly string[]>; resources?: string } = {},
   ): Promise<{ exits: number[]; err: string[]; sent: Sent[]; exitCode: number; printed: string[] }> {
-    const saved = { fetch: globalThis.fetch, log: console.log, exitCode: process.exitCode, sandbox: process.env.IS_SANDBOX };
-    delete process.env.IS_SANDBOX;
+    const saved = { log: console.log, exitCode: process.exitCode };
     process.exitCode = 0;
     const sent: Sent[] = [];
     const printed: string[] = [];
-    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
       const method = init?.method ?? "GET";
       const path = new URL(String(input)).pathname;
       sent.push({ method, path, body: typeof init?.body === "string" ? init.body : "" });
@@ -952,17 +942,13 @@ export const secrets = defineSecrets({
       },
     };
     try {
-      await withCredentials(async () =>
-        execute(createSyncAccountCommand(), ["--resources", options.resources ?? "secrets", "--json", ...argv], io),
-      );
+      await execute(createSyncAccountCommand({ fetch, env: CREDENTIALS }), ["--resources", options.resources ?? "secrets", "--json", ...argv], io);
     } catch (thrown) {
       if (!(thrown instanceof ExitSignal)) throw thrown;
     } finally {
       exitCode = Number(process.exitCode ?? 0);
-      globalThis.fetch = saved.fetch;
       console.log = saved.log;
       process.exitCode = saved.exitCode ?? 0;
-      if (saved.sandbox !== undefined) process.env.IS_SANDBOX = saved.sandbox;
     }
     return { exits, err, sent, exitCode, printed };
   }
@@ -1181,8 +1167,6 @@ async function runAgainstAccount(
   sandbox?: string,
   out?: Colorize,
 ): Promise<SyncRun> {
-  const cmd = createSyncAccountCommand();
-  type Flags = Parameters<NonNullable<typeof cmd.run>>[1];
   const dir = mkdtempSync(join(tmpdir(), "forge-cli-"));
   roots.push(dir);
   const path = join(dir, "wrangler.jsonc");
@@ -1199,23 +1183,23 @@ async function runAgainstAccount(
     if (pathname.endsWith("/queues")) return holdings.queues ?? [];
     return [];
   };
-  const saved = { fetch: globalThis.fetch, log: console.log, exitCode: process.exitCode, sandbox: process.env.IS_SANDBOX };
-  const logged: string[] = [];
-  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  const fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const method = init?.method ?? "GET";
     const url = new URL(String(input));
     requests.push({ method, path: `${url.pathname}${url.search}` });
     const result = method === "GET" ? answer(url.pathname) : null;
     return new Response(JSON.stringify({ success: true, errors: [], messages: [], result }));
   }) as unknown as typeof globalThis.fetch;
+  const cmd = createSyncAccountCommand({ fetch, env: { ...CREDENTIALS, ...(sandbox === undefined ? {} : { IS_SANDBOX: sandbox }) } });
+  type Flags = Parameters<NonNullable<typeof cmd.run>>[1];
+  const saved = { log: console.log, exitCode: process.exitCode };
+  const logged: string[] = [];
   console.log = (line?: unknown) => void logged.push(String(line ?? ""));
   process.exitCode = 0;
-  if (sandbox === undefined) delete process.env.IS_SANDBOX;
-  else process.env.IS_SANDBOX = sandbox;
   try {
     const ctx =
       out === undefined ? undefined : { io: { stdout: () => {}, stderr: () => {}, exit: () => undefined as never }, out, err: out, width: 100 };
-    await withCredentials(async () => cmd.run?.([], { config: path, json: true, ...flags } as Flags, ctx));
+    await cmd.run?.([], { config: path, json: true, ...flags } as Flags, ctx);
     const exitCode = Number(process.exitCode ?? 0);
     const stdout = logged.join("\n");
     return { error: undefined, report: JSON.parse(stdout), stdout, requests, exitCode, file: readFileSync(path, "utf-8"), before };
@@ -1223,11 +1207,8 @@ async function runAgainstAccount(
     const stdout = logged.join("\n");
     return { error, report: undefined, stdout, requests, exitCode: Number(process.exitCode ?? 0), file: readFileSync(path, "utf-8"), before };
   } finally {
-    globalThis.fetch = saved.fetch;
     console.log = saved.log;
     process.exitCode = saved.exitCode ?? 0;
-    if (saved.sandbox === undefined) delete process.env.IS_SANDBOX;
-    else process.env.IS_SANDBOX = saved.sandbox;
   }
 }
 
@@ -1367,17 +1348,12 @@ describe("reconcileSyncAccount and commitSyncConfig — the write held apart", (
     const path = join(dir, "wrangler.jsonc");
     const before = `${JSON.stringify({ name: "proj", kv_namespaces: [{ binding: "KV" }] }, null, 2)}\n`;
     writeFileSync(path, before, "utf-8");
-    const saved = globalThis.fetch;
-    globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    const fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
       const result = (init?.method ?? "GET") === "POST" ? { id: "ns-new", title: "PROJ_KV" } : [];
       return new Response(JSON.stringify({ success: true, errors: [], messages: [], result }));
     }) as unknown as typeof globalThis.fetch;
-    try {
-      const pass = await withCredentials(() => reconcileSyncAccount({ config: path, commit, resources: ["kv_namespaces"] }));
-      return { pass, path, before };
-    } finally {
-      globalThis.fetch = saved;
-    }
+    const pass = await reconcileSyncAccount({ config: path, commit, resources: ["kv_namespaces"] }, { fetch, env: CREDENTIALS });
+    return { pass, path, before };
   }
 
   it("writes nothing under --commit until commitSyncConfig is called, which then writes the id back", async () => {
@@ -1439,5 +1415,20 @@ describe("reconcileSyncAccount — what it reads before any request", () => {
     } finally {
       if (saved !== undefined) process.env.IS_SANDBOX = saved;
     }
+  });
+});
+
+describe("forge cf sync --check over an environment's D1 binding", () => {
+  const config = {
+    name: "proj",
+    d1_databases: [{ binding: "DB", database_name: "proj-db", database_id: "db-prod" }],
+    env: { staging: { d1_databases: [{ binding: "DB", database_name: "gone", database_id: "deleted-id" }] } },
+  };
+  const holdings = { scripts: [{ id: "proj", tag: "t" }], d1: [{ uuid: "db-prod", name: "proj-db" }] };
+
+  it("exits 1 while env.staging names a database the account does not hold, and a status run exits 0", async () => {
+    const checked = await runAgainstAccount(config, { check: true, resources: ["d1_databases"] }, holdings);
+    const status = await runAgainstAccount(config, { resources: ["d1_databases"] }, holdings);
+    expect([checked.exitCode, status.exitCode]).toEqual([1, 0]);
   });
 });

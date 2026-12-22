@@ -110,8 +110,8 @@ forge cf apply --commit                                                         
 forge cf secret status --env staging --check && forge cf sync --env staging --commit && forge cf deploy --env staging
 ```
 
-`forge cf apply` runs the secrets check, `sync`, `sync zone`, `forge db migrate --target remote --yes` and `deploy`, and prints the plan without
-`--commit`. A tree built with `createCfCommands()` needs `{ migrate: createDeployedMigrate() }` when the config declares D1, as the `forge` bin
+`forge cf apply` runs each step a release needs, stopping at the first that fails, and prints their plan without `--commit`; its `--help` lists
+them in order. A tree built with `createCfCommands()` needs `{ migrate: createDeployedMigrate() }` when the config declares D1, as the `forge` bin
 passes. Set `CLOUDFLARE_API_TOKEN` as a build secret ([Setting up credentials](#setting-up-credentials)); the migrate step is
 [`src/tooling/db/README.md`][db-scripts]'s.
 
@@ -179,8 +179,7 @@ forge cf sync zone --config config/site.config.ts --commit   # drop --commit to 
 
 It reconciles the [`@y-core/forge/site`][site-readme] config's `zone` block with the firewall allow-list and the apex redirect, keeping every rule
 forge did not mark ([`CLOUDFLARE_TOOLING.md`][ct-1f] §1f). Run it before you push ([`ROUTING_AND_MIDDLEWARE.md`][ram-7b] §7b). It reads
-`CLOUDFLARE_ZONE_ID` or `--zone-id`, and its token needs Zone WAF Edit, Dynamic Redirect Edit and Zone Read; if both phases fail with code 10000,
-add Account Rulesets Edit.
+`CLOUDFLARE_ZONE_ID` or `--zone-id`, and its token needs the permissions the run names when `CLOUDFLARE_API_TOKEN` is unset.
 
 ## Aging out backups in R2
 

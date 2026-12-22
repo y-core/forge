@@ -59,7 +59,7 @@ import {
   createWorkerdStep,
 } from "../src/tooling/gate/builders";
 import { BUNDLE_FIXER, listNodeBundles } from "../src/tooling/gate/checks/bundle";
-import { FORGE_STATE_RECIPES } from "../src/tooling/gate/checks/class-groups";
+import { MODERN_CSS_DEFERRED } from "../src/tooling/gate/checks/modern-css-deferred";
 import { resolveSources } from "../src/tooling/gate/checks/source-scan";
 import type { ExportsMap, NodeManifest } from "../src/tooling/gate/checks/types";
 import { DEFAULT_STEPS_CONFIG } from "../src/tooling/gate/command";
@@ -96,7 +96,7 @@ import {
 } from "./exemptions";
 import { MARKDOWN } from "./markdown";
 import { EDGE_MODULES, EDGES, LEAF, PRIMITIVES } from "./namespaces";
-import { COMMENT_BUDGET_SOURCES, CSS_DIR, repoRoot } from "./paths";
+import { CLASS_GROUPS_OPTIONS, COMMENT_BUDGET_SOURCES, CSS_DIR, DESIGN_SCALE_OPTIONS, ICC_PROFILE_OPTIONS, repoRoot } from "./paths";
 import { RULES_CHECK } from "./rules-check";
 
 const EXPORTS = pkg.exports as ExportsMap;
@@ -104,7 +104,7 @@ const EXPORTS = pkg.exports as ExportsMap;
 // Prebuilt because node refuses to strip types under `node_modules`.
 const bundles = listNodeBundles(repoRoot, pkg as NodeManifest);
 
-const LINT_SOURCES = ["src/", "config/", "warden/", "tests/", "playwright.config.ts"];
+const LINT_SOURCES = ["src/", "config/", "scripts/", "warden/", "tests/", "playwright.config.ts"];
 
 const typeAwareLint = createTypeAwareLintStep({ sources: LINT_SOURCES });
 
@@ -136,7 +136,7 @@ const NODE_README_FENCES = [
 ];
 
 // These are Worker imports as well as node imports, so their fences stay typed.
-const WORKER_NODE_SUBPATHS = new Set(["./result", "./storage/db", "./validation"]);
+const WORKER_NODE_SUBPATHS = new Set(["./result", "./storage/db", "./ui/contracts", "./validation"]);
 const nodeOnlySubpaths = pkg.forge.node.filter((subpath) => !WORKER_NODE_SUBPATHS.has(subpath));
 
 const readmeFences = resolveSources(
@@ -231,7 +231,7 @@ const TIERS: StepTiers = {
     createCrossEngineTagsStep({ root: repoRoot }),
     createCoLocationStep({ root: repoRoot, sources: ["src", "warden"], exempt: CO_LOCATION_EXEMPT }),
     createTestImportsStep({ root: repoRoot, sources: ["src", "tests", "warden/src"], exempt: SURFACE_SPECS }),
-    createConstantCasingStep({ root: repoRoot, sources: ["src", "tests", "warden/src", "config"] }),
+    createConstantCasingStep({ root: repoRoot, sources: ["src", "tests", "warden/src", "config", "scripts"] }),
     createFakeNamesStep({ root: repoRoot, sources: ["src", "tests", "warden/src"] }),
     createConfigFileStep({ root: repoRoot, markdown: true, nodeSubpaths: pkg.forge.node, workerPrograms: [CONSUMER_TSCONFIG] }),
     createCommentBudgetStep({
@@ -295,20 +295,21 @@ const TIERS: StepTiers = {
       shared: ["ExecutionContext", "SubtleCrypto"],
       sources: ["src", "warden/src", "!src/tooling/dev"],
     }),
-    createDeclaredImportsStep({ root: repoRoot, sources: ["src", "tests", "config", "warden", ".types", "playwright.config.ts"] }),
+    createDeclaredImportsStep({ root: repoRoot, sources: ["src", "tests", "config", "scripts", "warden", ".types", "playwright.config.ts"] }),
     // Forge is a library and keeps its barrels; the app-shaped trees it ships are what this row holds to the apps rule.
     createAppBarrelsStep({ root: repoRoot, sources: ["tests/fixtures"] }),
     createUnusedExportsStep({
       root: repoRoot,
-      sources: ["src", "warden/src", "config", "tests"],
+      sources: ["src", "warden/src", "config", "scripts", "tests"],
       exports: EXPORTS,
       packageName: pkg.name,
       baseline: "config/unused-exports-baseline.json",
     }),
     createReachableFilesStep({
       root: repoRoot,
-      sources: ["src", "tests", "config", "warden", ".types", "playwright.config.ts"],
+      sources: ["src", "tests", "config", "scripts", "warden", ".types", "playwright.config.ts"],
       appModules: [
+        "scripts/gen.ts",
         DEFAULT_STEPS_CONFIG,
         DEFAULT_RELEASE_CONFIG,
         DEFAULT_ASSETS_CONFIG,
@@ -403,23 +404,12 @@ const TIERS: StepTiers = {
         ],
       },
     ),
-    createModernCssStep({ root: repoRoot, sources: ["src/ui", DESIGN_CORPUS_EXCLUDED] }),
+    createModernCssStep({ root: repoRoot, sources: ["src/ui", DESIGN_CORPUS_EXCLUDED], deferred: MODERN_CSS_DEFERRED }),
     createClassOrderStep({ root: repoRoot, sources: ["src", ...CN_FIXTURE_SPECS] }),
     createClassTokensStep({ root: repoRoot, sources: ["src/ui", DESIGN_CORPUS_EXCLUDED], stylesheet: STYLESHEET }),
-    createClassGroupsStep({
-      root: repoRoot,
-      stylesheet: STYLESHEET,
-      table: "src/ui/core/utils/class-groups.ts",
-      fixer: "bun run gen:class-groups",
-      stateRecipes: FORGE_STATE_RECIPES,
-    }),
-    createDesignScaleStep({
-      root: repoRoot,
-      stylesheet: STYLESHEET,
-      table: "src/tooling/lint/data/design-scale.ts",
-      fixer: "bun run gen:design-scale",
-    }),
-    createIccProfileStep({ root: repoRoot, profile: "src/render/pdf/sRGB2014.icc", module: "src/render/pdf/icc.ts" }),
+    createClassGroupsStep(CLASS_GROUPS_OPTIONS),
+    createDesignScaleStep(DESIGN_SCALE_OPTIONS),
+    createIccProfileStep(ICC_PROFILE_OPTIONS),
     createNodeExportsStep({ exports: EXPORTS, node: pkg.forge.node, fixer: BUNDLE_FIXER }),
     ...bundles.map(({ label, entry, bundle, watches }) =>
       createBundleStep(label, { root: repoRoot, entry, bundle, fixer: BUNDLE_FIXER }, { watches }),

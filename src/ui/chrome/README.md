@@ -31,8 +31,8 @@ one.
 
 An item is a link, a menu, a megamenu, a slot or a group. `href` is a route-map key, never a URL. A string `slot` is looked up in the `slots` prop.
 `filters` shows an item only when a token is active, and `activeFilters` seeds the tokens. To change them at runtime, dispatch
-`NAVBAR_FILTERS_EVENT` from `ui/contracts` with a `string[]` `detail`, on `document` or on one bar. Filtered items are still sent, so guard the
-route itself.
+`NAVBAR_FILTERS_EVENT` from `ui/contracts` with a `string[]` `detail`, on `document` or on one bar. Guard the route itself, because a filter is
+not access control ([`UI_CLIENT_RUNTIME.md` §2b](../../../docs/UI_CLIENT_RUNTIME.md#2b-theme-controller-and-fouc-prevention)).
 
 ## Compose the bar from contributions
 
@@ -68,7 +68,8 @@ Include its height in any `pb-*` you put on `<body>`.
 ## Add a flash-free theme toggle
 
 1. Import `@y-core/forge/ui/chrome/client` before `resume()`.
-2. Stamp `<script>{markSafeHtml(FOUC_SCRIPT)}</script>` into `<head>` and add its hash to the CSP `script-src`.
+2. Stamp `<script>{markSafeHtml(FOUC_SCRIPT)}</script>` into `<head>`, and pass `FOUC_SCRIPT_HASH` to your CSP `scriptSrc`
+   ([`UI_CLIENT_RUNTIME.md` §2b](../../../docs/UI_CLIENT_RUNTIME.md#2b-theme-controller-and-fouc-prevention)).
 3. Render `<ThemeToggle icon={UiIcon} />` with forge's stylesheet loaded.
 
 Read the preference through `THEME_STORAGE_KEY` and the `THEME_*` names in `ui/contracts`.

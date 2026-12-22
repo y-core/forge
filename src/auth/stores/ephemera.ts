@@ -139,7 +139,9 @@ export async function purgeAuthEphemera(
       table: "users",
       rows: PURGE_USER_STEP_ROWS,
       statement: (limit) =>
-        sql`DELETE FROM auth_users WHERE rowid IN (SELECT rowid FROM auth_users WHERE email_verified_at IS NULL AND is_admin = 0 AND created_at <= ${userCutoff} ORDER BY created_at LIMIT ${limit}) RETURNING rowid`,
+        sql`DELETE FROM auth_users WHERE rowid IN (SELECT rowid FROM auth_users WHERE email_verified_at IS NULL AND is_admin = 0 AND created_at <= ${userCutoff}
+              AND NOT EXISTS (SELECT 1 FROM auth_otp_state WHERE auth_otp_state.user_id = auth_users.id AND auth_otp_state.expires_at > ${at})
+              ORDER BY created_at LIMIT ${limit}) RETURNING rowid`,
     },
   ];
   const deleted: { table: PurgedTable; rows: number }[] = [];

@@ -54,7 +54,6 @@ export interface ContrastPair {
   readonly step: string;
   readonly foreground: ContrastSide;
   readonly background: ContrastSide;
-  readonly against: Readonly<Record<"light" | "dark", string>>;
   readonly criterion: Criterion;
 }
 
@@ -63,7 +62,7 @@ export type ScalePair = ContrastPair & { foreground: ScaleSide; background: Scal
 
 /** One lever: what it writes, what it is called, and where it may travel. @public */
 export interface Dial {
-  /** The `SignalRecord` field, the `data-field` the slider stamps, and the state key. */
+  /** The `DialValues` key this dial writes. */
   readonly field: string;
   /** Key the dial's value travels under in `formatDialQuery`'s output. */
   readonly param: string;

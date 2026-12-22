@@ -57,6 +57,7 @@ async function confirmApply(run: DbRunContext, plan: ApplyPlan, bookmarked: bool
     consequence: `Migrations are forward-only; the undo is ${undo}.`,
     yes: run.yes,
     print: resolveConfirmPrinter(run),
+    ...run.io.terminal,
     cancelMessage: "Migration canceled; the database is unchanged.",
   });
 }

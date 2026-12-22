@@ -64,8 +64,6 @@ function assertGuardPattern(path: string): void {
 
 /** Compiles `use()` paths into one matcher, or `null` when any of them is the catch-all. @internal */
 export function compileGuardMatcher(paths: readonly string[]): Matcher<string> | MultiMatcher<null> | null {
-  // Every path is checked before the catch-all short-circuit: otherwise `["*", "/bad*"]` would
-  // register a guard on every path and never look at the typo sitting beside it.
   for (const path of paths) assertGuardPattern(path);
   if (paths.includes("*")) return null;
   if (paths.length === 1) return createMatcher(toPatternSource(paths[0] as string), { limits: MATCHER_LIMITS });

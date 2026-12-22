@@ -14,6 +14,7 @@ export const TOOLING_CROSSINGS: ReadonlyMap<string, string> = new Map([
   ["src/testing/d1/bun.ts", "loads the host config and splits migrations as `forge db` does"],
   ["src/testing/d1/migrations.ts", "loads the host config and splits migrations as `forge db` does"],
   ["src/testing/harness.ts", "arms a build as `forge cf dev` does and loads the app's secret fixtures"],
+  ["src/testing/harness-config.ts", "derives the harness's wrangler config and secrets as `forge cf dev` does"],
 ]);
 
 /** Specs whose subject is a whole published surface, each mapped to why it reads the barrels. */
@@ -48,7 +49,6 @@ export const CO_LOCATION_EXEMPT: ReadonlyMap<string, string> = new Map([
   ["src/ui/contracts/carousel-contract.ts", "declared contract constants — the markup and the controller that use them are tested"],
   ["src/ui/contracts/composite-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/copy-button-contract.ts", "declared contract constants — the markup and the controller that use them are tested"],
-  ["src/ui/contracts/dialog-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/download-button-contract.ts", "declared contract constants — the markup and the controller that use them are tested"],
   ["src/ui/contracts/filter-contract.ts", "declared contract constants — the markup and the controller that use them are tested"],
   ["src/ui/contracts/htmx-contract.ts", "declared contract constants — the extension and the browser spec that use them are tested"],
@@ -56,13 +56,10 @@ export const CO_LOCATION_EXEMPT: ReadonlyMap<string, string> = new Map([
   ["src/ui/contracts/navbar-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/number-field-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/otp-input-contract.ts", "declared contract constants — the markup and the controller that use them are tested"],
-  ["src/ui/contracts/overlay-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/print-button-contract.ts", "declared contract constants — the markup and the controller that use them are tested"],
   ["src/ui/contracts/scope-events.ts", "declared event names — the controllers that dispatch them are tested"],
   ["src/ui/contracts/slider-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/tabs-contract.ts", "declared contract constants — the markup that uses them is tested"],
-  ["src/ui/contracts/theme-toggle-contract.ts", "declared contract constants — the markup that uses them is tested"],
-  ["src/ui/contracts/theme/contrast-accepted.ts", "a declared table of accepted pairs, read by the contrast check"],
   ["src/ui/contracts/theme/contrast-pairs.ts", "a declared table of pairs and criteria, read by the contrast check"],
   ["src/ui/contracts/toast-contract.ts", "declared contract constants — the markup that uses them is tested"],
   ["src/ui/contracts/toggle-contract.ts", "declared contract constants — the markup that uses them is tested"],
@@ -72,7 +69,6 @@ export const CO_LOCATION_EXEMPT: ReadonlyMap<string, string> = new Map([
   ["src/tooling/lint/data/design-scale.ts", "generated from the stylesheet, and `createDesignScaleStep` holds it against the source"],
   ["src/form/constants.ts", "declared data — the parsers that read the constants are tested"],
   ["src/render/markdown/trusted-types.ts", "a declared policy name — the viewport's writes through it are tested in `html.browser.ts`"],
-  ["src/auth/config.ts", "the declared algorithm list — the ceremony builders and the capability probe that read it are tested"],
   ["warden/src/cli/flags.ts", "declared flag tables — the command tree that shares them is dispatched in `commands.test.ts`"],
   ["warden/src/rules/canon/shared/CODE_RULES.ts", "declared register entries — `validate-rules` holds each to its marker and detectors"],
   ["warden/src/rules/canon/shared/PLAIN_LANGUAGE.ts", "declared register entries — `validate-rules` holds each to its marker and detectors"],
@@ -111,7 +107,5 @@ export const DOC_SYMBOL_NON_EXPORTS: ReadonlyMap<string, string> = new Map([
   ["checkX", "the placeholder `BUILD_TOOLING.md` §2i uses for any check's verb pair"],
   ["createD1UserStore", "the counter-example `NAMESPACES.md` names as the adapter name forge never uses"],
   ["createDurableChallengeStore", "the counter-example `NAMESPACES.md` names as the adapter name forge never uses"],
-  ["createMockExecutionContext", "the interim `testing` name `[Unreleased]` records as renamed before release"],
   ["createTestHarness", "wrangler's API, which the runtime suites and `testing/harness` run on"],
-  ["isWorkingTreeClean", "the `createReleaseCommand` dependency `[Unreleased]` records as dropped"],
 ]);

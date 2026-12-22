@@ -74,7 +74,7 @@ export interface PdfFontPack {
 
 /** Why a requested face could not be resolved to one that exists. @public */
 export interface PdfFontError {
-  kind: "unknown-family" | "no-style";
+  kind: "unknown-family" | "no-style" | "invalid-request";
   message: string;
 }
 

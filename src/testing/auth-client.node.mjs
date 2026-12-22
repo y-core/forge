@@ -675,6 +675,9 @@ var BUILT_IN_STEMS = [
   "apikey",
   "accesskey",
   "privatekey",
+  "signingkey",
+  "encryptionkey",
+  "masterkey",
   "credential",
   "signature",
   "hmac",
@@ -763,7 +766,9 @@ function serializeError(err2) {
 var PENDING_CAP = 1e3;
 var REDACTION_OFF = "allow-unredacted-logs";
 function reportLoggerFailure(error, message) {
-  console.error(JSON.stringify({ thrown: serializeError(error), level: "error", prefix: "logger", message, timestamp: (/* @__PURE__ */ new Date()).toISOString() }));
+  const serialized = serializeError(error);
+  const thrown = message === "log record redaction failed" ? { type: serialized.type } : serialized;
+  console.error(JSON.stringify({ thrown, level: "error", prefix: "logger", message, timestamp: (/* @__PURE__ */ new Date()).toISOString() }));
 }
 function createLogger(prefix, options) {
   const core = {

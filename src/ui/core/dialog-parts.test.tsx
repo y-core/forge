@@ -6,7 +6,7 @@ import type { JSXNode } from "../../render/jsx/types";
 import { readAttributes, readClasses, readInnerMarkup, findElement } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { createDialogParts } from "./dialog-parts";
-import { PANEL_FOOTER, PANEL_HEADER } from "./utils/recipes";
+import { panelFooter, panelHeader } from "./utils/recipes";
 
 for (const prefix of ["dialog", "drawer"] as const) {
   describe(`createDialogParts("${prefix}")`, () => {
@@ -91,8 +91,8 @@ for (const prefix of ["dialog", "drawer"] as const) {
     });
 
     it("rules the Header and Footer off with the shared panel bands", async () => {
-      expect(readClasses(await render(<parts.Header>h</parts.Header>))).toEqual(PANEL_HEADER.split(" "));
-      expect(readClasses(await render(<parts.Footer>f</parts.Footer>))).toEqual(PANEL_FOOTER.split(" "));
+      expect(readClasses(await render(<parts.Header>h</parts.Header>))).toEqual(panelHeader.split(" "));
+      expect(readClasses(await render(<parts.Footer>f</parts.Footer>))).toEqual(panelFooter.split(" "));
     });
   });
 }

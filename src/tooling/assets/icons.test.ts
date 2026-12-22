@@ -1,25 +1,15 @@
-import { describe, expect, it, mock } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 import { buildIcons, buildIconsWith, listIconLinks, resolveIconTarget } from "./icons";
+import { createFakeSharp } from "./sharp.fixture";
 import type { AssetsConfig, IconsConfig } from "./types";
-
-async function createFakeSharp(): Promise<{ inputs: string[] }> {
-  const captured: { inputs: string[] } = { inputs: [] };
-  await mock.module("sharp", () => ({
-    default: (input: Uint8Array) => {
-      captured.inputs.push(new TextDecoder().decode(input));
-      return { resize: () => ({ png: () => ({ toBuffer: async () => new TextEncoder().encode("PNG") }) }) };
-    },
-  }));
-  return captured;
-}
 
 describe("buildIcons()", () => {
   it("writes a PNG file per configured png/ico size and the svg + manifest outputs", async () => {
-    await createFakeSharp();
+    const sharp = createFakeSharp();
     const tmpDir = join(tmpdir(), `forge-icons-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const outDir = join(tmpDir, "icons");
     mkdirSync(tmpDir, { recursive: true });
@@ -41,7 +31,7 @@ describe("buildIcons()", () => {
         ],
       };
 
-      await buildIcons(config);
+      await buildIconsWith(config, sharp.loadRasterizer);
 
       expect(readFileSync(join(outDir, "icon-16.png"), "utf-8")).toBe("PNG");
       expect(readFileSync(join(outDir, "icon-32.png"), "utf-8")).toBe("PNG");
@@ -65,7 +55,6 @@ describe("buildIcons()", () => {
       expect(manifest.icons).toEqual([{ src: "/icon-32.png", sizes: "32x32", type: "image/png" }]);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
-      mock.restore();
     }
   });
 
@@ -102,7 +91,6 @@ describe("buildIcons()", () => {
       expect(loads).toEqual([]);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
-      mock.restore();
     }
   });
 
@@ -137,7 +125,6 @@ describe("buildIcons()", () => {
   });
 
   it("injects a dark-mode media rule into the svg when darkColor is set", async () => {
-    await createFakeSharp();
     const tmpDir = join(tmpdir(), `forge-icons-dark-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const outDir = join(tmpDir, "icons");
     mkdirSync(tmpDir, { recursive: true });
@@ -160,12 +147,11 @@ describe("buildIcons()", () => {
       );
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
-      mock.restore();
     }
   });
 
   it("resolves every currentColor in the bytes handed to sharp, not just the first", async () => {
-    const sharpStub = await createFakeSharp();
+    const sharp = createFakeSharp();
     const tmpDir = join(tmpdir(), `forge-icons-color-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const outDir = join(tmpDir, "icons");
     mkdirSync(tmpDir, { recursive: true });
@@ -175,12 +161,11 @@ describe("buildIcons()", () => {
 
       const config: IconsConfig = { src: srcPath, outDir, lightColor: "#163030", outputs: [{ kind: "png", file: "icon-16.png", size: 16 }] };
 
-      await buildIcons(config);
+      await buildIconsWith(config, sharp.loadRasterizer);
 
-      expect(sharpStub.inputs).toEqual([`<svg viewBox="0 0 24 24"><path d="M12 12" fill="#163030" stroke="#163030"/></svg>`]);
+      expect(sharp.runs.map((run) => run.input)).toEqual([`<svg viewBox="0 0 24 24"><path d="M12 12" fill="#163030" stroke="#163030"/></svg>`]);
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
-      mock.restore();
     }
   });
 
@@ -203,7 +188,7 @@ describe("buildIcons()", () => {
   });
 
   it("writes a prefixed output under the prefix and a root-pinned one at the asset root", async () => {
-    await createFakeSharp();
+    const sharp = createFakeSharp();
     const tmpDir = join(tmpdir(), `forge-icons-prefix-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const outDir = join(tmpDir, "public");
     mkdirSync(tmpDir, { recursive: true });
@@ -225,7 +210,7 @@ describe("buildIcons()", () => {
         ],
       };
 
-      await buildIcons(config);
+      await buildIconsWith(config, sharp.loadRasterizer);
 
       expect(existsSync(join(outDir, "favicon.ico"))).toBe(true);
       expect(existsSync(join(outDir, "static", "favicon.svg"))).toBe(true);
@@ -236,7 +221,6 @@ describe("buildIcons()", () => {
       expect(manifest.scope).toBe("/");
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
-      mock.restore();
     }
   });
 });

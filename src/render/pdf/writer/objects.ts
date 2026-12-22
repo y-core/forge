@@ -3,7 +3,7 @@ import type { PdfObject, PdfObjectManager } from "./types";
 /** The one encoder every byte of a PDF file is written through. @internal */
 export const pdfEncoder = new TextEncoder();
 
-/** Allocates object numbers in the order the document declares them. @internal */
+/** @internal */
 export function createObjectManager(): PdfObjectManager {
   const objects: PdfObject[] = [];
   return {
@@ -21,7 +21,7 @@ export function createObjectManager(): PdfObjectManager {
       if (objects[id - 1]?.id !== id) throw new Error(`fill: object ${id} was never reserved`);
       objects[id - 1] = { id, body };
     },
-    objects: () => objects,
+    objects: () => [...objects],
   };
 }
 

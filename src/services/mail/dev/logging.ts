@@ -2,9 +2,13 @@ import { createLogger } from "../../../logging/logger";
 import type { Logger } from "../../../logging/types";
 import { isDevBuildArmed, whenArmed } from "../../../relax/armed";
 import { ok } from "../../../result/result";
+import { reportMailFailure } from "../deliver";
 import { readMailAddress, validateMailMessage } from "../message";
 import type { MailMessage, MailResult, MailTransport } from "../types";
 import type { LoggingMailTransportOptions } from "./types";
+
+/** The sender a dev transport gives a message without `from`. @internal */
+export const DEV_MAIL_FROM = "mail@forge.invalid";
 
 /** Builds the dev transport that logs each message: the whole message when armed, only its recipient count and size when not, and flushes before `send` answers. @public */
 export function createLoggingMailTransport(options: LoggingMailTransportOptions = {}): MailTransport {
@@ -14,7 +18,7 @@ export function createLoggingMailTransport(options: LoggingMailTransportOptions 
 /** `createLoggingMailTransport` with the arming check passed in. @internal */
 export function createLoggingMailTransportWith(options: LoggingMailTransportOptions, isArmed: () => boolean): MailTransport {
   const logger = options.logger ?? createLogger("services/mail/dev");
-  const from = options.from ?? "mail@forge.invalid";
+  const from = options.from ?? DEV_MAIL_FROM;
   const write = whenArmed(
     isArmed,
     (message: MailMessage) => logRevealing(logger, message),
@@ -26,11 +30,7 @@ export function createLoggingMailTransportWith(options: LoggingMailTransportOpti
     async send(message, sendOptions): Promise<MailResult> {
       sendOptions?.signal?.throwIfAborted();
       const validated = validateMailMessage({ ...message, from: message.from ?? from }, "dev");
-      if (!validated.ok) {
-        logger.error("mail.send.failed", { provider: "dev", failure: "invalid", status: null, code: validated.error.code });
-        await logger.flush();
-        return validated;
-      }
+      if (!validated.ok) return reportMailFailure(logger, "dev", "invalid", { code: validated.error.code });
       write(validated.data);
       await logger.flush();
       return ok({ provider: "dev", messageId: null });

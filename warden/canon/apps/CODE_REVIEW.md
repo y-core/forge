@@ -65,7 +65,6 @@ finding cites the `doc-standard` rule it breaks by its `DOC-` id (`PLAIN_LANGUAG
 | A wrapped dependency is never imported outside the library facade | [`FORGE_CONSUMPTION.md` §2a](./FORGE_CONSUMPTION.md#2a-import-through-the-library-subpath-always) |
 | A security surface is never worked around locally | [`FORGE_CONSUMPTION.md` §3d](./FORGE_CONSUMPTION.md#3d-what-is-never-worked-around-locally) |
 | A security guard has both a pass and a fail test | [`TESTING.md` §5a](./TESTING.md#5a-both-pass-and-fail-cases-required) |
-| No comment outside the permitted budget | [`CODE_RULES.md` §5a](../shared/CODE_RULES.md#5a-the-entire-permitted-budget) |
 | A behavioral claim deleted from a comment is landed as an assertion | [`TESTING.md` §3f](./TESTING.md#3f-a-deleted-claim-lands-in-a-test) |
 | No interface field carries a gloss that spells its own name back | [`CODE_RULES.md` §5f](../shared/CODE_RULES.md#5f-a-field-is-a-symbol) |
 

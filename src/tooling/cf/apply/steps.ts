@@ -93,6 +93,8 @@ function zoneStep(deps: ApplyCommandDeps): ApplyStep {
   };
 }
 
+const MIGRATE_COMMAND = "forge db migrate --target remote --yes";
+
 function migrateStep(migrate: ApplyMigrate): ApplyStep {
   return {
     name: "migrate",
@@ -111,8 +113,6 @@ function migrateStep(migrate: ApplyMigrate): ApplyStep {
     },
   };
 }
-
-const MIGRATE_COMMAND = "forge db migrate --target remote --yes";
 
 function unwiredMigrateStep(): ApplyStep {
   return {

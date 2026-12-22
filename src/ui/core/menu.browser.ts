@@ -357,8 +357,6 @@ test.describe("Menu — focus restoration", () => {
   });
 });
 
-// APG's Menu pattern makes Tab an exit that closes the menu; `popover="auto"` light-dismisses on
-// pointer-down outside and on Escape only, so nothing in the platform closes a menu focus has left.
 test.describe("Menu — Tab leaves and closes", { tag: "@cross-engine" }, () => {
   async function mountWithTrailingStop(page: Page): Promise<void> {
     const inner = await menuMarkup(ROWS);
@@ -601,8 +599,6 @@ test.describe("Menu — submenus", { tag: "@cross-engine" }, () => {
   }
 
   test("a typeahead key the submenu cannot place is consumed there, not answered by the parent", async ({ page }) => {
-    // An open submenu's rows are visible, so they are in the parent's ring too — an unmatched key that
-    // bubbles finds a parent row and moves focus out of the panel the reader is in.
     await openParent(page);
     await page.click("[data-slot~='menu-submenu-trigger']");
     await expect.poll(() => focusedId(page)).toBe("r0");
@@ -996,13 +992,12 @@ test.describe("Menu — a submenu across a shadow boundary", { tag: "@cross-engi
     await expect.poll(() => shadowFocusedSlots(page)).toEqual(["menu-submenu-trigger"]);
   });
 
-  test("a top-level panel still reports NOT nested", async ({ page }) => {
+  test("a top-level panel is not nested, so the toward-key leaves it open", async ({ page }) => {
     await mount(page, await submenuMarkup("ltr", "wrapper"), EXPOSE);
     await start(page);
 
     await page.click("[data-slot~='menu-trigger']");
     await expect.poll(() => focusedId(page)).toBe("new");
-    // Not nested, so the toward-key must not close it — the one behavior `isNested` still decides.
     await page.keyboard.press("ArrowLeft");
 
     expect(await isOpen(page)).toBe(true);

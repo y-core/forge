@@ -649,11 +649,16 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
       userHandle: base64urlEncode(other.webauthnId ?? new Uint8Array(0)),
     });
     const outcome = await verifyPasskeyAuthentication(
-      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow(), other])),
+      verifyOptions(
+        createFakeChallenges({ challenge: fixedChallenge, sessionId: SESSION_ID, userId: other.id }).store,
+        credentials.store,
+        createFakeUsers([userRow(), other]),
+      ),
       { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
       AT,
     );
     expect(outcome).toEqual({ ok: false, error: "unrecognized" });
+    expect(credentials.uses).toEqual([]);
   });
 
   it("refuses an unverified account, however its credential row came to exist", async () => {

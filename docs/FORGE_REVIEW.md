@@ -1,12 +1,12 @@
 ---
-title: Code Review Standards
+title: Forge Review Rulings
 description: "What forge adds to the fleet review standard: its blocking invariants, the reasons behind its review patterns, its judgment items, its valid patterns and its lint rule set."
 audience: internal
 defers:
   - warden/canon/libs/CODE_REVIEW.md
 ---
 
-# Code review standards
+# Forge review rulings
 
 ## 2. Invariants that block a merge
 
@@ -101,6 +101,9 @@ These extend [`CODE_REVIEW.md`](../warden/canon/libs/CODE_REVIEW.md) §6's table
 | An armed `mail.deliver` record holding recipients and content, a module-scope `createDevMailbox()` in `relax.dev.ts`, or an unguarded `GET /__dev/mail` | Ratified exceptions for an armed build, which is never deployed ([`NAMESPACES.md`](NAMESPACES.md#5o-services--clients-for-external-delivery-services) §5o) |
 | A URL-valued `hx-*` attribute rendered verbatim beside an `href` collapsed to `"#"` | `"#"` is a live same-origin request once htmx fetches it; only a `js:` or `javascript:` URL is dropped ([`HTMX.md`](HTMX.md#7a-url-valued-hx-attributes-are-never-rewritten) §7a) |
 | A British spelling in a rule id or canon term, such as `forge-sql-delete-authorised` or `CATALOGUE.md` | A rule id is permanent and warden's vocabulary is a fleet decision ([`PLAIN_LANGUAGE.md`](../warden/canon/shared/PLAIN_LANGUAGE.md#11a-spelling-is-us-english) §11a) |
+| A test that assigns `console.error`, `console.warn`, `console.info` or `console.log` to capture what the code under test reports | Bun has no scoped console spy; the pattern is correct when the original is restored in a `finally` or `afterEach`, so no other test sees the replacement |
+| A one-line inline comment on a logging call that names the security invariant it keeps and cites the `docs/` or canon section holding the reason | A budgeted security _why_ ([`CODE_RULES.md`](../warden/canon/shared/CODE_RULES.md#5a-the-entire-permitted-budget) §5a): it states the invariant a "simplification" would break, in one line, and points at the home rather than restating it |
+| A one-line note on a fixture table saying where its literals were captured, such as `storage/db/failure.test.ts` recording that the texts are what workerd D1 answered | A fixture note ([`CODE_RULES.md`](../warden/canon/shared/CODE_RULES.md#5d-tests-are-not-exempt) §5d): the literals do not show their provenance, and a reader would otherwise "correct" them to Cloudflare's documented wording |
 
 ## 7. The lint rule set
 
@@ -108,14 +111,13 @@ These extend [`CODE_REVIEW.md`](../warden/canon/libs/CODE_REVIEW.md) §6's table
 
 **`.oxlintrc.json` enables `correctness` and names every other rule individually**, because a category is a standing subscription to oxc's judgment.
 Every consumer extends the shipped base, `@y-core/forge/tooling/oxlint.base.json`
-([`CONFIG_BASELINE.md`](../warden/canon/apps/CONFIG_BASELINE.md#2a-the-shared-lint-base) §2a). A rule oxc moved into a category would therefore
-fail each consumer's gate on the next install with no forge changelog entry. `eslint/no-shadow`'s one sanctioned exception is the `page.evaluate`
-case in §6.
+([`CONFIG_BASELINE.md`](../warden/canon/apps/CONFIG_BASELINE.md#2a-the-shared-lint-base) §2a). `eslint/no-shadow`'s one sanctioned exception is
+the `page.evaluate` case in §6.
 
 ### 7c. Why `jsx-a11y` is on, and its limits
 
 **The plugin runs every rule under `correctness`, and a category is the right unit here.** Its rules are a fixed W3C vocabulary rather than a style
-opinion, so an oxc change reaching consumers costs only written suppressions.
+opinion.
 
 **`prefer-tag-over-role` is off**, because it proposes `<output>` for `role="status"`, a substitution that changes the element's meaning.
 `control-has-associated-label`, `tabindex-no-positive` and `aria-proptypes` are off for test files only, because those tests feed the linter's own

@@ -4,7 +4,6 @@ import { resolve } from "node:path";
 import { MODERN_CSS_RULES, getModernCssRule } from "../../lint/modern-css-rules";
 import { createCheckResult, createFailure, createEmptyScanResult, createWarning } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { MODERN_CSS_DEFERRED } from "./modern-css-deferred";
 import { findModernCssViolations } from "./modern-css-parse";
 import { declaresCrossDocumentTransition, findModernCssSourceViolations } from "./modern-css-source-parse";
 import { isTestSource, resolveSources, unresolvedSourceEntries } from "./source-scan";
@@ -23,7 +22,7 @@ function covers(entry: DeferredFinding, finding: ModernCssFinding): boolean {
 /** Run every modern-platform rule over the configured sources. @public */
 export function checkModernCss(config: ModernCssCheckOptions): CheckResult {
   const { root, sources } = config;
-  const deferrals = config.deferred ?? MODERN_CSS_DEFERRED;
+  const deferrals = config.deferred ?? [];
   const owned = deferrals.filter((entry) => entry.owner.trim() !== "");
   const files = resolveSources(root, sources, isScannedSource);
 
@@ -48,7 +47,14 @@ export function checkModernCss(config: ModernCssCheckOptions): CheckResult {
     findings.push(create(violation.detail, { file: violation.file, line: violation.line, rule: violation.ruleId }));
   }
 
+  const seen = new Set<string>();
   for (const entry of deferrals) {
+    const key = `${entry.path}\0${entry.ruleId}`;
+    if (seen.has(key)) {
+      findings.push(createFailure(`\`${entry.path}\` defers \`${entry.ruleId}\` twice — delete the duplicate entry`));
+      continue;
+    }
+    seen.add(key);
     if (entry.owner.trim() === "") {
       findings.push(createFailure(`\`${entry.path}\` defers \`${entry.ruleId}\` with no owner — a deferral names the task that closes it`));
       continue;

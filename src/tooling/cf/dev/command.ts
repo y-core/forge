@@ -21,15 +21,14 @@ import { assessLocalSecrets, renderSecretStatus } from "../secrets/status";
 import type { ServedSecrets } from "../secrets/types";
 import type { WranglerConfig } from "../types";
 import { appendForgeDev, FORGE_DEV_DEFINE_ARG } from "./conditions";
-import { DEV_SETTINGS_FILE, LOCAL_PROTOCOL, readDevOverride, readServedConfig, resolveDevProfile } from "./settings";
+import { DEFAULTS, DEV_SETTINGS_FILE, LOCAL_PROTOCOL, readDevOverride, readServedConfig, resolveDevProfile } from "./settings";
 import { acquireStateLock } from "./state-lock";
 import type { DevOverride, DevProfile, DevProfileName, DevProfileOptions, ServedDevProfile, StateLockDeps } from "./types";
 
 const DEV_FLAGS = {
   tests: {
     type: "boolean" as const,
-    description:
-      "Serve the tests profile: `env.test` with the committed secrets.fixtures.ts values instead of .forge/secrets, reading and writing nothing there, on port 8788 with no live reload and no interactive prompt, on a state directory cleared first and held by one --tests run at a time",
+    description: `Serve the tests profile: \`env.${DEFAULTS.tests.env}\` with the committed secrets.fixtures.ts values instead of .forge/secrets, reading and writing nothing there, on port ${DEFAULTS.tests.port} with no live reload and no interactive prompt, on a state directory cleared first and held by one --tests run at a time`,
   },
   secrets: {
     type: "string" as const,
@@ -219,8 +218,7 @@ export async function buildDevProfile(root: string = process.cwd(), options: Dev
 export function createDevCommand(spawn?: SpawnSync, cwd?: string, stateLock?: StateLockDeps): CommandBase {
   return createCommand({
     name: "dev",
-    description:
-      "Run `wrangler dev` with forge's development modules armed and the app's secrets passed in its env: generated key roots and provided values from .forge/secrets, or the committed fixtures under --tests. It serves the dev profile (env dev on the address and port of the wrangler config's `dev` block, https://127.0.0.1:8787 where it states none, live reload on, state in .wrangler/state) or, under --tests, the tests profile (env test on https://127.0.0.1:8788, live reload and wrangler's interactive prompt off, state in .wrangler/test-state cleared first, refusing while another --tests run holds it), with SITE_ORIGIN set to the served origin, or to the profile's `origin` where a proxy or tunnel serves the app on another https origin. A `dev` block must state `local_protocol` https, which devctl routes by. .forge/settings.json overrides either profile's origin, state and `with`, the tests profile's address, and the dev profile's env and vars. --ip, --port and --origin override the served one for a run, and the define reaches only the app's Worker, never a `with` one. Refuses to start while the wrangler config disagrees with the secrets declaration or a required local value is missing, printing what `forge cf secret status` prints. It takes only its own flags and passes wrangler no other argument",
+    description: `Run \`wrangler dev\` with forge's development modules armed and the app's secrets passed in its env: generated key roots and provided values from .forge/secrets, or the committed fixtures under --tests. It serves the dev profile (env ${DEFAULTS.dev.env} on the address and port of the wrangler config's \`dev\` block, ${LOCAL_PROTOCOL}://${DEFAULTS.dev.ip}:${DEFAULTS.dev.port} where it states none, live reload on, state in ${DEFAULTS.dev.persistTo}) or, under --tests, the tests profile (env ${DEFAULTS.tests.env} on ${LOCAL_PROTOCOL}://${DEFAULTS.tests.ip}:${DEFAULTS.tests.port}, live reload and wrangler's interactive prompt off, state in ${DEFAULTS.tests.persistTo} cleared first, refusing while another --tests run holds it), with SITE_ORIGIN set to the served origin, or to the profile's \`origin\` where a proxy or tunnel serves the app on another https origin. A \`dev\` block must state \`local_protocol\` https, which devctl routes by. .forge/settings.json overrides either profile's origin, state and \`with\`, the tests profile's address, and the dev profile's env and vars. --ip, --port and --origin override the served one for a run, and the define reaches only the app's Worker, never a \`with\` one. Refuses to start while the wrangler config disagrees with the secrets declaration or a required local value is missing, printing what \`forge cf secret status\` prints. It takes only its own flags and passes wrangler no other argument`,
     flags: DEV_FLAGS,
     args: { kind: "none" },
     async run(_args, flags, ctx) {

@@ -292,6 +292,28 @@ describe("composeMigration()", () => {
     expect(snapshot.migrationsDigest).toBe(migrationsDigest([{ name: "0001_init", sha256: migrationChecksum(INIT) }]));
   });
 
+  for (const side of ["baseline", "desired"]) {
+    it(`refuses while another run holds the ${side} scratch, running nothing on it and writing nothing`, async () => {
+      const lock = `/app/.forge/scratch/compose/${side}/.forge/db-apply.lock`;
+      const held = JSON.stringify({ pid: 4242, startedAt: Date.parse("2026-09-11T09:59:00Z") });
+      const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [SCHEMA]: schemaText([USERS_WITH_NICKNAME]), [lock]: held });
+      wire(io, { baseline: [USERS], desired: [USERS_WITH_NICKNAME] });
+
+      await expect(composeMigration(run, OPTIONS)).rejects.toThrow(
+        `Another schema compose holds ${lock} (pid 4242, since 2026-09-11T09:59:00.000Z)`,
+      );
+      expect([io.d1Calls, io.files.has(SNAPSHOT), io.files.get(lock)]).toEqual([[], false, held]);
+    });
+  }
+
+  it("gives both scratch sides back once a compose is written", async () => {
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [SCHEMA]: schemaText([USERS]) });
+    wire(io, { baseline: [USERS], desired: [USERS] });
+
+    await composeMigration(run, OPTIONS);
+    expect(["baseline", "desired"].map((side) => io.files.has(`/app/.forge/scratch/compose/${side}/.forge/db-apply.lock`))).toEqual([false, false]);
+  });
+
   it("writes the declared tables' row types when the migrations already produce the desired state", async () => {
     const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [SCHEMA]: schemaText([USERS]) });
     wire(io, { baseline: [USERS], desired: [USERS] });

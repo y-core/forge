@@ -142,7 +142,7 @@ export function createKvLogChannel<NS extends KVNamespaceLike = KVNamespaceLike>
     },
 
     async readEntry(key: string): Promise<LogRecord | null> {
-      // Prefix-scoped: without this the viewer is an arbitrary-KV read oracle via a crafted key.
+      // The viewer's `?detail=` chooses the key (STRUCTURED_LOGGING.md §2a).
       if (!key.startsWith(listPrefix)) return null;
       const value = await kv.get(key, { type: "text" });
       if (value === null) return null;

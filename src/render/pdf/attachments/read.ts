@@ -42,10 +42,15 @@ function dateOf(text: string | undefined): Date | undefined {
   const parts = text === undefined ? null : DATE.exec(text);
   if (parts === null) return undefined;
   const field = (index: number, fallback: number): number => Number(parts[index] ?? fallback);
-  const utc = Date.UTC(field(1, 0), field(2, 1) - 1, field(3, 1), field(4, 0), field(5, 0), field(6, 0));
-  const offset = (parts[7] === "-" ? -1 : 1) * (field(8, 0) * 60 + field(9, 0)) * 60_000;
-  const at = new Date(utc - offset);
-  return Number.isNaN(at.getTime()) ? undefined : at;
+  const [year, month, day, hour, minute, second] = [field(1, 0), field(2, 1), field(3, 1), field(4, 0), field(5, 0), field(6, 0)];
+  const [offsetHours, offsetMinutes] = [field(8, 0), field(9, 0)];
+  if (month < 1 || month > 12 || day < 1 || hour > 23 || minute > 59 || second > 59 || offsetHours > 23 || offsetMinutes > 59) return undefined;
+  const at = new Date(0);
+  at.setUTCFullYear(year, month - 1, day);
+  at.setUTCHours(hour, minute, second);
+  if (at.getUTCDate() !== day) return undefined;
+  const offset = (parts[7] === "-" ? -1 : 1) * (offsetHours * 60 + offsetMinutes) * 60_000;
+  return new Date(at.getTime() - offset);
 }
 
 function isFlateOnly(filter: PdfParsedValue | undefined): boolean {

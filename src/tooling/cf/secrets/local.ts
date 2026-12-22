@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, mkdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { assessSecretValues } from "../../../config/secrets";
+import { assessSecretValues, listRootSlots } from "../../../config/secrets";
 import type { SecretDefinitions } from "../../../config/types";
 import { err, ok } from "../../../result/result";
 import type { Result } from "../../../result/types";
@@ -121,8 +121,8 @@ export function adoptGeneratedSlot(configPath: string, slot: string, sibling: st
   return ok();
 }
 
-function rootSlotNames(definitions: SecretDefinitions): string[] {
-  return Object.entries(definitions).flatMap(([name, definition]) => (definition.kind === "root" ? [`${name}_A`, `${name}_B`] : []));
+function declaredSlotNames(definitions: SecretDefinitions): string[] {
+  return Object.entries(definitions).flatMap(([name, definition]) => (definition.kind === "root" ? listRootSlots(name) : []));
 }
 
 /** Brings `generated.json` in step with the declared roots, writing nothing when a local file is at fault. @internal */
@@ -135,7 +135,7 @@ export function syncGenerated(configPath: string, definitions: SecretDefinitions
   const read = readStrings(path);
   if (!read.ok) return read;
   const current = read.data ?? {};
-  const slots = rootSlotNames(definitions);
+  const slots = declaredSlotNames(definitions);
   const roots = Object.fromEntries(Object.entries(definitions).filter(([, definition]) => definition.kind === "root"));
   const states = assessSecretValues(roots, current);
   const values: Record<string, string> = {};
@@ -212,4 +212,31 @@ export function writeProvided(
   if (problems.length > 0) return err(problems);
   writeJson(dir, provided, values);
   return ok();
+}
+
+/** The steps that settle one local secrets file's problem, naming the file relative to `appDir`. @internal */
+export function describeLocalSecretsRemedy(problem: LocalSecretsProblem, appDir: string): readonly string[] {
+  const file = relative(appDir, problem.path);
+  switch (problem.kind) {
+    case "loose-permissions": {
+      const mode = problem.mode.toString(8).padStart(3, "0");
+      return [`chmod ${file.endsWith(".json") ? "600" : "700"} ${file}: it is ${mode}, readable beyond its owner`];
+    }
+    case "undeclared-provided":
+      return [`remove ${problem.key} from ${file}: no provided secret declares it`];
+    case "malformed":
+      return [`fix ${file}: ${problem.key === null ? "it is not one JSON object" : `${problem.key} is not a string`}`];
+    case "tracked":
+      return [`untrack it: \`git rm --cached ${file}\``, "add `.forge/` to .gitignore", "if a commit holds it, treat each value in it as leaked"];
+    case "unignored":
+      return ["add `.forge/` to .gitignore: git would commit this file"];
+    case "git-failed":
+      return [`repair the repository: git could not list it (${problem.reason})`];
+  }
+}
+
+/** Why a local secrets write wrote nothing: each file at fault, relative to `appDir`, and the steps that settle it. @internal */
+export function describeLocalSecretsRefusal(problems: readonly LocalSecretsProblem[], appDir: string): string {
+  const files = problems.map((problem) => `${relative(appDir, problem.path)}: ${describeLocalSecretsRemedy(problem, appDir).join("; ")}`);
+  return `nothing was written: ${files.join("; ")}`;
 }

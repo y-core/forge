@@ -188,6 +188,20 @@ describe("checkModernCss() — the deferral list", () => {
     ]);
   });
 
+  it("refuses an entry that repeats a path and rule already listed", () => {
+    const root = fixtureRoot({ "src/ui/a.css": addLayer(".a {\n  z-index: -1;\n}\n") });
+
+    expect(messages(root, { deferred: [deferral, { ...deferral, owner: "task-2" }] })).toEqual([
+      "`src/ui/a.css` defers `forge-ui-platform-isolation` twice — delete the duplicate entry",
+    ]);
+  });
+
+  it("defers nothing when no list is given", () => {
+    const root = fixtureRoot({ "src/ui/a.css": addLayer(".a {\n  z-index: -1;\n}\n") });
+
+    expect(checkModernCss({ root, sources: ["src/ui"] }).summary).toBe(`1 files scanned against ${fixedRules} rules, 0 deferred.`);
+  });
+
   it("refuses an entry with no owner", () => {
     const root = fixtureRoot({ "src/ui/a.css": addLayer(".a {\n  z-index: -1;\n}\n") });
 

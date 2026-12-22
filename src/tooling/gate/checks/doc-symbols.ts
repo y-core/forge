@@ -9,7 +9,7 @@ import { collectExportOwners, findBarrelTarget } from "./barrel-parse";
 import { isTestSource, maskSourceComments, resolveSources, unresolvedSourceEntries } from "./source-scan";
 import type { DocSymbolCitation, DocSymbolsCheckOptions, ExportsMap } from "./types";
 
-/** The verbs an exported function opens with (`CODE_RULES.md` §1d, `NAMESPACE_DESIGN.md` §4), so a cited name that opens with one claims to be callable. */
+/** The verbs forge's exported functions open with — `BUILD_TOOLING.md` §2i's check layers, `CODE_RULES.md` §1d's factory verbs, and the predicate and I/O verbs its barrels export — so a cited name that opens with one claims to be callable. */
 export const DOC_SYMBOL_VERBS: readonly string[] = [
   "check",
   "create",
@@ -169,12 +169,15 @@ export function checkDocSymbols(config: DocSymbolsCheckOptions): CheckResult {
   const exempt = new Set(config.documentedNonExports?.keys() ?? []);
   const reportOnly = config.reportOnly === true;
   const findings: Finding[] = [...unresolvedSourceEntries(root, config.sources ?? [], "file or directory")];
+  const usedExemptions = new Set<string>();
   let cited = 0;
 
   const judge = (file: string, source: string, extra: readonly ReadonlySet<string>[] = [], offset = 0): void => {
     const citations = findDocSymbolCitations(source).map(({ name, line }) => ({ name, line: line + offset }));
     cited += citations.length;
-    findings.push(...validateDocSymbols(file, citations, [exported, findFenceDeclarations(source), declared, exempt, ...extra], reportOnly));
+    const resolving = [exported, findFenceDeclarations(source), declared, ...extra];
+    for (const { name } of citations) if (exempt.has(name) && !resolving.some((names) => names.has(name))) usedExemptions.add(name);
+    findings.push(...validateDocSymbols(file, citations, [...resolving, exempt], reportOnly));
   };
   for (const file of files) judge(file, readFileSync(resolve(root, file), "utf-8"));
   if (config.changelog !== undefined) {
@@ -183,6 +186,12 @@ export function checkDocSymbols(config: DocSymbolsCheckOptions): CheckResult {
     if ("level" in unreleased) findings.push(unreleased);
     else if ("level" in released) findings.push(released);
     else judge(config.changelog, unreleased.source, [released], unreleased.offset);
+  }
+
+  const make = reportOnly ? createWarning : createFailure;
+  for (const name of exempt) {
+    if (!usedExemptions.has(name))
+      findings.push(make(`\`${name}\` is exempt in \`documentedNonExports\`, but no citation needs the exemption — delete the entry`));
   }
 
   const read = `${files.length + (config.changelog === undefined ? 0 : 1)} documents`;

@@ -7,6 +7,7 @@ import { computePdfContentBox, resolvePdfPage } from "./page";
 import { paginateWithin } from "./paginate";
 import { pdfInkNames } from "./palette";
 import { uncovered, winAnsiByte } from "./text";
+import { convertToPdfElements, walkPdfBlocks } from "./tree";
 import type {
   Ink,
   PdfAttachment,
@@ -224,6 +225,12 @@ function unwrittenImage(pages: readonly PdfPage[]): PdfRenderError | undefined {
   return undefined;
 }
 
+function undrawable(doc: PdfDocument): PdfRenderError | undefined {
+  const elements = [doc.header, doc.content, doc.footer].flatMap((content) => convertToPdfElements(content));
+  for (const block of walkPdfBlocks(elements)) if (block.refusal !== undefined) return block.refusal;
+  return undefined;
+}
+
 function roomless(paper: PdfResolvedPage): PdfRenderError | undefined {
   const box = computePdfContentBox(paper);
   const height = box.bottom - box.top;
@@ -253,6 +260,8 @@ export function preparePdfRender(doc: PdfDocument, options: PdfRendererOptions):
   if (unmarked !== undefined) return err(unmarked);
   const misdated = undated(options.info);
   if (misdated !== undefined) return err(misdated);
+  const refusedElement = undrawable(doc);
+  if (refusedElement !== undefined) return err(refusedElement);
   const paper = resolvePdfPage(options.page);
   const unmeasured = unmeasurable(nonFiniteField(paper, "the page"));
   if (unmeasured !== undefined) return err(unmeasured);

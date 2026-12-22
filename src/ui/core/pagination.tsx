@@ -8,6 +8,7 @@ import type { Size } from "../contracts/types";
 import { resolveButtonClasses } from "./button";
 import type { ForgeIcon } from "./types";
 import { cloneAsChild, slotToken } from "./utils/as-child";
+import { cn } from "./utils/cn";
 
 interface PaginationRootProps extends Omit<JSX.IntrinsicElements["nav"], "children"> {
   label?: string | undefined;
@@ -48,8 +49,8 @@ interface PaginationEllipsisProps extends Omit<JSX.IntrinsicElements["li"], "chi
   label?: string | undefined;
 }
 
-const LIST_BASE = "flex items-center gap-1";
-const ELLIPSIS_BASE = "inline-flex size-control-sm items-center justify-center";
+const listBase = cn("flex items-center gap-1");
+const ellipsisBase = cn("inline-flex size-control-sm items-center justify-center");
 
 // A landmark is a promise that the reader can jump here from anywhere and find site navigation; a
 // picker for one widget on the page is a group instead, so two of them add no landmarks at all.
@@ -64,7 +65,7 @@ const PaginationRoot: FC<PaginationRootProps> = ({
   const Tag = landmark ? "nav" : "div";
   return (
     <Tag {...(landmark ? {} : { role: "group" })} aria-label={label} data-slot={slotToken("pagination", inherited)} class={cls} {...rest}>
-      <ul data-slot='pagination-list' class={LIST_BASE}>
+      <ul data-slot='pagination-list' class={listBase}>
         {children}
       </ul>
     </Tag>
@@ -208,7 +209,7 @@ const PaginationEllipsis: FC<PaginationEllipsisProps> = ({
 }) => {
   return (
     <li data-slot={slotToken("pagination-ellipsis", inherited)} class={cls} {...rest}>
-      <span aria-hidden='true' class={ELLIPSIS_BASE}>
+      <span aria-hidden='true' class={ellipsisBase}>
         …
       </span>
       <span class='sr-only'>{label}</span>

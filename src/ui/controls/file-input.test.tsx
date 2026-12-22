@@ -6,7 +6,7 @@ import { render } from "../../testing/render";
 import { FileInput } from "./file-input";
 
 const BASE =
-  "state-busy state-disabled state-invalid field-chrome focus-ring file:me-3 file:h-full file:border-0 file:bg-transparent file:font-medium file:text-foreground h-control-md text-sm";
+  "state-busy state-disabled field-chrome state-invalid focus-ring file:me-3 file:h-full file:border-0 file:bg-transparent file:font-medium file:text-foreground h-control-md text-sm";
 
 describe("controls/FileInput", () => {
   it("emits data-field on the input", async () => {

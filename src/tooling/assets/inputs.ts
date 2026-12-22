@@ -7,8 +7,8 @@ import { isCssSourceCovered, readCssDeclaration } from "./css-declaration";
 import { jsBuildOptions, jsBuildShape } from "./js";
 import { joinWithinBase } from "./paths";
 import { bundler } from "./peers";
+import { isRemoteSource } from "./remote-source";
 import { SERVICE_WORKER_FILE, serviceWorkerBuildOptions } from "./service-worker";
-import { isRemoteSource } from "./types";
 import type { EsbuildBuildOptions, ResolvedConfig } from "./types";
 
 const VIRTUAL_MODULE = /^[\w-]+:/;

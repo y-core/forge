@@ -1,7 +1,14 @@
 import type { SchemaObject } from "./types";
 
+const PLATFORM_TABLE_PREFIXES = ["sqlite_", "_cf_"] as const;
+
 /** The name prefixes that mark an object as the toolchain's or the platform's rather than the app's. @internal */
-export const MANAGED_TABLE_PREFIXES = ["_forge_", "sqlite_", "_cf_"] as const;
+export const MANAGED_TABLE_PREFIXES = ["_forge_", ...PLATFORM_TABLE_PREFIXES] as const;
+
+/** A WHERE conjunction refusing every name under `prefixes`, with `_` escaped so LIKE does not read it as a wildcard. @internal */
+export function excludeNamePrefixes(column: string, prefixes: readonly string[]): string {
+  return prefixes.map((prefix) => `${column} NOT LIKE '${prefix.replaceAll("_", "\\_")}%' ESCAPE '\\'`).join(" AND ");
+}
 
 /** Whether an object belongs to forge, to SQLite, or to the platform rather than to the app. @internal */
 export function isManagedObject(name: string): boolean {
@@ -31,9 +38,8 @@ export function buildSchemaFingerprintInput(objects: readonly SchemaObject[]): s
     .join("\n");
 }
 
-/** Every schema object the engine and the toolchain did not create, in a stable order. @internal */
-export const INVENTORY_SELECT =
-  "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY type, name";
+/** Every schema object SQLite and the platform did not create, forge's own included, in a stable order. @internal */
+export const INVENTORY_SELECT = `SELECT type, name, tbl_name, sql FROM sqlite_master WHERE ${excludeNamePrefixes("name", PLATFORM_TABLE_PREFIXES)} ORDER BY type, name`;
 
 /** Reads `INVENTORY_SELECT` rows into schema objects. @internal */
 export function toSchemaObjects(rows: readonly Record<string, unknown>[]): SchemaObject[] {

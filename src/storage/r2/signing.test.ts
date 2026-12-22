@@ -346,7 +346,6 @@ describe("signed URL context binding", () => {
     expect(await verifySignedObjectUrl(ring, url)).toEqual({ ok: false, error: "invalid-signature" });
   });
 
-  // A scope spelled like the path, or like a tagged path, shall still name a different context than the path itself.
   for (const scope of ["/avatars", "path:/avatars"]) {
     it(`refuses a path-bound link verified under the scope ${JSON.stringify(scope)}`, async () => {
       const ring = await ringOf(SECRET_A);

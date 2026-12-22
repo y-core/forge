@@ -26,7 +26,7 @@ export async function loadLogViewer<Bindings = Record<string, unknown>>(
   c: AppContext<Bindings>,
   options: LogViewerOptions<Bindings>,
 ): Promise<Response> {
-  // Log rows must not come back off the back button, nor out of a shared cache, once the admin signs out.
+  // No log row resurfaces after the admin signs out (STRUCTURED_LOGGING.md §5a).
   const res = await answerLogViewer(c, options);
   res.headers.set("cache-control", "no-store");
   return res;

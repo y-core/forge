@@ -250,4 +250,16 @@ describe("findDeleteRefusal()", () => {
   it("allows a declared optional provided secret", () => {
     expect(findDeleteRefusal("CODE", definitions, null)).toBeUndefined();
   });
+
+  it("refuses a name only Object.prototype lends, `constructor`, as undeclared rather than as a required secret", () => {
+    expect(findDeleteRefusal("constructor", definitions, null)).toBe(
+      "constructor is not a secret the declaration holds; once nothing reads it, `forge cf sync --commit --prune constructor` deletes it",
+    );
+  });
+
+  it("refuses a declared root's slot as key material, naming the rotate that replaces it", () => {
+    expect(findDeleteRefusal("APP_KEY_B", definitions, "staging")).toBe(
+      "APP_KEY_B is a slot of the key root APP_KEY, and deleting it leaves every value sealed or signed under it unreadable: `forge cf secret rotate APP_KEY` replaces it",
+    );
+  });
 });

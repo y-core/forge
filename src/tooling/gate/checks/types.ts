@@ -398,6 +398,30 @@ export interface ContrastCheckOptions {
   accepted?: readonly AcceptedRow[];
 }
 
+/** How {@link findFadedText} reads a file: class strings in a script, or `@apply` in a stylesheet. @public */
+export type FadeSyntax = "script" | "stylesheet";
+
+/** One class token that paints below full strength, with what judging it reads. @public */
+export interface FadeSite {
+  line: number;
+  token: string;
+  /** Every class in the same string or `@apply`, the token included. */
+  classes: readonly string[];
+  /** The selectors of every block enclosing the `@apply`, outermost first; empty in a script. */
+  preludes: readonly string[];
+  /** The alpha it paints at, or `"unmeasurable"` for a value no number reads. */
+  strength: number | "unmeasurable";
+  /** Whether an `opacity-*` utility fades it, rather than a text color's alpha modifier. */
+  opacity: boolean;
+}
+
+/** What {@link findFadedText} reads from one file. @public */
+export interface FadedTextScan {
+  sites: FadeSite[];
+  /** A stylesheet string still open at the end of the file, which ends the scan where it opens. */
+  unclosed?: { quote: string; line: number };
+}
+
 /** What the faded-text check reads. @public */
 export interface FadedTextCheckOptions {
   root: string;
@@ -1003,7 +1027,7 @@ export interface ModernCssCheckOptions {
   root: string;
   /** Files and directories to scan, relative to `root`; a `!`-prefixed entry excludes a subtree. */
   sources: readonly string[];
-  /** The shrink-only deferral list. Defaults to forge's own, which a consuming app replaces. */
+  /** The shrink-only deferral list; none when omitted. */
   deferred?: readonly DeferredFinding[];
 }
 
@@ -1250,9 +1274,14 @@ export interface NodeExportsCheckOptions {
 
 /** Where the committed ICC module and the profile it is generated from live. @internal */
 export interface IccProfileCheckOptions {
+  /** Application root; every reported path is relative to it. */
   root: string;
+  /** The `.icc` profile the module embeds, relative to `root`. */
   profile: string;
+  /** The generated module the profile is committed to, relative to `root`. */
   module: string;
+  /** The command that regenerates the module, named in its banner and in every failure. */
+  fixer: string;
 }
 
 /** The part of an esbuild metafile the dev-bundle check reads: what each input imports, and each output's inputs with the bytes each contributed. @public */

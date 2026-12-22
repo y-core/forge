@@ -1,6 +1,6 @@
 ---
 title: Identity and Credentials
-description: "The identity domain: the auth key ring, the AES-GCM token codec, stores, factors, flows, API tokens and the scheduled purges."
+description: "The identity domain: the auth key ring, stores, factors, flows, API tokens and the scheduled purges."
 audience: consumer
 ---
 
@@ -136,7 +136,7 @@ set the admin flag.
 
 - **Branch on the `AdminUserOutcome` every write answers.** `isLastAdminRefusal(outcome)` groups the last-admin refusals.
 - **If `remove` answers `referenced`, a key of yours blocks the delete** ([Applying the auth schema](#applying-the-auth-schema-to-your-database)).
-- **Deactivation signs the user out on their next request**, and reactivation revives no session.
+- **Deactivation signs the user out on their next request and revokes their access tokens**, and reactivation revives neither.
 
 The first-admin claim needs an administrator approval ([`src/auth/web/README.md`][web-approval], [`AUTH_FLOWS.md`][af] §6).
 
@@ -163,11 +163,6 @@ const issued = await tokensFor(c).issue({ userId, label: "Laptop CLI", scopes: [
 
 A scanner matches the prefix and 46 base32 characters; the last 7 are the base32 of the big-endian CRC-32 of the rest. Guarding the API is
 [`src/auth/web/README.md`][web-bearer], and what revokes a token is [`AUTH_FLOWS.md`][af] §10.
-
-## Sealing a value into a link of your own
-
-`encodeAuthToken` and `decodeAuthToken` seal a payload per purpose, and both `AuthTokenPurpose` values are forge's own. A new use needs a new
-purpose in this namespace. A value you store belongs in [`@y-core/forge/crypto/keyring`][keyring-readme].
 
 ## Applying the auth schema to your database
 
@@ -282,7 +277,6 @@ The views draw glyphs from **your** sprite, which covers `AuthIconName`. Lucide 
 [core-sprite]: ../ui/core/README.md#bind-the-icon-sprite-once
 [dm]: ../../docs/DATABASE_MANAGEMENT.md
 [issuer-readme]: issuer/README.md
-[keyring-readme]: ../crypto/keyring/README.md
 [keyring-rotate]: ../crypto/keyring/README.md#rotating-the-roots-keys
 [mail-readme]: ../services/mail/README.md
 [n-5h]: ../../docs/NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it

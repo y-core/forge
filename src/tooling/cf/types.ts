@@ -27,7 +27,7 @@ export type ResourceType = SyncKey;
 /** A package.json's scripts, by name. @public */
 export type PackageScripts = Readonly<Record<string, string>>;
 
-/** The Workers Builds scope a deploy command runs in, which decides the forge verb it shall run. @public */
+/** The Workers Builds scope a deploy command runs in, which decides the forge verb it must run. @public */
 export type DeployScope = "production" | "preview";
 
 /** A forge verb that uploads a Worker: `forge cf deploy`, `forge cf upload`, `forge cf preview` or `forge cf apply`. @public */

@@ -10,6 +10,7 @@ type FormProps = Omit<JSX.IntrinsicElements["form"], "children" | "method" | "hx
   "hx-headers"?: Record<string, unknown> | string | undefined;
   children?: JSXNode | undefined;
   csrfToken?: string | undefined;
+  /** The field the app's CSRF policy reads the token from, as `csrfFieldCtx` carries it; defaults to `CSRF_FIELD_DEFAULT`. */
   csrfField?: string | undefined;
   /** The header the app's CSRF policy checks the token on, when the app renamed it; defaults to `CSRF_HEADER_DEFAULT`. */
   csrfHeader?: string | undefined;

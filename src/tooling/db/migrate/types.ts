@@ -6,7 +6,6 @@ import type { Bookmark, LintFinding, Migration, RecordedChecksum } from "../type
 export interface ApplyPlanRequest {
   discovered: readonly Migration[];
   applied: readonly string[];
-  /** A version number or a migration name: nothing ordered after it is applied. */
   to?: string | undefined;
 }
 
@@ -25,12 +24,9 @@ export interface StatusRowsRequest {
 /** What one `forge db migrate` run was asked to do. @public */
 export interface MigrateOptions {
   dryRun: boolean;
-  /** `NNNN` or a full migration name: nothing numbered above it is applied. */
   to?: string | undefined;
   bookmark: boolean;
-  /** Apply the pending migrations to a copy restored from a local R2 dump first, and report before touching the target. */
   rehearse: boolean;
-  /** The R2 dump a rehearsal restores; absent takes the newest complete dump of this database. */
   dump?: string | undefined;
   bucket?: string | undefined;
   prefix?: string | undefined;

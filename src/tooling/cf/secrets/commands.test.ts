@@ -84,18 +84,17 @@ async function runStatus(
   const exits: number[] = [];
   const out: string[] = [];
   const err: string[] = [];
-  let exited = false;
-  // `execute` catches the signal the first exit throws and exits again, so only what precedes the first exit is kept.
+  let pastFirstExit = false;
   const io: CliIO = {
     stdout: (message) => {
-      if (!exited) out.push(message);
+      if (!pastFirstExit) out.push(message);
     },
     stderr: (message) => {
-      if (!exited) err.push(message);
+      if (!pastFirstExit) err.push(message);
     },
     exit: (code) => {
-      if (!exited) exits.push(code);
-      exited = true;
+      if (!pastFirstExit) exits.push(code);
+      pastFirstExit = true;
       throw new ExitSignal();
     },
   };

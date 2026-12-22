@@ -3,6 +3,7 @@ import type { SecurityHeadersOptions } from "../../security/types";
 import { SITE_FILES } from "../../site/robots";
 import { SiteConfigSchema } from "../../site/types";
 import { v } from "../../validation/mod";
+import { isRemoteSource } from "./remote-source";
 import { findSpriteNameCollisions } from "./sprite-names";
 
 /** A deferred read of a build-environment variable, resolved when a bundle's defines are resolved. @internal */
@@ -21,7 +22,7 @@ const DefineValueSchema = v.union([
   v.object({ __flag: v.string() }),
 ]);
 
-// A bundle's output directory is cleaned before it is written, so it has to be a directory of this
+// A bundle's `chunks/` is cleared before it is written, so its output directory has to be one of this
 // group's own beneath the asset root — never the root itself, and never a path that leaves it.
 const JsOutdirSchema = v.pipe(
   v.string(),
@@ -122,11 +123,6 @@ const SpriteFileEntrySchema = v.union([v.string(), v.object({ key: v.string(), f
 
 // A remote source is a supply-chain edge into the deploy directory, so each of its files pins the
 // bytes it expects; a local one reads from the repository, where the review already happened.
-/** Whether a source path is a remote URL prefix rather than a local directory, its scheme read in any letter case. @internal */
-export function isRemoteSource(path: string): boolean {
-  return /^https?:\/\//i.test(path);
-}
-
 const SpriteSourceSchema = v.pipe(
   v.object({ path: v.string(), files: v.array(SpriteFileEntrySchema) }),
   v.check(
@@ -184,7 +180,6 @@ const FontSubsetSchema = v.object({
 // is held to an identifier here — anything else would be a config that writes a syntax error.
 const EmittedNameSchema = v.pipe(v.string(), v.regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/, "not a TypeScript identifier"));
 
-// A Worker cannot import from the asset tree, so a document's faces travel as a module.
 const FontEmitSchema = v.object({
   to: v.string(),
   faces: v.record(v.string(), v.record(v.string(), v.string())),
