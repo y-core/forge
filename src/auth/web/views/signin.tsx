@@ -68,6 +68,7 @@ export const SigninView: FC<SigninViewProps> = ({
   error,
   turnstile,
   unlocked,
+  expired,
   appName,
   icon: AppIcon,
   class: cls,
@@ -95,6 +96,13 @@ export const SigninView: FC<SigninViewProps> = ({
         <AppIcon name='mail' class='size-4' />
         <Alert.Title>{AUTH_COPY.signin.unlockedTitle}</Alert.Title>
         <Alert.Description>{AUTH_COPY.signin.unlockedDescription}</Alert.Description>
+      </Alert>
+    ) : null}
+    {expired === true ? (
+      <Alert tone='warning' data-ref='signin-expired'>
+        <AppIcon name='alert' class='size-4' />
+        <Alert.Title>{AUTH_COPY.signin.expiredTitle}</Alert.Title>
+        <Alert.Description>{AUTH_COPY.signin.expiredDescription}</Alert.Description>
       </Alert>
     ) : null}
     <AuthFormErrors title={AUTH_COPY.signin.failed} error={error} fields={[{ name: "email", message: fieldError }]} icon={AppIcon} />

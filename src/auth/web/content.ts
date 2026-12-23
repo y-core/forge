@@ -133,6 +133,8 @@ export const AUTH_COPY = {
     signup: "Create an account",
     unlockedTitle: "Sign-in codes unlocked",
     unlockedDescription: "Enter your email address to get a new code.",
+    expiredTitle: "Your sign-in timed out",
+    expiredDescription: "Sign in again to finish setting up your account.",
     failed: "Sign-in failed",
     submit: "Send a code",
   },

@@ -115,7 +115,7 @@ a middleware other than the mounted one would pass that check while protecting n
 | Absolute lifetime, from sign-in | `AUTH_SESSION_MAX_MS` | `sessionOptions.absoluteLifetimeMs` on `createAuthRequestServices` |
 | Idle bound, from the last request | `AUTH_SESSION_IDLE_MS` | `sessionOptions.idleTimeoutMs`; `null` for none |
 | How long a step-up satisfies a second-factor demand | `AUTH_STEP_UP_MAX_MS` | `stepUpMaxAgeMs` on the guards; `null` lasts the session |
-| How recent a step-up a state-changing request needs | `AUTH_FRESH_STEP_UP_MS` | `freshStepUpMaxAgeMs` (§2) |
+| How recent a step-up a state-changing request or an owed enrollment needs | `AUTH_FRESH_STEP_UP_MS` | `freshStepUpMaxAgeMs` (§2) |
 | The session cookie, from its last write | `createAnonymousSession`'s default `maxAge` | `maxAge`; at least the absolute lifetime (§1) |
 
 Activity does not extend the absolute lifetime, because a stolen session could otherwise be kept alive forever. The defaults meet the 30 days NIST

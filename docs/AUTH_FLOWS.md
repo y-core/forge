@@ -71,7 +71,8 @@ next page is swapped into the form and the address bar stays behind.
 **The step-up mark lives on the session's D1 row, and a step-up moves the row onto a new token**, so a token read before it carries no mark. A fresh
 sign-in marks the new row only where the resolution is `satisfied`, because proving the primary factor again proves nothing about the second.
 Nothing compares factor kinds: a recovery-code step-up satisfies a demand as a passkey step-up of the same age does. Arriving at the verify page
-mails nothing, because a cross-site navigation can trigger a `GET`.
+mails nothing, because a cross-site navigation can trigger a `GET`. Such a navigation can end one kind of session: a stale sign-in that
+still owes its first second factor (§9b).
 
 <!-- rule:forge-auth-d1-outage-503 --> A redirect on an unknown demand loops, and a page drawn as though nothing were held offers what the minimum
 would refuse. Code issuance runs after the response, for §1's equal timing, so its failures are logged and the page does not change.
@@ -251,13 +252,14 @@ answers `unusable` and costs no guess, so restoring the key makes it work again
 ### 9b. A held factor is passed before any enrollment
 
 **A user who owes an enrollment while holding a second factor or recovery codes passes one first.** Otherwise holding the mailbox would be enough to
-enroll an authenticator of one's own. Guards and verify measure the step-up against one window, so they cannot bounce a user between them.
+enroll an authenticator of one's own. While an enrollment is owed, verify asks again once either window has passed, so the two never bounce a user.
 **`purgeStaleTotpSecrets` is the ordinary way a user comes to owe an enrollment while holding a factor.** It runs only where the app is mandatory,
 and drops a row only from a user holding another way to step up.
 
 <!-- rule:forge-auth-last-verified-stamp --> The purge measures staleness by `last_verified_at`: left NULL, the first run drops every long-standing
 user's factor; stamped on a merely spent guess, it reaches no one. **The enrollment pages take only an owed kind, and only on a fresh proof**,
-checked in the handler. Without this, a stolen cookie could enroll the thief's own passkey or app while an enrollment is owed.
+checked in the handler. Without this, a stolen cookie could enroll the thief's own passkey or app while an enrollment is owed. A user who holds
+nothing to step up with has only the sign-in as proof, so a stale one ends the session and is never renewed in place.
 
 ### 9c. Recovery codes sit beside second factors
 

@@ -84,6 +84,17 @@ describe("SigninView", () => {
     }).toEqual({ alert: 1, tone: "success", title: "Sign-in codes unlocked", plain: 0, refused: 0 });
   });
 
+  it("says a sign-in timed out in a titled warning alert, only where it did", async () => {
+    const expired = await signin({ expired: true });
+    expect({
+      alert: elementsOf(expired, "div", 'data-ref="signin-expired"').length,
+      tone: attrOf(expired, 'data-ref="signin-expired"', "data-tone"),
+      title: textOf(expired, "div", 'data-slot="alert-title"'),
+      says: textOf(expired, "div", 'data-slot="alert-description"'),
+      plain: elementsOf(await signin(), "div", 'data-ref="signin-expired"').length,
+    }).toEqual({ alert: 1, tone: "warning", title: "Your sign-in timed out", says: "Sign in again to finish setting up your account.", plain: 0 });
+  });
+
   it("merges the CSRF token into `hx-headers` and renders exactly one hidden field for it", async () => {
     const html = await signin();
     expect(tagOf(html, 'data-slot="form"')).toBe(

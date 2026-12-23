@@ -2488,7 +2488,7 @@ describe("the owed enrollment's fresh proof, behind `requirePendingEnrollment`",
     expect(await onboarding([], ["totp-app"]).begin({ signedInAt: NOW - 1 })).toEqual(refused);
   });
 
-  it("sends a stale authenticator-app begin to renew its proof and back: a holder to verify, anyone else to sign in", async () => {
+  it("sends a stale authenticator-app begin to renew its proof: a holder to verify and back, anyone else to sign in with the session ended", async () => {
     const back = `?next=${encodeURIComponent("/auth/enroll/totp")}`;
     expect({
       holder: await onboarding(["passkey"], ["passkey", "totp-app"]).beginTotp({ signedInAt: NOW - 1, stepUpAt: NOW - FRESH_MS - 1 }),
@@ -2496,7 +2496,7 @@ describe("the owed enrollment's fresh proof, behind `requirePendingEnrollment`",
       notOwed: await onboarding([], ["passkey"]).beginTotp({ signedInAt: NOW - 1 }),
     }).toEqual({
       holder: { status: 303, location: `/auth/verify${back}`, calls: [] },
-      none: { status: 303, location: `/auth/signin${back}`, calls: [] },
+      none: { status: 303, location: "/auth/signin?expired=1", calls: [] },
       notOwed: { status: 404, location: null, calls: [] },
     });
   });

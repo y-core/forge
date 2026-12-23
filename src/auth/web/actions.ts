@@ -88,6 +88,7 @@ import {
   authVerifyDetour,
   forbidden,
   isRecoveryOnboarding,
+  endStaleOnboarding,
   resolveAdmittedViewer,
   resolveAuthVerifyDemand,
   resolveAuthViewer,
@@ -400,7 +401,7 @@ export function createVerifyActions<Bindings>(options: AuthWebOptions<Bindings>)
       const session = sessionCtx.get(c, NO_SESSION);
       const at = authNow(options);
 
-      const demand = await resolveAuthVerifyDemand(c, services, resolveAuthViewer(c));
+      const demand = await resolveAuthVerifyDemand(c, options, services, resolveAuthViewer(c));
       const detour = authVerifyDetour(c, options, demand);
       if (detour !== null) return detour;
 
@@ -481,7 +482,7 @@ export function createVerifyActions<Bindings>(options: AuthWebOptions<Bindings>)
       // An anonymous resend answers every outcome with this redirect: only a real account can be
       // inside the reissue window, so reporting whether a code was issued would bin an address list.
       const resent = authWithQuery(authReturnQuery(c, options, options.paths.auth.verify.show()), AUTH_RESENT_PARAM, String(at));
-      const demand = await resolveAuthVerifyDemand(c, services, resolveAuthViewer(c));
+      const demand = await resolveAuthVerifyDemand(c, options, services, resolveAuthViewer(c));
       const detour = authVerifyDetour(c, options, demand);
       if (detour !== null) return detour;
 
@@ -695,6 +696,7 @@ export function createPasskeyEnrollActions<Bindings>(options: AuthWebOptions<Bin
     const refusal = await authOnboardingRefusal(c, options, services, identity, "passkey");
     if (refusal === null) return null;
     if (refusal === "unavailable") return createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
+    if (refusal === "signin" && !(await endStaleOnboarding(c, services)).ok) return createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
     return createJsonResponse({ error: refusal === "not-owed" ? CEREMONY_REFUSED : AUTH_STEP_UP_STALE }, 403);
   });
 }
@@ -818,8 +820,9 @@ export function createTotpEnrollActions<Bindings>(options: AuthWebOptions<Bindin
       const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
       const page = options.paths.auth.enroll.totp();
-      const refusal = await authOnboardingRefusal(c, options, await authServices(c, options), identity, TOTP_KIND);
-      if (refusal !== null) return authOnboardingDetour(c, options, refusal, page);
+      const services = await authServices(c, options);
+      const refusal = await authOnboardingRefusal(c, options, services, identity, TOTP_KIND);
+      if (refusal !== null) return authOnboardingDetour(c, options, services, refusal, page);
       return beginTotpEnrollment(c, options, identity, authReturnQuery(c, options, page));
     },
 
@@ -827,8 +830,9 @@ export function createTotpEnrollActions<Bindings>(options: AuthWebOptions<Bindin
       const c = getAppContext<Bindings>(context);
       const identity = resolveAdmittedViewer(c);
       if (identity === null) return createAuthRedirect(c, options.paths.auth.signin());
-      const refusal = await authOnboardingRefusal(c, options, await authServices(c, options), identity, TOTP_KIND);
-      if (refusal !== null) return authOnboardingDetour(c, options, refusal, options.paths.auth.enroll.totp());
+      const services = await authServices(c, options);
+      const refusal = await authOnboardingRefusal(c, options, services, identity, TOTP_KIND);
+      if (refusal !== null) return authOnboardingDetour(c, options, services, refusal, options.paths.auth.enroll.totp());
       const confirmed = await confirmTotp(c, options, loadEnrollTotp);
       if (!confirmed.ok) return confirmed.error;
 

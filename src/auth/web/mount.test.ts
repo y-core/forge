@@ -811,9 +811,11 @@ function flowMount(
     returnParam,
     csrfNow,
     journey,
+    windows = {},
   }: {
     readonly passkey?: boolean;
     readonly optionalApp?: boolean;
+    readonly windows?: Pick<AuthGuardChainOptions["enrollment"], "stepUpMaxAgeMs" | "freshStepUpMaxAgeMs">;
     readonly signOut?: AuthWebOptions["signOut"];
     readonly signoutClearsSiteData?: boolean | undefined;
     readonly returnParam?: string | undefined;
@@ -826,6 +828,8 @@ function flowMount(
   readonly advance: (ms: number) => void;
   readonly challenges: () => number;
   readonly sessions: ReturnType<typeof createFakeAuthSessionStore>;
+  readonly holdFactor: (kind: AuthFactorKind) => Promise<void>;
+  readonly factorRows: () => Promise<{ readonly kind: AuthFactorKind; readonly confirmed: boolean }[]>;
 } {
   const users = memoryUsers();
   const sessions = createFakeAuthSessionStore(users.rows);
@@ -903,6 +907,7 @@ function flowMount(
           stepUpPath: paths.auth.verify.show(),
           settledPath: paths.account.passkeys(),
           now,
+          ...windows,
         },
         origin: { allowedOrigins: ["http://localhost"] },
         rateLimit: FAKE_UNLIMITED_GROUPS,
@@ -937,6 +942,13 @@ function flowMount(
     },
     challenges: () => challenged,
     sessions,
+    holdFactor: async (kind) => {
+      for (const { id } of users.rows) await enrollments.enroll({ userId: id, kind, confirmedAt: clock }, clock);
+    },
+    factorRows: async () => {
+      const listed = await Promise.all(users.rows.map(({ id }) => enrollments.listByUser(id)));
+      return listed.flatMap((held) => (held.ok ? held.data.map(({ kind, confirmedAt }) => ({ kind, confirmed: confirmedAt !== null })) : []));
+    },
   };
 }
 
@@ -1079,7 +1091,7 @@ function visitor(mounted: ReturnType<typeof flowMount>, bindings: MountEnv) {
     return res;
   }
 
-  return { get, formOf, post, form, contract, ceremony, hx, beacon, holds };
+  return { get, formOf, post, form, contract, ceremony, hx, beacon, holds, cookie: () => cookie };
 }
 
 describe("the form Content-Type every auth html route requires, driven through the mount", () => {
@@ -1570,6 +1582,241 @@ describe("a second factor, driven through the mount", () => {
     expect(textOf(page, "p", 'data-slot="auth-step-description"')).toBe(
       "Open your authenticator app and enter the code it shows — nothing is sent by email.",
     );
+  });
+});
+
+const ENROLL_PAGES = { "totp-app": "/auth/enroll/totp", passkey: "/auth/enroll/passkey" } as const;
+
+async function follow(ada: ReturnType<typeof visitor>, from: string) {
+  let at = from;
+  for (let hop = 0; hop < 10; hop += 1) {
+    const res = await ada.get(at);
+    const location = res.headers.get("location");
+    if (location === null) return { at, path: new URL(at, "http://localhost").pathname, status: res.status, html: await res.text() };
+    at = location;
+  }
+  return { at, path: "a redirect loop", status: 0, html: "" };
+}
+
+describe("a sign-in gone stale before its first second factor, driven through the mount", () => {
+  const EXPIRED = 'data-ref="signin-expired"';
+
+  async function signedUp(mounted: ReturnType<typeof flowMount>) {
+    mapHandler(mounted.app, "GET", "/cart", (c) => {
+      const session = sessionCtx.get(c);
+      const add = c.url.searchParams.get("add");
+      if (add !== null) session.set("cart", add);
+      return Response.json({ cart: session.get("cart") ?? null });
+    });
+    const bindings = env();
+    const ada = visitor(mounted, bindings);
+    await ada.form("/auth/signup", { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    const cart = async (query = ""): Promise<unknown> => (await ada.get(`/cart${query}`)).json();
+    await cart("?add=books");
+    return { ada, bindings, cart };
+  }
+
+  for (const kind of ["totp-app", "passkey"] as const) {
+    const enroll = ENROLL_PAGES[kind];
+
+    for (const from of [`${enroll}?next=%2Fapp%2Fdashboard`, "/account", "/auth/verify", "/auth/signin", "/auth/signup"]) {
+      it(`ends at a sign-in form from ${from}, owing ${kind}`, async () => {
+        const mounted = flowMount(kind);
+        const { ada, cart } = await signedUp(mounted);
+        mounted.advance(AUTH_FRESH_STEP_UP_MS + 1);
+
+        const landed = await follow(ada, from);
+
+        expect({
+          page: [landed.path, landed.status],
+          notice: elementsOf(landed.html, "div", EXPIRED).length,
+          address: landed.html.includes("ada@example.com"),
+          sessions: mounted.sessions.rows.size,
+          cart: await cart(),
+        }).toEqual({ page: ["/auth/signin", 200], notice: 1, address: false, sessions: 0, cart: { cart: "books" } });
+      });
+    }
+
+    it(`carries a new sign-in through enrolling ${kind} to the page first asked for`, async () => {
+      const mounted = flowMount(kind);
+      const { ada } = await signedUp(mounted);
+      mounted.advance(AUTH_FRESH_STEP_UP_MS + 1);
+
+      const signin = await follow(ada, `${enroll}?next=%2Fapp%2Fdashboard`);
+      const started = await ada.form(signin.at, { email: "ada@example.com" });
+      const signedIn = await ada.form(started.headers.get("location") ?? "", { code: CODE });
+      const page = signedIn.headers.get("location") ?? "";
+      const enrolled = kind === "passkey" ? (await ada.ceremony(page)).status : await enrollAppFrom(ada, page);
+      const verify = await follow(ada, "/app/dashboard");
+      const stepped = kind === "passkey" ? (await ada.ceremony(verify.at)).status : (await ada.form(verify.at, { code: CODE })).status;
+
+      expect({
+        page,
+        enrolled,
+        verify: [verify.at, verify.status],
+        stepped,
+        landed: (await follow(ada, "/app/dashboard")).html,
+        rows: await mounted.factorRows(),
+      }).toEqual({
+        page: `${enroll}?next=%2Fapp%2Fdashboard`,
+        enrolled: kind === "passkey" ? 200 : "/auth/verify?next=%2Fapp%2Fdashboard",
+        verify: ["/auth/verify?next=%2Fapp%2Fdashboard", 200],
+        stepped: kind === "passkey" ? 200 : 303,
+        landed: "dashboard",
+        rows: [{ kind, confirmed: true }],
+      });
+    });
+
+    it(`leaves the ended session's cookie dead, owing ${kind}`, async () => {
+      const mounted = flowMount(kind);
+      const { ada, bindings } = await signedUp(mounted);
+      const held = ada.cookie();
+      mounted.advance(AUTH_FRESH_STEP_UP_MS + 1);
+      await ada.get(enroll);
+
+      const res = await mounted.app.request("/app/dashboard", { headers: { cookie: held } }, bindings);
+      expect([res.status, res.headers.get("location")]).toEqual([302, "/auth/signin?next=%2Fapp%2Fdashboard"]);
+    });
+
+    it(`answers 503 and keeps the session when its row cannot be deleted, owing ${kind}`, async () => {
+      const mounted = flowMount(kind);
+      const { ada } = await signedUp(mounted);
+      mounted.advance(AUTH_FRESH_STEP_UP_MS + 1);
+      const { remove } = mounted.sessions;
+      mounted.sessions.remove = async () => err(new AuthStoreError("unavailable", "auth.sessions.remove"));
+
+      const failed = (await ada.get(enroll)).status;
+      const rows = mounted.sessions.rows.size;
+      mounted.sessions.remove = remove;
+
+      expect([failed, rows, (await ada.get("/auth/verify")).headers.get("location")]).toEqual([503, 1, enroll]);
+    });
+
+    it(`never ends a session inside the window, holding a factor or owing nothing, where ${kind} is offered`, async () => {
+      const inside = flowMount(kind);
+      const { ada: fresh } = await signedUp(inside);
+      inside.advance(AUTH_FRESH_STEP_UP_MS - 1);
+      const freshPage = await follow(fresh, enroll);
+
+      const held = flowMount(kind);
+      const { ada: holder } = await signedUp(held);
+      await held.holdFactor("recovery-code");
+      held.advance(AUTH_FRESH_STEP_UP_MS + 1);
+      const holderPage = await follow(holder, enroll);
+
+      const settled = flowMount(null, { passkey: kind === "passkey", optionalApp: kind === "totp-app" });
+      const { ada: owesNothing } = await signedUp(settled);
+      settled.advance(AUTH_FRESH_STEP_UP_MS + 1);
+      await follow(owesNothing, enroll);
+
+      expect({
+        fresh: [freshPage.path, freshPage.status, inside.sessions.rows.size],
+        holder: [holderPage.path, holderPage.status, held.sessions.rows.size],
+        settled: settled.sessions.rows.size,
+      }).toEqual({ fresh: [enroll, 200, 1], holder: ["/auth/verify", 200, 1], settled: 1 });
+    });
+  }
+
+  it("ends the session from the authenticator-app begin and confirm POSTs too, back to the page first asked for", async () => {
+    for (const action of ["/auth/enroll/totp/begin", "/auth/enroll/totp"]) {
+      const mounted = flowMount("totp-app");
+      const { ada } = await signedUp(mounted);
+      const page = "/auth/enroll/totp?next=%2Fapp%2Fdashboard";
+      if (action === "/auth/enroll/totp") await ada.form(page, {}, "/auth/enroll/totp/begin");
+      const form = await ada.formOf(page, action);
+      mounted.advance(AUTH_FRESH_STEP_UP_MS + 1);
+      const res = await ada.post(form.action, { code: CODE, _csrf: form.token });
+      expect([action, res.status, res.headers.get("location"), mounted.sessions.rows.size]).toEqual([
+        action,
+        303,
+        "/auth/signin?next=%2Fapp%2Fdashboard&expired=1",
+        0,
+      ]);
+    }
+  });
+
+  it("ends the session from the passkey ceremony with its usual refusal, and answers 503 keeping it when the delete fails", async () => {
+    const mounted = flowMount("passkey");
+    const { ada } = await signedUp(mounted);
+    const held = await ada.contract("/auth/enroll/passkey");
+    mounted.advance(AUTH_FRESH_STEP_UP_MS + 1);
+    const { remove } = mounted.sessions;
+    mounted.sessions.remove = async () => err(new AuthStoreError("unavailable", "auth.sessions.remove"));
+    const failed = [(await held.begin()).status, mounted.sessions.rows.size];
+    mounted.sessions.remove = remove;
+    const refused = await held.begin();
+
+    expect({ failed, refused: [refused.status, await refused.json()], rows: mounted.sessions.rows.size }).toEqual({
+      failed: [503, 1],
+      refused: [403, { error: "This change needs a fresh verification." }],
+      rows: 0,
+    });
+  });
+});
+
+describe("one second factor held and another owed, driven through the mount", () => {
+  const HOUR = 3_600_000;
+  const scenes = [
+    { held: "totp-app", owed: "passkey", options: { optionalApp: true } },
+    { held: "passkey", owed: "totp-app", options: { passkey: true } },
+  ] as const;
+  const windows = [
+    { name: "the default windows", windows: {}, wait: AUTH_FRESH_STEP_UP_MS + 1 },
+    { name: "an ordinary window shorter than the fresh one", windows: { stepUpMaxAgeMs: 5 * 60_000 }, wait: 6 * 60_000 },
+    { name: "a longer fresh window, once it passes", windows: { freshStepUpMaxAgeMs: HOUR }, wait: HOUR + 1 },
+    { name: "a shorter fresh window", windows: { freshStepUpMaxAgeMs: 60_000 }, wait: 60_001 },
+  ] as const;
+
+  for (const { held, owed, options: offered } of scenes) {
+    for (const window of windows) {
+      it(`asks for the held ${held}, then renders the ${owed} enrollment, under ${window.name}`, async () => {
+        const mounted = flowMount(owed, { ...offered, windows: window.windows });
+        const ada = visitor(mounted, env());
+        await ada.form("/auth/signup", { email: "ada@example.com" });
+        await ada.form("/auth/verify", { code: CODE });
+        await mounted.holdFactor(held);
+        const prove = (page: string) => (held === "passkey" ? ada.ceremony(page) : ada.form(page, { code: CODE }));
+        await prove("/auth/verify");
+        const before = await follow(ada, ENROLL_PAGES[owed]);
+        mounted.advance(window.wait);
+
+        const asked = await follow(ada, `${ENROLL_PAGES[owed]}?next=%2Fapp%2Fdashboard`);
+        const proved = await prove(asked.at);
+        const onward =
+          held === "passkey"
+            ? attrOf(asked.html, PASSKEY_VERIFY_PATH_ATTR, PASSKEY_REDIRECT_ATTR).replaceAll("&amp;", "&")
+            : (proved.headers.get("location") ?? "");
+        const enrollment = await follow(ada, onward);
+
+        expect({
+          before: [before.path, before.status],
+          asked: [asked.path, asked.status, attrOf(asked.html, PASSKEY_VERIFY_PATH_ATTR, PASSKEY_MODE_ATTR) !== ""],
+          enrollment: [enrollment.at, enrollment.status],
+          sessions: mounted.sessions.rows.size,
+        }).toEqual({
+          before: [ENROLL_PAGES[owed], 200],
+          asked: ["/auth/verify", 200, held === "passkey"],
+          enrollment: [`${ENROLL_PAGES[owed]}?next=%2Fapp%2Fdashboard`, 200],
+          sessions: 1,
+        });
+      });
+    }
+  }
+
+  it.each([
+    { name: "a longer fresh window still holds", freshStepUpMaxAgeMs: HOUR },
+    { name: "`null` leaves the fresh window unbounded", freshStepUpMaxAgeMs: null },
+  ])("forwards verify to the enrollment while $name", async ({ freshStepUpMaxAgeMs }) => {
+    const mounted = flowMount("passkey", { optionalApp: true, windows: { freshStepUpMaxAgeMs } });
+    const ada = visitor(mounted, env());
+    await ada.form("/auth/signup", { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    await mounted.holdFactor("totp-app");
+    await ada.form("/auth/verify", { code: CODE });
+    mounted.advance(AUTH_FRESH_STEP_UP_MS + 1);
+    const landed = await follow(ada, "/auth/verify");
+    expect([landed.path, landed.status]).toEqual(["/auth/enroll/passkey", 200]);
   });
 });
 

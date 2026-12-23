@@ -448,6 +448,8 @@ export type SigninViewProps = AuthViewChrome &
     readonly turnstile?: AuthTurnstileWidget | undefined;
     /** Set where an unlock link just cleared the account's emailed-code lock, so the page says a code may be asked for again. */
     readonly unlocked?: boolean | undefined;
+    /** Set where a sign-in was ended because it went stale before the account's first second factor, so the page says why it asks again. */
+    readonly expired?: boolean | undefined;
     readonly icon: ForgeIcon<"alert" | "mail">;
   };
 

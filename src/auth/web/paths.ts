@@ -15,6 +15,9 @@ export const AUTH_RECOVERED_PARAM = "recovered";
 /** The query flag the unlock action lands on sign-in with. @internal */
 export const AUTH_UNLOCKED_PARAM = "unlocked";
 
+/** The query flag a sign-in that timed out before its first second factor lands on sign-in with. @internal */
+export const AUTH_SIGNIN_EXPIRED_PARAM = "expired";
+
 /** The query parameter an emailed-code unlock link carries its token in. @internal */
 export const AUTH_UNLOCK_TOKEN_PARAM = "token";
 

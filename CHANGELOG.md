@@ -48,6 +48,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`readPdfAttachments` refuses a file holding over 100,000 parsed values.** Raise it with the new `limits.maxParsedValues`.
 - **`cf sync` no longer deletes a resource whose name another Worker's prefix also matches**, and answers `refused` for `--prune-resource`. Delete
   it by hand once no Worker uses it.
+- **A sign-in older than `freshStepUpMaxAgeMs` that still owes the account's first second factor is ended**, and the user signs in again. The
+  enrollment pages and the passkey ceremony end it and keep the visitor's other session data.
 - **`forge db reset` refuses while the local state directory holds a second database file**, and says which file is the target's. One is
   left behind when a `database_id` changes; move or delete it by hand, since forge cannot tell whether you still need its rows. Two environments that bind one `database_name` under
   different ids now count as two databases, and `env.test` no longer counts beside the others, because its state directory is its own.
@@ -76,6 +78,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **The warnings for a type change on a `STRICT` table, and for a table that becomes `STRICT`, say that D1 converts each value it can**, so
   `'007'` becomes `7`. They said every value had to match already.
 - **`forge db reset` no longer deletes local databases it did not count.**
+- **A user who pauses 15 minutes before enrolling a mandatory factor is no longer caught in a redirect loop** between enrollment and sign-in. Sign-in
+  says that the earlier one timed out, and leads back to enrollment and the page first asked for. A `signin` view of your own receives `expired`.
+- **A user who holds one second factor and owes another is no longer caught between verify and enrollment** once the step-up is 15 minutes old. Verify
+  asks for the held factor. Where you wire the guards by hand with a `freshStepUpMaxAgeMs` of your own, give `resolveAuth`,
+  `requireAuth` and `requirePendingEnrollment` the same value.
 
 ### Changed
 

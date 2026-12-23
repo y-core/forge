@@ -91,6 +91,8 @@ export interface AuthGuardOptions<Bindings = Record<string, unknown>> {
   readonly stepUpPath: string;
   /** How long a completed step-up satisfies a later demand, in milliseconds. Defaults to `AUTH_STEP_UP_MAX_MS`; `null` and it lasts the session. */
   readonly stepUpMaxAgeMs?: number | null;
+  /** How recent a step-up the verify page asks for while an enrollment is owed, in milliseconds: the value `requirePendingEnrollment` is given. Defaults to `AUTH_FRESH_STEP_UP_MS`; `null` and any step-up does. */
+  readonly freshStepUpMaxAgeMs?: number | null;
   /** Set on a group that exists to clear an owed step-up, which would otherwise be unreachable while one is owed. */
   readonly clearsStepUp?: boolean;
   /** Query parameter carrying the return-to path onto the sign-in page. Defaults to `next`. */
@@ -165,7 +167,10 @@ export interface AuthAdminGuardOptions<Bindings = Record<string, unknown>> {
 /** What `createAuthGuards` needs to wire `AUTH_ROUTE_GROUPS` onto a middleware chain. @public */
 export interface AuthGuardChainOptions<Bindings = Record<string, unknown>> {
   readonly routes: AuthRouteMaps;
-  readonly auth: Omit<AuthGuardOptions<Bindings>, "factors" | "stepUpPath" | "stepUpMaxAgeMs" | "clearsStepUp" | "returnParam" | "onRefuse">;
+  readonly auth: Omit<
+    AuthGuardOptions<Bindings>,
+    "factors" | "stepUpPath" | "stepUpMaxAgeMs" | "freshStepUpMaxAgeMs" | "clearsStepUp" | "returnParam" | "onRefuse"
+  >;
   readonly enrollment: Omit<AuthEnrollmentGuardOptions<Bindings>, "returnParam" | "onRefuse">;
   /** The options the pages are registered with, whose `returnParam` every guard writes the return-to under; pass the same object `registerAuth` gets. */
   readonly web: Pick<AuthWebOptions<Bindings>, "returnParam">;

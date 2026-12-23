@@ -3265,6 +3265,20 @@ describe("the enrollment guards — the step-up window they hold at construction
     expect(() => resolveAuth({ services, stepUpMaxAgeMs: 1_000 })).not.toThrow();
   });
 
+  it("holds the fresh window `requireAuth` and `resolveAuth` carry to the same bounds, and accepts `null`", () => {
+    const options = guardOptions(createFakeSessions([createFakeAuthUser()]));
+    const services = servicesOver(createFakeSessions([createFakeAuthUser()]));
+    const builders = {
+      requireAuth: (freshStepUpMaxAgeMs: number | null) => requireAuth({ ...options, freshStepUpMaxAgeMs }),
+      resolveAuth: (freshStepUpMaxAgeMs: number | null) => resolveAuth({ services, freshStepUpMaxAgeMs }),
+    };
+    for (const [name, build] of Object.entries(builders)) {
+      expect(() => build(0)).toThrow(`${name}: freshStepUpMaxAgeMs is 0, below the 1000-millisecond floor`);
+      expect(() => build(AUTH_SESSION_MAX_MS + 1)).toThrow(`${name}: freshStepUpMaxAgeMs is ${AUTH_SESSION_MAX_MS + 1}, above the`);
+      for (const accepted of [1_000, AUTH_SESSION_MAX_MS, null]) expect(() => build(accepted)).not.toThrow();
+    }
+  });
+
   it("refuses a fraction", () => {
     expect(() => requireEnrollment({ factors, ...enrollment, stepUpMaxAgeMs: 1_000.5 })).toThrow(
       "requireEnrollment: stepUpMaxAgeMs is 1000.5, which is not a whole number.",

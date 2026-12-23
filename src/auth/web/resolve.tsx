@@ -11,7 +11,7 @@ import { addFormActionOrigin } from "../../security/headers";
 import { sessionCtx } from "../../session/session";
 import type { OtpLength } from "../../ui/core/types";
 import { v } from "../../validation/mod";
-import { AUTH_FRESH_STEP_UP_MS, AUTH_SECOND_FACTORS, AUTH_UUID_SHAPE } from "../config";
+import { AUTH_SECOND_FACTORS, AUTH_UUID_SHAPE } from "../config";
 import type {
   AuthFactorResolution,
   AuthFactorService,
@@ -20,19 +20,20 @@ import type {
   TotpAppEnrollment,
 } from "../factors/types";
 import type { AuthSecondFactorKind } from "../factors/types";
-import type { AuthCredential, AuthFactor, AuthFactorKind } from "../types";
+import type { AuthCredential, AuthFactor, AuthFactorKind, AuthStoreResult } from "../types";
 import { AUTH_COPY, authAdminRefusal } from "./content";
 import {
   adminRefusalCtx,
   approvalCtx,
   authAdmitted,
+  authEnrollmentWindow,
   authFreshStepUpWindow,
   authStepUpOwed,
   authStepUpWindow,
   redirectWithReturn,
   stepUpHolds,
 } from "./guards";
-import { authCtx, authFactorCaller, authSignedInAt, NO_SESSION } from "./identity";
+import { authCtx, authFactorCaller, authSignedInAt, clearAuthSession, NO_SESSION } from "./identity";
 import {
   authNow,
   authCsrfNames,
@@ -56,6 +57,7 @@ import {
   AUTH_RECOVERED_PARAM,
   AUTH_RESENT_PARAM,
   AUTH_RETURN_PARAM,
+  AUTH_SIGNIN_EXPIRED_PARAM,
   AUTH_TOTP_REMOVED_PARAM,
   AUTH_UNLOCKED_PARAM,
   AUTH_UNLOCK_TOKEN_PARAM,
@@ -179,9 +181,16 @@ function unknownDemand(services: AuthRequestSurface, identity: AuthIdentity): Au
   return { factor: primary.kind, digits: primary.codeDigits, identity, owed: "unknown", kinds: [], resolution: null, locked: false };
 }
 
+function enrollmentStepUpHolds<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, stepUpAt: number | null): boolean {
+  // AUTH_FLOWS.md §9b: verify and the enrollment pages judge a mark alike.
+  const { maxAgeMs, now } = authEnrollmentWindow(c, authStepUpWindow(c)?.now ?? authNow(options));
+  return stepUpHolds(stepUpAt, maxAgeMs, now);
+}
+
 /** What the verify page is presenting: the resolution's demand, and whichever of its step-up kinds the URL chose or, unasked, the first not locked. @internal */
 export async function resolveAuthVerifyDemand<Bindings>(
   c: AppContext<Bindings>,
+  options: AuthWebOptions<Bindings>,
   services: AuthRequestSurface,
   identity: AuthIdentity | null,
 ): Promise<AuthVerifyDemand> {
@@ -192,8 +201,10 @@ export async function resolveAuthVerifyDemand<Bindings>(
   const resolved = await services.factors.resolve(identity.userId);
   if (!resolved.ok) return unknownDemand(services, identity);
   if (resolved.data.status === "enrollment-required") {
-    if (authStepUpOwed(resolved.data, identity.stepUpAt, authStepUpWindow(c)))
-      return lockAwareStepUpDemand(c, services, identity, resolved.data.stepUpKinds, resolved.data);
+    const { stepUpKinds } = resolved.data;
+    const stale = stepUpKinds.length > 0 && !enrollmentStepUpHolds(c, options, identity.stepUpAt);
+    if (stale || authStepUpOwed(resolved.data, identity.stepUpAt, authStepUpWindow(c)))
+      return lockAwareStepUpDemand(c, services, identity, stepUpKinds, resolved.data);
     const kinds = resolved.data.kinds;
     return { factor: primary.kind, digits: primary.codeDigits, identity, owed: "enrollment", kinds, resolution: resolved.data, locked: false };
   }
@@ -321,8 +332,8 @@ export async function authOnboardingRefusal<Bindings>(
   if (!resolved.ok) return "unavailable";
   const owed = resolved.data;
   if (owed.status !== "enrollment-required" || !owed.kinds.includes(kind)) return "not-owed";
-  const fresh = authFreshStepUpWindow(c) ?? { maxAgeMs: AUTH_FRESH_STEP_UP_MS, now: authNow(options) };
-  if (owed.stepUpKinds.length > 0) return stepUpHolds(identity.stepUpAt, fresh.maxAgeMs, fresh.now) ? null : "step-up";
+  if (owed.stepUpKinds.length > 0) return enrollmentStepUpHolds(c, options, identity.stepUpAt) ? null : "step-up";
+  const fresh = authEnrollmentWindow(c, authNow(options));
   const signedIn = await authSignedInAt(sessionCtx.get(c, NO_SESSION), services.sessions, fresh.now);
   if (!signedIn.ok) return "unavailable";
   return stepUpHolds(signedIn.data, fresh.maxAgeMs, fresh.now) ? null : "signin";
@@ -333,18 +344,31 @@ function authOnboarding(services: AuthRequestSurface): AuthOnboarding {
   return { steps: [services.factors.primary.kind, ...services.factors.mandatory, ...codes] };
 }
 
-/** The page answer to an onboarding refusal: a stale proof is sent to renew it and brought back to `page`. @internal */
-export function authOnboardingDetour<Bindings>(
+// Ended and not renewed in place: a code from the mailbox alone must not extend a session that may enroll a factor (AUTH_FLOWS.md §9b).
+// Not `signOutAuthHost`, which would also forget the app the visitor came from.
+/** Ends the session an onboarding refusal of `signin` names, keeping the visitor's other session data. @internal */
+export function endStaleOnboarding<Bindings>(c: AppContext<Bindings>, services: AuthRequestSurface): Promise<AuthStoreResult<void>> {
+  return clearAuthSession(sessionCtx.get(c, NO_SESSION), services.sessions, { keepVisitorData: true });
+}
+
+/** The page answer to an onboarding refusal: a stale step-up is sent to verify and brought back to `page`, and a stale sign-in is ended and sent to sign-in with the return-to the visitor came with. @internal */
+export async function authOnboardingDetour<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
+  services: AuthRequestSurface,
   refusal: AuthOnboardingRefusal,
   page: string,
-): Response {
+): Promise<Response> {
   if (refusal === "unavailable") return unavailable();
   if (refusal === "not-owed") return notFound();
-  const returnTo = { searchParams: { [options.returnParam ?? "next"]: authReturnQuery(c, options, page) } };
   const { auth } = options.paths;
-  return createAuthRedirect(c, refusal === "step-up" ? auth.verify.show({}, returnTo) : auth.signin({}, returnTo));
+  if (refusal === "signin") {
+    const ended = await endStaleOnboarding(c, services);
+    if (!ended.ok) return unavailable();
+    return createAuthRedirect(c, authWithQuery(authReturnQuery(c, options, auth.signin()), AUTH_SIGNIN_EXPIRED_PARAM, "1"));
+  }
+  const returnTo = { searchParams: { [options.returnParam ?? "next"]: authReturnQuery(c, options, page) } };
+  return createAuthRedirect(c, auth.verify.show({}, returnTo));
 }
 
 // Checked in code and not left to `require-fresh-step-up`: that guard can be opted out of and lets a
@@ -408,6 +432,7 @@ async function resolveSignin<Bindings>(
     error: state.error,
     turnstile,
     unlocked: state.error === undefined && c.url.searchParams.has(AUTH_UNLOCKED_PARAM),
+    expired: state.error === undefined && c.url.searchParams.has(AUTH_SIGNIN_EXPIRED_PARAM),
     icon: options.icon,
   });
 }
@@ -490,7 +515,7 @@ async function resolveVerify<Bindings>(
   const services = await authServices(c, options);
   const { auth } = options.paths;
   const submitPath = auth.verify.submit();
-  const demand = await resolveAuthVerifyDemand(c, services, viewer);
+  const demand = await resolveAuthVerifyDemand(c, options, services, viewer);
   const detour = authVerifyDetour(c, options, demand);
   if (detour !== null) return err(detour);
   // Arriving mails nothing — a `GET` with a side effect is one a cross-site navigation can trigger —
@@ -554,7 +579,7 @@ async function resolveEnrollPasskey<Bindings>(
   const offered = authEnrollable(services, "passkey");
   if (!offered.ok) return err(offered.error);
   const refusal = await authOnboardingRefusal(c, options, services, identity, "passkey");
-  if (refusal !== null) return err(authOnboardingDetour(c, options, refusal, auth.enroll.passkey()));
+  if (refusal !== null) return err(await authOnboardingDetour(c, options, services, refusal, auth.enroll.passkey()));
 
   const redirect = await authAfterEnrollTarget(c, options, identity, "passkey", authReturnPath(c, options));
   if (!redirect.ok) return err(redirect.error);
@@ -808,7 +833,7 @@ async function resolveEnrollTotp<Bindings>(
   const { enroll } = options.paths.auth;
   const services = await authServices(c, options);
   const refusal = await authOnboardingRefusal(c, options, services, identity, "totp-app");
-  if (refusal !== null) return err(authOnboardingDetour(c, options, refusal, enroll.totp()));
+  if (refusal !== null) return err(await authOnboardingDetour(c, options, services, refusal, enroll.totp()));
   return totpPage(
     c,
     options,

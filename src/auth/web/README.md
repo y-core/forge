@@ -141,7 +141,8 @@ app.use("/reports/*", requireApproval(approval));
   path, so an override's remove form uses `hx-post`.
 - **Pass `medium: "json"` on a route a browser controller posts to**, so a guard refuses in JSON rather than by redirect.
 - **Pass `web` to `createAuthGuards`**, so the guards return a visitor to their page under your `returnParam`.
-- **Set `freshStepUpMaxAgeMs`** for the step-up window, or `null` to turn `requireFreshStepUp` off.
+- **Set `freshStepUpMaxAgeMs`** for the step-up window, or `null` to turn `requireFreshStepUp` off. Wiring guards by hand, give `resolveAuth`,
+  `requireAuth` and `requirePendingEnrollment` the same value, or verify and the enrollment pages can redirect to each other.
 
 Answer a refusal with your own page through `onRefuse`, on one guard or on `createAuthGuards`. Return `undefined` to decline
 ([`FORGE_ERRORS.md`][fe-3e] §3e):

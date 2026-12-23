@@ -132,6 +132,7 @@ function unavailable(context: Parameters<Middleware>[0], medium: AuthMedium | un
 export function requireAuth<Bindings = Record<string, unknown>>(options: AuthGuardOptions<Bindings>): Middleware {
   assertServices("requireAuth", options.services);
   assertStepUpMaxAge("requireAuth", "stepUpMaxAgeMs", options.stepUpMaxAgeMs);
+  assertStepUpMaxAge("requireAuth", "freshStepUpMaxAgeMs", options.freshStepUpMaxAgeMs);
   const returnParam = options.returnParam ?? "next";
   const answer = createRefusalAnswer<Bindings>(options.onRefuse);
   return async (context, next) => {
@@ -160,10 +161,11 @@ export function requireAuth<Bindings = Record<string, unknown>>(options: AuthGua
 
 /** Establishes the request's identity when the session carries one, and admits an anonymous request unchanged. @public */
 export function resolveAuth<Bindings = Record<string, unknown>>(
-  options: Pick<AuthGuardOptions<Bindings>, "services" | "stepUpMaxAgeMs" | "now" | "medium" | "onRefuse">,
+  options: Pick<AuthGuardOptions<Bindings>, "services" | "stepUpMaxAgeMs" | "freshStepUpMaxAgeMs" | "now" | "medium" | "onRefuse">,
 ): Middleware {
   assertServices("resolveAuth", options.services);
   assertStepUpMaxAge("resolveAuth", "stepUpMaxAgeMs", options.stepUpMaxAgeMs);
+  assertStepUpMaxAge("resolveAuth", "freshStepUpMaxAgeMs", options.freshStepUpMaxAgeMs);
   const answer = createRefusalAnswer<Bindings>(options.onRefuse);
   return async (context, next) => {
     const identity = await establishIdentity<Bindings>(context, options);
@@ -173,9 +175,14 @@ export function resolveAuth<Bindings = Record<string, unknown>>(
   };
 }
 
-function establish(context: Parameters<Middleware>[0], identity: AuthIdentity, options: Pick<AuthGuardOptions, "stepUpMaxAgeMs" | "now">): void {
+function establish(
+  context: Parameters<Middleware>[0],
+  identity: AuthIdentity,
+  options: Pick<AuthGuardOptions, "stepUpMaxAgeMs" | "freshStepUpMaxAgeMs" | "now">,
+): void {
   authCtx.set(context, identity);
   stepUpWindowCtx.set(context, stepUpWindow(options));
+  if (options.freshStepUpMaxAgeMs !== undefined) enrollmentMaxAgeCtx.set(context, options.freshStepUpMaxAgeMs);
 }
 
 const authRequiredCtx = createContextVar<true>("auth.required");
@@ -410,11 +417,19 @@ function stepUpWindow(options: { readonly stepUpMaxAgeMs?: number | null; readon
   return { maxAgeMs, now: guardNow(options) };
 }
 
-// The verify page reads the window of the guard that established the identity rather than a setting
-// of its own: were the two to judge a mark differently, a stale one would bounce between verify and enroll.
 /** The window the guard that established this request's identity measures a mark against, or `undefined` when no guard did. @internal */
 export function authStepUpWindow(context: Parameters<Middleware>[0]): AuthStepUpWindow | undefined {
   return stepUpWindowCtx.getOptional(context);
+}
+
+const enrollmentMaxAgeCtx = createContextVar<number | null>("auth.enrollmentMaxAge");
+
+/** The window an owed enrollment measures a step-up, or a sign-in, against: the pending-enrollment guard's own, else the length the identity's guard was given, or the default, as of `now`. @internal */
+export function authEnrollmentWindow(context: Parameters<Middleware>[0], now: number): AuthStepUpWindow {
+  const guarded = freshStepUpWindowCtx.getOptional(context);
+  if (guarded !== undefined) return guarded;
+  const maxAgeMs = enrollmentMaxAgeCtx.getOptional(context);
+  return { maxAgeMs: maxAgeMs === undefined ? AUTH_FRESH_STEP_UP_MS : (maxAgeMs ?? undefined), now };
 }
 
 const freshStepUpWindowCtx = createContextVar<AuthStepUpWindow>("auth.freshStepUpWindow");
@@ -691,6 +706,13 @@ function inheritedLimit<Bindings>(limit: AuthGroupLimit<Bindings>): AuthGroupLim
   return Array.isArray(limit) ? limit.map((each) => keyedPerRoute(each)) : keyedPerRoute(limit as RateLimitOptions<Bindings>);
 }
 
+function stepUpWindows<Bindings>({
+  stepUpMaxAgeMs,
+  freshStepUpMaxAgeMs,
+}: AuthGuardChainOptions<Bindings>["enrollment"]): Pick<AuthGuardOptions<Bindings>, "stepUpMaxAgeMs" | "freshStepUpMaxAgeMs"> {
+  return { ...(stepUpMaxAgeMs === undefined ? {} : { stepUpMaxAgeMs }), ...(freshStepUpMaxAgeMs === undefined ? {} : { freshStepUpMaxAgeMs }) };
+}
+
 /** The middleware one named guard of `group` mounts, built from the chain's options. @internal */
 export function createAuthGuardMiddleware<Bindings>(
   name: AuthGuardName,
@@ -702,7 +724,7 @@ export function createAuthGuardMiddleware<Bindings>(
     return resolveAuth({
       services: options.auth.services,
       ...(options.auth.now === undefined ? {} : { now: options.auth.now }),
-      ...(options.enrollment.stepUpMaxAgeMs === undefined ? {} : { stepUpMaxAgeMs: options.enrollment.stepUpMaxAgeMs }),
+      ...stepUpWindows(options.enrollment),
       medium,
       onRefuse: options.onRefuse,
     });
@@ -712,7 +734,7 @@ export function createAuthGuardMiddleware<Bindings>(
       ...webReturnParam(options.web),
       factors: options.enrollment.factors,
       stepUpPath: options.enrollment.stepUpPath,
-      ...(options.enrollment.stepUpMaxAgeMs === undefined ? {} : { stepUpMaxAgeMs: options.enrollment.stepUpMaxAgeMs }),
+      ...stepUpWindows(options.enrollment),
       ...(group.clearsStepUp === true ? { clearsStepUp: true } : {}),
       medium,
       onRefuse: options.onRefuse,
