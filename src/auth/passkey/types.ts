@@ -1,4 +1,5 @@
 import type { AuthCredential } from "../types";
+import type { AuthFactor } from "../types";
 import type { AuthUser } from "../types";
 import type { ChallengeStore } from "../types";
 import type { CredentialStore } from "../types";
@@ -229,6 +230,7 @@ export type PasskeyRegistrationReason =
   | "attestation-not-empty"
   | "challenge-not-found"
   | "credential-id-mismatch"
+  | "session-ended"
   | "session-mismatch"
   | "subject-mismatch"
   | "unsupported-algorithm"
@@ -247,13 +249,19 @@ export interface PasskeyRegistrationCredential {
   readonly response: PasskeyRegistrationResponse;
 }
 
+/** What a passed registration ceremony stored: the credential, and the owner's confirmed passkey factor row. @public */
+export interface PasskeyRegistration {
+  readonly credential: AuthCredential;
+  readonly factor: AuthFactor;
+}
+
 /** One registration ceremony, as it is presented for verification. @public */
 export interface PasskeyRegistrationInput {
   readonly sessionId: string;
   readonly userId: string;
   readonly credential: PasskeyRegistrationCredential;
   readonly label?: string | null;
-  /** Where the registration was made from, which the `factor-added` event it records names. */
+  /** Where the registration was made from: the session the `factor-added` event names, which must still exist at the write. */
   readonly origin: AuthWriteOrigin;
 }
 

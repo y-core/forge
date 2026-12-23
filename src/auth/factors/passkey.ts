@@ -80,7 +80,7 @@ function prfSalt(hook: "registration" | "stepUp", salt: Uint8Array<ArrayBuffer>)
 
 function ceremonyReason(error: PasskeyAuthenticationReason | PasskeyRegistrationReason | AuthStoreError): AuthFactorReason {
   if (error instanceof AuthStoreError) return "unavailable";
-  return error === "challenge-not-found" ? "expired" : "unrecognized";
+  return error === "challenge-not-found" || error === "session-ended" ? "expired" : "unrecognized";
 }
 
 function registrationReason(error: PasskeyRegistrationReason | AuthStoreError): AuthFactorReason {
@@ -203,21 +203,7 @@ export function createPasskeyFactor(options: PasskeyFactorOptions): EnrollableFa
       { sessionId: options.sessionId, userId, credential: enrollment.credential, label: enrollment.label, origin },
       at,
     );
-    if (!verified.ok) return err(registrationReason(verified.error));
-
-    const existing = await options.factors.find(userId, "passkey");
-    if (!existing.ok) return err("unavailable");
-    if (existing.data?.confirmedAt != null) return ok(existing.data);
-    if (existing.data) {
-      const confirmed = await options.factors.confirm({ id: existing.data.id, userId, at, origin });
-      if (!confirmed.ok) return err("unavailable");
-      return ok({ ...existing.data, confirmedAt: at, updatedAt: at });
-    }
-    const enrolled = await options.factors.enroll({ userId, kind: "passkey", confirmedAt: at }, at);
-    // A concurrent enrollment raced the `find` above and reached the unique index first, which is the
-    // account's own second attempt rather than an outage.
-    if (!enrolled.ok) return err(enrolled.error.code === "conflict" ? "already-enrolled" : "unavailable");
-    return ok(enrolled.data);
+    return verified.ok ? ok(verified.data.factor) : err(registrationReason(verified.error));
   }
 
   async function listEnrollments(userId: string): Promise<AuthStoreResult<readonly AuthFactor[]>> {

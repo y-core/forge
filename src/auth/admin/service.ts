@@ -20,7 +20,7 @@ export function createAdminUserService(options: AdminUserServiceOptions): AdminU
     demote: (write) => options.users.setAdmin({ ...write, isAdmin: false }),
     deactivate: (write) => options.users.setDeactivated({ ...write, deactivated: true }),
     reactivate: (write) => options.users.setDeactivated({ ...write, deactivated: false }),
-    remove: (id) => options.users.remove(id),
+    remove: (write) => options.users.remove(write),
     resetFactors: (write) => options.users.resetFactors(write),
     clearLocks: (write) => options.users.clearLocks(write),
   };

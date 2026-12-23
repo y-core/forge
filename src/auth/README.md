@@ -135,6 +135,7 @@ async function complete(code: string) {
 set the admin flag.
 
 - **Branch on the `AdminUserOutcome` every write answers.** `isLastAdminRefusal(outcome)` groups the last-admin refusals.
+- **`actor-not-admin` means the `adminId` you passed is no active administrator**, and nothing was written. Answer 403, not the admin page.
 - **If `remove` answers `referenced`, a key of yours blocks the delete** ([Applying the auth schema](#applying-the-auth-schema-to-your-database)).
 - **Deactivation signs the user out on their next request and revokes their access tokens**, and reactivation revives neither.
 

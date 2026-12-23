@@ -6,7 +6,7 @@ import { blobBytes, pageLimit, readMaybe, readRow, storeError, unknownOwner, uui
 import type { ClientGrantRow } from "../../stores/types";
 import type { AuthClientGrant, AuthClientGrantStore } from "../types";
 import { buildAuthClientSessionSweep } from "./client-sessions";
-import { authClientEventStatement, stampAdminKey } from "./events";
+import { authClientEventStatement, runClientWrite } from "./events";
 
 function readClientGrant(row: ClientGrantRow): AuthClientGrant {
   return {
@@ -24,17 +24,19 @@ export function createAuthClientGrantStore(db: D1Client): AuthClientGrantStore {
     async put(member, role, stamp) {
       const userKey = uuidKey(member.userId);
       const clientKey = uuidKey(member.clientId);
-      const adminKey = stampAdminKey(stamp);
-      if (!userKey || !clientKey || adminKey === undefined) return err(unknownOwner("clientGrants.put"));
+      if (!userKey || !clientKey) return err(unknownOwner("clientGrants.put"));
       const heldBeforeUpsert = sql`SELECT 1 FROM auth_client_grants WHERE user_id = ${userKey} AND client_id = ${clientKey}`;
       const action = sql`CASE WHEN EXISTS (${heldBeforeUpsert}) THEN 'grant-role-changed' ELSE 'grant-added' END`;
-      const outcome = await db.batch([
-        authClientEventStatement({ clientKey, userKey, adminKey, action, at: stamp.at }, sql`NOT EXISTS (${heldBeforeUpsert} AND role = ${role})`),
+      const outcome = await runClientWrite(db, "clientGrants.put", stamp, (adminKey, guard) => [
+        authClientEventStatement(
+          { clientKey, userKey, adminKey, action, at: stamp.at },
+          sql`NOT EXISTS (${heldBeforeUpsert} AND role = ${role}) AND ${guard}`,
+        ),
         sql`INSERT INTO auth_client_grants (user_id, client_id, role, created_at, updated_at)
-            VALUES (${userKey}, ${clientKey}, ${role}, ${stamp.at}, ${stamp.at})
+            SELECT ${userKey}, ${clientKey}, ${role}, ${stamp.at}, ${stamp.at} WHERE ${guard}
             ON CONFLICT (user_id, client_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at`,
       ]);
-      return outcome.ok ? ok() : err(storeError("clientGrants.put", outcome.error));
+      return outcome.ok ? ok() : outcome;
     },
 
     async find(member) {
@@ -94,14 +96,13 @@ export function createAuthClientGrantStore(db: D1Client): AuthClientGrantStore {
     async revoke(member, stamp) {
       const userKey = uuidKey(member.userId);
       const clientKey = uuidKey(member.clientId);
-      const adminKey = stampAdminKey(stamp);
-      if (!userKey || !clientKey || adminKey === undefined) return ok(false);
-      const outcome = await db.batch([
-        buildAuthClientSessionSweep(userKey, clientKey),
-        sql`DELETE FROM auth_client_grants WHERE user_id = ${userKey} AND client_id = ${clientKey}`,
+      if (!userKey || !clientKey) return ok(false);
+      const outcome = await runClientWrite(db, "clientGrants.revoke", stamp, (adminKey, guard) => [
+        buildAuthClientSessionSweep(userKey, clientKey, guard),
+        sql`DELETE FROM auth_client_grants WHERE user_id = ${userKey} AND client_id = ${clientKey} AND ${guard}`,
         authClientEventStatement({ clientKey, userKey, adminKey, action: "grant-revoked", at: stamp.at }, sql`changes() > 0`),
       ]);
-      return outcome.ok ? ok((outcome.data[1]?.rowsWritten ?? 0) > 0) : err(storeError("clientGrants.revoke", outcome.error));
+      return outcome.ok ? ok((outcome.data[1]?.rowsWritten ?? 0) > 0) : outcome;
     },
   };
 }

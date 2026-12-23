@@ -356,9 +356,6 @@ function readRow(operation, read) {
     return err(new AuthStoreError("unavailable", operation, { cause }));
   }
 }
-function unknownOwner(operation) {
-  return new AuthStoreError("reference", operation);
-}
 function readMaybe(operation, row, read) {
   return row === null || row === void 0 ? ok(null) : readRow(operation, () => read(row));
 }
@@ -372,12 +369,23 @@ function storeError(operation, cause) {
   return new AuthStoreError("unavailable", operation, { cause });
 }
 var notLastAdmin = sql`(is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)`;
+function actingAdmin(adminKey) {
+  return sql`EXISTS (SELECT 1 FROM auth_users AS acting WHERE acting.id = ${adminKey} AND acting.is_admin = 1 AND acting.deactivated_at IS NULL)`;
+}
 var noAdminYet = sql`NOT EXISTS (SELECT 1 FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL)`;
 
 // src/auth/issuer/stores/events.ts
-function stampAdminKey(stamp) {
-  if (stamp.adminId === null) return null;
-  return uuidKey(stamp.adminId) ?? void 0;
+async function runClientWrite(db, operation, stamp, build) {
+  if (stamp.adminId === null) {
+    const outcome2 = await db.batch(build(null, sql`1`));
+    return outcome2.ok ? ok(outcome2.data) : err(storeError(operation, outcome2.error));
+  }
+  const adminKey = uuidKey(stamp.adminId);
+  if (adminKey === null) return err(new AuthStoreError("forbidden", operation));
+  const acting = actingAdmin(adminKey);
+  const outcome = await db.batch([...build(adminKey, acting), sql`SELECT ${acting} AS acting`]);
+  if (!outcome.ok) return err(storeError(operation, outcome.error));
+  return outcome.data.at(-1)?.results[0]?.acting === 1 ? ok(outcome.data) : err(new AuthStoreError("forbidden", operation));
 }
 function authClientEventStatement(event, guard = sql`1`) {
   return sql`INSERT INTO auth_client_events (id, client_id, user_id, admin_id, action, at)
@@ -421,16 +429,16 @@ function changedClientEvent(clientKey, adminKey, target) {
 }
 async function updateClient(db, operation, target, change) {
   const key = uuidKey(target.clientId);
-  const adminKey = stampAdminKey(target.stamp);
-  if (!key || adminKey === void 0) return ok(false);
-  const outcome = await db.batch([sql`UPDATE auth_clients SET ${change} WHERE id = ${key}`, changedClientEvent(key, adminKey, target)]);
-  return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError(operation, outcome.error));
+  if (!key) return ok(false);
+  const outcome = await runClientWrite(db, operation, target.stamp, (adminKey, guard) => [
+    sql`UPDATE auth_clients SET ${change} WHERE id = ${key} AND ${guard}`,
+    changedClientEvent(key, adminKey, target)
+  ]);
+  return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : outcome;
 }
 function createAuthClientStore(db) {
   return {
     async create(input, stamp) {
-      const adminKey = stampAdminKey(stamp);
-      if (adminKey === void 0) return err(unknownOwner("clients.create"));
       const { at } = stamp;
       const clientKey = input.id === void 0 ? generateUuidv7Bytes() : uuidKey(input.id);
       if (clientKey === null) return err(new AuthStoreError("invalid", "clients.create"));
@@ -447,13 +455,13 @@ function createAuthClientStore(db) {
         created_at: at,
         updated_at: at
       };
-      const outcome = await db.batch([
+      const outcome = await runClientWrite(db, "clients.create", stamp, (adminKey, guard) => [
         sql`INSERT INTO auth_clients (id, slug, name, redirect_uris, post_logout_uris, secret_hash, access_policy, default_role, created_at, updated_at)
-            VALUES (${clientKey}, ${row.slug}, ${row.name}, ${row.redirect_uris}, ${row.post_logout_uris}, ${row.secret_hash},
-                    ${row.access_policy}, ${row.default_role}, ${at}, ${at})`,
-        authClientEventStatement({ clientKey, userKey: null, adminKey, action: "client-created", at })
+            SELECT ${clientKey}, ${row.slug}, ${row.name}, ${row.redirect_uris}, ${row.post_logout_uris}, ${row.secret_hash},
+                   ${row.access_policy}, ${row.default_role}, ${at}, ${at} WHERE ${guard}`,
+        authClientEventStatement({ clientKey, userKey: null, adminKey, action: "client-created", at }, guard)
       ]);
-      return outcome.ok ? readRow("clients.create", () => readClient(row)) : err(storeError("clients.create", outcome.error));
+      return outcome.ok ? readRow("clients.create", () => readClient(row)) : outcome;
     },
     async findById(clientId) {
       const key = uuidKey(clientId);
@@ -480,14 +488,13 @@ function createAuthClientStore(db) {
     },
     async rotateSecret(clientId, secretHash, stamp) {
       const key = uuidKey(clientId);
-      const adminKey = stampAdminKey(stamp);
-      if (!key || adminKey === void 0) return ok("not-found");
-      const outcome = await db.batch([
+      if (!key) return ok("not-found");
+      const outcome = await runClientWrite(db, "clients.rotateSecret", stamp, (adminKey, guard) => [
         sql`UPDATE auth_clients SET previous_secret_hash = secret_hash, secret_hash = ${secretHash}, updated_at = ${stamp.at}
-            WHERE id = ${key} AND previous_secret_hash IS NULL`,
+            WHERE id = ${key} AND previous_secret_hash IS NULL AND ${guard}`,
         changedClientEvent(key, adminKey, { clientId, stamp, action: "secret-rotated" })
       ]);
-      if (!outcome.ok) return err(storeError("clients.rotateSecret", outcome.error));
+      if (!outcome.ok) return outcome;
       if ((outcome.data[0]?.rowsWritten ?? 0) > 0) return ok("changed");
       const found = await db.queryOne(sql`SELECT id FROM auth_clients WHERE id = ${key}`);
       return found.ok ? ok(found.data ? "previous-secret-live" : "not-found") : err(storeError("clients.rotateSecret", found.error));
@@ -506,14 +513,13 @@ function createAuthClientStore(db) {
         return updateClient(db, "clients.setDisabled", { clientId, stamp, action: "client-enabled" }, sql`disabled_at = NULL, updated_at = ${at}`);
       }
       const key = uuidKey(clientId);
-      const adminKey = stampAdminKey(stamp);
-      if (!key || adminKey === void 0) return ok(false);
-      const outcome = await db.batch([
-        sql`UPDATE auth_clients SET disabled_at = ${at}, updated_at = ${at} WHERE id = ${key}`,
+      if (!key) return ok(false);
+      const outcome = await runClientWrite(db, "clients.setDisabled", stamp, (adminKey, guard) => [
+        sql`UPDATE auth_clients SET disabled_at = ${at}, updated_at = ${at} WHERE id = ${key} AND ${guard}`,
         changedClientEvent(key, adminKey, { clientId, stamp, action: "client-disabled" }),
-        sql`DELETE FROM auth_client_sessions WHERE client_id = ${key}`
+        sql`DELETE FROM auth_client_sessions WHERE client_id = ${key} AND ${guard}`
       ]);
-      return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError("clients.setDisabled", outcome.error));
+      return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : outcome;
     },
     setAccess(clientId, access, stamp) {
       const columns = accessColumns(access);

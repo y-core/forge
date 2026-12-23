@@ -3,10 +3,10 @@ import { sql } from "../../../storage/db/sql";
 import type { D1Client, SqlFragment } from "../../../storage/db/types";
 import { convertBytesToUuid, generateUuidv7Bytes } from "../../../storage/db/uuid";
 import { AuthStoreError } from "../../errors";
-import { blobBytes, pageLimit, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "../../stores/rows";
+import { blobBytes, pageLimit, readMaybe, readRow, storeError, uuidKey } from "../../stores/rows";
 import type { ClientRow } from "../../stores/types";
 import type { AuthClient, AuthClientAccess, AuthClientEventAction, AuthClientStore, AuthClientWriteStamp } from "../types";
-import { authClientEventStatement, stampAdminKey } from "./events";
+import { authClientEventStatement, runClientWrite } from "./events";
 
 function readUriList(value: string): readonly string[] {
   const parsed: unknown = JSON.parse(value);
@@ -65,18 +65,18 @@ function changedClientEvent(clientKey: Uint8Array<ArrayBuffer>, adminKey: Uint8A
 
 async function updateClient(db: D1Client, operation: string, target: ClientWriteTarget, change: SqlFragment) {
   const key = uuidKey(target.clientId);
-  const adminKey = stampAdminKey(target.stamp);
-  if (!key || adminKey === undefined) return ok(false);
-  const outcome = await db.batch([sql`UPDATE auth_clients SET ${change} WHERE id = ${key}`, changedClientEvent(key, adminKey, target)]);
-  return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError(operation, outcome.error));
+  if (!key) return ok(false);
+  const outcome = await runClientWrite(db, operation, target.stamp, (adminKey, guard) => [
+    sql`UPDATE auth_clients SET ${change} WHERE id = ${key} AND ${guard}`,
+    changedClientEvent(key, adminKey, target),
+  ]);
+  return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : outcome;
 }
 
 /** Creates the `AuthClientStore` over a SQL database, recording each write's client event in the write's own batch. @public */
 export function createAuthClientStore(db: D1Client): AuthClientStore {
   return {
     async create(input, stamp) {
-      const adminKey = stampAdminKey(stamp);
-      if (adminKey === undefined) return err(unknownOwner("clients.create"));
       const { at } = stamp;
       const clientKey = input.id === undefined ? generateUuidv7Bytes() : uuidKey(input.id);
       if (clientKey === null) return err(new AuthStoreError("invalid", "clients.create"));
@@ -93,13 +93,13 @@ export function createAuthClientStore(db: D1Client): AuthClientStore {
         created_at: at,
         updated_at: at,
       };
-      const outcome = await db.batch([
+      const outcome = await runClientWrite(db, "clients.create", stamp, (adminKey, guard) => [
         sql`INSERT INTO auth_clients (id, slug, name, redirect_uris, post_logout_uris, secret_hash, access_policy, default_role, created_at, updated_at)
-            VALUES (${clientKey}, ${row.slug}, ${row.name}, ${row.redirect_uris}, ${row.post_logout_uris}, ${row.secret_hash},
-                    ${row.access_policy}, ${row.default_role}, ${at}, ${at})`,
-        authClientEventStatement({ clientKey, userKey: null, adminKey, action: "client-created", at }),
+            SELECT ${clientKey}, ${row.slug}, ${row.name}, ${row.redirect_uris}, ${row.post_logout_uris}, ${row.secret_hash},
+                   ${row.access_policy}, ${row.default_role}, ${at}, ${at} WHERE ${guard}`,
+        authClientEventStatement({ clientKey, userKey: null, adminKey, action: "client-created", at }, guard),
       ]);
-      return outcome.ok ? readRow("clients.create", () => readClient(row)) : err(storeError("clients.create", outcome.error));
+      return outcome.ok ? readRow("clients.create", () => readClient(row)) : outcome;
     },
 
     async findById(clientId) {
@@ -131,14 +131,13 @@ export function createAuthClientStore(db: D1Client): AuthClientStore {
 
     async rotateSecret(clientId, secretHash, stamp) {
       const key = uuidKey(clientId);
-      const adminKey = stampAdminKey(stamp);
-      if (!key || adminKey === undefined) return ok("not-found");
-      const outcome = await db.batch([
+      if (!key) return ok("not-found");
+      const outcome = await runClientWrite(db, "clients.rotateSecret", stamp, (adminKey, guard) => [
         sql`UPDATE auth_clients SET previous_secret_hash = secret_hash, secret_hash = ${secretHash}, updated_at = ${stamp.at}
-            WHERE id = ${key} AND previous_secret_hash IS NULL`,
+            WHERE id = ${key} AND previous_secret_hash IS NULL AND ${guard}`,
         changedClientEvent(key, adminKey, { clientId, stamp, action: "secret-rotated" }),
       ]);
-      if (!outcome.ok) return err(storeError("clients.rotateSecret", outcome.error));
+      if (!outcome.ok) return outcome;
       if ((outcome.data[0]?.rowsWritten ?? 0) > 0) return ok("changed");
       const found = await db.queryOne<{ id: unknown }>(sql`SELECT id FROM auth_clients WHERE id = ${key}`);
       return found.ok ? ok(found.data ? "previous-secret-live" : "not-found") : err(storeError("clients.rotateSecret", found.error));
@@ -159,14 +158,13 @@ export function createAuthClientStore(db: D1Client): AuthClientStore {
         return updateClient(db, "clients.setDisabled", { clientId, stamp, action: "client-enabled" }, sql`disabled_at = NULL, updated_at = ${at}`);
       }
       const key = uuidKey(clientId);
-      const adminKey = stampAdminKey(stamp);
-      if (!key || adminKey === undefined) return ok(false);
-      const outcome = await db.batch([
-        sql`UPDATE auth_clients SET disabled_at = ${at}, updated_at = ${at} WHERE id = ${key}`,
+      if (!key) return ok(false);
+      const outcome = await runClientWrite(db, "clients.setDisabled", stamp, (adminKey, guard) => [
+        sql`UPDATE auth_clients SET disabled_at = ${at}, updated_at = ${at} WHERE id = ${key} AND ${guard}`,
         changedClientEvent(key, adminKey, { clientId, stamp, action: "client-disabled" }),
-        sql`DELETE FROM auth_client_sessions WHERE client_id = ${key}`,
+        sql`DELETE FROM auth_client_sessions WHERE client_id = ${key} AND ${guard}`,
       ]);
-      return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : err(storeError("clients.setDisabled", outcome.error));
+      return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : outcome;
     },
 
     setAccess(clientId, access, stamp) {

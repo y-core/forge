@@ -88,6 +88,8 @@ verification. A browser then never enrolls a key the account cannot sign in with
 adds a passkey from the account pages, behind a fresh step-up the handler checks.** The `account` group need not mount `require-fresh-step-up`
 ([`AUTH_MOUNTING.md`](./AUTH_MOUNTING.md#2-the-route-groups-and-their-guards) §2).
 
+<!-- rule:forge-auth-origin-session-lives --> A request held open across a reset (§9e) or a sign-out would otherwise still change the account.
+
 ### 3b. A passkey never starts a sign-in
 
 **A primary factor identifies the visitor, and a passkey identifies nobody**, so no configuration makes one start a sign-in. The sign-in page
@@ -159,6 +161,9 @@ prefix-matched, so the unique index on `email_key` answers it rather than a tabl
 
 <!-- rule:forge-auth-last-admin-atomic --> Two concurrent demotions then leave one admin standing rather than none; the count the page displays is
 never what a write is trusted against.
+
+<!-- rule:forge-auth-acting-admin-atomic --> The guards ahead of a write read the role before the request body arrives, so a body held open past a
+demotion would otherwise still land. The auth host's client and grant writes hold the rule too.
 
 **Deleting a user cascades through every forge row, and an app table's reference refuses it**, so the app's records go first. Forge keeps only a
 tombstone of the user id and time, and no row names the administrator. An app that needs that record writes it before the delete, to a table with no

@@ -43,7 +43,7 @@ export interface AuthClientUris {
 /** What a secret rotation did: rotated it, found no such client, or refused while the previous secret is still accepted. @public */
 export type AuthClientSecretRotation = "changed" | "not-found" | "previous-secret-live";
 
-/** Who made a client or grant write and when: the administrator's id, or `null` for the system or the CLI. @public */
+/** Who made a client or grant write and when: the administrator's id, or `null` for the system or the CLI. A write naming an account that is not an administrator, or is deactivated, changes nothing and fails as `forbidden`. @public */
 export interface AuthClientWriteStamp {
   readonly at: number;
   readonly adminId: string | null;

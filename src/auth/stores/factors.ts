@@ -11,7 +11,7 @@ import { resolveAuthLimit } from "../limits";
 import type { AuthFactorKind, AuthStoreResult, AuthWriteOrigin, FactorStore } from "../types";
 import { authSecurityEventStatement } from "./events";
 import { authGuardedDeleteOutcome, readFactor, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
-import { authSessionRevocation } from "./sessions";
+import { authOriginSessionLives, authSessionRevocation } from "./sessions";
 import type { AuthSecondFactorFloor, FactorRow, TotpSecretPurgeOptions, TotpSecretPurgeReport } from "./types";
 
 const MIN_IDLE_MS = 86_400_000;
@@ -184,7 +184,8 @@ export function createFactorStore(db: D1Client): FactorStore {
       const kind = sql`(SELECT kind FROM auth_factors WHERE id = ${key} AND user_id = ${owner})`;
       // A passkey's enrollment is the credential it registers, which records the event; confirming its row is bookkeeping.
       const outcome = await db.batch([
-        sql`UPDATE auth_factors SET confirmed_at = ${at}, updated_at = ${at} WHERE id = ${key} AND user_id = ${owner} AND confirmed_at IS NULL`,
+        sql`UPDATE auth_factors SET confirmed_at = ${at}, updated_at = ${at} WHERE id = ${key} AND user_id = ${owner} AND confirmed_at IS NULL
+              AND ${authOriginSessionLives(owner, origin.sessionTokenHash)}`,
         authSecurityEventStatement(
           { userKey: owner, type: "factor-added", factorKind: kind, sessionTokenHash: origin.sessionTokenHash, adminKey: null, at },
           sql`changes() > 0 AND ${kind} != ${"passkey"}`,
@@ -260,7 +261,8 @@ export function createFactorStore(db: D1Client): FactorStore {
       const outcome = await db.batch([
         // warden-allow forge-auth-last-verified-stamp — `replaceSecret`, one of the rule's two sanctioned writes
         sql`UPDATE auth_factors SET secret = ${secret}, last_counter = ${counter}, failed_attempts = 0, failed_total = 0, locked_at = NULL, last_verified_at = ${at}, updated_at = ${at}
-            WHERE id = ${key} AND user_id = ${owner} AND kind = ${"totp-app"} AND confirmed_at IS NOT NULL`,
+            WHERE id = ${key} AND user_id = ${owner} AND kind = ${"totp-app"} AND confirmed_at IS NOT NULL
+              AND ${authOriginSessionLives(owner, origin.sessionTokenHash)}`,
         authSecurityEventStatement(
           { userKey: owner, type: "factor-replaced", factorKind: "totp-app", sessionTokenHash: origin.sessionTokenHash, adminKey: null, at },
           sql`changes() > 0`,
@@ -283,7 +285,8 @@ export function createFactorStore(db: D1Client): FactorStore {
       const key = uuidKey(id);
       const owner = uuidKey(userId);
       if (!key || !owner) return ok("not-found");
-      const target = sql`id = ${key} AND user_id = ${owner}`;
+      const row = sql`id = ${key} AND user_id = ${owner}`;
+      const target = sql`${row} AND ${authOriginSessionLives(owner, origin.sessionTokenHash)}`;
       const removable = authSecondFactorRemains(owner, floor, sql`id = ${key}`);
       const outcome = await db.batch<{ present: number; removable: number }>([
         sql`SELECT (SELECT COUNT(*) FROM auth_factors WHERE ${target}) AS present, ${removable} AS removable`,
@@ -291,7 +294,7 @@ export function createFactorStore(db: D1Client): FactorStore {
           {
             userKey: owner,
             type: "factor-removed",
-            factorKind: sql`(SELECT kind FROM auth_factors WHERE ${target})`,
+            factorKind: sql`(SELECT kind FROM auth_factors WHERE ${row})`,
             sessionTokenHash: origin.sessionTokenHash,
             adminKey: null,
             at,

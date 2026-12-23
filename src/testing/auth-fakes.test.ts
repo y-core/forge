@@ -37,6 +37,8 @@ const ACCOUNTS = [
   { id: GRACE, email: "grace@example.com", isAdmin: true, deactivatedAt: 99 },
 ];
 
+const WITH_OPERATOR = [...ACCOUNTS, { id: OPERATOR, email: "operator@example.com", isAdmin: true }];
+
 describe("createFakeAuthD1 through the user store", () => {
   it("reads an account back by id, decoding the UUID out of the BLOB column", async () => {
     const found = await stores(ACCOUNTS).users.findById(ADA);
@@ -81,8 +83,8 @@ describe("createFakeAuthD1 through the user store", () => {
   });
 
   it("claims no email-change cooldown for an id it holds no account for, or for a deleted one", async () => {
-    const { users, admin } = stores(ACCOUNTS);
-    await admin.remove(ADA);
+    const { users, admin } = stores(WITH_OPERATOR);
+    expect(await admin.remove({ id: ADA, adminId: OPERATOR })).toEqual(ok("changed"));
     const claims = [
       await users.claimEmailChange("018f0000-0000-7000-8000-00000000ffff", 1_000, 300_000),
       await users.claimEmailChange(ADA, 1_000, 300_000),
@@ -445,7 +447,7 @@ describe("createFakeAuthD1 through the session store", () => {
   });
 
   it("deletes every row of a user whose factors an administrator resets", async () => {
-    const { sessions, admin } = sessionStores();
+    const { sessions, admin } = sessionStores(WITH_OPERATOR);
     await sessions.create({ tokenHash: TOKEN, ...live }, null);
     await admin.resetFactors({ id: ADA, at: 2_000, adminId: OPERATOR });
     expect(await sessions.resolve(TOKEN, 2_000)).toEqual(ok(null));
@@ -494,7 +496,7 @@ describe("createFakeAuthD1 through an account removal", () => {
     const { sessions, adminUsers, users, events } = removing([member, admin]);
     await sessions.create({ tokenHash: new Uint8Array(32).fill(1), userId: ADA, signedInAt: 1_000, signedInWith: "email-otp" }, null);
     await sessions.create({ tokenHash: new Uint8Array(32).fill(2), userId: GRACE, signedInAt: 1_000, signedInWith: "email-otp" }, null);
-    const outcome = await adminUsers.remove(ADA);
+    const outcome = await adminUsers.remove({ id: ADA, adminId: GRACE });
     const [found, adaSessions, adaEvents, graceEvents] = await Promise.all([
       users.findById(ADA),
       sessions.listByUser(ADA, 2_000),
@@ -512,18 +514,18 @@ describe("createFakeAuthD1 through an account removal", () => {
 
   it("answers last-admin-delete for the last active admin, whose account still reads back", async () => {
     const { adminUsers, users } = removing([member, admin]);
-    const outcome = await adminUsers.remove(GRACE);
+    const outcome = await adminUsers.remove({ id: GRACE, adminId: GRACE });
     const found = await users.findById(GRACE);
     expect([outcome, found.ok && found.data?.id]).toEqual([ok("last-admin-delete"), GRACE]);
   });
 
   it("answers not-found for an id it holds no account for, and for an account already removed", async () => {
     const { adminUsers } = removing([member, admin]);
-    expect([await adminUsers.remove(MISSING), await adminUsers.remove(ADA), await adminUsers.remove(ADA)]).toEqual([
-      ok("not-found"),
-      ok("changed"),
-      ok("not-found"),
-    ]);
+    expect([
+      await adminUsers.remove({ id: MISSING, adminId: GRACE }),
+      await adminUsers.remove({ id: ADA, adminId: GRACE }),
+      await adminUsers.remove({ id: ADA, adminId: GRACE }),
+    ]).toEqual([ok("not-found"), ok("changed"), ok("not-found")]);
   });
 
   for (const { title, users, target, expected } of removals) {
@@ -536,7 +538,7 @@ describe("createFakeAuthD1 through an account removal", () => {
           null,
         );
       }
-      await createAdminUserStore(client).remove(target);
+      await createAdminUserStore(client).remove({ id: target, adminId: GRACE });
       const counts = await Promise.all(
         users.map(async (user) => {
           const listed = await sessions.listByUser(user.id, 2_000);
@@ -562,7 +564,7 @@ describe("createFakeAuthD1 through a deactivation", () => {
 
   it("records the deactivation on the account, so every later read finds it deactivated", async () => {
     const { admin, users } = deactivating();
-    const outcome = await admin.setDeactivated({ id: ADA, deactivated: true, at: 4_000, adminId: OPERATOR });
+    const outcome = await admin.setDeactivated({ id: ADA, deactivated: true, at: 4_000, adminId: GRACE });
     const found = await users.findById(ADA);
     expect({ outcome, deactivatedAt: found.ok && found.data?.deactivatedAt }).toEqual({ outcome: ok("changed"), deactivatedAt: 4_000 });
   });
@@ -570,15 +572,15 @@ describe("createFakeAuthD1 through a deactivation", () => {
   it("deletes the deactivated user's session rows in the same batch", async () => {
     const { sessions, admin } = deactivating();
     await sessions.create({ tokenHash: TOKEN, userId: ADA, signedInAt: 1_000, signedInWith: "email-otp" }, null);
-    await admin.setDeactivated({ id: ADA, deactivated: true, at: 4_000, adminId: OPERATOR });
-    await admin.setDeactivated({ id: ADA, deactivated: false, at: 5_000, adminId: OPERATOR });
+    await admin.setDeactivated({ id: ADA, deactivated: true, at: 4_000, adminId: GRACE });
+    await admin.setDeactivated({ id: ADA, deactivated: false, at: 5_000, adminId: GRACE });
     expect(await sessions.resolve(TOKEN, 6_000)).toEqual(ok(null));
   });
 
   it("refuses to deactivate the last admin who could sign in, and leaves that admin's sessions", async () => {
     const { sessions, admin, users } = deactivating();
     await sessions.create({ tokenHash: TOKEN, userId: GRACE, signedInAt: 1_000, signedInWith: "email-otp" }, null);
-    const outcome = await admin.setDeactivated({ id: GRACE, deactivated: true, at: 4_000, adminId: OPERATOR });
+    const outcome = await admin.setDeactivated({ id: GRACE, deactivated: true, at: 4_000, adminId: GRACE });
     const [found, held] = await Promise.all([users.findById(GRACE), sessions.resolve(TOKEN, 6_000)]);
     expect({ outcome, deactivatedAt: found.ok && found.data?.deactivatedAt, held: held.ok && held.data?.user.id }).toEqual({
       outcome: ok("last-admin-deactivate"),
@@ -589,8 +591,8 @@ describe("createFakeAuthD1 through a deactivation", () => {
 
   it("clears the mark on reactivation, so the account signs in again", async () => {
     const { admin, users } = deactivating();
-    await admin.setDeactivated({ id: ADA, deactivated: true, at: 4_000, adminId: OPERATOR });
-    const outcome = await admin.setDeactivated({ id: ADA, deactivated: false, at: 5_000, adminId: OPERATOR });
+    await admin.setDeactivated({ id: ADA, deactivated: true, at: 4_000, adminId: GRACE });
+    const outcome = await admin.setDeactivated({ id: ADA, deactivated: false, at: 5_000, adminId: GRACE });
     const found = await users.findById(ADA);
     expect({ outcome, deactivatedAt: found.ok && found.data?.deactivatedAt }).toEqual({ outcome: ok("changed"), deactivatedAt: null });
   });
@@ -599,8 +601,8 @@ describe("createFakeAuthD1 through a deactivation", () => {
     const { admin } = deactivating();
     const missing = "018f0000-0000-7000-8000-00000000ffff";
     expect([
-      await admin.setDeactivated({ id: missing, deactivated: true, at: 4_000, adminId: OPERATOR }),
-      await admin.setDeactivated({ id: missing, deactivated: false, at: 4_000, adminId: OPERATOR }),
+      await admin.setDeactivated({ id: missing, deactivated: true, at: 4_000, adminId: GRACE }),
+      await admin.setDeactivated({ id: missing, deactivated: false, at: 4_000, adminId: GRACE }),
     ]).toEqual([ok("not-found"), ok("not-found")]);
   });
 });
@@ -634,14 +636,14 @@ describe("createFakeAuthD1 through the security events a write records", () => {
 
   it("records a deactivation and a reactivation under the acting admin, newest first, and nothing for a no-op or a refusal", async () => {
     const { admin, events } = recording();
-    await admin.setDeactivated({ id: ADA, deactivated: true, at: 4_000, adminId: OPERATOR });
-    await admin.setDeactivated({ id: ADA, deactivated: true, at: 4_500, adminId: OPERATOR });
-    await admin.setDeactivated({ id: ADA, deactivated: false, at: 5_000, adminId: OPERATOR });
-    await admin.setDeactivated({ id: GRACE, deactivated: true, at: 6_000, adminId: OPERATOR });
+    await admin.setDeactivated({ id: ADA, deactivated: true, at: 4_000, adminId: GRACE });
+    await admin.setDeactivated({ id: ADA, deactivated: true, at: 4_500, adminId: GRACE });
+    await admin.setDeactivated({ id: ADA, deactivated: false, at: 5_000, adminId: GRACE });
+    await admin.setDeactivated({ id: GRACE, deactivated: true, at: 6_000, adminId: GRACE });
     expect([await typesOf(events, ADA), await typesOf(events, GRACE)]).toEqual([
       [
-        ["account-reactivated", null, OPERATOR, true],
-        ["account-deactivated", null, OPERATOR, true],
+        ["account-reactivated", null, GRACE, true],
+        ["account-deactivated", null, GRACE, true],
       ],
       [],
     ]);

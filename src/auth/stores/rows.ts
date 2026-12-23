@@ -245,6 +245,11 @@ export function readAccessToken(row: AccessTokenRow): AuthAccessToken {
 /** Matches a row unless it is the only admin who could still sign in. @internal */
 export const notLastAdmin: SqlFragment = sql`(is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)`;
 
+/** Holds only while `adminKey` names an administrator who could still sign in, read under an alias so it nests in a statement over `auth_users`. @internal */
+export function actingAdmin(adminKey: Uint8Array<ArrayBuffer>): SqlFragment {
+  return sql`EXISTS (SELECT 1 FROM auth_users AS acting WHERE acting.id = ${adminKey} AND acting.is_admin = 1 AND acting.deactivated_at IS NULL)`;
+}
+
 /** Matches only while the deployment has no admin who could sign in — the same predicate `countAdmins` reads. @internal */
 export const noAdminYet: SqlFragment = sql`NOT EXISTS (SELECT 1 FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL)`;
 

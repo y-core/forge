@@ -21,6 +21,7 @@ import {
   readCursor,
   readIssuerSubmission,
   readRouteId,
+  refusedIssuerWrite,
   stampOf,
   summarizeIssuerClient,
   viewAccountEmails,
@@ -165,7 +166,7 @@ export function createAuthIssuerGrantActions<Bindings>(
       if (!found.ok) return unavailable();
       if (found.data === null) return renderMembers(c, client, { email, role, fieldError: { field: "email", message: NO_ACCOUNT }, status: 404 });
       const put = await (await options.stores(c)).grants.put({ userId: found.data.id, clientId: client.id }, role, stampOf(options, admin));
-      return put.ok ? createAuthRedirect(c, routes.clients.members.href({ id: client.id })) : unavailable();
+      return put.ok ? createAuthRedirect(c, routes.clients.members.href({ id: client.id })) : refusedIssuerWrite(c, put.error);
     }),
 
     show: withUser((c, user) => renderGrants(c, user)),
@@ -178,14 +179,14 @@ export function createAuthIssuerGrantActions<Bindings>(
       if (!client.ok) return unavailable();
       if (client.data === null) return renderGrants(c, user, { error: NO_CLIENT, status: 404 });
       const put = await stores.grants.put({ userId: user.id, clientId: client.data.id }, parsed.data.role, stampOf(options, admin));
-      return put.ok ? createAuthRedirect(c, routes.grants.show.href({ id: user.id })) : unavailable();
+      return put.ok ? createAuthRedirect(c, routes.grants.show.href({ id: user.id })) : refusedIssuerWrite(c, put.error);
     }),
 
     revoke: withUser(async (c, user, admin) => {
       const parsed = await readIssuerSubmission(c, createAuthIssuerRevokeSchema());
       if (!parsed.ok) return renderGrants(c, user, { error: parsed.error.fieldError.message, status: parsed.error.status });
       const revoked = await (await options.stores(c)).grants.revoke({ userId: user.id, clientId: parsed.data.client_id }, stampOf(options, admin));
-      if (!revoked.ok) return unavailable();
+      if (!revoked.ok) return refusedIssuerWrite(c, revoked.error);
       return revoked.data
         ? createAuthRedirect(c, routes.grants.show.href({ id: user.id }))
         : renderGrants(c, user, { error: NO_GRANT, status: 404 });

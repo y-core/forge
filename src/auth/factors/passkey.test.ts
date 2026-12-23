@@ -2,16 +2,14 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { base64urlEncode } from "../../crypto/primitives/base64";
 import { err, ok } from "../../result/result";
-import { createD1Client } from "../../storage/db/client";
-import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
-import { nullLogger } from "../../testing/context";
-import { createFakeD1 } from "../../testing/fakes";
+import { generateUuidv7 } from "../../storage/db/uuid";
 import { AUTH_PASSKEY_TTL_MAX_SECONDS, AUTH_KV_MIN_TTL_SECONDS, AUTH_PASSKEY_TTL_SECONDS, AUTH_TOTP_MAX_ATTEMPTS } from "../config";
 import { AuthStoreError } from "../errors";
 import { PASSKEY_FLAG, createPasskeyKeyPair, createFakePasskeyAssertion, createFakePasskeyRegistration } from "../passkey/passkey.fixture";
 import type { PasskeyKeyPair } from "../passkey/passkey.fixture";
 import { createCredentialStore } from "../stores/credentials";
 import { createFactorStore } from "../stores/factors";
+import { openAuthSqlite } from "../stores/schema.fixture";
 import type { AuthCredential, AuthCredentialInput, AuthFactor, AuthUser, CredentialStore, FactorStore, UserStore } from "../types";
 import { createFakeChallengeStore, createFakeFactorCaller } from "./factors.fixture";
 import { createPasskeyFactor } from "./passkey";
@@ -31,7 +29,24 @@ beforeAll(async () => {
   ES256 = await createPasskeyKeyPair(-7);
 });
 
-function createFakeCredentials(seed: readonly AuthCredential[] = []) {
+function factorRow(userId: string, at: number): AuthFactor {
+  return {
+    id: generateUuidv7(),
+    userId,
+    kind: "passkey",
+    secret: null,
+    lastCounter: null,
+    failedAttempts: 0,
+    failedTotal: 0,
+    lockedAt: null,
+    lastVerifiedAt: null,
+    confirmedAt: at,
+    createdAt: at,
+    updatedAt: at,
+  };
+}
+
+function createFakeCredentials(factors: AuthFactor[], seed: readonly AuthCredential[] = []) {
   const rows = [...seed];
   const origins: (Uint8Array | null)[] = [];
   const store: CredentialStore = {
@@ -55,7 +70,10 @@ function createFakeCredentials(seed: readonly AuthCredential[] = []) {
         updatedAt: at,
       };
       rows.push(row);
-      return Promise.resolve(ok(row));
+      const held = factors.find((factor) => factor.userId === input.userId && factor.kind === "passkey");
+      const factor = held ?? factorRow(input.userId, at);
+      if (held === undefined) factors.push(factor);
+      return Promise.resolve(ok({ status: "created" as const, credential: row, factor }));
     },
     recordUse: () => Promise.resolve(ok({ used: true, guesses: null })),
     relabel: () => Promise.resolve(ok(true)),
@@ -73,31 +91,8 @@ function createFakeFactors() {
       Promise.resolve(
         ok(rows.filter((row) => row.userId === userId && kinds.includes(row.kind) && row.confirmedAt !== null).map((row) => row.kind)),
       ),
-    enroll: (input, at) => {
-      const row: AuthFactor = {
-        id: generateUuidv7(),
-        userId: input.userId,
-        kind: input.kind,
-        secret: input.secret ?? null,
-        lastCounter: null,
-        failedAttempts: 0,
-        failedTotal: 0,
-        lockedAt: null,
-        lastVerifiedAt: null,
-        confirmedAt: input.confirmedAt ?? null,
-        createdAt: at,
-        updatedAt: at,
-      };
-      rows.push(row);
-      return Promise.resolve(ok(row));
-    },
-    confirm: ({ id, at }) => {
-      const index = rows.findIndex((row) => row.id === id);
-      const row = rows[index];
-      if (index < 0 || !row) return Promise.resolve(ok(false));
-      rows[index] = { ...row, confirmedAt: at, updatedAt: at };
-      return Promise.resolve(ok(true));
-    },
+    enroll: () => Promise.reject(new Error("not used")),
+    confirm: () => Promise.reject(new Error("not used")),
     countAttempt: (userId, kind) =>
       Promise.resolve(ok({ factor: rows.find((row) => row.userId === userId && row.kind === kind) ?? null, lockStarted: false })),
     recordVerification: () => Promise.resolve(ok(true)),
@@ -156,10 +151,11 @@ interface World {
 }
 
 function world(users: readonly AuthUser[] = [userRow()], credentials: readonly AuthCredential[] = []): World {
+  const factors = createFakeFactors();
   return {
     challenges: createFakeChallengeStore(),
-    credentials: createFakeCredentials(credentials),
-    factors: createFakeFactors(),
+    credentials: createFakeCredentials(factors.rows, credentials),
+    factors,
     users: createFakeUsers(users),
   };
 }
@@ -459,13 +455,13 @@ describe("createPasskeyFactor — listing and store failures", () => {
     expect(listed.ok && listed.data.map((row) => row.kind)).toEqual(["passkey"]);
   });
 
-  it("reports a lost enrollment race as `already-enrolled`, since the account does hold the factor", async () => {
+  it("reports a session that ended before the write as `expired`, and answers no factor", async () => {
     const scene = world();
-    scene.factors.store.enroll = () => Promise.resolve(err(new AuthStoreError("conflict", "factors.enroll")));
-    expect(await offer(scene)).toEqual({ ok: false, error: "already-enrolled" });
+    scene.credentials.store.create = () => Promise.resolve(ok({ status: "session-ended" }));
+    expect(await offer(scene)).toEqual({ ok: false, error: "expired" });
   });
 
-  it("reports a credential id already registered as `already-enrolled`, as it reports the lost race on the factor row", async () => {
+  it("reports a credential id already registered as `already-enrolled`", async () => {
     const scene = world();
     scene.credentials.store.create = () =>
       Promise.resolve(err(new AuthStoreError("conflict", "credentials.create", { constraint: "auth_credentials.credential_id" })));
@@ -474,7 +470,7 @@ describe("createPasskeyFactor — listing and store failures", () => {
 
   it("still reports a store outage on that same write as `unavailable`", async () => {
     const scene = world();
-    scene.factors.store.enroll = () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.enroll")));
+    scene.credentials.store.create = () => Promise.resolve(err(new AuthStoreError("unavailable", "credentials.create")));
     expect(await offer(scene)).toEqual({ ok: false, error: "unavailable" });
   });
 
@@ -761,56 +757,53 @@ describe("createPasskeyFactor — PRF salts", () => {
   });
 });
 
-describe("createPasskeyFactor — the event one enrollment records", () => {
-  it("records one `factor-added` for an enrollment that also confirms a leftover unconfirmed factor row", async () => {
-    const leftover = {
-      id: convertUuidToBytes(generateUuidv7()),
-      user_id: convertUuidToBytes(fixedUserId),
-      kind: "passkey",
-      secret: null,
-      last_counter: null,
-      last_verified_at: null,
-      failed_attempts: 0,
-      confirmed_at: null,
-      created_at: 1,
-      updated_at: 1,
-    };
-    let changed = 0;
-    const recorded: unknown[] = [];
-    const db = createFakeD1((sql) => (sql.startsWith("SELECT * FROM auth_factors") ? [leftover] : []), {
-      rowsWritten: (sql, params) => {
-        const flat = sql.replace(/\s+/g, " ");
-        if (!flat.startsWith("INSERT INTO auth_security_events")) return (changed = 1);
-        const guarded = flat.includes("changes() > 0");
-        const excluded = flat.includes("!= ?") && params.at(-1) === leftover.kind;
-        if (guarded && (changed === 0 || excluded)) return 0;
-        recorded.push(params[2]);
-        return 1;
-      },
-    });
-    const client = createD1Client(db, { logger: nullLogger });
-    const scene = world();
-    const factor = createPasskeyFactor({
-      rpId: RP_ID,
-      rpName: "Forge Demo",
-      origin: ORIGIN,
-      sessionId: SESSION_ID,
-      users: scene.users.store,
-      factors: createFactorStore(client),
-      credentials: createCredentialStore(client),
-      challenges: scene.challenges,
-      subject: () => ({ name: "person@example.com", displayName: "A Person" }),
-    });
-    const begun = await factor.beginEnrollment(fixedUserId, AT, createFakeFactorCaller());
-    if (!begun.ok) throw new Error(`enrollment refused: ${begun.error}`);
-    const credential = await createFakePasskeyRegistration({
-      key: ES256,
-      rpId: RP_ID,
-      origin: ORIGIN,
-      challenge: issuedChallenge(scene, "register"),
-      credentialId: fixedCredentialId,
-    });
-    const completed = await factor.completeEnrollment(fixedUserId, JSON.stringify({ credential }), AT, createFakeFactorCaller());
-    expect({ completed: completed.ok && completed.data.confirmedAt, recorded }).toEqual({ completed: AT, recorded: ["factor-added"] });
+describe("createPasskeyFactor — an enrollment that fails halfway, over SQLite", () => {
+  it("leaves no credential behind a failed factor write, and enrolls the same authenticator at a second ceremony", async () => {
+    const sqlite = await openAuthSqlite();
+    try {
+      await sqlite.signUp(fixedUserId);
+      const scene = world();
+      const factor = createPasskeyFactor({
+        rpId: RP_ID,
+        rpName: "Forge Demo",
+        origin: ORIGIN,
+        sessionId: SESSION_ID,
+        users: scene.users.store,
+        factors: createFactorStore(sqlite.client),
+        credentials: createCredentialStore(sqlite.client),
+        challenges: scene.challenges,
+        subject: () => ({ name: "person@example.com", displayName: "A Person" }),
+      });
+      const ceremony = async () => {
+        const begun = await factor.beginEnrollment(fixedUserId, AT, createFakeFactorCaller());
+        if (!begun.ok) throw new Error(`enrollment refused: ${begun.error}`);
+        const credential = await createFakePasskeyRegistration({
+          key: ES256,
+          rpId: RP_ID,
+          origin: ORIGIN,
+          challenge: issuedChallenge(scene, "register"),
+          credentialId: fixedCredentialId,
+        });
+        return factor.completeEnrollment(fixedUserId, JSON.stringify({ credential }), AT, createFakeFactorCaller());
+      };
+      const credentials = () => sqlite.d1.binding.prepare("SELECT COUNT(*) AS n FROM auth_credentials").first<number>("n");
+
+      await sqlite.d1.binding
+        .prepare("CREATE TRIGGER refuse_passkey BEFORE INSERT ON auth_factors BEGIN SELECT RAISE(ABORT, 'D1_ERROR: network'); END")
+        .run();
+      const failed = await ceremony();
+      const left = await credentials();
+      await sqlite.d1.binding.prepare("DROP TRIGGER refuse_passkey").run();
+      const retried = await ceremony();
+
+      expect({ failed, left, retried: retried.ok && retried.data.confirmedAt, held: await credentials() }).toEqual({
+        failed: { ok: false, error: "unavailable" },
+        left: 0,
+        retried: AT,
+        held: 1,
+      });
+    } finally {
+      await sqlite.dispose();
+    }
   });
 });

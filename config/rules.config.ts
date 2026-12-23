@@ -2207,6 +2207,24 @@ export const rules = defineRules([
     detectors: [{ kind: "test", path: "src/auth/admin/service.test.ts" }],
   },
   {
+    id: "forge-auth-acting-admin-atomic",
+    statement: "A write naming an acting administrator shall check, in its own batch, that the account is still an active administrator.",
+    detectors: [
+      { kind: "test", path: "src/auth/stores/admin-users.test.ts" },
+      { kind: "test", path: "src/auth/issuer/stores/events.test.ts" },
+      { kind: "test", path: "src/auth/web/mount.test.ts" },
+    ],
+  },
+  {
+    id: "forge-auth-origin-session-lives",
+    statement:
+      "Registering a passkey, confirming, replacing or removing a factor, using a recovery code and revoking sessions shall each check, in its own batch, that the session it names still exists.",
+    detectors: [
+      { kind: "test", path: "src/auth/stores/credentials.test.ts" },
+      { kind: "test", path: "src/testing/auth-stores.test.ts" },
+    ],
+  },
+  {
     id: "forge-session-anonymous-on-worker",
     statement:
       "A Worker shall mount `createAnonymousSession` rather than `createSessionMiddleware`, unless the caller already holds a `SessionStorage`.",

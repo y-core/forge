@@ -622,8 +622,8 @@ test.describe("the base schema's deletion log, on a private real D1", () => {
     const admin = await signedUp(d1, 1, { verifiedAt: 1, isAdmin: true });
     const admins = createAdminUserStore(createD1Client(d1.binding));
     clock.from = Date.now();
-    expect(await admins.remove(member)).toEqual({ ok: true, data: "changed" });
-    expect(await admins.remove(admin)).toEqual({ ok: true, data: "last-admin-delete" });
+    expect(await admins.remove({ id: member, adminId: admin })).toEqual({ ok: true, data: "changed" });
+    expect(await admins.remove({ id: admin, adminId: admin })).toEqual({ ok: true, data: "last-admin-delete" });
     expect(await tombstones()).toEqual([{ userId: hex(member), inWindow: true }]);
   });
 

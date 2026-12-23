@@ -4,7 +4,7 @@ import { base64urlEncode } from "../../crypto/primitives/base64";
 import { err, ok } from "../../result/result";
 import { generateUuidv7 } from "../../storage/db/uuid";
 import { AuthStoreError } from "../errors";
-import type { AuthChallenge, AuthCredential, AuthCredentialInput, AuthWriteOrigin, ChallengeStore, CredentialStore } from "../types";
+import type { AuthChallenge, AuthCredential, AuthCredentialInput, AuthFactor, AuthWriteOrigin, ChallengeStore, CredentialStore } from "../types";
 import { PASSKEY_FLAG, ceremonyCborEncode, createPasskeyKeyPair, createFakeClientData, createFakePasskeyRegistration } from "./passkey.fixture";
 import type { CeremonyCborValue, PasskeyKeyPair } from "./passkey.fixture";
 import { verifyPasskeyRegistration } from "./register";
@@ -64,7 +64,24 @@ function credentialRow(input: AuthCredentialInput, at: number): AuthCredential {
 
 const ORIGIN_OF_TEST: AuthWriteOrigin = { sessionTokenHash: new Uint8Array(32).fill(7) };
 
-function createFakeCredentials(options: { conflict?: boolean } = {}) {
+function createFakePasskeyFactorRow(userId: string, at: number): AuthFactor {
+  return {
+    id: generateUuidv7(),
+    userId,
+    kind: "passkey",
+    secret: null,
+    lastCounter: null,
+    failedAttempts: 0,
+    failedTotal: 0,
+    lockedAt: null,
+    lastVerifiedAt: null,
+    confirmedAt: at,
+    createdAt: at,
+    updatedAt: at,
+  };
+}
+
+function createFakeCredentials(options: { conflict?: boolean; ended?: boolean } = {}) {
   const created: AuthCredentialInput[] = [];
   const origins: AuthWriteOrigin[] = [];
   const store: CredentialStore = {
@@ -76,7 +93,10 @@ function createFakeCredentials(options: { conflict?: boolean } = {}) {
         return Promise.resolve(err(new AuthStoreError("conflict", "credentials.create", { constraint: "auth_credentials.credential_id" })));
       }
       created.push(input);
-      return Promise.resolve(ok(credentialRow(input, at)));
+      if (options.ended) return Promise.resolve(ok({ status: "session-ended" as const }));
+      return Promise.resolve(
+        ok({ status: "created" as const, credential: credentialRow(input, at), factor: createFakePasskeyFactorRow(input.userId, at) }),
+      );
     },
     recordUse: () => Promise.resolve(ok({ used: true, guesses: null })),
     relabel: () => Promise.resolve(ok(true)),
@@ -113,7 +133,7 @@ describe("verifyPasskeyRegistration — a ceremony that passes", () => {
       AT,
     );
 
-    expect(outcome.ok).toBe(true);
+    expect(outcome).toMatchObject({ ok: true, data: { credential: { label: "Phone" }, factor: { kind: "passkey", confirmedAt: AT } } });
     expect(credentials.created).toEqual([
       {
         userId: fixedUserId,
@@ -128,6 +148,16 @@ describe("verifyPasskeyRegistration — a ceremony that passes", () => {
       },
     ]);
     expect(credentials.origins).toEqual([ORIGIN_OF_TEST]);
+  });
+
+  it("answers `session-ended` where the store found the acting session gone", async () => {
+    const credential = await createFakePasskeyRegistration({ ...base(), key: ES256 });
+    const outcome = await verifyPasskeyRegistration(
+      verifyOptions(createFakeChallenges().store, createFakeCredentials({ ended: true }).store),
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential },
+      AT,
+    );
+    expect(outcome).toEqual({ ok: false, error: "session-ended" });
   });
 
   it("stores an RS256 credential when the algorithm list admits it", async () => {

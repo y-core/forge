@@ -165,7 +165,10 @@ async function issueRecoveryCodes(stores: AuthStoreConformanceStores, userId: st
 }
 
 async function registerPasskey(stores: AuthStoreConformanceStores, userId: string, credentialId: string, origin = NO_ORIGIN) {
-  return must(await stores.credentials.create({ userId, credentialId, publicKey: hashOf(60), algorithm: -7, signCount: 5 }, T0, origin));
+  const input = { userId, credentialId, publicKey: hashOf(60), algorithm: -7, signCount: 5 } as const;
+  const enrolled = must(await stores.credentials.create(input, T0, origin));
+  if (enrolled.status !== "created") throw new Error(`the store answered ${enrolled.status} where the rule expects a registered credential`);
+  return enrolled.credential;
 }
 
 async function withWritesFailing<T>(fixture: AuthStoreConformanceFixture, write: () => Promise<T>): Promise<T> {
@@ -454,7 +457,6 @@ async function checkFloorRemovals({ stores }: AuthStoreConformanceFixture): Prom
   const user = await signUp(stores, "ada");
   const first = await registerPasskey(stores, user.id, "credential-1");
   const second = await registerPasskey(stores, user.id, "credential-2");
-  await enrollConfirmed(stores, user.id, "passkey");
   const removals = await Promise.all(
     [first, second].map((credential) => stores.credentials.removeForUser(credential.id, user.id, T0 + 1, NO_ORIGIN, ["passkey"])),
   );
@@ -494,6 +496,92 @@ async function checkFactorRemoveRecovery({ stores }: AuthStoreConformanceFixture
   expect(await readFactor(stores, covered.id, "recovery-code")).not.toBeNull();
 }
 
+async function checkCredentialCreate({ stores }: AuthStoreConformanceFixture): Promise<void> {
+  const user = await signUp(stores, "ada");
+  const pending = must(await stores.factors.enroll({ userId: user.id, kind: "passkey" }, T0 - 1));
+  await signIn(stores, user.id, hashOf(1));
+  await registerPasskey(stores, user.id, "credential-1", originOf(hashOf(1)));
+  expect(await readFactor(stores, user.id, "passkey")).toEqual({ ...pending, confirmedAt: T0, updatedAt: T0 });
+  await registerPasskey(stores, user.id, "credential-2", originOf(hashOf(1)));
+  expect(must(await stores.factors.listByUser(user.id))).toHaveLength(1);
+
+  const other = await signUp(stores, "grace");
+  const passkey = { userId: other.id, credentialId: "credential-1", publicKey: hashOf(60), algorithm: -7, signCount: 0 } as const;
+  await signIn(stores, other.id, hashOf(2));
+  const conflicted = await stores.credentials.create(passkey, T0, originOf(hashOf(2)));
+  expect(!conflicted.ok && conflicted.error.code).toBe("conflict");
+  expect([await readFactor(stores, other.id, "passkey"), await isLive(stores, hashOf(2))]).toEqual([null, true]);
+}
+
+async function checkCredentialCreateSession({ stores }: AuthStoreConformanceFixture): Promise<void> {
+  const admin = await signUp(stores, "admin", true);
+  const user = await signUp(stores, "ada");
+  await signIn(stores, admin.id, hashOf(1));
+  await signIn(stores, user.id, hashOf(2));
+  expect(must(await stores.adminUsers.resetFactors({ id: user.id, adminId: admin.id, at: T0 }))).toBe("changed");
+  await signIn(stores, user.id, hashOf(3));
+
+  const passkey = { userId: user.id, credentialId: "credential-1", publicKey: hashOf(60), algorithm: -7, signCount: 0 } as const;
+  for (const ended of [hashOf(1), hashOf(2)]) {
+    expect(must(await stores.credentials.create(passkey, T0 + 1, originOf(ended)))).toEqual({ status: "session-ended" });
+  }
+  expect([must(await stores.credentials.listByUser(user.id)), must(await stores.factors.listByUser(user.id))]).toEqual([[], []]);
+  expect([await isLive(stores, hashOf(1)), await isLive(stores, hashOf(3))]).toEqual([true, true]);
+  expect(await countEvents(stores, user.id, "factor-added")).toBe(0);
+}
+
+async function checkConfirmationSession({ stores }: AuthStoreConformanceFixture): Promise<void> {
+  const other = await signUp(stores, "grace");
+  const user = await signUp(stores, "ada");
+  await signIn(stores, other.id, hashOf(1));
+  await signIn(stores, user.id, hashOf(3));
+  const app = must(await stores.factors.enroll({ userId: user.id, kind: "totp-app", secret: secretUnder(1, 9) }, T0));
+  const codes = must(await stores.factors.enroll({ userId: user.id, kind: "recovery-code" }, T0));
+  must(await stores.recoveryCodes.stage(user.id, [hashOf(41)], T0));
+
+  for (const ended of [hashOf(1), hashOf(2)]) {
+    const origin = originOf(ended);
+    expect(must(await stores.factors.confirm({ id: app.id, userId: user.id, at: T0 + 1, origin }))).toBe(false);
+    expect(must(await stores.recoveryCodes.commit(user.id, codes.id, hashOf(41), T0 + 1, origin))).toBe(false);
+  }
+  expect(must(await stores.factors.listConfirmedKinds(user.id, ["totp-app", "recovery-code"]))).toEqual([]);
+  expect([await isLive(stores, hashOf(1)), await isLive(stores, hashOf(3))]).toEqual([true, true]);
+  expect([await countEvents(stores, user.id, "factor-added"), await countEvents(stores, user.id, "recovery-codes-issued")]).toEqual([0, 0]);
+}
+
+async function checkEndedSessionChanges({ stores }: AuthStoreConformanceFixture): Promise<void> {
+  const other = await signUp(stores, "grace");
+  const user = await signUp(stores, "ada");
+  const passkey = await registerPasskey(stores, user.id, "credential-1");
+  const app = await enrollConfirmed(stores, user.id, "totp-app", secretUnder(1, 9));
+  const codes = await issueRecoveryCodes(stores, user.id, [hashOf(41)]);
+  await signIn(stores, other.id, hashOf(1));
+  await signIn(stores, user.id, hashOf(3));
+  const [live] = must(await stores.sessions.listByUser(user.id, T0 + 1));
+  const held = async () => [
+    must(await stores.factors.listByUser(user.id)),
+    must(await stores.credentials.listByUser(user.id)),
+    must(await stores.recoveryCodes.remaining(user.id)),
+    must(await stores.securityEvents.listByUser(user.id, { limit: 200 })),
+    [await isLive(stores, hashOf(1)), await isLive(stores, hashOf(3))],
+  ];
+  const before = await held();
+
+  for (const ended of [hashOf(1), hashOf(2)]) {
+    const origin = originOf(ended);
+    const change = { id: app.id, userId: user.id, at: T0 + 1, origin };
+    expect([
+      must(await stores.factors.replaceSecret({ ...change, secret: secretUnder(1, 8), counter: 9 })),
+      must(await stores.factors.remove({ ...change, floor: [] })),
+      must(await stores.credentials.removeForUser(passkey.id, user.id, T0 + 1, origin, [])),
+      must(await stores.recoveryCodes.consume(user.id, codes, hashOf(41), T0 + 1, 5, origin)),
+      must(await stores.sessions.revoke(user.id, live?.id ?? "", T0 + 1, origin)),
+      must(await stores.sessions.revokeOthers(user.id, T0 + 1, origin)),
+    ]).toEqual([false, "not-found", "not-found", { consumed: false, guesses: null }, false, 0]);
+  }
+  expect(await held()).toEqual(before);
+}
+
 async function checkCredentialRemoveForUser({ stores }: AuthStoreConformanceFixture): Promise<void> {
   const user = await signUp(stores, "ada");
   await signIn(stores, user.id, hashOf(1));
@@ -502,7 +590,6 @@ async function checkCredentialRemoveForUser({ stores }: AuthStoreConformanceFixt
   expect([await isLive(stores, hashOf(1)), await isLive(stores, hashOf(2))]).toEqual([true, false]);
   expect(await countEvents(stores, user.id, "factor-added")).toBe(1);
   const second = await registerPasskey(stores, user.id, "credential-2", originOf(hashOf(1)));
-  await enrollConfirmed(stores, user.id, "passkey");
   await issueRecoveryCodes(stores, user.id, [hashOf(41), hashOf(42)]);
   await signIn(stores, user.id, hashOf(1));
 
@@ -630,7 +717,6 @@ async function checkResetFactors({ stores }: AuthStoreConformanceFixture): Promi
   const user = await signUp(stores, "ada");
   await enrollConfirmed(stores, user.id, "totp-app", secretUnder(1, 9));
   await registerPasskey(stores, user.id, "credential-1");
-  await enrollConfirmed(stores, user.id, "passkey");
   await issueRecoveryCodes(stores, user.id, [hashOf(41)]);
   await signIn(stores, user.id, hashOf(1));
   must(await stores.accessTokens.create({ userId: user.id, tokenHash: hashOf(50), label: "ci", scopes: [], expiresAt: null }, T0));
@@ -676,13 +762,13 @@ async function checkClearLocks({ stores }: AuthStoreConformanceFixture): Promise
 
 async function checkAdminRemove(fixture: AuthStoreConformanceFixture): Promise<void> {
   const { stores } = fixture;
-  await signUp(stores, "admin", true);
+  const admin = await signUp(stores, "admin", true);
   const kept = await signUp(stores, "ada");
   await signIn(stores, kept.id, hashOf(1));
   await enrollConfirmed(stores, kept.id, "totp-app", secretUnder(1, 9));
   await fixture.referenceUser(kept.id);
 
-  expect(must(await stores.adminUsers.remove(kept.id))).toBe("referenced");
+  expect(must(await stores.adminUsers.remove({ id: kept.id, adminId: admin.id }))).toBe("referenced");
   expect([
     must(await stores.adminUsers.findById(kept.id))?.id,
     await isLive(stores, hashOf(1)),
@@ -692,9 +778,49 @@ async function checkAdminRemove(fixture: AuthStoreConformanceFixture): Promise<v
 
   const removed = await signUp(stores, "grace");
   await signIn(stores, removed.id, hashOf(2));
-  expect(must(await stores.adminUsers.remove(removed.id))).toBe("changed");
+  expect(must(await stores.adminUsers.remove({ id: removed.id, adminId: admin.id }))).toBe("changed");
   expect([must(await stores.adminUsers.findById(removed.id)), await isLive(stores, hashOf(2))]).toEqual([null, false]);
   expect(must(await stores.securityEvents.listByUser(removed.id))).toEqual([]);
+}
+
+async function endAdministrators(stores: AuthStoreConformanceStores): Promise<readonly string[]> {
+  const admin = await signUp(stores, "admin", true);
+  const demoted = await signUp(stores, "demoted", true);
+  const deactivated = await signUp(stores, "deactivated", true);
+  expect([
+    must(await stores.adminUsers.setAdmin({ id: demoted.id, adminId: admin.id, isAdmin: false, at: T0 })),
+    must(await stores.adminUsers.setDeactivated({ id: deactivated.id, adminId: admin.id, deactivated: true, at: T0 })),
+  ]).toEqual(["changed", "changed"]);
+  return [demoted.id, deactivated.id, crypto.randomUUID()];
+}
+
+async function checkActingAdmin({ stores }: AuthStoreConformanceFixture): Promise<void> {
+  const ended = await endAdministrators(stores);
+  const user = await signUp(stores, "ada");
+  await signIn(stores, user.id, hashOf(1));
+  await enrollConfirmed(stores, user.id, "totp-app", secretUnder(1, 9));
+  must(await stores.factors.countAttempt(user.id, "totp-app", T0, { ...UNSPENT_BUDGET, ceiling: 1 }, NO_ORIGIN));
+  must(await stores.factors.countAttempt(user.id, "totp-app", T0 + 1, { ...UNSPENT_BUDGET, ceiling: 1 }, NO_ORIGIN));
+  const held = async () => [
+    must(await stores.adminUsers.findById(user.id)),
+    must(await stores.factors.listByUser(user.id)),
+    must(await stores.securityEvents.listByUser(user.id, { limit: 200 })),
+    await isLive(stores, hashOf(1)),
+  ];
+  const before = await held();
+
+  for (const adminId of ended) {
+    const write = { id: user.id, adminId, at: T0 + 2 };
+    const answers = [
+      await stores.adminUsers.setAdmin({ ...write, isAdmin: true }),
+      await stores.adminUsers.setDeactivated({ ...write, deactivated: true }),
+      await stores.adminUsers.resetFactors(write),
+      await stores.adminUsers.clearLocks(write),
+      await stores.adminUsers.remove({ id: user.id, adminId }),
+    ];
+    expect(answers.map(must)).toEqual(answers.map(() => "actor-not-admin"));
+  }
+  expect(await held()).toEqual(before);
 }
 
 async function checkIdentityUnlink({ stores }: AuthStoreConformanceFixture): Promise<void> {
@@ -842,6 +968,7 @@ async function checkStoreContract(fixture: AuthStoreConformanceFixture): Promise
   const { stores } = fixture;
   const unknown = crypto.randomUUID();
   const user = await signUp(stores, "ada");
+  const admin = await signUp(stores, "admin", true);
   const found = [
     await stores.users.findById(unknown),
     await stores.users.findByEmailKey("nobody@example.test"),
@@ -867,7 +994,7 @@ async function checkStoreContract(fixture: AuthStoreConformanceFixture): Promise
     await stores.otpState.unlock(user.id, T0, T0),
   ];
   expect(written.map((outcome) => (outcome.ok ? outcome.data : outcome.error))).toEqual(written.map(() => false));
-  expect(must(await stores.adminUsers.setAdmin({ id: unknown, adminId: user.id, isAdmin: true, at: T0 }))).toBe("not-found");
+  expect(must(await stores.adminUsers.setAdmin({ id: unknown, adminId: admin.id, isAdmin: true, at: T0 }))).toBe("not-found");
 
   const failures = await withWritesFailing(fixture, async () => [
     await stores.users.create({ email: "grace@example.test", emailKey: "grace@example.test" }, T0),
@@ -1004,6 +1131,42 @@ async function checkClientEvents({ fixture, issuer }: IssuerSubject): Promise<vo
   expect(events.every((event) => event.adminId === admin.id)).toBe(true);
 }
 
+async function checkClientActingAdmin({ fixture, issuer }: IssuerSubject): Promise<void> {
+  const ended = await endAdministrators(fixture.stores);
+  const user = await signUp(fixture.stores, "ada");
+  const other = await signUp(fixture.stores, "grace");
+  const client = await registerClient(issuer, { at: T0, adminId: null }, "notes");
+  const member = { userId: user.id, clientId: client.id };
+  must(await issuer.clientGrants.put(member, "reader", { at: T0, adminId: null }));
+  must(await issuer.clients.rotateSecret(client.id, hashOf(71), { at: T0, adminId: null }));
+  const uris = { redirectUris: ["https://moved.example.test/callback"], postLogoutUris: [] };
+  const held = async () => [
+    must(await issuer.clients.findById(client.id)),
+    must(await issuer.clientGrants.find(member)),
+    must(await issuer.clientEvents.listByClient(client.id, { limit: 200 })),
+  ];
+  const before = await held();
+
+  for (const adminId of ended) {
+    const stamp = { at: T0 + 1, adminId };
+    const created = { slug: "second", name: "second", ...uris, secretHash: hashOf(74), access: { policy: "invite" } } as const;
+    const answers = [
+      await issuer.clients.create(created, stamp),
+      await issuer.clients.setUris(client.id, uris, stamp),
+      await issuer.clients.setAccess(client.id, { policy: "open", defaultRole: "reader" }, stamp),
+      await issuer.clients.rotateSecret(client.id, hashOf(72), stamp),
+      await issuer.clients.retirePreviousSecret(client.id, stamp),
+      await issuer.clients.setDisabled(client.id, true, stamp),
+      await issuer.clientGrants.put(member, "writer", stamp),
+      await issuer.clientGrants.put({ userId: other.id, clientId: client.id }, "reader", stamp),
+      await issuer.clientGrants.revoke(member, stamp),
+    ];
+    expect(answers.map((answer) => (answer.ok ? answer.data : answer.error.code))).toEqual(answers.map(() => "forbidden"));
+  }
+  expect(await held()).toEqual(before);
+  expect(must(await issuer.clientGrants.find({ userId: other.id, clientId: client.id }))).toBeNull();
+}
+
 async function checkRemoveParent({ fixture, issuer }: IssuerSubject): Promise<void> {
   const { stores } = fixture;
   const admin = await signUp(stores, "admin", true);
@@ -1050,6 +1213,16 @@ const storeRules: readonly AuthStoreRule<AuthStoreConformanceFixture>[] = [
   { rule: "FactorStore.countSecretsNotUnder counts by the key id in the secret's frame", check: checkCountSecretsNotUnder },
   { rule: "concurrent removals cannot take a user's last two floor factors", check: checkFloorRemovals },
   { rule: "FactorStore.remove deletes the recovery codes with the last factor that needs them", check: checkFactorRemoveRecovery },
+  {
+    rule: "CredentialStore.create writes the credential and one confirmed passkey factor row together or not at all",
+    check: checkCredentialCreate,
+  },
+  { rule: "CredentialStore.create writes nothing once its origin's session has ended", check: checkCredentialCreateSession },
+  { rule: "FactorStore.confirm and RecoveryCodeStore.commit write nothing once their origin's session has ended", check: checkConfirmationSession },
+  {
+    rule: "a factor change, a recovery code's use and a session revocation write nothing once their origin's session has ended",
+    check: checkEndedSessionChanges,
+  },
   { rule: "CredentialStore.removeForUser drops the passkey factor row before the recovery codes", check: checkCredentialRemoveForUser },
   { rule: "CredentialStore.recordUse records and clears nothing on a replayed assertion", check: checkCredentialRecordUse },
   { rule: "RecoveryCodeStore.consume of a used code clears and revokes nothing", check: checkRecoveryConsume },
@@ -1059,6 +1232,7 @@ const storeRules: readonly AuthStoreRule<AuthStoreConformanceFixture>[] = [
   { rule: "AdminUserStore.resetFactors keeps the user's security events", check: checkResetFactors },
   { rule: "AdminUserStore.clearLocks answers unchanged and records nothing where nothing is locked", check: checkClearLocks },
   { rule: "AdminUserStore.remove answers referenced and leaves every child when a constraint refuses", check: checkAdminRemove },
+  { rule: "every AdminUserStore write by an account that is no active administrator changes and records nothing", check: checkActingAdmin },
   { rule: "IdentityLinkStore.unlink of another user's link unlinks nothing", check: checkIdentityUnlink },
   { rule: "OtpStateStore.discard drops only the named code and frees the cooldown only for the last issue", check: checkOtpDiscard },
   { rule: "OtpStateStore.issue hands one code to parallel requests and answers issued, locked or refused", check: checkOtpIssue },
@@ -1078,6 +1252,10 @@ const issuerRules: readonly AuthStoreRule<IssuerSubject>[] = [
   { rule: "AuthClientStore.setAccess never leaves open without a role or invite with one", check: checkClientSetAccess },
   { rule: "AuthClientGrantStore.grantOpenDefault grants nothing after a switch to invite or a disable", check: checkGrantOpenDefault },
   { rule: "every AuthClientStore and AuthClientGrantStore write records one event only where it matched", check: checkClientEvents },
+  {
+    rule: "every AuthClientStore and AuthClientGrantStore write by an account that is no active administrator answers forbidden",
+    check: checkClientActingAdmin,
+  },
   { rule: "AuthClientSessionStore.removeParent records only where a parent goes, and deletes its children", check: checkRemoveParent },
 ];
 

@@ -71,6 +71,13 @@ export function authSessionRotation(rotation: AuthSessionRotation, stepUp?: Auth
   return [sql`UPDATE auth_sessions SET token_hash = ${rotation.tokenHash}${stamp} WHERE token_hash = ${rotation.replaces}${guarded}`];
 }
 
+/** Holds while `ownerKey` still has the session `sessionTokenHash` names, so a write asked for before a revocation cannot land after it; a `null` hash names no session and always holds. @internal */
+export function authOriginSessionLives(ownerKey: Uint8Array<ArrayBuffer>, sessionTokenHash: Uint8Array<ArrayBuffer> | null): SqlFragment {
+  return sessionTokenHash === null
+    ? sql`1`
+    : sql`EXISTS (SELECT 1 FROM auth_sessions WHERE token_hash = ${sessionTokenHash} AND user_id = ${ownerKey})`;
+}
+
 /** The statement deleting every session `ownerKey` holds except the one `sessionTokenHash` names, run only where `guard` holds. @internal */
 export function authSessionRevocation(
   ownerKey: Uint8Array<ArrayBuffer>,
@@ -186,7 +193,7 @@ export function createAuthSessionStore(db: D1Client, options?: AuthSessionStoreO
         db,
         "sessions.revoke",
         owner,
-        authSessionRevocation(owner, origin.sessionTokenHash, sql`id = ${key}`),
+        authSessionRevocation(owner, origin.sessionTokenHash, sql`id = ${key} AND ${authOriginSessionLives(owner, origin.sessionTokenHash)}`),
         at,
         origin,
       );
@@ -196,7 +203,8 @@ export function createAuthSessionStore(db: D1Client, options?: AuthSessionStoreO
     async revokeOthers(userId, at, origin) {
       const owner = uuidKey(userId);
       if (!owner) return ok(0);
-      return revokeSessions(db, "sessions.revokeOthers", owner, authSessionRevocation(owner, origin.sessionTokenHash), at, origin);
+      const live = authOriginSessionLives(owner, origin.sessionTokenHash);
+      return revokeSessions(db, "sessions.revokeOthers", owner, authSessionRevocation(owner, origin.sessionTokenHash, live), at, origin);
     },
   };
 }

@@ -4,6 +4,7 @@ import { err } from "../../../result/result";
 import type { Result } from "../../../result/types";
 import { v } from "../../../validation/validation";
 import { AUTH_UUID_SHAPE } from "../../config";
+import type { AuthStoreError } from "../../errors";
 import { declaresAuthField, readAuthSubmission } from "../../web/actions";
 import { authNow, authServices, notFound, unavailable } from "../../web/options";
 import { createAuthRedirect } from "../../web/redirect";
@@ -26,6 +27,11 @@ export function resolveAdmittedAdmin<Bindings>(
   const viewer = resolveAdmittedViewer(c);
   if (viewer === null) return createAuthRedirect(c, options.auth.paths.auth.signin());
   return viewer.isAdmin ? viewer : forbidden(c);
+}
+
+/** What a refused client or grant write answers: the 403 of an administrator who no longer is one, or 503. @internal */
+export function refusedIssuerWrite<Bindings>(c: AppContext<Bindings>, error: AuthStoreError): Response | Promise<Response> {
+  return error.code === "forbidden" ? forbidden(c) : unavailable();
 }
 
 /** Runs `handle` for an admitted administrator against the app the route names, answering 404 for none and 503 for a store that cannot say. @internal */

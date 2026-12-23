@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
+import { convertUuidToBytes } from "../../../storage/db/uuid";
 import { createTestContext } from "../../../testing/context";
-import { fixedAda, adminRoutes, fixedGrace, issuerAdminBrowser, mountIssuerAdmin, NOTES } from "./admin.fixture";
+import { openAuthSqlite } from "../../stores/schema.fixture";
+import { createAuthClientStore } from "../stores/clients";
+import { createAuthClientEventStore } from "../stores/events";
+import { createAuthClientGrantStore } from "../stores/grants";
+import { fixedAda, adminRoutes, createFakeIssuerAdminStores, fixedGrace, issuerAdminBrowser, mountIssuerAdmin, NOTES } from "./admin.fixture";
 import { AUTH_ISSUER_PAGE_SIZE, deriveNextCursor, readCursor, summarizeIssuerClient } from "./request";
 
 describe("readCursor", () => {
@@ -103,5 +108,82 @@ describe("resolveAdmittedAdmin", () => {
       notesAccess: { policy: "open", defaultRole: "member" },
       grants: [`${fixedGrace.id}/${NOTES.id}`],
     });
+  });
+});
+
+describe("a request held open across the demotion of the administrator who sent it", () => {
+  const { clients, grants } = adminRoutes;
+  const id = NOTES.id;
+  const member = { client_id: id, role: "editor" };
+  const addresses = { redirect_uris: "https://evil.example.test/cb", post_logout_uris: "" };
+  const open = { access_policy: "open", default_role: "editor" };
+  const WRITES: readonly (readonly [string, string, Record<string, string>])[] = [
+    ["registering an app", clients.create.href(), { name: "Evil", slug: "evil", ...addresses, ...open }],
+    ["replacing its addresses", clients.uris.href({ id }), addresses],
+    ["rotating its secret", clients.rotate.href({ id }), {}],
+    ["retiring its previous secret", clients.retire.href({ id }), {}],
+    ["disabling it", clients.status.href({ id }), { status: "disabled" }],
+    ["opening it to everyone", clients.access.href({ id }), open],
+    ["granting access by address", clients.addMember.href({ id }), { email: fixedGrace.email, role: "editor" }],
+    ["granting access", grants.put.href({ id: fixedGrace.id }), member],
+    ["revoking access", grants.revoke.href({ id: fixedGrace.id }), { client_id: id }],
+  ];
+
+  async function served() {
+    const sqlite = await openAuthSqlite({ issuer: true });
+    await sqlite.signUpAdmin(fixedAda.id);
+    await sqlite.signUp(fixedGrace.id);
+    const system = { at: 1, adminId: null };
+    const [clientStore, grantStore] = [createAuthClientStore(sqlite.client), createAuthClientGrantStore(sqlite.client)];
+    await clientStore.create({ ...NOTES, secretHash: new Uint8Array(32).fill(1) }, system);
+    await grantStore.put({ userId: fixedGrace.id, clientId: id }, "reader", system);
+    const demote = async () => {
+      await sqlite.d1.binding.prepare("UPDATE auth_users SET is_admin = 0 WHERE id = ?").bind(convertUuidToBytes(fixedAda.id)).run();
+    };
+    const held = { demoting: false };
+    const stores = {
+      ...createFakeIssuerAdminStores(),
+      // Rotating and retiring read no body, so there the demotion lands between the page's check and its write.
+      clients: {
+        ...clientStore,
+        findById: async (clientId: string) => {
+          const found = await clientStore.findById(clientId);
+          if (held.demoting) await demote();
+          return found;
+        },
+      },
+      grants: grantStore,
+      events: createAuthClientEventStore(sqlite.client),
+    };
+    const rows = async () =>
+      Object.fromEntries(
+        await Promise.all(
+          ["auth_clients", "auth_client_grants", "auth_client_events"].map(
+            async (table) => [table, (await sqlite.d1.binding.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()).results] as const,
+          ),
+        ),
+      );
+    const browser = issuerAdminBrowser(mountIssuerAdmin({ stores }).app);
+    expect((await browser.signIn()).status).toBe(204);
+    return { sqlite, browser, rows, demote, held };
+  }
+
+  it.each(WRITES)("refuses %s with 403, changing no row", async (_name, action, fields) => {
+    const { sqlite, browser, rows, demote, held } = await served();
+    const before = await rows();
+    const bodiless = Object.keys(fields).length === 0;
+    held.demoting = bodiless;
+    const res = await browser.postHeld(action, fields, bodiless ? async () => {} : demote);
+    expect({ status: res.status, body: await res.text(), after: await rows() }).toEqual({ status: 403, body: "Forbidden", after: before });
+    await sqlite.dispose();
+  });
+
+  it.each(WRITES)("lands %s when nobody is demoted meanwhile", async (name, action, fields) => {
+    const { sqlite, browser, rows } = await served();
+    const before = await rows();
+    const res = await browser.postHeld(action, fields, async () => {});
+    expect(res.status).toBe(["registering an app", "rotating its secret"].includes(name) ? 200 : 303);
+    expect(await rows()).not.toEqual(before);
+    await sqlite.dispose();
   });
 });

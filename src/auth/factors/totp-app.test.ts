@@ -215,6 +215,13 @@ async function enrolled(spy: StoreSpy, at: number = AT, caller: AuthFactorCaller
   return base32Decode((begun.data.options as { secret: string }).secret);
 }
 
+async function insertSession(sqlite: AuthSqlite, caller: AuthFactorCaller): Promise<void> {
+  await sqlite.d1.binding
+    .prepare("INSERT INTO auth_sessions (id, token_hash, user_id, signed_in_at, last_seen_at, expires_at) VALUES (?, ?, ?, 1, 1, 99)")
+    .bind(convertUuidToBytes(generateUuidv7()), caller.sessionTokenHash, convertUuidToBytes(fixedUserId))
+    .run();
+}
+
 async function confirmed(spy: StoreSpy): Promise<Uint8Array<ArrayBuffer>> {
   const secret = await enrolled(spy);
   const completed = await build(spy).completeEnrollment(fixedUserId, await hotpCode(secret, fixedCurrent), AT, enroller);
@@ -527,6 +534,7 @@ describe("createTotpAppFactor — the guess ceiling over the SQLite store", () =
   beforeEach(async () => {
     await sqlite.d1.reset();
     await sqlite.signUp(fixedUserId);
+    await insertSession(sqlite, enroller);
   });
 
   afterAll(async () => {
@@ -1433,12 +1441,7 @@ describe("createTotpAppFactor — a pending enrollment belongs to the session th
     return listed.results;
   }
 
-  async function signedIn(caller: AuthFactorCaller): Promise<void> {
-    await sqlite.d1.binding
-      .prepare("INSERT INTO auth_sessions (id, token_hash, user_id, signed_in_at, last_seen_at, expires_at) VALUES (?, ?, ?, 1, 1, 99)")
-      .bind(convertUuidToBytes(generateUuidv7()), caller.sessionTokenHash, convertUuidToBytes(fixedUserId))
-      .run();
-  }
+  const signedIn = (caller: AuthFactorCaller) => insertSession(sqlite, caller);
 
   async function sessionKeeps() {
     const listed = await sqlite.d1.binding
@@ -1456,6 +1459,7 @@ describe("createTotpAppFactor — a pending enrollment belongs to the session th
   });
 
   it("mints a fresh secret for another session's begin, after which only that session can confirm, and the first spends no guess", async () => {
+    await signedIn(B);
     const first = await begin(A);
     const [before] = await factorRows();
     const second = await begin(B, AT + 1);

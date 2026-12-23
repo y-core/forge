@@ -1,11 +1,12 @@
 import { err, ok } from "../../../result/result";
 import { sql } from "../../../storage/db/sql";
-import type { D1Client, SqlFragment } from "../../../storage/db/types";
+import type { D1BatchResult, D1Client, SqlFragment } from "../../../storage/db/types";
 import { convertBytesToUuid, deriveUuidv7Floor, generateUuidv7Bytes } from "../../../storage/db/uuid";
 import { AUTH_SECURITY_EVENT_TTL_MS } from "../../config";
+import { AuthStoreError } from "../../errors";
 import { resolveAuthLimit } from "../../limits";
 import { AUTH_EVENT_TTL_MIN_MS, AUTH_PURGE_STEP_ROWS, purgeAuthStep } from "../../stores/ephemera";
-import { blobBytes, pageLimit, readRow, storeError, uuidKey } from "../../stores/rows";
+import { actingAdmin, blobBytes, pageLimit, readRow, storeError, uuidKey } from "../../stores/rows";
 import type { ClientEventRow } from "../../stores/types";
 import type { AuthStoreResult } from "../../types";
 import type {
@@ -52,10 +53,23 @@ function readClientEvent(row: ClientEventRow): AuthClientEvent {
   };
 }
 
-/** The key bytes of the administrator `stamp` names, `null` for none, or `undefined` when its id is not a canonical UUID. @internal */
-export function stampAdminKey(stamp: AuthClientWriteStamp): Uint8Array<ArrayBuffer> | null | undefined {
-  if (stamp.adminId === null) return null;
-  return uuidKey(stamp.adminId) ?? undefined;
+/** Runs the batch `build` answers for a client or grant write, handing it the stamp's administrator and a guard every statement carries, and answers `forbidden` where that administrator no longer is one. @internal */
+export async function runClientWrite(
+  db: D1Client,
+  operation: string,
+  stamp: AuthClientWriteStamp,
+  build: (adminKey: Uint8Array<ArrayBuffer> | null, guard: SqlFragment) => SqlFragment[],
+): Promise<AuthStoreResult<readonly D1BatchResult[]>> {
+  if (stamp.adminId === null) {
+    const outcome = await db.batch(build(null, sql`1`));
+    return outcome.ok ? ok(outcome.data) : err(storeError(operation, outcome.error));
+  }
+  const adminKey = uuidKey(stamp.adminId);
+  if (adminKey === null) return err(new AuthStoreError("forbidden", operation));
+  const acting = actingAdmin(adminKey);
+  const outcome = await db.batch<{ acting: number }>([...build(adminKey, acting), sql`SELECT ${acting} AS acting`]);
+  if (!outcome.ok) return err(storeError(operation, outcome.error));
+  return outcome.data.at(-1)?.results[0]?.acting === 1 ? ok(outcome.data) : err(new AuthStoreError("forbidden", operation));
 }
 
 /** The statement recording `event`, inserting its row only where `guard` holds. @internal */

@@ -9,6 +9,7 @@ import type { AppContext, RefuseHook } from "../../context/types";
 import { getAppContext } from "../../context/types";
 import { importKeyRing } from "../../crypto/keyring/ring";
 import { signKeyRingValue, verifyKeyRingValue } from "../../crypto/keyring/signature";
+import { CSRF_HEADER_DEFAULT } from "../../form/constants";
 import { issueCsrfToken } from "../../form/csrf";
 import type { RequestLoggerOptions } from "../../logging/types";
 import { err, ok } from "../../result/result";
@@ -59,6 +60,8 @@ import {
   PASSKEY_VERIFY_PATH_ATTR,
   PASSKEY_VERIFY_TOKEN_ATTR,
 } from "../passkey-contract";
+import { createFakePasskeyRegistration, createPasskeyKeyPair } from "../passkey/passkey.fixture";
+import type { PasskeyKeyPair } from "../passkey/passkey.fixture";
 import { SITE_DATA_CSRF_HEADER_ATTR, SITE_DATA_PATH_ATTR, SITE_DATA_SCOPE, SITE_DATA_TOKEN_ATTR } from "../site-data-contract";
 import { createAdminUserStore } from "../stores/admin-users";
 import { createChallengeStore } from "../stores/challenges";
@@ -110,6 +113,7 @@ import {
   createFakeAuthSiteverify,
   createFakeFactorRegistry,
   createFakeSecondFactorOffering,
+  createFakeSecurityNotices,
   restoreAuthSiteverify,
   SOLVED_TURNSTILE_FIELD,
   solvedTurnstile,
@@ -3655,6 +3659,146 @@ describe("deactivating a signed-in account from the admin page", () => {
   });
 });
 
+describe("an account-console request held open across the demotion of its administrator, over SQLite", () => {
+  const SECOND_ID = "018f0000-0000-7000-8000-0000000000c3";
+  const CLOCK = Date.now();
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  beforeEach(async () => {
+    await sqlite.d1.reset();
+    await sqlite.signUpAdmin(ROOT_ID);
+    await sqlite.signUpAdmin(SECOND_ID);
+    await sqlite.signUp(ADA_ID);
+    const factor = await createFactorStore(sqlite.client).enroll(
+      { userId: ADA_ID, kind: "totp-app", secret: new Uint8Array([1]), confirmedAt: 1 },
+      1,
+    );
+    expect(factor.ok).toBe(true);
+    await sqlite.d1.binding.prepare("UPDATE auth_factors SET failed_total = 30, locked_at = 1").run();
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  async function rowsOf(table: string): Promise<unknown> {
+    return (
+      await sqlite.d1.binding
+        .prepare(`SELECT * FROM ${table} WHERE ${table === "auth_users" ? "id" : "user_id"} = ? ORDER BY id`)
+        .bind(convertUuidToBytes(ADA_ID))
+        .all()
+    ).results;
+  }
+
+  const heldRows = () => Promise.all(["auth_users", "auth_factors", "auth_security_events", "auth_sessions"].map(rowsOf));
+
+  async function consoleScene() {
+    const notices = createFakeSecurityNotices();
+    const base = hybridServicesOver();
+    const app = hybridMount(
+      "cookie",
+      Object.assign(async (c: AppContext<MountEnv>) => ({ ...(await base(c)), notices }), base),
+    );
+    const root = browser(app, { ...env(), DB: sqlite.d1.binding as never, LIMITER: { limit: async () => ({ success: true }) } });
+    await root.signIn(`${ROOT_ID}@example.test`);
+    return { notices, root };
+  }
+
+  // The CSRF token travels in the held body, so the identity is resolved before the body's first byte and the write runs after its last.
+  async function postHeld(root: ReturnType<typeof browser>, write: HeldWrite, whileHeld: () => Promise<unknown>): Promise<Response> {
+    const html = await (await root.get(`/admin/users/${ADA_ID}/${write.page}`)).text();
+    const form = html.split("<form").find((part) => part.includes(`"${write.path}"`)) ?? "";
+    const token = /name="_csrf" value="([^"]+)"/.exec(form)?.[1] ?? "";
+    const body = new ReadableStream<Uint8Array<ArrayBuffer>>(
+      {
+        async pull(controller) {
+          await whileHeld();
+          controller.enqueue(new TextEncoder().encode(new URLSearchParams({ ...write.fields, _csrf: token }).toString()));
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const headers = { origin: "http://localhost", "content-type": "application/x-www-form-urlencoded" };
+    return root.send(write.path, { method: write.method, headers, body, duplex: "half" } as RequestInit);
+  }
+
+  interface HeldWrite {
+    readonly name: string;
+    readonly method: "POST" | "PATCH";
+    readonly page: "edit" | "factors";
+    readonly path: string;
+    readonly fields: Record<string, string>;
+    readonly landed: number;
+    readonly notices: readonly string[];
+  }
+
+  const at = `/admin/users/${ADA_ID}`;
+  const writes: readonly HeldWrite[] = [
+    {
+      name: "grant",
+      method: "PATCH",
+      page: "edit",
+      path: at,
+      fields: { role: "admin", expectedRole: "member" },
+      landed: 200,
+      notices: ["admin-granted"],
+    },
+    {
+      name: "deactivate",
+      method: "PATCH",
+      page: "edit",
+      path: at,
+      fields: { status: "deactivated", expectedStatus: "active" },
+      landed: 200,
+      notices: ["account-deactivated"],
+    },
+    { name: "remove", method: "POST", page: "edit", path: `${at}/remove`, fields: {}, landed: 303, notices: [] },
+    { name: "reset factors", method: "POST", page: "factors", path: `${at}/factors/reset`, fields: {}, landed: 303, notices: ["factors-reset"] },
+    { name: "clear locks", method: "POST", page: "factors", path: `${at}/factors/unlock`, fields: {}, landed: 303, notices: ["locks-cleared"] },
+  ];
+
+  const endings = [
+    { name: "demoted", end: () => createAdminUserStore(sqlite.client).setAdmin({ id: ROOT_ID, isAdmin: false, at: CLOCK, adminId: SECOND_ID }) },
+    {
+      name: "deactivated",
+      end: () => createAdminUserStore(sqlite.client).setDeactivated({ id: ROOT_ID, deactivated: true, at: CLOCK, adminId: SECOND_ID }),
+    },
+  ];
+
+  for (const write of writes) {
+    it.each(endings)(
+      `refuses "${write.name}" with the app's 403 page once its administrator was $name, changing no row and telling nobody`,
+      async ({ end }) => {
+        const { notices, root } = await consoleScene();
+        const before = await heldRows();
+        const res = await postHeld(root, write, async () => expect(await end()).toEqual(ok("changed")));
+        expect({ status: res.status, body: await res.text(), sent: notices.sent }).toEqual({
+          status: 403,
+          body: "<p>Administrators only.</p>",
+          sent: [],
+        });
+        expect(await heldRows()).toEqual(before);
+      },
+    );
+
+    it(`lands "${write.name}" held open while its administrator stays one`, async () => {
+      const { notices, root } = await consoleScene();
+      const before = await heldRows();
+      const res = await postHeld(root, write, async () => {});
+      expect({ status: res.status, sent: notices.sent.map((sent) => sent.notice.type as string) }).toEqual({
+        status: write.landed,
+        sent: [...write.notices],
+      });
+      expect(await heldRows()).not.toEqual(before);
+    });
+  }
+});
+
 describe("a csrf exclude naming one value of a parameterized auth route", () => {
   it("refuses at registration, naming the route and the entry", () => {
     expect(() => hybridMount("cookie", undefined, undefined, { csrfExclude: [`/admin/users/${ADA_ID}/edit`] })).toThrow(
@@ -4094,5 +4238,164 @@ describe("a pending authenticator-app setup, driven through the mount over SQLit
       confirmedTo: "/auth/verify",
       rows: ["confirmed"],
     });
+  });
+
+  it("refuses a replacement held open across the owner signing its session out, keeping the old secret and the owner signed in", async () => {
+    const scene = appScene("optional");
+    const taken = await scene.signedIn();
+    await taken.holder.form("/account/totp", {}, "/account/totp/begin");
+    const first = setupOf(await (await taken.holder.get("/account/totp")).text());
+    await taken.holder.form("/account/totp", { code: (await deriveTotpCodes(first.uri, scene.at())).current });
+    await taken.holder.form("/account/totp/replace", {}, "/account/totp/replace/begin");
+    const html = await (await taken.holder.get("/account/totp/replace")).text();
+    const code = (await deriveTotpCodes(setupOf(html).uri, scene.at())).current;
+    const form = html.split("<form").find((part) => part.includes('action="/account/totp/replace"')) ?? "";
+    const token = /name="_csrf" value="([^"]+)"/.exec(form)?.[1] ?? "";
+    const owner = await scene.signedIn();
+    const secretHeld = () => sqlite.d1.binding.prepare("SELECT hex(secret) AS s FROM auth_factors WHERE kind = 'totp-app'").first<string>("s");
+    const before = await secretHeld();
+    const body = new ReadableStream<Uint8Array<ArrayBuffer>>(
+      {
+        async pull(controller) {
+          await sqlite.d1.binding
+            .prepare("DELETE FROM auth_sessions WHERE id NOT IN (SELECT id FROM auth_sessions ORDER BY id DESC LIMIT 1)")
+            .run();
+          controller.enqueue(new TextEncoder().encode(new URLSearchParams({ code, _csrf: token }).toString()));
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const headers = { origin: "http://localhost", "content-type": "application/x-www-form-urlencoded" };
+    const res = await taken.holder.send("/account/totp/replace", { method: "POST", headers, body, duplex: "half" } as RequestInit);
+    expect({
+      begun: setupOf(html).secret !== "",
+      status: res.status,
+      kept: (await secretHeld()) === before,
+      taken: await (await taken.holder.get("/fica")).text(),
+      owner: await (await owner.holder.get("/fica")).text(),
+    }).toEqual({ begun: true, status: 422, kept: true, taken: "anonymous", owner: ADDRESS });
+  });
+});
+
+describe("a passkey enrollment held open across an administrator's factor reset, driven through the mount over SQLite", () => {
+  const USER_ID = generateUuidv7();
+  const ADMIN_ID = generateUuidv7();
+  const ADDRESS = `${USER_ID}@example.test`;
+  const RP = { rpId: "localhost", origin: "http://localhost" };
+  let sqlite: AuthSqlite;
+  let key: PasskeyKeyPair;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+    key = await createPasskeyKeyPair(-7);
+  });
+
+  beforeEach(async () => {
+    await sqlite.d1.reset();
+    await sqlite.signUp(USER_ID);
+    await sqlite.signUpAdmin(ADMIN_ID);
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  function passkeyScene() {
+    let clock = Date.now();
+    const sent: AuthMessage[] = [];
+    const deferred: Promise<unknown>[] = [];
+    const passkeyServices = createAuthRequestServices<MountEnv>({
+      auth: { ring: () => importAuthKeyRing([LOCK_SECRET]) },
+      db: (c) => createD1Client(c.env.DB as never),
+      notifier: () => ({ send: async (message: AuthMessage) => (sent.push(message), ok()) }),
+      defer: () => (work) => void deferred.push(work),
+      confirmUrl: (_c, token) => token,
+      unlockUrl: (c, token) => `${c.url.origin}${paths.auth.unlock(null, { searchParams: { token } })}`,
+      secondFactors: { passkey: { requirement: "optional", rpName: "Forge", ...RP } },
+    });
+    const app = hybridMount("cookie", passkeyServices, () => clock, { clockGuards: true });
+    const bindings: MountEnv = { ...env(), DB: sqlite.d1.binding as never, LIMITER: { limit: async () => ({ success: true }) } };
+    const settle = async () => {
+      while (deferred.length > 0) await Promise.all(deferred.splice(0));
+    };
+
+    async function signedIn() {
+      const holder = browser(app, bindings);
+      const asked = await holder.form("/auth/signin", { email: ADDRESS });
+      await settle();
+      const mailed = sent.findLast((message) => message.kind === "otp");
+      await holder.form(asked.headers.get("location") ?? "", { code: mailed?.kind === "otp" ? mailed.code : "" });
+      clock += AUTH_OTP_COOLDOWN_MS;
+      return holder;
+    }
+
+    async function enroll(holder: Awaited<ReturnType<typeof signedIn>>, whileHeld: () => Promise<void>): Promise<Response> {
+      const html = await (await holder.get("/account/passkeys/new")).text();
+      const on = (attr: string) => attrOf(html, PASSKEY_VERIFY_PATH_ATTR, attr);
+      const headers = (token: string) => ({ origin: RP.origin, "content-type": "application/json", [CSRF_HEADER_DEFAULT]: token });
+      const begun = await holder.send(on(PASSKEY_OPTIONS_PATH_ATTR), {
+        method: "POST",
+        headers: headers(on(PASSKEY_OPTIONS_TOKEN_ATTR)),
+        body: "{}",
+      });
+      const { challenge } = (await begun.json()) as { challenge: string };
+      const credential = await createFakePasskeyRegistration({ key, ...RP, challenge, credentialId: new Uint8Array([9, 8, 7, 6]) });
+      const body = new ReadableStream<Uint8Array<ArrayBuffer>>(
+        {
+          async pull(controller) {
+            await whileHeld();
+            controller.enqueue(new TextEncoder().encode(JSON.stringify({ credential })));
+            controller.close();
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      return holder.send(on(PASSKEY_VERIFY_PATH_ATTR), {
+        method: "POST",
+        headers: headers(on(PASSKEY_VERIFY_TOKEN_ATTR)),
+        body,
+        duplex: "half",
+      } as RequestInit);
+    }
+
+    const noticesSent = async () => {
+      await settle();
+      return sent.filter((message) => message.kind !== "otp").length;
+    };
+    return { signedIn, enroll, noticesSent, at: () => clock };
+  }
+
+  const heldBy = async (table: string) =>
+    sqlite.d1.binding.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE user_id = ?`).bind(convertUuidToBytes(USER_ID)).first<number>("n");
+
+  it("refuses the finish at 400, registering nothing, telling nobody and leaving the owner's new session signed in", async () => {
+    const scene = passkeyScene();
+    const taken = await scene.signedIn();
+    let owner: Awaited<ReturnType<typeof scene.signedIn>> | undefined;
+    const finished = await scene.enroll(taken, async () => {
+      const reset = await createAdminUserStore(sqlite.client).resetFactors({ id: USER_ID, at: scene.at(), adminId: ADMIN_ID });
+      expect(reset).toEqual(ok("changed"));
+      owner = await scene.signedIn();
+    });
+    expect({
+      status: finished.status,
+      credentials: await heldBy("auth_credentials"),
+      factors: await heldBy("auth_factors"),
+      notices: await scene.noticesSent(),
+      taken: await (await taken.get("/fica")).text(),
+      owner: await (await owner?.get("/fica"))?.text(),
+    }).toEqual({ status: 400, credentials: 0, factors: 0, notices: 0, taken: "anonymous", owner: ADDRESS });
+  });
+
+  it("registers the passkey a finish held open with no reset presents, and tells the owner", async () => {
+    const scene = passkeyScene();
+    const finished = await scene.enroll(await scene.signedIn(), async () => {});
+    expect({
+      status: finished.status,
+      credentials: await heldBy("auth_credentials"),
+      factors: await heldBy("auth_factors"),
+      notices: await scene.noticesSent(),
+    }).toEqual({ status: 200, credentials: 1, factors: 1, notices: 1 });
   });
 });

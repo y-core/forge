@@ -94,7 +94,8 @@ async function passkey(userId: string): Promise<string> {
     { sessionTokenHash: null },
   );
   if (!created.ok) throw created.error;
-  return created.data.id;
+  if (created.data.status !== "created") throw new Error(created.data.status);
+  return created.data.credential.id;
 }
 
 async function stagedCodes(userId: string): Promise<{ factorId: string; hashes: Uint8Array<ArrayBuffer>[] }> {
@@ -296,7 +297,10 @@ const cases: EventCase[] = [
   },
   {
     title: "adminUsers.claimFirstAdmin records admin-granted by the claimant",
-    prepare: async () => (scene) => stores.admin.claimFirstAdmin(scene.owner, AT),
+    prepare: async () => async (scene) => {
+      await setColumn(scene.actor, "is_admin", 0);
+      return stores.admin.claimFirstAdmin(scene.owner, AT);
+    },
     outcome: { ok: true, data: "changed" },
     event: { type: "admin-granted", factorKind: null, session: null, admin: "owner" },
     sessions: "all",
@@ -312,7 +316,6 @@ const cases: EventCase[] = [
     title: "adminUsers.setAdmin revoking records admin-revoked by the acting administrator",
     prepare: async (owner) => {
       await setColumn(owner, "is_admin", 1);
-      await verifiedAccount({ isAdmin: true });
       return (scene) => stores.admin.setAdmin({ id: scene.owner, isAdmin: false, at: AT, adminId: scene.actor });
     },
     outcome: { ok: true, data: "changed" },
@@ -340,7 +343,10 @@ const cases: EventCase[] = [
     title: "adminUsers.setAdmin refusing to demote the last administrator records nothing",
     prepare: async (owner) => {
       await setColumn(owner, "is_admin", 1);
-      return (scene) => stores.admin.setAdmin({ id: scene.owner, isAdmin: false, at: AT, adminId: scene.actor });
+      return async (scene) => {
+        await setColumn(scene.actor, "is_admin", 0);
+        return stores.admin.setAdmin({ id: scene.owner, isAdmin: false, at: AT, adminId: scene.owner });
+      };
     },
     outcome: { ok: true, data: "last-admin-demote" },
     event: null,
@@ -392,7 +398,7 @@ for (const { title, prepare, outcome, event, sessions } of cases) {
   test(title, async () => {
     const owner = await verifiedAccount();
     const bystander = await verifiedAccount();
-    const actor = generateUuidv7();
+    const actor = await verifiedAccount({ isAdmin: true });
     const act = await prepare(owner);
     const sessionTokenHash = tokenHash();
     const [keepId, firstId, secondId] = [generateUuidv7(), generateUuidv7(), generateUuidv7()];
@@ -483,12 +489,13 @@ test.describe("a mid-batch failure", () => {
 
   test("in the event insert itself rolls back the mutation it records", async () => {
     const owner = await verifiedAccount();
+    const adminId = await verifiedAccount({ isAdmin: true });
     await db.binding
       .prepare(
         "CREATE TRIGGER auth_security_events_refuse BEFORE INSERT ON auth_security_events BEGIN SELECT RAISE(ABORT, 'refused by the test'); END",
       )
       .run();
-    expect((await stores.admin.setAdmin({ id: owner, isAdmin: true, at: AT, adminId: generateUuidv7() })).ok).toBe(false);
+    expect((await stores.admin.setAdmin({ id: owner, isAdmin: true, at: AT, adminId })).ok).toBe(false);
     const found = await stores.users.findById(owner);
     expect(found.ok && found.data?.isAdmin).toBe(false);
   });
@@ -522,7 +529,7 @@ test("adminUsers.remove deletes the account's events and leaves another account'
   await insertEvent(owner, generateUuidv7(), AT);
   const kept = generateUuidv7();
   await insertEvent(other, kept, AT);
-  expect(await stores.admin.remove(owner)).toEqual({ ok: true, data: "changed" });
+  expect(await stores.admin.remove({ id: owner, adminId: await verifiedAccount({ isAdmin: true }) })).toEqual({ ok: true, data: "changed" });
   expect(
     await db.binding.prepare("SELECT count(*) AS n FROM auth_security_events WHERE user_id = ?").bind(convertUuidToBytes(owner)).first(),
   ).toEqual({ n: 0 });
@@ -667,11 +674,13 @@ test.describe("replacing an authenticator app's secret", () => {
   async function enrolledApp(owner: string, keys: KeyRing = ring, at = AT): Promise<Uint8Array<ArrayBuffer>> {
     const factor = factorOver(keys);
     const sessionTokenHash = tokenHash();
+    await insertSession(db, { tokenHash: sessionTokenHash, userId: owner, id: generateUuidv7(), ...SESSION });
     const begun = await factor.beginEnrollment(owner, at, { binding: null, sessionTokenHash });
     if (!begun.ok) throw new Error(begun.error);
     const secret = secretOf(begun.data);
     const confirmed = await factor.completeEnrollment(owner, await codeAt(secret, at), at, { binding: null, sessionTokenHash });
     if (!confirmed.ok) throw new Error(confirmed.error);
+    await db.binding.prepare("DELETE FROM auth_sessions WHERE token_hash = ?").bind(sessionTokenHash).run();
     return secret;
   }
 
@@ -825,6 +834,7 @@ test.describe("replacing an authenticator app's secret", () => {
 
     const replacedAt = AT + 2 * DAY;
     const sessionTokenHash = tokenHash();
+    await insertSession(db, { tokenHash: sessionTokenHash, userId: owner, id: generateUuidv7(), ...SESSION });
     const next = await replacement(owner, sessionTokenHash, replacedAt, rotated);
     const replaced = await factorOver(rotated).completeReplacement(owner, await codeAt(next, replacedAt), replacedAt, {
       binding: null,

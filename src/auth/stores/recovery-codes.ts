@@ -7,7 +7,7 @@ import { accessTokenRevocation } from "./access-tokens";
 import { authSecurityEventStatement } from "./events";
 import { authFactorGuessesRecorded, authFactorGuessStatements } from "./factors";
 import { storeError, unknownOwner, uuidKey } from "./rows";
-import { authSessionRevocation } from "./sessions";
+import { authOriginSessionLives, authSessionRevocation } from "./sessions";
 
 // D1 binds at most 100 params per statement, and each staged row binds five.
 const RECOVERY_CODE_INSERT_ROWS = 20;
@@ -49,7 +49,8 @@ export function createRecoveryCodeStore(db: D1Client): RecoveryCodeStore {
       if (!owner || !key) return err(unknownOwner("recoveryCodes.commit"));
       // Every write is conditioned on the staged set still holding the confirmed code, so a re-stage between the check and this batch
       // promotes nothing; the factor reset follows only a promotion that happened.
-      const confirmed = sql`EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ${owner} AND staged = 1 AND code_hash = ${hash})`;
+      const confirmed = sql`EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ${owner} AND staged = 1 AND code_hash = ${hash})
+        AND ${authOriginSessionLives(owner, origin.sessionTokenHash)}`;
       const outcome = await db.batch([
         authSecurityEventStatement(
           {
@@ -79,7 +80,8 @@ export function createRecoveryCodeStore(db: D1Client): RecoveryCodeStore {
       const spentHere = sql`EXISTS (SELECT 1 FROM auth_security_events WHERE id = ${used})`;
       const outcome = await db.batch<{ guesses: number }>([
         sql`UPDATE auth_recovery_codes SET used_at = ${at}
-            WHERE user_id = ${owner} AND code_hash = ${hash} AND staged = 0 AND used_at IS NULL`,
+            WHERE user_id = ${owner} AND code_hash = ${hash} AND staged = 0 AND used_at IS NULL
+              AND ${authOriginSessionLives(owner, origin.sessionTokenHash)}`,
         authSecurityEventStatement(
           {
             id: used,

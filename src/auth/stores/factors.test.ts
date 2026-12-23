@@ -493,8 +493,8 @@ describe("createFactorStore — confirm", () => {
     const factor = convertUuidToBytes(otherId);
     expect(db.calls.map((call, index) => ({ sql: flat(call.sql), params: index === 1 ? eventParams(call.params) : call.params }))).toEqual([
       {
-        sql: "UPDATE auth_factors SET confirmed_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND confirmed_at IS NULL",
-        params: [9_000, 9_000, factor, owner],
+        sql: "UPDATE auth_factors SET confirmed_at = ?, updated_at = ? WHERE id = ? AND user_id = ? AND confirmed_at IS NULL AND EXISTS (SELECT 1 FROM auth_sessions WHERE token_hash = ? AND user_id = ?)",
+        params: [9_000, 9_000, factor, owner, fixedKeep, owner],
       },
       {
         sql: securityEventText({ kind: KIND_OF, session: true, guard: `changes() > 0 AND ${KIND_OF} != ?` }),
@@ -584,8 +584,8 @@ describe("createFactorStore — remove", () => {
   const FLOOR = ["totp-app", "passkey"] as const;
   const REMAINS =
     "NOT EXISTS (SELECT 1 FROM auth_factors WHERE user_id = ? AND confirmed_at IS NOT NULL AND kind IN (SELECT value FROM json_each(?)) AND (id = ?))";
-  const TARGET = "id = ? AND user_id = ?";
-  const PROBE = "SELECT (SELECT COUNT(*) FROM auth_factors WHERE id = ? AND user_id = ?) AS present";
+  const TARGET = "id = ? AND user_id = ? AND EXISTS (SELECT 1 FROM auth_sessions WHERE token_hash = ? AND user_id = ?)";
+  const PROBE = `SELECT (SELECT COUNT(*) FROM auth_factors WHERE ${TARGET}) AS present`;
 
   function probed(present: number, removable: number): [D1Client, FakeDb] {
     return clientOf((sql) => (flat(sql).startsWith(PROBE) ? [{ present, removable }] : []), {
@@ -608,18 +608,19 @@ describe("createFactorStore — remove", () => {
     const factor = convertUuidToBytes(otherId);
     const floor = '["totp-app","passkey"]';
     const remains = [owner, floor, factor];
+    const target = [factor, owner, fixedKeep, owner];
     expect(db.calls.map((call, index) => ({ sql: flat(call.sql), params: index === 1 ? eventParams(call.params, 7) : call.params }))).toEqual([
-      { sql: `${PROBE}, ${REMAINS} AS removable`, params: [factor, owner, ...remains] },
+      { sql: `${PROBE}, ${REMAINS} AS removable`, params: [...target, ...remains] },
       {
         sql: securityEventText({
           kind: KIND_OF,
           session: true,
           guard: `EXISTS (SELECT 1 FROM auth_factors WHERE ${TARGET} AND confirmed_at IS NOT NULL) AND ${REMAINS}`,
         }),
-        params: ["event-id", owner, "factor-removed", factor, owner, fixedKeep, null, "now", factor, owner, ...remains],
+        params: ["event-id", owner, "factor-removed", factor, owner, fixedKeep, null, "now", ...target, ...remains],
       },
       { sql: "DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND changes() > 0", params: [owner, fixedKeep] },
-      { sql: `DELETE FROM auth_factors WHERE ${TARGET} AND ${REMAINS}`, params: [factor, owner, ...remains] },
+      { sql: `DELETE FROM auth_factors WHERE ${TARGET} AND ${REMAINS}`, params: [...target, ...remains] },
       { sql: `DELETE FROM auth_recovery_codes WHERE user_id = ? AND NOT ${HOLDS_ANOTHER}`, params: [owner, owner, '["totp-app","passkey"]'] },
       {
         sql: `DELETE FROM auth_factors WHERE user_id = ? AND kind = ? AND NOT ${HOLDS_ANOTHER}`,
@@ -714,7 +715,8 @@ describe("createFactorStore — remove", () => {
 
 describe("createFactorStore — replaceSecret", () => {
   const SECRET = new Uint8Array([5, 5, 5]) as Uint8Array<ArrayBuffer>;
-  const TARGET = "id = ? AND user_id = ? AND kind = ? AND confirmed_at IS NOT NULL";
+  const TARGET =
+    "id = ? AND user_id = ? AND kind = ? AND confirmed_at IS NOT NULL AND EXISTS (SELECT 1 FROM auth_sessions WHERE token_hash = ? AND user_id = ?)";
 
   it("swaps the secret, records the confirming step, clears the guesses, then records `factor-replaced` and revokes every other session chained behind it, in one batch", async () => {
     const [client, db] = writerOf(() => 1);
@@ -733,7 +735,7 @@ describe("createFactorStore — replaceSecret", () => {
     expect(db.calls.map((call, index) => ({ sql: squashSql(call.sql), params: index === 1 ? eventParams(call.params) : call.params }))).toEqual([
       {
         sql: `UPDATE auth_factors SET secret = ?, last_counter = ?, failed_attempts = 0, failed_total = 0, locked_at = NULL, last_verified_at = ?, updated_at = ? WHERE ${TARGET}`,
-        params: [SECRET, 61, 9_000, 9_000, factor, owner, "totp-app"],
+        params: [SECRET, 61, 9_000, 9_000, factor, owner, "totp-app", fixedKeep, owner],
       },
       {
         sql: securityEventText({ session: true, guard: "changes() > 0" }),
@@ -897,6 +899,7 @@ describe("createFactorStore — the guess ceiling, against SQLite", () => {
     await sqlite.d1.reset();
     await sqlite.signUp(fixedUserId);
     await sqlite.signUp(SECOND_USER);
+    await sqlite.signUpAdmin(ADMIN_ID);
   });
 
   afterAll(async () => {

@@ -553,6 +553,8 @@ describe("createAuthSessionStore — listByUser", () => {
   });
 });
 
+const LIVE = "EXISTS (SELECT 1 FROM auth_sessions WHERE token_hash = ? AND user_id = ?)";
+
 describe("createAuthSessionStore — revoke", () => {
   it("deletes the one session the id names among the owner's, sparing the acting one, and records `sessions-revoked` in the same batch", async () => {
     const [client, db] = writerOf(() => 1);
@@ -562,9 +564,9 @@ describe("createAuthSessionStore — revoke", () => {
       data: true,
     });
     expect({ batches, params: [db.calls[0]?.params, eventParams(db.calls[1]?.params)] }).toEqual({
-      batches: [["DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND id = ?", revokedSql]],
+      batches: [[`DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND id = ? AND ${LIVE}`, revokedSql]],
       params: [
-        [convertUuidToBytes(fixedUserId), fixedHash, convertUuidToBytes(sessionId)],
+        [convertUuidToBytes(fixedUserId), fixedHash, convertUuidToBytes(sessionId), fixedHash, convertUuidToBytes(fixedUserId)],
         ["event-id", convertUuidToBytes(fixedUserId), "sessions-revoked", null, fixedHash, null, 6_000],
       ],
     });
@@ -624,9 +626,9 @@ describe("createAuthSessionStore — revokeOthers", () => {
     const batches = batchesOf(db);
     expect(await createAuthSessionStore(client).revokeOthers(fixedUserId, 6_000, { sessionTokenHash: fixedHash })).toEqual({ ok: true, data: 2 });
     expect({ batches, params: [db.calls[0]?.params, eventParams(db.calls[1]?.params)] }).toEqual({
-      batches: [["DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ?", revokedSql]],
+      batches: [[`DELETE FROM auth_sessions WHERE user_id = ? AND token_hash != ? AND ${LIVE}`, revokedSql]],
       params: [
-        [convertUuidToBytes(fixedUserId), fixedHash],
+        [convertUuidToBytes(fixedUserId), fixedHash, fixedHash, convertUuidToBytes(fixedUserId)],
         ["event-id", convertUuidToBytes(fixedUserId), "sessions-revoked", null, fixedHash, null, 6_000],
       ],
     });
@@ -636,7 +638,7 @@ describe("createAuthSessionStore — revokeOthers", () => {
     const [client, db] = writerOf(() => 1);
     await createAuthSessionStore(client).revokeOthers(fixedUserId, 6_000, { sessionTokenHash: null });
     expect([normalized(db.calls[0]?.sql), db.calls[0]?.params, normalized(db.calls[1]?.sql)]).toEqual([
-      "DELETE FROM auth_sessions WHERE user_id = ?",
+      "DELETE FROM auth_sessions WHERE user_id = ? AND 1",
       [convertUuidToBytes(fixedUserId)],
       securityEventText({ guard: "changes() > 0" }),
     ]);

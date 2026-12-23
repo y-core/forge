@@ -2,14 +2,14 @@ import { base64urlDecodeOrNull } from "../../crypto/primitives/base64";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import type { AuthStoreError } from "../errors";
-import type { AuthAlgorithm, AuthCredential } from "../types";
+import type { AuthAlgorithm } from "../types";
 import { verifyAuthData } from "./auth-data";
 import { cborDecodeFirst } from "./cbor";
 import { verifyClientData } from "./client-data";
 import { resolvePasskeyAlgorithms, derivePasskeyChallengeKey } from "./options";
 import { canImportPasskeyKey } from "./signature";
 import type { CborValue } from "./types";
-import type { PasskeyRegistrationInput, PasskeyRegistrationReason, PasskeyRegistrationVerifyOptions } from "./types";
+import type { PasskeyRegistration, PasskeyRegistrationInput, PasskeyRegistrationReason, PasskeyRegistrationVerifyOptions } from "./types";
 
 const LABEL_MAX = 64;
 // The transports list is a browser-supplied hint stored verbatim, so it is bounded on both axes.
@@ -47,12 +47,12 @@ function parseAttestationObject(bytes: Uint8Array<ArrayBuffer>): Result<Attestat
   return ok({ authData });
 }
 
-/** Verifies a registration ceremony and stores the credential it establishes. @public */
+/** Verifies a registration ceremony and stores the credential it establishes with the owner's confirmed passkey factor. @public */
 export async function verifyPasskeyRegistration(
   options: PasskeyRegistrationVerifyOptions,
   input: PasskeyRegistrationInput,
   at: number,
-): Promise<Result<AuthCredential, PasskeyRegistrationReason | AuthStoreError>> {
+): Promise<Result<PasskeyRegistration, PasskeyRegistrationReason | AuthStoreError>> {
   const allowed = resolvePasskeyAlgorithms("verifyPasskeyRegistration", options.algorithms);
   // Taken before anything is judged, so every refusal below has already spent the challenge. A
   // verifier consuming it only on success leaves one challenge open to unlimited attempts.
@@ -96,7 +96,7 @@ export async function verifyPasskeyRegistration(
   const transports = input.credential.response.transports ?? [];
   if (transports.length > TRANSPORTS_MAX || transports.some((transport) => transport.length > TRANSPORT_MAX)) return err("malformed");
 
-  return options.credentials.create(
+  const stored = await options.credentials.create(
     {
       userId: input.userId,
       credentialId: attested.credentialId,
@@ -111,4 +111,7 @@ export async function verifyPasskeyRegistration(
     at,
     input.origin,
   );
+  if (!stored.ok) return err(stored.error);
+  if (stored.data.status === "session-ended") return err("session-ended");
+  return ok({ credential: stored.data.credential, factor: stored.data.factor });
 }

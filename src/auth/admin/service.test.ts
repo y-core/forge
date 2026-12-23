@@ -66,7 +66,8 @@ function createFakeAdminUsers(seed: readonly AuthUser[]) {
       actors.push(adminId);
       return Promise.resolve(ok(write(id, (row) => ({ ...row, deactivatedAt: deactivated ? at : null, updatedAt: at }))));
     },
-    remove: (id) => {
+    remove: ({ id, adminId }) => {
+      actors.push(adminId);
       const index = indexOf(id);
       const row = rows[index];
       if (index < 0 || !row) return Promise.resolve(ok("not-found" as const));
@@ -131,7 +132,7 @@ describe("createAdminUserService — named writes", () => {
     expect(built.users.rows[1]?.isAdmin).toBe(false);
   });
 
-  it("hands every write the acting administrator's id, which the event each records names", async () => {
+  it("hands every write the acting administrator's id, which its guard and its event read", async () => {
     const bob = userRow({ emailKey: "bob@example.com" });
     const built = service([userRow({ isAdmin: true }), bob]);
     await built.admin.elevate({ id: bob.id, at: AT, adminId: actor });
@@ -139,7 +140,9 @@ describe("createAdminUserService — named writes", () => {
     await built.admin.deactivate({ id: bob.id, at: AT, adminId: actor });
     await built.admin.reactivate({ id: bob.id, at: AT, adminId: actor });
     await built.admin.resetFactors({ id: bob.id, at: AT, adminId: actor });
-    expect(built.users.actors).toEqual([actor, actor, actor, actor, actor]);
+    await built.admin.clearLocks({ id: bob.id, at: AT, adminId: actor });
+    await built.admin.remove({ id: bob.id, adminId: actor });
+    expect(built.users.actors).toEqual([actor, actor, actor, actor, actor, actor, actor]);
   });
 
   it("deactivates and reactivates, stamping and clearing the column", async () => {
@@ -161,7 +164,7 @@ describe("createAdminUserService — named writes", () => {
       await built.admin.demote({ id: absent, at: AT, adminId: actor }),
       await built.admin.deactivate({ id: absent, at: AT, adminId: actor }),
       await built.admin.reactivate({ id: absent, at: AT, adminId: actor }),
-      await built.admin.remove(absent),
+      await built.admin.remove({ id: absent, adminId: actor }),
     ];
     expect(outcomes.map((outcome) => outcome.ok && outcome.data)).toEqual(["not-found", "not-found", "not-found", "not-found", "not-found"]);
   });
@@ -233,7 +236,7 @@ describe("createAdminUserService — forwarding", () => {
       await admin.demote({ id, at: AT, adminId: actor }),
       await admin.deactivate({ id, at: AT, adminId: actor }),
       await admin.reactivate({ id, at: AT, adminId: actor }),
-      await admin.remove(id),
+      await admin.remove({ id, adminId: actor }),
     ].map((outcome) => outcome.ok && outcome.data);
     expect({ calls, answers }).toEqual({
       calls: [
@@ -241,7 +244,7 @@ describe("createAdminUserService — forwarding", () => {
         ["setAdmin", { id, isAdmin: false, at: AT, adminId: actor }],
         ["setDeactivated", { id, deactivated: true, at: AT, adminId: actor }],
         ["setDeactivated", { id, deactivated: false, at: AT, adminId: actor }],
-        ["remove", id],
+        ["remove", { id, adminId: actor }],
       ],
       answers: ["last-admin-demote", "last-admin-demote", "last-admin-deactivate", "last-admin-deactivate", "last-admin-delete"],
     });

@@ -7,10 +7,10 @@ import { authSessionResolvedColumns, authSessionBounds, authSessionLive, authSes
 import type { AuthSessionStoreOptions, ClientSessionResolvedRow } from "../../stores/types";
 import type { AuthClientSessionResolved, AuthClientSessionStore } from "../types";
 
-/** The statement deleting every child session the user `userKey` names holds for the client `clientKey` names. @internal */
-export function buildAuthClientSessionSweep(userKey: Uint8Array<ArrayBuffer>, clientKey: Uint8Array<ArrayBuffer>): SqlFragment {
+/** The statement deleting every child session the user `userKey` names holds for the client `clientKey` names, run only where `guard` holds. @internal */
+export function buildAuthClientSessionSweep(userKey: Uint8Array<ArrayBuffer>, clientKey: Uint8Array<ArrayBuffer>, guard: SqlFragment): SqlFragment {
   return sql`DELETE FROM auth_client_sessions
-             WHERE client_id = ${clientKey} AND parent_id IN (SELECT id FROM auth_sessions WHERE user_id = ${userKey})`;
+             WHERE client_id = ${clientKey} AND parent_id IN (SELECT id FROM auth_sessions WHERE user_id = ${userKey}) AND ${guard}`;
 }
 
 function readClientSessionResolved(row: ClientSessionResolvedRow): AuthClientSessionResolved {

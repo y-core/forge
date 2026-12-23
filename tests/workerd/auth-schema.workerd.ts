@@ -562,7 +562,7 @@ test.describe("adminUsers.remove and the schema's cascade, on a private real D1"
     const admin = await signedUp(d1, 1, { verifiedAt: 1, isAdmin: true });
     await withEveryChild(member);
     await withEveryChild(admin);
-    const outcome = await createAdminUserStore(createD1Client(d1.binding)).remove(member);
+    const outcome = await createAdminUserStore(createD1Client(d1.binding)).remove({ id: member, adminId: admin });
     expect({ outcome, member: await heldBy(member), admin: await heldBy(admin) }).toEqual({
       outcome: { ok: true, data: "changed" },
       member: every(0),
@@ -573,7 +573,7 @@ test.describe("adminUsers.remove and the schema's cascade, on a private real D1"
   test("refuses to delete the last admin who could sign in, and leaves that admin's row in every child table", async () => {
     const admin = await signedUp(d1, 1, { verifiedAt: 1, isAdmin: true });
     await withEveryChild(admin);
-    const outcome = await createAdminUserStore(createD1Client(d1.binding)).remove(admin);
+    const outcome = await createAdminUserStore(createD1Client(d1.binding)).remove({ id: admin, adminId: admin });
     expect({ outcome, admin: await heldBy(admin) }).toEqual({ outcome: { ok: true, data: "last-admin-delete" }, admin: every(1) });
   });
 
@@ -582,7 +582,8 @@ test.describe("adminUsers.remove and the schema's cascade, on a private real D1"
     const member = await signedUp(d1, 1, { verifiedAt: 1 });
     await withEveryChild(member);
     await d1.binding.prepare("INSERT INTO app_devices (sid) VALUES (?)").bind(convertUuidToBytes(member)).run();
-    const outcome = await createAdminUserStore(createD1Client(d1.binding)).remove(member);
+    const adminId = await signedUp(d1, 1, { verifiedAt: 1, isAdmin: true });
+    const outcome = await createAdminUserStore(createD1Client(d1.binding)).remove({ id: member, adminId });
     const [device] = await d1.rows<{ n: number }>("SELECT count(*) AS n FROM app_devices WHERE sid IS NOT NULL");
     expect({ outcome, member: await heldBy(member), device: device?.n }).toEqual({
       outcome: { ok: true, data: "referenced" },

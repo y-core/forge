@@ -2098,13 +2098,29 @@ describe("createPasskeyEnrollActions — the nickname the ceremony carries", () 
     key = await createPasskeyKeyPair(-7);
   });
 
+  const enrolledRow = (userId: string, at: number): AuthFactor => ({
+    id: "f1",
+    userId,
+    kind: "passkey",
+    secret: null,
+    lastCounter: null,
+    failedAttempts: 0,
+    failedTotal: 0,
+    lockedAt: null,
+    lastVerifiedAt: null,
+    confirmedAt: at,
+    createdAt: at,
+    updatedAt: at,
+  });
+
   function writableCredentials() {
     const rows: AuthCredential[] = [];
+    const origins: (Uint8Array | null)[] = [];
     const store: CredentialStore = {
       ...createFakeAuthCredentialStore(rows),
       listByUser: async (userId) => ok(rows.filter((row) => row.userId === userId)),
       findByCredentialId: async (credentialId) => ok(rows.find((row) => row.credentialId === credentialId) ?? null),
-      create: async (input, at) => {
+      create: async (input, at, origin) => {
         const row = createFakeAuthCredential({
           ...input,
           label: input.label ?? null,
@@ -2113,10 +2129,11 @@ describe("createPasskeyEnrollActions — the nickname the ceremony carries", () 
           updatedAt: at,
         });
         rows.push(row);
-        return ok(row);
+        origins.push(origin.sessionTokenHash);
+        return ok({ status: "created", credential: row, factor: enrolledRow(input.userId, at) });
       },
     };
-    return { store, rows };
+    return { store, rows, origins };
   }
 
   function enrolling() {
@@ -2138,23 +2155,7 @@ describe("createPasskeyEnrollActions — the nickname the ceremony carries", () 
       origin: ORIGIN,
       sessionId: "s1",
       users: minting,
-      factors: {
-        ...enrollments,
-        enroll: async (input, at) =>
-          ok({
-            ...input,
-            id: "f1",
-            secret: null,
-            lastCounter: null,
-            failedAttempts: 0,
-            failedTotal: 0,
-            lockedAt: null,
-            lastVerifiedAt: null,
-            confirmedAt: at,
-            createdAt: at,
-            updatedAt: at,
-          }),
-      },
+      factors: enrollments,
       credentials: credentials.store,
       challenges: {
         put: async (slot, challenge) => {
@@ -2207,6 +2208,12 @@ describe("createPasskeyEnrollActions — the nickname the ceremony carries", () 
       expect((await scene.finish(nickname)).status).toBe(200);
       expect(scene.credentials.rows.map((row) => row.label)).toEqual([null]);
     }
+  });
+
+  it("names the request's own session to the store, whose write a `null` one would admit unguarded", async () => {
+    const scene = enrolling();
+    expect((await scene.finish()).status).toBe(200);
+    expect(scene.credentials.origins).toEqual([expect.any(Uint8Array)]);
   });
 
   it("stores a hostile name verbatim, leaving the escaping to the view that renders it", async () => {
@@ -4272,7 +4279,7 @@ describe("createAdminUserActions", () => {
   it("refuses an administrator deleting their own account, which is not even reversible", async () => {
     const self = createFakeAuthUser({ id: "u9", email: "grace@example.com", isAdmin: true });
     const removed: string[] = [];
-    const admin = createFakeAdminUserStore([self], { remove: async (id: string) => (removed.push(id), ok("changed" as const)) });
+    const admin = createFakeAdminUserStore([self], { remove: async ({ id }) => (removed.push(id), ok("changed" as const)) });
     const options = optionsWith({ users: createFakeAuthUserStore([self]), admin });
     const app = mounted(
       actionApp({ fresh: true, userId: "u9", admin: true }),
@@ -7928,6 +7935,27 @@ describe("an admitted request whose session holds no token", () => {
       removed: [],
       sent: [],
     });
+  });
+
+  it("is refused at 401 by a passkey finish, which registers nothing though the store would admit a write naming no session", async () => {
+    const completed: string[] = [];
+    const notices = createFakeSecurityNotices();
+    const passkey = {
+      ...createFakeFactorService("passkey"),
+      completeEnrollment: async (userId: string) => (completed.push(userId), err("unavailable" as const)),
+    } as AuthSecondFactorService;
+    const options = optionsWith({
+      users: createFakeAuthUserStore([signedIn]),
+      factors: createFactorRegistry(createFakeFactorStore([]), {
+        primary: createFakeFactorService("email-otp"),
+        second: createFakeSecondFactorOffering([passkey], ["passkey"]),
+      }),
+      notices,
+    });
+    const path = "/account/passkeys/register/finish";
+    const app = tokenless("POST", path, createPasskeyAccountEnrollActions(options).finish);
+    const res = await app.request(path, jsonBody({ credential: { id: "cred-1" } }));
+    expect({ status: res.status, completed, sent: notices.sent }).toEqual({ status: 401, completed: [], sent: [] });
   });
 
   it("is sent to sign in from the first-admin claim, which claims nothing", async () => {

@@ -335,7 +335,27 @@ export function issuerAdminBrowser(app: Forge<IssuerAdminEnv>) {
       body: formPaddedInCsrfField(fields, bytes),
     });
   }
-  return { get: (path: string) => send(path), post, submit, postWithToken, postSizedWithHeaderToken, signIn: () => send("/test/signin") };
+  // The token travels in its header, so the pages' check of the administrator is behind the body's first byte.
+  async function postHeld(action: string, fields: Record<string, string>, whileHeld: () => Promise<void>): Promise<Response> {
+    const token = await (await send(`/test/token?for=${encodeURIComponent(action)}`)).text();
+    const body = new ReadableStream<Uint8Array<ArrayBuffer>>(
+      {
+        async pull(controller) {
+          await whileHeld();
+          controller.enqueue(new TextEncoder().encode(new URLSearchParams(fields).toString()));
+          controller.close();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return send(action, {
+      method: "POST",
+      headers: { origin: ISSUER_ADMIN_ORIGIN, "content-type": "application/x-www-form-urlencoded", [CSRF_HEADER_DEFAULT]: token },
+      body,
+      duplex: "half",
+    } as RequestInit);
+  }
+  return { get: (path: string) => send(path), post, submit, postWithToken, postSizedWithHeaderToken, postHeld, signIn: () => send("/test/signin") };
 }
 
 function headOf(res: Response) {

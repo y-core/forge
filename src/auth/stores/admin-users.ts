@@ -7,6 +7,7 @@ import { accessTokenRevocation } from "./access-tokens";
 import { normalizeEmail } from "./email";
 import { authSecurityEventStatement } from "./events";
 import {
+  actingAdmin,
   adminRefusal,
   authGuardedDeleteOutcome,
   isAppKeyDeleteRefusal,
@@ -31,16 +32,24 @@ function upperBound(prefix: string): string | null {
   return null;
 }
 
+interface GuardedWrite {
+  readonly operation: string;
+  readonly key: Uint8Array<ArrayBuffer>;
+  readonly acting: SqlFragment;
+}
+
 async function stateRefusal(
   db: D1Client,
-  operation: string,
-  key: Uint8Array<ArrayBuffer>,
+  { operation, key, acting }: GuardedWrite,
   held: SqlFragment,
   refused: AdminUserOutcome,
 ): Promise<AuthStoreResult<AdminUserOutcome>> {
-  const found = await db.queryOne<{ held: number }>(sql`SELECT (${held}) AS held FROM auth_users WHERE id = ${key}`);
+  const found = await db.queryOne<{ acting: number; held: number | null }>(
+    sql`SELECT ${acting} AS acting, (SELECT ${held} FROM auth_users WHERE id = ${key}) AS held`,
+  );
   if (!found.ok) return err(storeError(operation, found.error));
-  if (!found.data) return ok("not-found");
+  if (found.data?.acting === 0) return ok("actor-not-admin");
+  if (!found.data || found.data.held === null) return ok("not-found");
   return ok(found.data.held === 1 ? "unchanged" : refused);
 }
 
@@ -106,10 +115,12 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
     async setAdmin({ id, isAdmin, at, adminId }) {
       const key = uuidKey(id);
       const admin = uuidKey(adminId);
-      if (!key || !admin) return ok("not-found");
+      if (!key) return ok("not-found");
+      if (!admin) return ok("actor-not-admin");
+      const acting = actingAdmin(admin);
       const fragment = isAdmin
-        ? sql`UPDATE auth_users SET is_admin = 1, updated_at = ${at} WHERE id = ${key} AND is_admin = 0`
-        : sql`UPDATE auth_users SET is_admin = 0, updated_at = ${at} WHERE id = ${key} AND is_admin = 1 AND ${notLastAdmin}`;
+        ? sql`UPDATE auth_users SET is_admin = 1, updated_at = ${at} WHERE id = ${key} AND is_admin = 0 AND ${acting}`
+        : sql`UPDATE auth_users SET is_admin = 0, updated_at = ${at} WHERE id = ${key} AND is_admin = 1 AND ${notLastAdmin} AND ${acting}`;
       const written = await db.batch([
         fragment,
         authSecurityEventStatement(
@@ -119,15 +130,17 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
       ]);
       if (!written.ok) return err(storeError("adminUsers.setAdmin", written.error));
       if ((written.data[0]?.rowsWritten ?? 0) > 0) return ok("changed");
-      return isAdmin
-        ? stateRefusal(db, "adminUsers.setAdmin", key, sql`is_admin = 1`, "unchanged")
-        : stateRefusal(db, "adminUsers.setAdmin", key, sql`is_admin = 0`, "last-admin-demote");
+      const write = { operation: "adminUsers.setAdmin", key, acting };
+      return isAdmin ? stateRefusal(db, write, sql`is_admin = 1`, "unchanged") : stateRefusal(db, write, sql`is_admin = 0`, "last-admin-demote");
     },
 
     async setDeactivated({ id, deactivated, at, adminId }) {
       const key = uuidKey(id);
       const admin = uuidKey(adminId);
-      if (!key || !admin) return ok("not-found");
+      if (!key) return ok("not-found");
+      if (!admin) return ok("actor-not-admin");
+      const acting = actingAdmin(admin);
+      const write = { operation: "adminUsers.setDeactivated", key, acting };
       const event = authSecurityEventStatement(
         {
           userKey: key,
@@ -141,74 +154,90 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
       );
       if (!deactivated) {
         const written = await db.batch([
-          sql`UPDATE auth_users SET deactivated_at = NULL, updated_at = ${at} WHERE id = ${key} AND deactivated_at IS NOT NULL`,
+          sql`UPDATE auth_users SET deactivated_at = NULL, updated_at = ${at} WHERE id = ${key} AND deactivated_at IS NOT NULL AND ${acting}`,
           event,
         ]);
         if (!written.ok) return err(storeError("adminUsers.setDeactivated", written.error));
         if ((written.data[0]?.rowsWritten ?? 0) > 0) return ok("changed");
-        return stateRefusal(db, "adminUsers.setDeactivated", key, sql`deactivated_at IS NULL`, "unchanged");
+        return stateRefusal(db, write, sql`deactivated_at IS NULL`, "unchanged");
       }
-      const deactivatedNow = sql`user_id IN (SELECT id FROM auth_users WHERE id = ${key} AND deactivated_at IS NOT NULL)`;
+      // The revocations run first, on the state the update is judged on: an administrator deactivating
+      // their own account is no longer an acting one once the update has landed.
+      const deactivates = sql`user_id IN (SELECT id FROM auth_users WHERE id = ${key} AND ${notLastAdmin} AND ${acting})`;
       const outcome = await db.batch([
-        sql`UPDATE auth_users SET deactivated_at = ${at}, updated_at = ${at} WHERE id = ${key} AND deactivated_at IS NULL AND ${notLastAdmin}`,
+        authSessionRevocation(key, null, deactivates),
+        accessTokenRevocation(key, at, deactivates),
+        sql`UPDATE auth_users SET deactivated_at = ${at}, updated_at = ${at} WHERE id = ${key} AND deactivated_at IS NULL AND ${notLastAdmin} AND ${acting}`,
         event,
-        authSessionRevocation(key, null, deactivatedNow),
-        accessTokenRevocation(key, at, deactivatedNow),
       ]);
       if (!outcome.ok) return err(storeError("adminUsers.setDeactivated", outcome.error));
-      if ((outcome.data[0]?.rowsWritten ?? 0) > 0) return ok("changed");
-      return stateRefusal(db, "adminUsers.setDeactivated", key, sql`deactivated_at IS NOT NULL`, "last-admin-deactivate");
+      if ((outcome.data[2]?.rowsWritten ?? 0) > 0) return ok("changed");
+      return stateRefusal(db, write, sql`deactivated_at IS NOT NULL`, "last-admin-deactivate");
     },
 
-    async remove(id) {
+    async remove({ id, adminId }) {
       const key = uuidKey(id);
+      const admin = uuidKey(adminId);
       if (!key) return ok("not-found");
-      const outcome = await db.batch<{ present: number; removable: number }>([
-        sql`SELECT (SELECT COUNT(*) FROM auth_users WHERE id = ${key}) AS present,
+      if (!admin) return ok("actor-not-admin");
+      const acting = actingAdmin(admin);
+      const outcome = await db.batch<{ acting: number; present: number; removable: number }>([
+        sql`SELECT ${acting} AS acting, (SELECT COUNT(*) FROM auth_users WHERE id = ${key}) AS present,
                    (SELECT COUNT(*) FROM auth_users WHERE id = ${key} AND ${notLastAdmin}) AS removable`,
-        sql`DELETE FROM auth_users WHERE id = ${key} AND ${notLastAdmin}`,
+        sql`DELETE FROM auth_users WHERE id = ${key} AND ${notLastAdmin} AND ${acting}`,
       ]);
       if (!outcome.ok) return isAppKeyDeleteRefusal(outcome.error) ? ok("referenced") : err(storeError("adminUsers.remove", outcome.error));
-      return authGuardedDeleteOutcome("adminUsers.remove", outcome.data[0]?.results[0], outcome.data.at(-1)?.rowsWritten ?? 0, "last-admin-delete");
+      const probe = outcome.data[0]?.results[0];
+      if (probe?.acting === 0) return ok("actor-not-admin");
+      return authGuardedDeleteOutcome("adminUsers.remove", probe, outcome.data.at(-1)?.rowsWritten ?? 0, "last-admin-delete");
     },
 
     async resetFactors({ id, at, adminId }) {
       const key = uuidKey(id);
       const admin = uuidKey(adminId);
-      if (!key || !admin) return ok("not-found");
-      const outcome = await db.batch<{ present: number }>([
-        sql`SELECT COUNT(*) AS present FROM auth_users WHERE id = ${key}`,
+      if (!key) return ok("not-found");
+      if (!admin) return ok("actor-not-admin");
+      const acting = actingAdmin(admin);
+      const outcome = await db.batch<{ acting: number; present: number }>([
+        sql`SELECT ${acting} AS acting, (SELECT COUNT(*) FROM auth_users WHERE id = ${key}) AS present`,
         authSecurityEventStatement(
           { userKey: key, type: "factors-reset", factorKind: null, sessionTokenHash: null, adminKey: admin, at },
-          sql`EXISTS (SELECT 1 FROM auth_users WHERE id = ${key})`,
+          sql`EXISTS (SELECT 1 FROM auth_users WHERE id = ${key}) AND ${acting}`,
         ),
-        sql`DELETE FROM auth_credentials WHERE user_id = ${key}`,
-        sql`DELETE FROM auth_factors WHERE user_id = ${key}`,
-        sql`DELETE FROM auth_recovery_codes WHERE user_id = ${key}`,
-        sql`UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ${key}`,
-        accessTokenRevocation(key, at),
-        authSessionRevocation(key, null),
+        sql`DELETE FROM auth_credentials WHERE user_id = ${key} AND ${acting}`,
+        sql`DELETE FROM auth_factors WHERE user_id = ${key} AND ${acting}`,
+        sql`DELETE FROM auth_recovery_codes WHERE user_id = ${key} AND ${acting}`,
+        sql`UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND ${acting}`,
+        accessTokenRevocation(key, at, acting),
+        authSessionRevocation(key, null, acting),
       ]);
       if (!outcome.ok) return err(storeError("adminUsers.resetFactors", outcome.error));
       const probe = outcome.data[0]?.results[0];
+      if (probe?.acting === 0) return ok("actor-not-admin");
       return probe === undefined || probe.present === 0 ? ok("not-found") : ok("changed");
     },
 
     async clearLocks({ id, at, adminId }) {
       const key = uuidKey(id);
       const admin = uuidKey(adminId);
-      if (!key || !admin) return ok("not-found");
+      if (!key) return ok("not-found");
+      if (!admin) return ok("actor-not-admin");
+      const acting = actingAdmin(admin);
       const otpLocked = sql`(locked_at IS NOT NULL OR failed_total >= ${AUTH_OTP_GUESS_CEILING})`;
       const locked = sql`(EXISTS (SELECT 1 FROM auth_factors WHERE user_id = ${key} AND locked_at IS NOT NULL)
         OR EXISTS (SELECT 1 FROM auth_otp_budget WHERE user_id = ${key} AND ${otpLocked}))`;
-      const outcome = await db.batch<{ present: number }>([
-        sql`SELECT COUNT(*) AS present FROM auth_users WHERE id = ${key}`,
-        authSecurityEventStatement({ userKey: key, type: "locks-cleared", factorKind: null, sessionTokenHash: null, adminKey: admin, at }, locked),
-        sql`UPDATE auth_factors SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND locked_at IS NOT NULL`,
-        sql`UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND ${otpLocked}`,
+      const outcome = await db.batch<{ acting: number; present: number }>([
+        sql`SELECT ${acting} AS acting, (SELECT COUNT(*) FROM auth_users WHERE id = ${key}) AS present`,
+        authSecurityEventStatement(
+          { userKey: key, type: "locks-cleared", factorKind: null, sessionTokenHash: null, adminKey: admin, at },
+          sql`${locked} AND ${acting}`,
+        ),
+        sql`UPDATE auth_factors SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND locked_at IS NOT NULL AND ${acting}`,
+        sql`UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND ${otpLocked} AND ${acting}`,
       ]);
       if (!outcome.ok) return err(storeError("adminUsers.clearLocks", outcome.error));
       const probe = outcome.data[0]?.results[0];
+      if (probe?.acting === 0) return ok("actor-not-admin");
       if (probe === undefined || probe.present === 0) return ok("not-found");
       return (outcome.data[1]?.rowsWritten ?? 0) > 0 ? ok("changed") : ok("unchanged");
     },

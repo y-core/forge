@@ -20,6 +20,7 @@ import {
   deriveNextCursor,
   readCursor,
   readIssuerSubmission,
+  refusedIssuerWrite,
   stampOf,
   summarizeIssuerClient,
   viewAccountEmails,
@@ -151,8 +152,8 @@ export function createAuthIssuerClientActions<Bindings>(
     return createAuthRedirect(c, routes.clients.show.href({ id: client.id }));
   }
 
-  function afterWrite(c: AppContext<Bindings>, client: AuthClient, written: AuthStoreResult<boolean>): Response {
-    if (!written.ok) return unavailable();
+  function afterWrite(c: AppContext<Bindings>, client: AuthClient, written: AuthStoreResult<boolean>): Response | Promise<Response> {
+    if (!written.ok) return refusedIssuerWrite(c, written.error);
     return written.data ? redirectToClient(c, client) : notFound();
   }
 
@@ -190,7 +191,7 @@ export function createAuthIssuerClientActions<Bindings>(
         stampOf(options, admin),
       );
       if (created.ok) return renderSecret(c, created.data, secret, false);
-      return created.error.code === "conflict" ? slugTaken() : unavailable();
+      return created.error.code === "conflict" ? slugTaken() : refusedIssuerWrite(c, created.error);
     }),
 
     show: withClient(async (c, client) => {
@@ -219,7 +220,7 @@ export function createAuthIssuerClientActions<Bindings>(
     rotate: withClient(async (c, client, stamp) => {
       const secret = generateClientSecret();
       const rotated = await (await options.stores(c)).clients.rotateSecret(client.id, await hashClientSecret(secret), stamp);
-      if (!rotated.ok) return unavailable();
+      if (!rotated.ok) return refusedIssuerWrite(c, rotated.error);
       if (rotated.data === "previous-secret-live") return renderClient(c, client, { status: 409 });
       return rotated.data === "changed" ? renderSecret(c, client, secret, true) : notFound();
     }),

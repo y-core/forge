@@ -197,7 +197,8 @@ describe("createRecoveryCodeStore — commit, statement by statement", () => {
     expect({ sql: flat(db.calls[0]?.sql), params: eventParams(db.calls[0]?.params) }).toEqual({
       sql: securityEventText({
         session: true,
-        guard: "EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ? AND staged = 1 AND code_hash = ?)",
+        guard:
+          "EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ? AND staged = 1 AND code_hash = ?) AND EXISTS (SELECT 1 FROM auth_sessions WHERE token_hash = ? AND user_id = ?)",
       }),
       params: [
         "event-id",
@@ -209,6 +210,8 @@ describe("createRecoveryCodeStore — commit, statement by statement", () => {
         6_000,
         convertUuidToBytes(fixedUserId),
         fixedHash,
+        keep,
+        convertUuidToBytes(fixedUserId),
       ],
     });
   });
@@ -227,12 +230,12 @@ describe("createRecoveryCodeStore — commit, statement by statement", () => {
     await createRecoveryCodeStore(client).commit(fixedUserId, fixedFactorId, fixedHash, 6_000, ORIGIN);
     expect(db.calls.slice(2, 4).map((call) => ({ sql: flat(call.sql), params: call.params }))).toEqual([
       {
-        sql: "DELETE FROM auth_recovery_codes WHERE user_id = ? AND staged = 0 AND EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ? AND staged = 1 AND code_hash = ?)",
-        params: [convertUuidToBytes(fixedUserId), convertUuidToBytes(fixedUserId), fixedHash],
+        sql: "DELETE FROM auth_recovery_codes WHERE user_id = ? AND staged = 0 AND EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ? AND staged = 1 AND code_hash = ?) AND EXISTS (SELECT 1 FROM auth_sessions WHERE token_hash = ? AND user_id = ?)",
+        params: [convertUuidToBytes(fixedUserId), convertUuidToBytes(fixedUserId), fixedHash, keep, convertUuidToBytes(fixedUserId)],
       },
       {
-        sql: "UPDATE auth_recovery_codes SET staged = 0 WHERE user_id = ? AND staged = 1 AND EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ? AND staged = 1 AND code_hash = ?)",
-        params: [convertUuidToBytes(fixedUserId), convertUuidToBytes(fixedUserId), fixedHash],
+        sql: "UPDATE auth_recovery_codes SET staged = 0 WHERE user_id = ? AND staged = 1 AND EXISTS (SELECT 1 FROM auth_recovery_codes WHERE user_id = ? AND staged = 1 AND code_hash = ?) AND EXISTS (SELECT 1 FROM auth_sessions WHERE token_hash = ? AND user_id = ?)",
+        params: [convertUuidToBytes(fixedUserId), convertUuidToBytes(fixedUserId), fixedHash, keep, convertUuidToBytes(fixedUserId)],
       },
     ]);
   });
@@ -264,8 +267,8 @@ describe("createRecoveryCodeStore — consume, statement by statement", () => {
     const [client, db] = clientOf(() => [], { rowsWritten: () => 1 });
     await createRecoveryCodeStore(client).consume(fixedUserId, fixedFactorId, fixedHash, 7_000, 5, ORIGIN);
     expect({ sql: flat(db.calls[0]?.sql), params: db.calls[0]?.params }).toEqual({
-      sql: "UPDATE auth_recovery_codes SET used_at = ? WHERE user_id = ? AND code_hash = ? AND staged = 0 AND used_at IS NULL",
-      params: [7_000, convertUuidToBytes(fixedUserId), fixedHash],
+      sql: "UPDATE auth_recovery_codes SET used_at = ? WHERE user_id = ? AND code_hash = ? AND staged = 0 AND used_at IS NULL AND EXISTS (SELECT 1 FROM auth_sessions WHERE token_hash = ? AND user_id = ?)",
+      params: [7_000, convertUuidToBytes(fixedUserId), fixedHash, keep, convertUuidToBytes(fixedUserId)],
     });
   });
 

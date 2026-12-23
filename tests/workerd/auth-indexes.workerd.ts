@@ -205,7 +205,7 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
   },
   {
     title: "adminUsers.remove's guarded delete counts the remaining admins through auth_users_active_admin",
-    run: (c) => createAdminUserStore(c).remove(generateUuidv7()),
+    run: (c) => createAdminUserStore(c).remove({ id: generateUuidv7(), adminId: generateUuidv7() }),
     at: 1,
     index: "auth_users_active_admin",
   },

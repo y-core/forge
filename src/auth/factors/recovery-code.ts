@@ -155,6 +155,7 @@ export function createRecoveryCodeFactor(options: RecoveryCodeFactorOptions): Re
     at: number,
     caller: AuthFactorCaller,
   ): Promise<Result<AuthFactor, AuthFactorReason>> {
+    if (caller.sessionTokenHash === null) return err("unavailable");
     const found = await options.factors.find(userId, "recovery-code");
     if (!found.ok) return err("unavailable");
     if (!found.data) return err("not-enrolled");

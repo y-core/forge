@@ -10,7 +10,10 @@ const userKey = convertUuidToBytes(MEMBER.userId);
 const clientKey = convertUuidToBytes(MEMBER.clientId);
 const STAMP = { at: 1_000, adminId: null };
 const CLIENT_EVENT = "INSERT INTO auth_client_events (id, client_id, user_id, admin_id, action, at) SELECT ?, ?, ?, ?, ?, ? WHERE";
-const SWEEP_SQL = "DELETE FROM auth_client_sessions WHERE client_id = ? AND parent_id IN (SELECT id FROM auth_sessions WHERE user_id = ?)";
+const SWEEP_SQL = "DELETE FROM auth_client_sessions WHERE client_id = ? AND parent_id IN (SELECT id FROM auth_sessions WHERE user_id = ?) AND";
+const ACTING = "EXISTS (SELECT 1 FROM auth_users AS acting WHERE acting.id = ? AND acting.is_admin = 1 AND acting.deactivated_at IS NULL)";
+const PROBE = `SELECT ${ACTING} AS acting`;
+const admitted = () => [{ acting: 1 }];
 
 describe("createAuthClientGrantStore — put", () => {
   it("upserts, so granting a held grant changes its role rather than conflicting", async () => {
@@ -18,8 +21,8 @@ describe("createAuthClientGrantStore — put", () => {
     expect(await createAuthClientGrantStore(client).put(MEMBER, "admin", STAMP)).toEqual({ ok: true, data: undefined });
     expect([statementsOf(db), db.calls[1]?.params]).toEqual([
       [
-        "INSERT INTO auth_client_events (id, client_id, user_id, admin_id, action, at) SELECT ?, ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ?) THEN 'grant-role-changed' ELSE 'grant-added' END, ? WHERE NOT EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ? AND role = ?)",
-        "INSERT INTO auth_client_grants (user_id, client_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (user_id, client_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at",
+        "INSERT INTO auth_client_events (id, client_id, user_id, admin_id, action, at) SELECT ?, ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ?) THEN 'grant-role-changed' ELSE 'grant-added' END, ? WHERE NOT EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ? AND role = ?) AND 1",
+        "INSERT INTO auth_client_grants (user_id, client_id, role, created_at, updated_at) SELECT ?, ?, ?, ?, ? WHERE 1 ON CONFLICT (user_id, client_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at",
       ],
       [userKey, clientKey, "admin", 1_000, 1_000],
     ]);
@@ -94,7 +97,7 @@ describe("createAuthClientGrantStore — revoke", () => {
     expect(await createAuthClientGrantStore(client).revoke(MEMBER, STAMP)).toEqual({ ok: true, data: true });
     const grantCalls = db.calls.filter((call) => !call.sql.includes("auth_client_events"));
     expect([statementsOf(db), grantCalls.map((call) => call.params)]).toEqual([
-      [SWEEP_SQL, "DELETE FROM auth_client_grants WHERE user_id = ? AND client_id = ?", `${CLIENT_EVENT} changes() > 0`],
+      [`${SWEEP_SQL} 1`, "DELETE FROM auth_client_grants WHERE user_id = ? AND client_id = ? AND 1", `${CLIENT_EVENT} changes() > 0`],
       [
         [clientKey, userKey],
         [userKey, clientKey],
@@ -123,19 +126,24 @@ describe("createAuthClientGrantStore — client events", () => {
   type Store = ReturnType<typeof createAuthClientGrantStore>;
 
   it("put records its event before the upsert, choosing the action and the guard from the grant held before it", async () => {
-    const [client, db] = createFakeStoreClient(() => [], { rowsWritten: () => 1 });
+    const [client, db] = createFakeStoreClient(admitted, { rowsWritten: () => 1 });
     await createAuthClientGrantStore(client).put(MEMBER, "admin", byAdmin);
     expect([statementsOf(db)[0], db.calls[0]?.params]).toEqual([
-      "INSERT INTO auth_client_events (id, client_id, user_id, admin_id, action, at) SELECT ?, ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ?) THEN 'grant-role-changed' ELSE 'grant-added' END, ? WHERE NOT EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ? AND role = ?)",
-      [expect.any(Uint8Array), clientKey, userKey, adminKey, userKey, clientKey, 7_000, userKey, clientKey, "admin"],
+      `INSERT INTO auth_client_events (id, client_id, user_id, admin_id, action, at) SELECT ?, ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ?) THEN 'grant-role-changed' ELSE 'grant-added' END, ? WHERE NOT EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ? AND role = ?) AND ${ACTING}`,
+      [expect.any(Uint8Array), clientKey, userKey, adminKey, userKey, clientKey, 7_000, userKey, clientKey, "admin", adminKey],
     ]);
   });
 
   it("revoke records `grant-revoked` directly after the grant's delete, after the session sweep, guarded on the delete", async () => {
-    const [client, db] = createFakeStoreClient(() => [], { rowsWritten: () => 1 });
+    const [client, db] = createFakeStoreClient(admitted, { rowsWritten: () => 1 });
     await createAuthClientGrantStore(client).revoke(MEMBER, byAdmin);
     expect([statementsOf(db), db.calls[2]?.params]).toEqual([
-      [SWEEP_SQL, "DELETE FROM auth_client_grants WHERE user_id = ? AND client_id = ?", `${CLIENT_EVENT} changes() > 0`],
+      [
+        `${SWEEP_SQL} ${ACTING}`,
+        `DELETE FROM auth_client_grants WHERE user_id = ? AND client_id = ? AND ${ACTING}`,
+        `${CLIENT_EVENT} changes() > 0`,
+        PROBE,
+      ],
       [expect.any(Uint8Array), clientKey, userKey, adminKey, "grant-revoked", 7_000],
     ]);
   });
@@ -146,17 +154,17 @@ describe("createAuthClientGrantStore — client events", () => {
   ])("revoke answers from the grant's delete alone: $name", async ({ sweep, grant, event, revoked }) => {
     const written = (statement: string) =>
       statement.startsWith("DELETE FROM auth_client_sessions") ? sweep : statement.includes("auth_client_events") ? event : grant;
-    const [client] = createFakeStoreClient(() => [], { rowsWritten: written });
+    const [client] = createFakeStoreClient(admitted, { rowsWritten: written });
     expect(await createAuthClientGrantStore(client).revoke(MEMBER, byAdmin)).toEqual({ ok: true, data: revoked });
   });
 
   it.each([
-    { name: "put", write: (store: Store) => store.put(MEMBER, "member", MALFORMED), answer: ["reference", "clientGrants.put"] },
-    { name: "revoke", write: (store: Store) => store.revoke(MEMBER, MALFORMED), answer: { ok: true, data: false } },
-  ])("$name answers a stamp whose administrator id is not a UUID as its not-found form, sending no statement", async ({ write, answer }) => {
-    const [client, db] = createFakeStoreClient(() => [], { rowsWritten: () => 1 });
+    { name: "put", write: (store: Store) => store.put(MEMBER, "member", MALFORMED), operation: "clientGrants.put" },
+    { name: "revoke", write: (store: Store) => store.revoke(MEMBER, MALFORMED), operation: "clientGrants.revoke" },
+  ])("$name answers a stamp whose administrator id is not a UUID as `forbidden`, sending no statement", async ({ write, operation }) => {
+    const [client, db] = createFakeStoreClient(admitted, { rowsWritten: () => 1 });
     const outcome = await write(createAuthClientGrantStore(client));
-    expect([outcome.ok ? outcome : storeFailureOf(outcome), db.calls]).toEqual([answer, []]);
+    expect([storeFailureOf(outcome), db.calls]).toEqual([["forbidden", operation], []]);
   });
 });
 

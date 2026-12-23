@@ -673,8 +673,11 @@ function passkeyEnrollCeremony<Bindings>(
       if (!nickname.ok) return createJsonResponse({ error: CEREMONY_REFUSED }, 400);
 
       const envelope = JSON.stringify({ credential, nickname: nickname.data });
+      // The store admits an origin naming no session, for a script; a request always names its own.
+      const caller = await authFactorCaller(session);
+      if (caller.sessionTokenHash === null) return createJsonResponse({ error: CEREMONY_REFUSED }, 401);
       const at = authNow(options);
-      const completed = await held.service.completeEnrollment(held.identity.userId, envelope, at, await authFactorCaller(session));
+      const completed = await held.service.completeEnrollment(held.identity.userId, envelope, at, caller);
       if (!completed.ok) return createJsonResponse({ error: CEREMONY_REFUSED }, 400);
       services.notices.send(held.identity.email, { type: "factor-added", factorKind: "passkey", at });
       if (notice !== undefined) flashAuthNotice(c, notice);
@@ -1178,6 +1181,7 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
 
       const outcome = await writeAdminUserChange(services, found.data, parsed.data, authNow(options), viewer.userId);
       if (!outcome.ok) return unavailable();
+      if (outcome.data === "actor-not-admin") return forbidden(c);
       const status = adminRefusalStatus(outcome.data);
       return loadAdminUserEdit(c, options, { outcome: outcome.data, status });
     },
@@ -1201,8 +1205,9 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
       if (found.data === null) return loadAdminUserEdit(c, options, { outcome: "not-found", status: 404 });
       if (viewer.userId === found.data.id) return loadAdminUserEdit(c, options, { outcome: "self", status: adminRefusalStatus("self") });
 
-      const removed = await services.admin.remove(id);
+      const removed = await services.admin.remove({ id: found.data.id, adminId: viewer.userId });
       if (!removed.ok) return unavailable();
+      if (removed.data === "actor-not-admin") return forbidden(c);
       if (removed.data === "changed") return createAuthRedirect(c, options.paths.admin.users.list());
       return loadAdminUserEdit(c, options, { outcome: removed.data, status: adminRefusalStatus(removed.data) });
     },
@@ -1227,6 +1232,7 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
       const at = authNow(options);
       const reset = await services.admin.resetFactors({ id: found.data.id, at, adminId: viewer.userId });
       if (!reset.ok) return unavailable();
+      if (reset.data === "actor-not-admin") return forbidden(c);
       if (reset.data === "changed") {
         services.notices.send(found.data.email, { type: "factors-reset", factorKind: null, at });
         return createAuthRedirect(c, options.paths.admin.users.factors({ id: found.data.id }));
@@ -1254,6 +1260,7 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
       const at = authNow(options);
       const cleared = await services.admin.clearLocks({ id: found.data.id, at, adminId: viewer.userId });
       if (!cleared.ok) return unavailable();
+      if (cleared.data === "actor-not-admin") return forbidden(c);
       if (cleared.data === "changed") services.notices.send(found.data.email, { type: "locks-cleared", factorKind: null, at });
       if (cleared.data === "changed" || cleared.data === "unchanged") {
         return createAuthRedirect(c, options.paths.admin.users.factors({ id: found.data.id }));

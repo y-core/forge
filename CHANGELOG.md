@@ -18,6 +18,35 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- **`AdminUserStore.remove` and `AdminUserService.remove` take `{ id, adminId }`** instead of the id alone.
+- **`AdminUserOutcome` gains `actor-not-admin`**, answered by every administrator write whose `adminId` is no active administrator. An
+  exhaustive `switch` needs the case; answer it with a 403.
+- **`AuthStoreErrorCode` gains `forbidden`**, answered by a client or grant write whose `stamp.adminId` is no active administrator. A `null`
+  `adminId` works as before.
+- **`CredentialStore.create` answers an `AuthCredentialEnrollment`**, `{ status: "created", credential, factor }` or
+  `{ status: "session-ended" }`, and writes the confirmed passkey factor row itself. Drop the `factors.enroll` or `factors.confirm` call that followed it: `enroll` now answers `conflict`.
+- **`verifyPasskeyRegistration` answers a `PasskeyRegistration`**, `{ credential, factor }`, and `PasskeyRegistrationReason` gains `session-ended`.
+- **Confirming, replacing or removing a factor, using a recovery code, `revoke` and `revokeOthers` write nothing once the session `origin`
+  names has ended**, and answer as if nothing matched. Counting a guess and recording a verification do not check it. Pass the hash of a session the user still holds, or `null` from a script.
+- **Confirming recovery codes answers `unavailable` for a caller with a `null` `sessionTokenHash`**, as the authenticator app does.
+- **A store of your own meets six more rules in `describeAuthStoreConformance`**: the acting administrator on account, client and grant writes,
+  and the live session on registering a passkey, confirming, replacing or removing a factor, using a recovery code and revoking sessions.
+- **`createFakeAuthD1` holds administrator writes to the same rule**, so seed the account your test passes as `adminId` with `isAdmin: true`.
+
+### Security
+
+- **An administrator demoted or deactivated while a request is open can no longer finish it.** The admin pages checked the role before reading the
+  body, so a body held open past a demotion still changed accounts, and on the auth host still registered clients and changed grants.
+- **A factor change held open across a reset or a sign-out no longer lands.** An ended session could still add a passkey, replace the
+  authenticator app, remove a factor or spend a recovery code, and sign the owner out.
+
+### Fixed
+
+- **A passkey enrollment that fails halfway leaves no credential behind**, so a retry with the same authenticator works instead of answering
+  that it is already registered.
+
 ### Changed
 
 - **Dependencies updated**: `@remix-run/fetch-router` 1.1.1, `@remix-run/headers` 1.1.2, `@remix-run/route-pattern` 1.1.0,

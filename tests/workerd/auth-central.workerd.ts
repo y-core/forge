@@ -823,13 +823,23 @@ test("a session whose step-up outlived the window opens /account on the authenti
   });
 });
 
+async function administrator(): Promise<string> {
+  const email = `${generateUuidv7()}@example.com`;
+  const created = await createUserStore(createD1Client(issuerDb)).create(
+    { email, emailKey: email, emailVerifiedAt: Date.now(), isAdmin: true },
+    Date.now(),
+  );
+  if (!created.ok) throw created.error;
+  return created.data.id;
+}
+
 test("a deleted account reaches the app through syncAuthDeletions, which removes its rows and moves the cursor past it", async () => {
   const [gone, kept] = [await account({ notes: "member" }), await account({ notes: "member" })];
   await notesDb.batch([
     notesDb.prepare("INSERT INTO notes (user_id, body) VALUES (?, 'gone')").bind(gone),
     notesDb.prepare("INSERT INTO notes (user_id, body) VALUES (?, 'kept')").bind(kept),
   ]);
-  const removed = await createAdminUserStore(createD1Client(issuerDb)).remove(gone);
+  const removed = await createAdminUserStore(createD1Client(issuerDb)).remove({ id: gone, adminId: await administrator() });
   const tombstones = await createAuthUserTombstoneStore(createD1Client(issuerDb)).listAfter(0, 10);
   if (!tombstones.ok) throw tombstones.error;
 
@@ -848,7 +858,8 @@ test("a cursor below a purged tombstone fails the pull at gap, and resumes at ol
     notesDb.prepare("INSERT INTO notes (user_id, body) VALUES (?, 'seen')").bind(seen),
   ]);
   const admin = createAdminUserStore(createD1Client(issuerDb));
-  const removed = [await admin.remove(lost), await admin.remove(seen)];
+  const adminId = await administrator();
+  const removed = [await admin.remove({ id: lost, adminId }), await admin.remove({ id: seen, adminId })];
   await issuerDb.prepare("DELETE FROM auth_user_tombstones WHERE seq < (SELECT MAX(seq) FROM auth_user_tombstones)").run();
   const before = await notesDb.prepare("SELECT last_seq FROM auth_deletion_cursor").first<{ last_seq: number }>();
   const oldest = await createAuthUserTombstoneStore(createD1Client(issuerDb)).oldestSeq();

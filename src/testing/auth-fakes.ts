@@ -50,7 +50,20 @@ const SESSION_RESOLVE =
 const SESSION_LIST =
   /^SELECT id AS session_id, signed_in_at, expires_at, step_up_at, step_up_kind, last_seen_at, device FROM auth_sessions WHERE user_id = \? AND expires_at > \?( AND last_seen_at > \?)? ORDER BY signed_in_at DESC, id DESC LIMIT \?$/;
 
-const SESSION_REVOCATION = /^DELETE FROM auth_sessions WHERE user_id = \?( AND token_hash != \?)?( AND (changes\(\) > 0|id = \?))?$/;
+const SESSION_REVOCATION =
+  /^DELETE FROM auth_sessions WHERE user_id = \?( AND token_hash != \?)?( AND changes\(\) > 0)?( AND id = \?)?( AND (?:1|EXISTS \(SELECT 1 FROM auth_sessions WHERE token_hash = \? AND user_id = \?\)))?$/;
+
+const LAST_ADMIN =
+  "(is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)";
+
+const ACTING_ADMIN = "EXISTS (SELECT 1 FROM auth_users AS acting WHERE acting.id = ? AND acting.is_admin = 1 AND acting.deactivated_at IS NULL)";
+
+const ACTING_GUARD = ` AND ${ACTING_ADMIN}`;
+
+const ACTING_PROBE = `SELECT ${ACTING_ADMIN} AS acting, `;
+
+const STATE_READ =
+  /^\(SELECT (deactivated_at IS NOT NULL|deactivated_at IS NULL|is_admin = 1|is_admin = 0) FROM auth_users WHERE id = \?\) AS held$/;
 
 function takeFirstRows(sql: string, answer: (statement: string) => Record<string, unknown>[]): Record<string, unknown>[] {
   const inner = FIRST_ROW.exec(sql)?.[1];
@@ -117,6 +130,31 @@ function factorRows(user: FakeAuthUser): Record<string, unknown>[] {
   }));
 }
 
+function probeAccount(users: readonly FakeAuthUser[], asked: string, params: readonly unknown[]): Record<string, unknown>[] | null {
+  const acting = actsAsAdmin(users, params[0]) ? 1 : 0;
+  const key = keyOf(params[1]);
+  const found = users.find((user) => bytesToHex(convertUuidToBytes(user.id)) === key);
+  const present = found === undefined ? 0 : 1;
+  if (asked === "(SELECT COUNT(*) FROM auth_users WHERE id = ?) AS present") return [{ acting, present }];
+  if (
+    asked ===
+    `(SELECT COUNT(*) FROM auth_users WHERE id = ?) AS present, (SELECT COUNT(*) FROM auth_users WHERE id = ? AND ${LAST_ADMIN}) AS removable`
+  ) {
+    return [{ acting, present, removable: removableOwner(users, key) ? 1 : 0 }];
+  }
+  const state = STATE_READ.exec(asked)?.[1];
+  if (state === undefined) return null;
+  if (found === undefined) return [{ acting, held: null }];
+  const deactivated = (found.deactivatedAt ?? null) !== null;
+  const holds: Record<string, boolean> = {
+    "deactivated_at IS NOT NULL": deactivated,
+    "deactivated_at IS NULL": !deactivated,
+    "is_admin = 1": found.isAdmin === true,
+    "is_admin = 0": found.isAdmin !== true,
+  };
+  return [{ acting, held: holds[state] ? 1 : 0 }];
+}
+
 function respond(
   users: readonly FakeAuthUser[],
   ephemera: AuthEphemera,
@@ -134,20 +172,7 @@ function respond(
     const found = owner();
     return found ? [{ id: convertUuidToBytes(found.id) }] : [];
   }
-  const stateRead =
-    /^SELECT \((deactivated_at IS NOT NULL|deactivated_at IS NULL|is_admin = 1|is_admin = 0)\) AS held FROM auth_users WHERE id = \?$/.exec(sql);
-  if (stateRead) {
-    const found = owner();
-    if (!found) return [];
-    const deactivated = (found.deactivatedAt ?? null) !== null;
-    const holds: Record<string, boolean> = {
-      "deactivated_at IS NOT NULL": deactivated,
-      "deactivated_at IS NULL": !deactivated,
-      "is_admin = 1": found.isAdmin === true,
-      "is_admin = 0": found.isAdmin !== true,
-    };
-    return [{ held: holds[stateRead[1] ?? ""] ? 1 : 0 }];
-  }
+  if (sql.startsWith(ACTING_PROBE)) return probeAccount(users, sql.slice(ACTING_PROBE.length), params);
   const listed = SECURITY_EVENT_LIST.exec(sql);
   if (listed) {
     const cursor = listed[1] === undefined ? null : keyOf(params[1]);
@@ -298,15 +323,6 @@ function respond(
     for (const key of doomed) removeAccount(ephemera, key);
     return doomed.map((_, index) => ({ rowid: index + 1 }));
   }
-  if (
-    sql ===
-    "SELECT (SELECT COUNT(*) FROM auth_users WHERE id = ?) AS present, (SELECT COUNT(*) FROM auth_users WHERE id = ? AND (is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)) AS removable"
-  ) {
-    const key = keyOf(params[0]);
-    return [
-      { present: users.some((user) => bytesToHex(convertUuidToBytes(user.id)) === key) ? 1 : 0, removable: removableOwner(users, key) ? 1 : 0 },
-    ];
-  }
   if (sql === "DELETE FROM auth_challenges WHERE key = ? AND expires_at > ? RETURNING value") {
     const key = String(params[0]);
     const held = ephemera.challenges.get(key);
@@ -329,6 +345,10 @@ function dropSessions(ephemera: AuthEphemera, doomed: (key: string, seed: Sessio
 
 function keyOf(value: unknown): string | null {
   return value instanceof Uint8Array ? bytesToHex(value) : null;
+}
+
+function actsAsAdmin(users: readonly FakeAuthUser[], id: unknown): boolean {
+  return users.some((user) => sameBytes(id, convertUuidToBytes(user.id)) && user.isAdmin === true && (user.deactivatedAt ?? null) === null);
 }
 
 function removableOwner(users: readonly FakeAuthUser[], key: string | null): boolean {
@@ -362,10 +382,7 @@ function writeAccount(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
     ephemera.emailChanges.set(key, Number(params[0]));
     return 1;
   }
-  if (
-    sql ===
-    "UPDATE auth_users SET deactivated_at = ?, updated_at = ? WHERE id = ? AND deactivated_at IS NULL AND (is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)"
-  ) {
+  if (sql === `UPDATE auth_users SET deactivated_at = ?, updated_at = ? WHERE id = ? AND deactivated_at IS NULL AND ${LAST_ADMIN}`) {
     const key = keyOf(params[2]);
     const active = users.some((user) => bytesToHex(convertUuidToBytes(user.id)) === key && (user.deactivatedAt ?? null) === null);
     if (key === null || !active || !removableOwner(users, key)) return 0;
@@ -378,10 +395,7 @@ function writeAccount(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
     ephemera.accounts.set(key, { ...ephemera.accounts.get(key), deactivatedAt: null, updatedAt: Number(params[0]) });
     return 1;
   }
-  if (
-    sql ===
-    "DELETE FROM auth_users WHERE id = ? AND (is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)"
-  ) {
+  if (sql === `DELETE FROM auth_users WHERE id = ? AND ${LAST_ADMIN}`) {
     const key = keyOf(params[0]);
     if (key === null || !removableOwner(users, key)) return 0;
     removeAccount(ephemera, key);
@@ -451,18 +465,19 @@ function writeSession(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
   if (sql === "DELETE FROM auth_sessions WHERE token_hash = ?") return dropSessions(ephemera, (key) => key === owner);
   const revocation = SESSION_REVOCATION.exec(sql);
   if (revocation) {
-    const [, spared, guarded, guard] = revocation;
+    const [, spared, chained, named, live] = revocation;
     const keep = spared === undefined ? null : keyOf(params[1]);
-    const byId = guard === "id = ?";
-    const id = byId ? keyOf(params.at(-1)) : null;
-    if ((byId && id === null) || (guarded !== undefined && !byId && ephemera.changes === 0)) return 0;
+    const byId = named !== undefined;
+    const id = byId ? keyOf(params[spared === undefined ? 1 : 2]) : null;
+    if ((byId && id === null) || (chained !== undefined && ephemera.changes === 0)) return 0;
+    if (live?.includes("EXISTS") && ephemera.sessions.get(keyOf(params.at(-2)) ?? "")?.userKey !== keyOf(params.at(-1))) return 0;
     return dropSessions(ephemera, (key, seed) => seed.userKey === owner && key !== keep && (!byId || bytesToHex(seed.id) === id));
   }
   if (
-    sql === "DELETE FROM auth_sessions WHERE user_id = ? AND user_id IN (SELECT id FROM auth_users WHERE id = ? AND deactivated_at IS NOT NULL)"
+    sql === `DELETE FROM auth_sessions WHERE user_id = ? AND user_id IN (SELECT id FROM auth_users WHERE id = ? AND ${LAST_ADMIN}${ACTING_GUARD})`
   ) {
-    const deactivated = users.some((user) => bytesToHex(convertUuidToBytes(user.id)) === owner && (user.deactivatedAt ?? null) !== null);
-    return deactivated ? dropSessions(ephemera, (_key, seed) => seed.userKey === owner) : 0;
+    const deactivates = removableOwner(users, owner) && actsAsAdmin(users, params[2]);
+    return deactivates ? dropSessions(ephemera, (_key, seed) => seed.userKey === owner) : 0;
   }
   return null;
 }
@@ -492,6 +507,9 @@ function writeSecurityEvent(ephemera: AuthEphemera, sql: string, params: readonl
 }
 
 function write(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: string, params: readonly unknown[]): number | null {
+  if (sql.endsWith(ACTING_GUARD)) {
+    return actsAsAdmin(users, params.at(-1)) ? write(users, ephemera, sql.slice(0, -ACTING_GUARD.length), params.slice(0, -1)) : 0;
+  }
   const account = writeAccount(users, ephemera, sql, params);
   if (account !== null) return account;
   const session = writeSession(users, ephemera, sql, params);

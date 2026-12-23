@@ -462,12 +462,16 @@ async function grantRowsOf(member: { readonly userId: string; readonly clientId:
 }
 
 test.describe("client events", () => {
-  const ADMIN_ID = generateUuidv7();
-  const byAdmin = (at: number): AuthClientWriteStamp => ({ at, adminId: ADMIN_ID });
+  let adminId: string;
+  const byAdmin = (at: number): AuthClientWriteStamp => ({ at, adminId });
+
+  test.beforeEach(async () => {
+    adminId = await signedUp(db, SIGNED_IN_AT, { isAdmin: true });
+  });
 
   test("create records client-created with the stamp's administrator, in the batch that wrote the client", async () => {
     const notes = await registered("notes", { policy: "invite" }, byAdmin(2_000));
-    expect(await eventRows()).toEqual([recorded("client-created", notes, 2_000, { adminId: ADMIN_ID })]);
+    expect(await eventRows()).toEqual([recorded("client-created", notes, 2_000, { adminId })]);
   });
 
   const clientWrites: {
@@ -511,7 +515,7 @@ test.describe("client events", () => {
       await write(createAuthClientStore(client), notes);
       expect(await eventRows()).toEqual([
         recorded("client-created", notes, SIGNED_IN_AT),
-        ...actions.map((action) => recorded(action, notes, 2_000, { adminId: ADMIN_ID })),
+        ...actions.map((action) => recorded(action, notes, 2_000, { adminId })),
       ]);
     });
   }
@@ -520,7 +524,7 @@ test.describe("client events", () => {
     const notes = await registered("notes");
     expect([await createAuthClientStore(client).setAccess(notes, { policy: "invite" }, byAdmin(2_000)), await eventRows()]).toEqual([
       { ok: true, data: true },
-      [recorded("client-created", notes, SIGNED_IN_AT), recorded("client-access-changed", notes, 2_000, { adminId: ADMIN_ID })],
+      [recorded("client-created", notes, SIGNED_IN_AT), recorded("client-access-changed", notes, 2_000, { adminId })],
     ]);
   });
 
@@ -530,8 +534,8 @@ test.describe("client events", () => {
     await grants.put(member, "member", byAdmin(2_000));
     await grants.put(member, "admin", byAdmin(3_000));
     expect((await eventRows()).slice(1)).toEqual([
-      recorded("grant-added", member.clientId, 2_000, { userId: member.userId, adminId: ADMIN_ID }),
-      recorded("grant-role-changed", member.clientId, 3_000, { userId: member.userId, adminId: ADMIN_ID }),
+      recorded("grant-added", member.clientId, 2_000, { userId: member.userId, adminId }),
+      recorded("grant-role-changed", member.clientId, 3_000, { userId: member.userId, adminId }),
     ]);
   });
 
@@ -541,7 +545,7 @@ test.describe("client events", () => {
     await grants.put(member, "member", byAdmin(2_000));
     expect([await grants.revoke(member, byAdmin(3_000)), (await eventRows()).at(-1)]).toEqual([
       { ok: true, data: true },
-      recorded("grant-revoked", member.clientId, 3_000, { userId: member.userId, adminId: ADMIN_ID }),
+      recorded("grant-revoked", member.clientId, 3_000, { userId: member.userId, adminId }),
     ]);
   });
 

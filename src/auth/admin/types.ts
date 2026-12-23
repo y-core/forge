@@ -19,7 +19,7 @@ export interface AdminUserService {
   demote(write: AdminUserWrite): Promise<AuthStoreResult<AdminUserOutcome>>;
   deactivate(write: AdminUserWrite): Promise<AuthStoreResult<AdminUserOutcome>>;
   reactivate(write: AdminUserWrite): Promise<AuthStoreResult<AdminUserOutcome>>;
-  remove(id: string): Promise<AuthStoreResult<AdminUserOutcome>>;
+  remove(write: Omit<AdminUserWrite, "at">): Promise<AuthStoreResult<AdminUserOutcome>>;
   /** Clears every second factor and recovery code, ends every session and revokes every bearer token — the last resort, leaving email alone to re-enroll with. */
   resetFactors(write: AdminUserWrite): Promise<AuthStoreResult<AdminUserOutcome>>;
   /** Lifts an authenticator-app or emailed-code lock and keeps every factor — the step short of the reset. */

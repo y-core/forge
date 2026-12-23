@@ -163,8 +163,12 @@ describe("an id that is not a canonical UUID", () => {
       ["adminUsers.list", admins.list({ after: id }), empty],
       ["adminUsers.setAdmin", admins.setAdmin({ id, isAdmin: false, at: 1, adminId: otherId }), missing],
       ["adminUsers.setDeactivated", admins.setDeactivated({ id, deactivated: true, at: 1, adminId: otherId }), missing],
-      ["adminUsers.setAdmin — actor", admins.setAdmin({ id: fixedUserId, isAdmin: true, at: 1, adminId: id }), missing],
-      ["adminUsers.remove", admins.remove(id), missing],
+      [
+        "adminUsers.setAdmin — actor",
+        admins.setAdmin({ id: fixedUserId, isAdmin: true, at: 1, adminId: id }),
+        { ok: true, data: "actor-not-admin" },
+      ],
+      ["adminUsers.remove", admins.remove({ id, adminId: otherId }), missing],
       ["adminUsers.resetFactors", admins.resetFactors({ id, at: 1, adminId: otherId }), missing],
       ["securityEvents.listByUser", createSecurityEventStore(client).listByUser(id), empty],
       ["securityEvents.listByUser — cursor", createSecurityEventStore(client).listByUser(fixedUserId, { after: id }), empty],
@@ -392,6 +396,8 @@ describe("schema drift", () => {
     const named = [...statement.matchAll(/\bauth_\w+\b/g)].map((match) => match[0]);
     const allowed = new Set<string>();
     for (const table of named) for (const column of TABLES.get(table) ?? []) allowed.add(column);
+    // A table alias qualifies columns, so it is a name of the statement's own.
+    for (const [, alias = ""] of statement.matchAll(/\bauth_\w+ AS (\w+)/g)) allowed.add(alias);
     const missing: string[] = [];
     // An `AS` alias names a result column, not a stored one, so it is not the schema's to declare.
     const scanned = statement.replace(/\bAS\s+\w+/gi, "").replaceAll("(SELECT value FROM json_each(?))", "(?)");
@@ -467,7 +473,7 @@ describe("schema drift", () => {
           await admins.setDeactivated({ id: fixedUserId, deactivated: true, at: 1, adminId: otherId });
           await admins.setDeactivated({ id: fixedUserId, deactivated: false, at: 1, adminId: otherId });
         },
-        remove: (admins) => admins.remove(fixedUserId),
+        remove: (admins) => admins.remove({ id: fixedUserId, adminId: otherId }),
         resetFactors: (admins) => admins.resetFactors({ id: fixedUserId, at: 1, adminId: otherId }),
         clearLocks: (admins) => admins.clearLocks({ id: fixedUserId, at: 1, adminId: otherId }),
       }),

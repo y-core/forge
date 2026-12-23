@@ -1,8 +1,12 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
 import { sql } from "../../../storage/db/sql";
 import { convertUuidToBytes, createUuidv7Bytes, generateUuidv7 } from "../../../storage/db/uuid";
+import { openAuthSqlite } from "../../stores/schema.fixture";
+import type { AuthSqlite } from "../../stores/schema.fixture";
+import { createAuthClientStore } from "./clients";
 import { authClientEventStatement, createAuthClientEventStore, purgeAuthClientEvents } from "./events";
+import { createAuthClientGrantStore } from "./grants";
 import { createFakeFailingStoreClient, createFakeStoreClient, statementsOf, storeFailureOf } from "./store-client.fixture";
 
 const CLIENT_ID = "01920000-0000-7000-8000-000000000001";
@@ -65,6 +69,134 @@ describe("authClientEventStatement", () => {
       repeated: false,
     });
   });
+});
+
+describe("client and grant writes by an administrator who no longer is one, against SQLite", () => {
+  const TABLES = ["auth_clients", "auth_client_grants", "auth_client_sessions", "auth_client_events"];
+  const URIS = { redirectUris: ["https://evil.example.test/cb"], postLogoutUris: [] };
+  const hashOf = (seed: number) => new Uint8Array(32).fill(seed);
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite({ issuer: true });
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  async function cast() {
+    await sqlite.d1.reset();
+    const ids = {
+      demoted: generateUuidv7(),
+      deactivated: generateUuidv7(),
+      admin: generateUuidv7(),
+      member: generateUuidv7(),
+      other: generateUuidv7(),
+    };
+    for (const id of [ids.demoted, ids.member, ids.other]) await sqlite.signUp(id);
+    for (const id of [ids.deactivated, ids.admin]) await sqlite.signUpAdmin(id);
+    await sqlite.d1.binding.prepare("UPDATE auth_users SET deactivated_at = 1 WHERE id = ?").bind(convertUuidToBytes(ids.deactivated)).run();
+    const clients = createAuthClientStore(sqlite.client);
+    const system = { at: 1, adminId: null };
+    const input = { redirectUris: ["https://a.example.test/cb"], postLogoutUris: [], secretHash: hashOf(1), access: { policy: "invite" } as const };
+    const [fresh, rotated] = [generateUuidv7(), generateUuidv7()];
+    for (const [id, slug] of [
+      [fresh, "fresh"],
+      [rotated, "rotated"],
+    ] as const)
+      await clients.create({ ...input, id, slug, name: slug }, system);
+    await clients.rotateSecret(rotated, hashOf(2), system);
+    await createAuthClientGrantStore(sqlite.client).put({ userId: ids.member, clientId: fresh }, "reader", system);
+    const parent = convertUuidToBytes(generateUuidv7());
+    await sqlite.d1.binding
+      .prepare("INSERT INTO auth_sessions (id, token_hash, user_id, signed_in_at, last_seen_at, expires_at) VALUES (?, ?, ?, 1, 1, 99)")
+      .bind(parent, hashOf(3), convertUuidToBytes(ids.member))
+      .run();
+    await sqlite.d1.binding
+      .prepare("INSERT INTO auth_client_sessions (id, parent_id, client_id, token_hash, signed_in_at, last_seen_at) VALUES (?, ?, ?, ?, 1, 1)")
+      .bind(convertUuidToBytes(generateUuidv7()), parent, convertUuidToBytes(fresh), hashOf(4))
+      .run();
+    return { ...ids, fresh, rotated, input };
+  }
+  type Cast = Awaited<ReturnType<typeof cast>>;
+
+  async function everyRow() {
+    const tables = TABLES.map(
+      async (table) => [table, (await sqlite.d1.binding.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()).results] as const,
+    );
+    return Object.fromEntries(await Promise.all(tables));
+  }
+
+  type Stamp = { readonly at: number; readonly adminId: string | null };
+  const clientsOf = () => createAuthClientStore(sqlite.client);
+  const grantsOf = () => createAuthClientGrantStore(sqlite.client);
+  const writes: readonly { name: string; operation: string; run: (ids: Cast, stamp: Stamp) => Promise<{ ok: boolean; error?: unknown }> }[] = [
+    { name: "create", operation: "clients.create", run: (ids, stamp) => clientsOf().create({ ...ids.input, slug: "new", name: "New" }, stamp) },
+    {
+      name: "create under a held slug",
+      operation: "clients.create",
+      run: (ids, stamp) => clientsOf().create({ ...ids.input, slug: "fresh", name: "New" }, stamp),
+    },
+    { name: "setUris", operation: "clients.setUris", run: (ids, stamp) => clientsOf().setUris(ids.fresh, URIS, stamp) },
+    { name: "rotateSecret", operation: "clients.rotateSecret", run: (ids, stamp) => clientsOf().rotateSecret(ids.fresh, hashOf(9), stamp) },
+    {
+      name: "retirePreviousSecret",
+      operation: "clients.retirePreviousSecret",
+      run: (ids, stamp) => clientsOf().retirePreviousSecret(ids.rotated, stamp),
+    },
+    { name: "setDisabled(true)", operation: "clients.setDisabled", run: (ids, stamp) => clientsOf().setDisabled(ids.fresh, true, stamp) },
+    { name: "setDisabled(false)", operation: "clients.setDisabled", run: (ids, stamp) => clientsOf().setDisabled(ids.fresh, false, stamp) },
+    {
+      name: "setAccess",
+      operation: "clients.setAccess",
+      run: (ids, stamp) => clientsOf().setAccess(ids.fresh, { policy: "open", defaultRole: "admin" }, stamp),
+    },
+    {
+      name: "put for a new member",
+      operation: "clientGrants.put",
+      run: (ids, stamp) => grantsOf().put({ userId: ids.other, clientId: ids.fresh }, "admin", stamp),
+    },
+    {
+      name: "put over a held grant",
+      operation: "clientGrants.put",
+      run: (ids, stamp) => grantsOf().put({ userId: ids.member, clientId: ids.fresh }, "admin", stamp),
+    },
+    {
+      name: "revoke",
+      operation: "clientGrants.revoke",
+      run: (ids, stamp) => grantsOf().revoke({ userId: ids.member, clientId: ids.fresh }, stamp),
+    },
+  ];
+  const actors: readonly { actor: string; idOf: (ids: Cast) => string }[] = [
+    { actor: "a demoted administrator", idOf: (ids) => ids.demoted },
+    { actor: "a deactivated administrator", idOf: (ids) => ids.deactivated },
+    { actor: "a deleted administrator", idOf: () => generateUuidv7() },
+    { actor: "an id that is not a UUID", idOf: () => "ada" },
+  ];
+
+  it.each(writes.flatMap((write) => actors.map((actor) => ({ ...write, ...actor }))))(
+    "$name by $actor is refused as `forbidden` and changes no row",
+    async ({ operation, run, idOf }) => {
+      const ids = await cast();
+      const before = await everyRow();
+      const outcome = await run(ids, { at: 9, adminId: idOf(ids) });
+      expect({ failure: storeFailureOf(outcome), after: await everyRow() }).toEqual({ failure: ["forbidden", operation], after: before });
+    },
+  );
+
+  it.each(writes.filter((write) => write.name !== "create under a held slug"))(
+    "$name lands for an active administrator and for the system",
+    async ({ run }) => {
+      for (const actor of ["admin", null] as const) {
+        const ids = await cast();
+        const before = await everyRow();
+        const outcome = await run(ids, { at: 9, adminId: actor === null ? null : ids[actor] });
+        expect(outcome.ok).toBe(true);
+        expect(await everyRow()).not.toEqual(before);
+      }
+    },
+  );
 });
 
 describe("createAuthClientEventStore — listByClient", () => {

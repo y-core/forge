@@ -23,6 +23,8 @@ import { createUserStore } from "../../../src/auth/stores/users";
 import { createAccessTokenService } from "../../../src/auth/tokens/service";
 import type {
   AccessTokenStore,
+  AuthCredential,
+  AuthCredentialEnrollment,
   AuthFactor,
   AuthGuessBudget,
   AuthMessage,
@@ -317,6 +319,24 @@ async function storesOn(db: D1Database) {
   };
 }
 
+function registered(enrollment: AuthCredentialEnrollment): AuthCredential {
+  if (enrollment.status !== "created") throw new Error(`credentials.create answered ${enrollment.status}`);
+  return enrollment.credential;
+}
+
+async function unconfirmPasskey(db: D1Database, userId: string): Promise<void> {
+  await db.prepare("UPDATE auth_factors SET confirmed_at = NULL WHERE user_id = ? AND kind = 'passkey'").bind(convertUuidToBytes(userId)).run();
+}
+
+async function seatOperator(db: D1Database): Promise<void> {
+  await db
+    .prepare(
+      "INSERT INTO auth_users (id, email, email_key, is_admin, created_at, updated_at) VALUES (?1, 'operator@example.test', 'operator@example.test', 1, ?2, ?2)",
+    )
+    .bind(convertUuidToBytes(OPERATOR), AT)
+    .run();
+}
+
 async function probeLastAdmin(db: D1Database): Promise<Record<string, unknown>> {
   const { users, admins } = await storesOn(db);
   const admin = async (local: string): Promise<string> =>
@@ -326,8 +346,8 @@ async function probeLastAdmin(db: D1Database): Promise<Record<string, unknown>> 
   const bob = await admin("bob");
   const demotions = (
     await Promise.all([
-      admins.setAdmin({ id: alice, isAdmin: false, at: AT + 1, adminId: OPERATOR }),
-      admins.setAdmin({ id: bob, isAdmin: false, at: AT + 1, adminId: OPERATOR }),
+      admins.setAdmin({ id: alice, isAdmin: false, at: AT + 1, adminId: alice }),
+      admins.setAdmin({ id: bob, isAdmin: false, at: AT + 1, adminId: bob }),
     ])
   ).map((outcome) => must(outcome, "concurrent demote"));
   return { demotions: [...demotions].sort(), adminsLeft: must(await admins.countAdmins(), "countAdmins") };
@@ -355,30 +375,33 @@ async function probeDeactivatedAdmin(db: D1Database): Promise<Record<string, unk
   const dave = await admin("dave");
   const gina = await admin("gina");
   return {
-    deactivateDave: must(await admins.setDeactivated({ id: dave, deactivated: true, at: AT + 1, adminId: OPERATOR }), "deactivate dave"),
-    deactivateGina: must(await admins.setDeactivated({ id: gina, deactivated: true, at: AT + 2, adminId: OPERATOR }), "deactivate gina"),
-    demoteDeactivated: must(await admins.setAdmin({ id: dave, isAdmin: false, at: AT + 3, adminId: OPERATOR }), "demote dave"),
-    removeDeactivated: must(await admins.remove(gina), "delete gina"),
-    demoteLastActive: must(await admins.setAdmin({ id: carol, isAdmin: false, at: AT + 4, adminId: OPERATOR }), "demote carol"),
-    removeLastActive: must(await admins.remove(carol), "delete carol"),
+    deactivateDave: must(await admins.setDeactivated({ id: dave, deactivated: true, at: AT + 1, adminId: carol }), "deactivate dave"),
+    deactivateGina: must(await admins.setDeactivated({ id: gina, deactivated: true, at: AT + 2, adminId: carol }), "deactivate gina"),
+    demoteDeactivated: must(await admins.setAdmin({ id: dave, isAdmin: false, at: AT + 3, adminId: carol }), "demote dave"),
+    removeDeactivated: must(await admins.remove({ id: gina, adminId: carol }), "delete gina"),
+    demoteLastActive: must(await admins.setAdmin({ id: carol, isAdmin: false, at: AT + 4, adminId: carol }), "demote carol"),
+    removeLastActive: must(await admins.remove({ id: carol, adminId: carol }), "delete carol"),
   };
 }
 
 async function probeOwnershipAndCounter(db: D1Database): Promise<Record<string, unknown>> {
   const { users, admins, credentials, factors, links, otp, accessTokens, recoveryCodes } = await storesOn(db);
+  await seatOperator(db);
   const person = async (local: string): Promise<string> =>
     must(await users.create({ email: `${local}@example.test`, emailKey: `${local}@example.test` }, AT), `create ${local}`).id;
 
   const erin = await person("erin");
   const frank = await person("frank");
   const credential = async (id: string) =>
-    must(
-      await credentials.create(
-        { userId: erin, credentialId: id, publicKey: new Uint8Array([1, 2, 3]), algorithm: -7, signCount: 0 },
-        AT,
-        NO_ORIGIN,
+    registered(
+      must(
+        await credentials.create(
+          { userId: erin, credentialId: id, publicKey: new Uint8Array([1, 2, 3]), algorithm: -7, signCount: 0 },
+          AT,
+          NO_ORIGIN,
+        ),
+        `create ${id}`,
       ),
-      `create ${id}`,
     );
   const first = await credential("erin-1");
   await credential("erin-2");
@@ -416,11 +439,8 @@ async function probeOwnershipAndCounter(db: D1Database): Promise<Record<string, 
     null;
 
   return {
-    removeByStranger: must(
-      await credentials.removeForUser(first.id, frank, 8_000, { sessionTokenHash: new Uint8Array(32) }, []),
-      "remove as stranger",
-    ),
-    removeByOwner: must(await credentials.removeForUser(first.id, erin, 8_000, { sessionTokenHash: new Uint8Array(32) }, []), "remove as owner"),
+    removeByStranger: must(await credentials.removeForUser(first.id, frank, 8_000, NO_ORIGIN, []), "remove as stranger"),
+    removeByOwner: must(await credentials.removeForUser(first.id, erin, 8_000, NO_ORIGIN, []), "remove as owner"),
     spendFirst,
     spendSecond,
     spendRefused,
@@ -473,7 +493,7 @@ async function probeOwnershipAndCounter(db: D1Database): Promise<Record<string, 
       await factors.remove({ id: factor.id, userId: frank, at: 8_000, origin: NO_ORIGIN, floor: [] }),
       "remove factor as stranger",
     ),
-    removeUser: must(await admins.remove(erin), "delete erin"),
+    removeUser: must(await admins.remove({ id: erin, adminId: OPERATOR }), "delete erin"),
     leftBehind: {
       auth_access_tokens: await countOf(db, "auth_access_tokens"),
       auth_credentials: await countOf(db, "auth_credentials"),
@@ -482,7 +502,7 @@ async function probeOwnershipAndCounter(db: D1Database): Promise<Record<string, 
       auth_otp_budget: await countOf(db, "auth_otp_budget"),
       auth_otp_state: await countOf(db, "auth_otp_state"),
       auth_recovery_codes: await countOf(db, "auth_recovery_codes"),
-      auth_users: await countOf(db, "auth_users"),
+      auth_users: await countOf(db, "auth_users", "email <> 'operator@example.test'"),
     },
   };
 }
@@ -530,6 +550,7 @@ async function probeEmailLength(db: D1Database): Promise<Record<string, unknown>
 
 async function probeAccessTokens(db: D1Database): Promise<Record<string, unknown>> {
   const { users, admins, accessTokens } = await storesOn(db);
+  await seatOperator(db);
   const person = async (local: string): Promise<string> =>
     must(await users.create({ email: `${local}@example.test`, emailKey: `${local}@example.test` }, AT), `create ${local}`).id;
 
@@ -570,6 +591,7 @@ async function probeAccessTokens(db: D1Database): Promise<Record<string, unknown
 
 async function probeRecoveryCodes(db: D1Database): Promise<Record<string, unknown>> {
   const { users, admins, credentials, factors, recoveryCodes, sessions } = await storesOn(db);
+  await seatOperator(db);
   const person = async (local: string): Promise<string> =>
     must(await users.create({ email: `${local}@example.test`, emailKey: `${local}@example.test` }, AT), `create ${local}`).id;
   const code = (n: number) => new Uint8Array(32).fill(n);
@@ -662,6 +684,7 @@ async function probeRecoveryCodes(db: D1Database): Promise<Record<string, unknow
 
 async function probeResetTokens(db: D1Database): Promise<Record<string, unknown>> {
   const { users, admins, accessTokens } = await storesOn(db);
+  await seatOperator(db);
   const person = async (local: string): Promise<string> =>
     must(await users.create({ email: `${local}@example.test`, emailKey: `${local}@example.test` }, AT), `create ${local}`).id;
   const service = createAccessTokenService({ store: accessTokens, prefix: "rt_", scopes: ["notes:read"], maxLifetimeMs: null });
@@ -697,19 +720,20 @@ async function probeResetTokens(db: D1Database): Promise<Record<string, unknown>
 async function probeReferenced(db: D1Database): Promise<Record<string, unknown>> {
   await db.prepare("DROP TABLE IF EXISTS probe_owned").run();
   const { users, admins, factors } = await storesOn(db);
+  await seatOperator(db);
   await db.prepare("CREATE TABLE probe_owned (id INTEGER PRIMARY KEY NOT NULL, owner_id BLOB NOT NULL REFERENCES auth_users(id))").run();
   const kim = must(await users.create({ email: "kim@example.test", emailKey: "kim@example.test" }, AT), "create kim").id;
   must(await factors.enroll({ userId: kim, kind: "passkey" }, AT), "enroll kim's passkey");
   await db.prepare("INSERT INTO probe_owned (id, owner_id) VALUES (1, ?)").bind(convertUuidToBytes(kim)).run();
 
-  const refused = must(await admins.remove(kim), "delete referenced kim");
-  const userKept = await countOf(db, "auth_users");
+  const refused = must(await admins.remove({ id: kim, adminId: OPERATOR }), "delete referenced kim");
+  const userKept = await countOf(db, "auth_users", "email = 'kim@example.test'");
   const factorKept = await countOf(db, "auth_factors");
   const unknownOwner = await factors.enroll({ userId: generateUuidv7(), kind: "passkey" }, AT);
   const unknownOwnerCode = unknownOwner.ok ? "accepted" : unknownOwner.error.code;
 
   await db.prepare("DELETE FROM probe_owned").run();
-  const afterClearing = must(await admins.remove(kim), "delete kim after clearing");
+  const afterClearing = must(await admins.remove({ id: kim, adminId: OPERATOR }), "delete kim after clearing");
   await db.prepare("DROP TABLE probe_owned").run();
   return { refused, userKept, factorKept, unknownOwnerCode, afterClearing };
 }
@@ -723,12 +747,15 @@ const PURGE_OFFERS = {
 
 async function probeSecondFactorFloor(db: D1Database): Promise<Record<string, unknown>> {
   const { users, admins, credentials, factors, sessions } = await storesOn(db);
+  await seatOperator(db);
   const person = async (local: string): Promise<string> =>
     must(await users.create({ email: `${local}@example.test`, emailKey: `${local}@example.test` }, AT), `create ${local}`).id;
   const passkey = async (userId: string, credentialId: string): Promise<string> =>
-    must(
-      await credentials.create({ userId, credentialId, publicKey: new Uint8Array([1, 2, 3]), algorithm: -7, signCount: 0 }, AT, NO_ORIGIN),
-      `create ${credentialId}`,
+    registered(
+      must(
+        await credentials.create({ userId, credentialId, publicKey: new Uint8Array([1, 2, 3]), algorithm: -7, signCount: 0 }, AT, NO_ORIGIN),
+        `create ${credentialId}`,
+      ),
     ).id;
   const enroll = async (userId: string, kind: "passkey" | "totp-app", confirmedAt: number | null): Promise<string> =>
     must(await factors.enroll({ userId, kind, secret: kind === "totp-app" ? new Uint8Array([9]) : null, confirmedAt }, AT), `enroll ${kind}`).id;
@@ -810,8 +837,8 @@ async function probeSecondFactorFloor(db: D1Database): Promise<Record<string, un
   const lastPasskeyRefused = must(await credentials.removeForUser(ivyKey, ivy, AT + 1, NO_ORIGIN, BOTH_MANDATORY), "remove ivy's last passkey");
 
   const uma = await person("uma");
-  await enroll(uma, "passkey", null);
   const umaKey = await passkey(uma, "uma-1");
+  await unconfirmPasskey(db, uma);
   const umaTotp = await enroll(uma, "totp-app", AT);
   const unconfirmedPasskey = {
     totpRemoval: must(
@@ -880,7 +907,6 @@ async function probeStaleTotpPurge(db: D1Database): Promise<Record<string, unkno
   const totp = async (userId: string, at: number) =>
     must(await factors.enroll({ userId, kind: "totp-app", secret: new Uint8Array([9]), confirmedAt: at }, at), "enroll totp");
   const passkey = async (userId: string, confirmedAt: number | null) => {
-    must(await factors.enroll({ userId, kind: "passkey", confirmedAt }, AT), "enroll passkey");
     must(
       await credentials.create(
         { userId, credentialId: `${userId}-key`, publicKey: new Uint8Array([1, 2, 3]), algorithm: -7, signCount: 0 },
@@ -889,6 +915,7 @@ async function probeStaleTotpPurge(db: D1Database): Promise<Record<string, unkno
       ),
       "create credential",
     );
+    if (confirmedAt === null) await unconfirmPasskey(db, userId);
   };
   const codes = async (userId: string, commit: boolean) => {
     const factor = must(await factors.enroll({ userId, kind: "recovery-code" }, AT), "enroll codes");
@@ -1049,6 +1076,7 @@ async function lockOutOtp(otp: OtpStateStore, userId: string) {
 
 async function probeFactorLock(db: D1Database): Promise<Record<string, unknown>> {
   const { users, admins, credentials, factors, otp, recoveryCodes } = await storesOn(db);
+  await seatOperator(db);
   const person = async (local: string): Promise<string> =>
     must(await users.create({ email: `${local}@example.test`, emailKey: `${local}@example.test` }, AT), `create ${local}`).id;
   const code = (n: number) => new Uint8Array(32).fill(n);
@@ -1082,13 +1110,15 @@ async function probeFactorLock(db: D1Database): Promise<Record<string, unknown>>
   const rhys = await person("rhys");
   await totp(rhys);
   must(await factors.enroll({ userId: rhys, kind: "passkey", confirmedAt: AT }, AT), "enroll rhys's passkey");
-  const credential = must(
-    await credentials.create(
-      { userId: rhys, credentialId: "rhys-1", publicKey: new Uint8Array([1, 2, 3]), algorithm: -7, signCount: 0 },
-      AT,
-      NO_ORIGIN,
+  const credential = registered(
+    must(
+      await credentials.create(
+        { userId: rhys, credentialId: "rhys-1", publicKey: new Uint8Array([1, 2, 3]), algorithm: -7, signCount: 0 },
+        AT,
+        NO_ORIGIN,
+      ),
+      "create rhys's credential",
     ),
-    "create rhys's credential",
   );
   await lockOutTotp(factors, rhys);
   const recordUse = await cleared(

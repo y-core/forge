@@ -18,6 +18,9 @@ const otherId = generateUuidv7();
 const fixedAdminId = generateUuidv7();
 const GUARD = "(is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)";
 
+const ACTING = "EXISTS (SELECT 1 FROM auth_users AS acting WHERE acting.id = ? AND acting.is_admin = 1 AND acting.deactivated_at IS NULL)";
+const PROBE = `SELECT ${ACTING} AS acting, (SELECT COUNT(*) FROM auth_users WHERE id = ?) AS present`;
+
 type FakeDb = ReturnType<typeof createFakeD1>;
 
 function clientOf(rows: (sql: string, params: unknown[]) => unknown[] = () => [], options?: FakeD1Options): [D1Client, FakeDb] {
@@ -92,7 +95,7 @@ describe("createAdminUserStore", () => {
   it("deletes only the user in one batch beside its probe, leaving the children to the schema's cascade", async () => {
     const [client, db] = removerOf(1);
     const batches = batchesOf(db);
-    expect(await createAdminUserStore(client).remove(fixedUserId)).toEqual({ ok: true, data: "changed" });
+    expect(await createAdminUserStore(client).remove({ id: fixedUserId, adminId: fixedAdminId })).toEqual({ ok: true, data: "changed" });
     expect(batches.map((batch) => batch.map((statement) => /^(SELECT|DELETE FROM \w+)/.exec(statement)?.[1]))).toEqual([
       ["SELECT", "DELETE FROM auth_users"],
     ]);
@@ -160,18 +163,19 @@ describe("createAdminUserStore — resetFactors", () => {
       data: "changed",
     });
     const key = convertUuidToBytes(fixedUserId);
+    const admin = convertUuidToBytes(fixedAdminId);
     expect(db.calls.map((call, index) => ({ sql: flat(call.sql), params: index === 1 ? eventParams(call.params) : call.params }))).toEqual([
-      { sql: "SELECT COUNT(*) AS present FROM auth_users WHERE id = ?", params: [key] },
+      { sql: PROBE, params: [admin, key] },
       {
-        sql: securityEventText({ guard: "EXISTS (SELECT 1 FROM auth_users WHERE id = ?)" }),
-        params: ["event-id", key, "factors-reset", null, convertUuidToBytes(fixedAdminId), 9_000, key],
+        sql: securityEventText({ guard: `EXISTS (SELECT 1 FROM auth_users WHERE id = ?) AND ${ACTING}` }),
+        params: ["event-id", key, "factors-reset", null, admin, 9_000, key, admin],
       },
-      { sql: "DELETE FROM auth_credentials WHERE user_id = ?", params: [key] },
-      { sql: "DELETE FROM auth_factors WHERE user_id = ?", params: [key] },
-      { sql: "DELETE FROM auth_recovery_codes WHERE user_id = ?", params: [key] },
-      { sql: "UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ?", params: [key] },
-      { sql: "UPDATE auth_access_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL", params: [9_000, key] },
-      { sql: "DELETE FROM auth_sessions WHERE user_id = ?", params: [key] },
+      { sql: `DELETE FROM auth_credentials WHERE user_id = ? AND ${ACTING}`, params: [key, admin] },
+      { sql: `DELETE FROM auth_factors WHERE user_id = ? AND ${ACTING}`, params: [key, admin] },
+      { sql: `DELETE FROM auth_recovery_codes WHERE user_id = ? AND ${ACTING}`, params: [key, admin] },
+      { sql: `UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ? AND ${ACTING}`, params: [key, admin] },
+      { sql: `UPDATE auth_access_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND ${ACTING}`, params: [9_000, key, admin] },
+      { sql: `DELETE FROM auth_sessions WHERE user_id = ? AND ${ACTING}`, params: [key, admin] },
     ]);
   });
 
@@ -179,7 +183,9 @@ describe("createAdminUserStore — resetFactors", () => {
     const [client, db] = resetterOf(1);
     await createAdminUserStore(client).resetFactors({ id: fixedUserId, at: 9_000, adminId: fixedAdminId });
     const touched = db.calls.filter((call) => /(?:FROM|UPDATE) (auth_identity_links|auth_otp_state|auth_otp_budget)\b/.test(call.sql));
-    expect(touched.map((call) => flat(call.sql))).toEqual(["UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ?"]);
+    expect(touched.map((call) => flat(call.sql))).toEqual([
+      `UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ? AND ${ACTING}`,
+    ]);
   });
 
   it("answers `not-found` when the probe finds no such user", async () => {
@@ -222,16 +228,20 @@ describe("createAdminUserStore — clearLocks", () => {
       data: "changed",
     });
     const key = convertUuidToBytes(fixedUserId);
+    const admin = convertUuidToBytes(fixedAdminId);
     expect(db.calls.map((call, index) => ({ sql: squashSql(call.sql), params: index === 1 ? eventParams(call.params) : call.params }))).toEqual([
-      { sql: "SELECT COUNT(*) AS present FROM auth_users WHERE id = ?", params: [key] },
+      { sql: PROBE, params: [admin, key] },
       {
-        sql: securityEventText({ guard: LOCKED }),
-        params: ["event-id", key, "locks-cleared", null, convertUuidToBytes(fixedAdminId), 9_000, key, key, AUTH_OTP_GUESS_CEILING],
+        sql: securityEventText({ guard: `${LOCKED} AND ${ACTING}` }),
+        params: ["event-id", key, "locks-cleared", null, admin, 9_000, key, key, AUTH_OTP_GUESS_CEILING, admin],
       },
-      { sql: "UPDATE auth_factors SET failed_total = 0, locked_at = NULL WHERE user_id = ? AND locked_at IS NOT NULL", params: [key] },
       {
-        sql: "UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ? AND (locked_at IS NOT NULL OR failed_total >= ?)",
-        params: [key, AUTH_OTP_GUESS_CEILING],
+        sql: `UPDATE auth_factors SET failed_total = 0, locked_at = NULL WHERE user_id = ? AND locked_at IS NOT NULL AND ${ACTING}`,
+        params: [key, admin],
+      },
+      {
+        sql: `UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ? AND (locked_at IS NOT NULL OR failed_total >= ?) AND ${ACTING}`,
+        params: [key, AUTH_OTP_GUESS_CEILING, admin],
       },
     ]);
   });
@@ -245,14 +255,14 @@ describe("createAdminUserStore — clearLocks", () => {
     }).toEqual({ unlocked: { ok: true, data: "unchanged" }, absent: { ok: true, data: "not-found" } });
   });
 
-  it("answers `not-found` for an id or an acting admin that is not a UUID, without a statement", async () => {
+  it("answers `not-found` for an id and `actor-not-admin` for an acting admin that is not a UUID, without a statement", async () => {
     const [client, db] = clearerOf(1, 1);
     const admins = createAdminUserStore(client);
     expect({
       user: await admins.clearLocks({ id: "nope", at: 9_000, adminId: fixedAdminId }),
       admin: await admins.clearLocks({ id: fixedUserId, at: 9_000, adminId: "nope" }),
       calls: db.calls.length,
-    }).toEqual({ user: { ok: true, data: "not-found" }, admin: { ok: true, data: "not-found" }, calls: 0 });
+    }).toEqual({ user: { ok: true, data: "not-found" }, admin: { ok: true, data: "actor-not-admin" }, calls: 0 });
   });
 
   it("reports a failing batch as `unavailable` under its own operation name", async () => {
@@ -263,7 +273,9 @@ describe("createAdminUserStore — clearLocks", () => {
 });
 
 describe("createAdminUserStore — the sessions and access tokens a deactivation ends", () => {
-  it("records the deactivation under the acting admin directly after the state change, then deletes the user's sessions and revokes their access tokens, in one batch", async () => {
+  const DEACTIVATES = `user_id IN (SELECT id FROM auth_users WHERE id = ? AND ${GUARD} AND ${ACTING})`;
+
+  it("deletes the user's sessions and revokes their access tokens, then records the deactivation under the acting admin directly after the state change, in one batch", async () => {
     const [client, db] = writerOf(() => 1);
     const batches = batchesOf(db);
     expect(await createAdminUserStore(client).setDeactivated({ id: fixedUserId, deactivated: true, at: 9_000, adminId: fixedAdminId })).toEqual({
@@ -271,18 +283,19 @@ describe("createAdminUserStore — the sessions and access tokens a deactivation
       data: "changed",
     });
     const key = convertUuidToBytes(fixedUserId);
-    expect({ batches, event: eventParams(db.calls[1]?.params), deleted: db.calls[2]?.params, revoked: db.calls[3]?.params }).toEqual({
+    const admin = convertUuidToBytes(fixedAdminId);
+    expect({ batches, event: eventParams(db.calls[3]?.params), deleted: db.calls[0]?.params, revoked: db.calls[1]?.params }).toEqual({
       batches: [
         [
-          `UPDATE auth_users SET deactivated_at = ?, updated_at = ? WHERE id = ? AND deactivated_at IS NULL AND ${GUARD}`,
+          `DELETE FROM auth_sessions WHERE user_id = ? AND ${DEACTIVATES}`,
+          `UPDATE auth_access_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND ${DEACTIVATES}`,
+          `UPDATE auth_users SET deactivated_at = ?, updated_at = ? WHERE id = ? AND deactivated_at IS NULL AND ${GUARD} AND ${ACTING}`,
           securityEventText({ guard: "changes() > 0" }),
-          "DELETE FROM auth_sessions WHERE user_id = ? AND user_id IN (SELECT id FROM auth_users WHERE id = ? AND deactivated_at IS NOT NULL)",
-          "UPDATE auth_access_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND user_id IN (SELECT id FROM auth_users WHERE id = ? AND deactivated_at IS NOT NULL)",
         ],
       ],
       event: ["event-id", key, "account-deactivated", null, convertUuidToBytes(fixedAdminId), 9_000],
-      deleted: [key, key],
-      revoked: [9_000, key, key],
+      deleted: [key, key, admin],
+      revoked: [9_000, key, key, admin],
     });
   });
 
@@ -296,7 +309,7 @@ describe("createAdminUserStore — the sessions and access tokens a deactivation
     expect({ batches, event: eventParams(db.calls[1]?.params) }).toEqual({
       batches: [
         [
-          "UPDATE auth_users SET deactivated_at = NULL, updated_at = ? WHERE id = ? AND deactivated_at IS NOT NULL",
+          `UPDATE auth_users SET deactivated_at = NULL, updated_at = ? WHERE id = ? AND deactivated_at IS NOT NULL AND ${ACTING}`,
           securityEventText({ guard: "changes() > 0" }),
         ],
       ],
@@ -327,10 +340,10 @@ describe("createAdminUserStore — the sessions and access tokens a deactivation
       recorded,
     }).toEqual({ outcomes: ["unchanged", "unchanged", "unchanged", "unchanged"], recorded: 0 });
     expect(db.calls.filter((call) => call.sql.startsWith("UPDATE auth_users")).map((call) => squashSql(call.sql))).toEqual([
-      `UPDATE auth_users SET deactivated_at = ?, updated_at = ? WHERE id = ? AND deactivated_at IS NULL AND ${GUARD}`,
-      "UPDATE auth_users SET deactivated_at = NULL, updated_at = ? WHERE id = ? AND deactivated_at IS NOT NULL",
-      "UPDATE auth_users SET is_admin = 1, updated_at = ? WHERE id = ? AND is_admin = 0",
-      `UPDATE auth_users SET is_admin = 0, updated_at = ? WHERE id = ? AND is_admin = 1 AND ${GUARD}`,
+      `UPDATE auth_users SET deactivated_at = ?, updated_at = ? WHERE id = ? AND deactivated_at IS NULL AND ${GUARD} AND ${ACTING}`,
+      `UPDATE auth_users SET deactivated_at = NULL, updated_at = ? WHERE id = ? AND deactivated_at IS NOT NULL AND ${ACTING}`,
+      `UPDATE auth_users SET is_admin = 1, updated_at = ? WHERE id = ? AND is_admin = 0 AND ${ACTING}`,
+      `UPDATE auth_users SET is_admin = 0, updated_at = ? WHERE id = ? AND is_admin = 1 AND ${GUARD} AND ${ACTING}`,
     ]);
   });
 
@@ -345,10 +358,10 @@ describe("createAdminUserStore — the sessions and access tokens a deactivation
     await admins.setAdmin({ id: fixedUserId, isAdmin: true, at: 1, adminId: fixedAdminId });
     await admins.setAdmin({ id: fixedUserId, isAdmin: false, at: 1, adminId: fixedAdminId });
     expect(db.calls.filter((call) => call.sql.startsWith("SELECT")).map((call) => squashSql(call.sql))).toEqual([
-      "SELECT (deactivated_at IS NOT NULL) AS held FROM auth_users WHERE id = ? LIMIT 1",
-      "SELECT (deactivated_at IS NULL) AS held FROM auth_users WHERE id = ? LIMIT 1",
-      "SELECT (is_admin = 1) AS held FROM auth_users WHERE id = ? LIMIT 1",
-      "SELECT (is_admin = 0) AS held FROM auth_users WHERE id = ? LIMIT 1",
+      `SELECT ${ACTING} AS acting, (SELECT deactivated_at IS NOT NULL FROM auth_users WHERE id = ?) AS held LIMIT 1`,
+      `SELECT ${ACTING} AS acting, (SELECT deactivated_at IS NULL FROM auth_users WHERE id = ?) AS held LIMIT 1`,
+      `SELECT ${ACTING} AS acting, (SELECT is_admin = 1 FROM auth_users WHERE id = ?) AS held LIMIT 1`,
+      `SELECT ${ACTING} AS acting, (SELECT is_admin = 0 FROM auth_users WHERE id = ?) AS held LIMIT 1`,
     ]);
   });
 
@@ -403,7 +416,7 @@ describe("createAdminUserStore — the last-admin guard", () => {
       data: "last-admin-demote",
     });
     expect(db.calls[0]?.sql.replace(/\s+/g, " ")).toBe(
-      `UPDATE auth_users SET is_admin = 0, updated_at = ? WHERE id = ? AND is_admin = 1 AND ${GUARD}`,
+      `UPDATE auth_users SET is_admin = 0, updated_at = ? WHERE id = ? AND is_admin = 1 AND ${GUARD} AND ${ACTING}`,
     );
   });
 
@@ -413,8 +426,8 @@ describe("createAdminUserStore — the last-admin guard", () => {
       ok: true,
       data: "last-admin-deactivate",
     });
-    expect(db.calls[0]?.sql.replace(/\s+/g, " ")).toBe(
-      `UPDATE auth_users SET deactivated_at = ?, updated_at = ? WHERE id = ? AND deactivated_at IS NULL AND ${GUARD}`,
+    expect(db.calls[2]?.sql.replace(/\s+/g, " ")).toBe(
+      `UPDATE auth_users SET deactivated_at = ?, updated_at = ? WHERE id = ? AND deactivated_at IS NULL AND ${GUARD} AND ${ACTING}`,
     );
   });
 
@@ -440,7 +453,7 @@ describe("createAdminUserStore — the last-admin guard", () => {
 
   it("refuses to delete the last admin, under a third reason, through the one guarded delete", async () => {
     const [client, db] = clientOf((sql) => (sql.includes("AS present") ? [{ present: 1, removable: 0 }] : []));
-    expect(await createAdminUserStore(client).remove(fixedUserId)).toEqual({ ok: true, data: "last-admin-delete" });
+    expect(await createAdminUserStore(client).remove({ id: fixedUserId, adminId: fixedAdminId })).toEqual({ ok: true, data: "last-admin-delete" });
     const deletes = db.calls.filter((call) => call.sql.includes("DELETE FROM"));
     expect(deletes.map((call) => /DELETE FROM (\w+)/.exec(call.sql)?.[1])).toEqual(["auth_users"]);
     expect(deletes[0]?.sql.replace(/\s+/g, " ")).toContain(GUARD);
@@ -448,7 +461,7 @@ describe("createAdminUserStore — the last-admin guard", () => {
 
   it("decides a delete on the DELETE's own rows-affected, not on the probe that named the refusal", async () => {
     const [client] = removerOf(0);
-    const outcome = await createAdminUserStore(client).remove(fixedUserId);
+    const outcome = await createAdminUserStore(client).remove({ id: fixedUserId, adminId: fixedAdminId });
     expect(outcome.ok).toBe(false);
     expect(outcome.ok === false && outcome.error.code).toBe("unavailable");
     expect(outcome.ok === false && outcome.error.operation).toBe("adminUsers.remove");
@@ -465,7 +478,7 @@ describe("createAdminUserStore — the last-admin guard", () => {
       const [client] = clientOf((sql) => (sql.includes("AS present") ? [{ present: 1, removable: 1 }] : []), {
         failOn: (sql) => (sql.includes("DELETE FROM auth_users") ? new Error(error) : null),
       });
-      expect(await createAdminUserStore(client).remove(fixedUserId)).toEqual({ ok: true, data: "referenced" });
+      expect(await createAdminUserStore(client).remove({ id: fixedUserId, adminId: fixedAdminId })).toEqual({ ok: true, data: "referenced" });
     });
   }
 
@@ -474,7 +487,7 @@ describe("createAdminUserStore — the last-admin guard", () => {
       failOn: (sql) =>
         sql.includes("DELETE FROM auth_users") ? new Error("D1_ERROR: UNIQUE constraint failed: app_archive.id: SQLITE_CONSTRAINT") : null,
     });
-    const outcome = await createAdminUserStore(client).remove(fixedUserId);
+    const outcome = await createAdminUserStore(client).remove({ id: fixedUserId, adminId: fixedAdminId });
     expect(outcome.ok === false && `${outcome.error.code} ${outcome.error.operation}`).toBe("conflict adminUsers.remove");
   });
 
@@ -482,7 +495,7 @@ describe("createAdminUserStore — the last-admin guard", () => {
     const [client] = clientOf((sql) => (sql.includes("AS present") ? [{ present: 1, removable: 1 }] : []), {
       failOn: (sql) => (sql.includes("DELETE FROM auth_users") ? new Error("D1_ERROR: network lost") : null),
     });
-    const outcome = await createAdminUserStore(client).remove(fixedUserId);
+    const outcome = await createAdminUserStore(client).remove({ id: fixedUserId, adminId: fixedAdminId });
     expect(outcome.ok === false && `${outcome.error.code} ${outcome.error.operation}`).toBe("unavailable adminUsers.remove");
   });
 
@@ -550,16 +563,17 @@ describe("createAdminUserStore — the last-admin guard", () => {
     });
   });
 
-  it("refuses an acting admin id that is not a UUID without a statement, on every write that records one", async () => {
+  it("refuses an acting admin id that is not a UUID without a statement, on every write that names one", async () => {
     const [client, db] = writerOf(() => 1);
     const admins = createAdminUserStore(client);
     const outcomes = [
       await admins.setAdmin({ id: fixedUserId, isAdmin: true, at: 1, adminId: "nope" }),
       await admins.setDeactivated({ id: fixedUserId, deactivated: true, at: 1, adminId: "nope" }),
       await admins.resetFactors({ id: fixedUserId, at: 1, adminId: "nope" }),
+      await admins.remove({ id: fixedUserId, adminId: "nope" }),
     ];
     expect({ outcomes: outcomes.map((outcome) => outcome.ok && outcome.data), calls: db.calls.length }).toEqual({
-      outcomes: ["not-found", "not-found", "not-found"],
+      outcomes: ["actor-not-admin", "actor-not-admin", "actor-not-admin", "actor-not-admin"],
       calls: 0,
     });
   });
@@ -614,7 +628,7 @@ describe("createAdminUserStore — the last-admin guard", () => {
       ok: true,
       data: "not-found",
     });
-    expect(await admins.remove(fixedUserId)).toEqual({ ok: true, data: "not-found" });
+    expect(await admins.remove({ id: fixedUserId, adminId: fixedAdminId })).toEqual({ ok: true, data: "not-found" });
   });
 
   it("promotes a second admin through `setAdmin`, which the first-admin guard must not reach", async () => {
@@ -669,11 +683,24 @@ describe("createAdminUserStore — the admin guards against SQLite", () => {
     const [alice, bob] = await signedUp(true);
     const admins = createAdminUserStore(sqlite.client);
     const outcomes = await Promise.all([
+      admins.setAdmin({ id: alice, isAdmin: false, at: 1, adminId: alice }),
+      admins.setAdmin({ id: bob, isAdmin: false, at: 1, adminId: bob }),
+    ]);
+    expect({ outcomes: outcomes.map((outcome) => outcome.ok && outcome.data).sort(), standing: await adminsStanding() }).toEqual({
+      outcomes: ["changed", "last-admin-demote"],
+      standing: 1,
+    });
+  });
+
+  it("lets exactly one of two administrators demoting each other through, since the other no longer is one", async () => {
+    const [alice, bob] = await signedUp(true);
+    const admins = createAdminUserStore(sqlite.client);
+    const outcomes = await Promise.all([
       admins.setAdmin({ id: alice, isAdmin: false, at: 1, adminId: bob }),
       admins.setAdmin({ id: bob, isAdmin: false, at: 1, adminId: alice }),
     ]);
     expect({ outcomes: outcomes.map((outcome) => outcome.ok && outcome.data).sort(), standing: await adminsStanding() }).toEqual({
-      outcomes: ["changed", "last-admin-demote"],
+      outcomes: ["actor-not-admin", "changed"],
       standing: 1,
     });
   });
@@ -703,6 +730,7 @@ describe("createAdminUserStore — setDeactivated against SQLite", () => {
   it("revokes the deactivated user's live access tokens, which stay revoked on reactivation, and leaves another user's alone", async () => {
     await sqlite.d1.reset();
     const [target, other] = [generateUuidv7(), generateUuidv7()];
+    await sqlite.signUpAdmin(fixedAdminId);
     for (const [userId, fill] of [
       [target, 1],
       [other, 2],
@@ -746,6 +774,7 @@ describe("createAdminUserStore — resetFactors against SQLite", () => {
   it("zeroes a locked user's email-code guess count and lock, and leaves another user's budget row as it was", async () => {
     await sqlite.d1.reset();
     const [locked, other] = [generateUuidv7(), generateUuidv7()];
+    await sqlite.signUpAdmin(fixedAdminId);
     for (const [userId, failed, lockedAt] of [
       [locked, 30, 5_000],
       [other, 30, 6_000],
@@ -834,7 +863,7 @@ describe("createAdminUserStore — clearLocks against SQLite", () => {
   it("clears both locks and their counts in one event naming the administrator, keeping every factor, passkey, code and session", async () => {
     await sqlite.d1.reset();
     const [owner, admin] = [generateUuidv7(), generateUuidv7()];
-    await sqlite.signUp(admin);
+    await sqlite.signUpAdmin(admin);
     await seed(owner, { failed: 30, lockedAt: 5_000 }, { failed: 30, lockedAt: 5_000 });
     await holdEverything(owner);
     const outcome = await createAdminUserStore(sqlite.client).clearLocks({ id: owner, at: 9_000, adminId: admin });
@@ -853,6 +882,7 @@ describe("createAdminUserStore — clearLocks against SQLite", () => {
   it("writes exactly one event whichever of the two locks alone is held, and clears only that one", async () => {
     await sqlite.d1.reset();
     const [appLocked, codesLocked, admin] = [generateUuidv7(), generateUuidv7(), generateUuidv7()];
+    await sqlite.signUpAdmin(admin);
     await seed(appLocked, { failed: 30, lockedAt: 5_000 }, { failed: 12, lockedAt: null });
     await seed(codesLocked, { failed: 12, lockedAt: null }, { failed: 30, lockedAt: 5_000 });
     const store = createAdminUserStore(sqlite.client);
@@ -878,7 +908,7 @@ describe("createAdminUserStore — clearLocks against SQLite", () => {
   it("clears emailed codes whose count reached the ceiling before any request stamped the lock, resetting the count in one event", async () => {
     await sqlite.d1.reset();
     const [owner, admin] = [generateUuidv7(), generateUuidv7()];
-    await sqlite.signUp(admin);
+    await sqlite.signUpAdmin(admin);
     await seed(owner, { failed: 12, lockedAt: null }, { failed: 30, lockedAt: null });
     const outcome = await createAdminUserStore(sqlite.client).clearLocks({ id: owner, at: 9_000, adminId: admin });
     const after = await stateOf(owner);
@@ -893,6 +923,7 @@ describe("createAdminUserStore — clearLocks against SQLite", () => {
   it("writes nothing for emailed codes one guess below the ceiling with no lock stamped", async () => {
     await sqlite.d1.reset();
     const [owner, admin] = [generateUuidv7(), generateUuidv7()];
+    await sqlite.signUpAdmin(admin);
     await seed(owner, { failed: 12, lockedAt: null }, { failed: 29, lockedAt: null });
     const before = await stateOf(owner);
     const outcome = await createAdminUserStore(sqlite.client).clearLocks({ id: owner, at: 9_000, adminId: admin });
@@ -902,6 +933,7 @@ describe("createAdminUserStore — clearLocks against SQLite", () => {
   it("writes nothing for an account holding guesses but no lock, and nothing for an unknown id", async () => {
     await sqlite.d1.reset();
     const [counted, admin] = [generateUuidv7(), generateUuidv7()];
+    await sqlite.signUpAdmin(admin);
     await seed(counted, { failed: 12, lockedAt: null }, { failed: 12, lockedAt: null });
     const before = await stateOf(counted);
     const store = createAdminUserStore(sqlite.client);
@@ -919,12 +951,162 @@ describe("createAdminUserStore — clearLocks against SQLite", () => {
   it("leaves every other user's locks, counts and events exactly as they were", async () => {
     await sqlite.d1.reset();
     const [target, lockedOther, countedOther, admin] = [generateUuidv7(), generateUuidv7(), generateUuidv7(), generateUuidv7()];
+    await sqlite.signUpAdmin(admin);
     await seed(target, { failed: 30, lockedAt: 5_000 }, { failed: 30, lockedAt: 5_000 });
     await seed(lockedOther, { failed: 30, lockedAt: 6_000 }, { failed: 30, lockedAt: 6_000 });
     await seed(countedOther, { failed: 12, lockedAt: null }, { failed: 12, lockedAt: null });
     const before = { locked: await stateOf(lockedOther), counted: await stateOf(countedOther) };
     expect(await createAdminUserStore(sqlite.client).clearLocks({ id: target, at: 9_000, adminId: admin })).toEqual({ ok: true, data: "changed" });
     expect({ locked: await stateOf(lockedOther), counted: await stateOf(countedOther) }).toEqual(before);
+  });
+});
+
+describe("createAdminUserStore — an acting administrator who no longer is one, against SQLite", () => {
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  const AUTH_TABLES = [
+    "auth_users",
+    "auth_factors",
+    "auth_credentials",
+    "auth_recovery_codes",
+    "auth_otp_budget",
+    "auth_access_tokens",
+    "auth_sessions",
+    "auth_security_events",
+    "auth_user_tombstones",
+  ];
+
+  async function everyRow() {
+    const tables = AUTH_TABLES.map(
+      async (table) => [table, (await sqlite.d1.binding.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()).results] as const,
+    );
+    return Object.fromEntries(await Promise.all(tables));
+  }
+
+  async function hold(userId: string, deactivatedAt: number | null, isAdmin: boolean) {
+    const key = convertUuidToBytes(userId);
+    const run = (query: string, ...values: unknown[]) =>
+      sqlite.d1.binding
+        .prepare(query)
+        .bind(...values)
+        .run();
+    await sqlite.signUp(userId);
+    await run("UPDATE auth_users SET is_admin = ?, deactivated_at = ? WHERE id = ?", isAdmin ? 1 : 0, deactivatedAt, key);
+    await run(
+      "INSERT INTO auth_factors (id, user_id, kind, confirmed_at, created_at, updated_at, failed_total, locked_at) VALUES (?, ?, 'totp-app', 1, 1, 1, 30, 5)",
+      convertUuidToBytes(generateUuidv7()),
+      key,
+    );
+    await run(
+      "INSERT INTO auth_credentials (id, user_id, credential_id, public_key, algorithm, created_at, updated_at) VALUES (?, ?, ?, x'01', -7, 1, 1)",
+      convertUuidToBytes(generateUuidv7()),
+      key,
+      `cred-${userId}`,
+    );
+    await run(
+      "INSERT INTO auth_recovery_codes (id, user_id, code_hash, created_at) VALUES (?, ?, ?, 1)",
+      convertUuidToBytes(generateUuidv7()),
+      key,
+      new Uint8Array(32).fill(7),
+    );
+    await run("INSERT INTO auth_otp_budget (user_id, last_issued_at, failed_total, locked_at) VALUES (?, 1, 30, 5)", key);
+    await run(
+      "INSERT INTO auth_access_tokens (id, user_id, token_hash, label, scopes, created_at) VALUES (?, ?, ?, 'cli', '[]', 1)",
+      convertUuidToBytes(generateUuidv7()),
+      key,
+      crypto.getRandomValues(new Uint8Array(32)),
+    );
+    await run(
+      "INSERT INTO auth_sessions (id, token_hash, user_id, signed_in_at, last_seen_at, expires_at) VALUES (?, ?, ?, 1, 1, 99)",
+      convertUuidToBytes(generateUuidv7()),
+      crypto.getRandomValues(new Uint8Array(32)),
+      key,
+    );
+  }
+
+  async function cast() {
+    await sqlite.d1.reset();
+    const ids = {
+      demoted: generateUuidv7(),
+      deactivated: generateUuidv7(),
+      member: generateUuidv7(),
+      admin: generateUuidv7(),
+      closed: generateUuidv7(),
+      other: generateUuidv7(),
+    };
+    await hold(ids.demoted, null, false);
+    await hold(ids.deactivated, 3, true);
+    await hold(ids.member, null, false);
+    await hold(ids.admin, null, true);
+    await hold(ids.other, null, true);
+    await hold(ids.closed, 3, false);
+    return ids;
+  }
+  type Cast = Awaited<ReturnType<typeof cast>>;
+
+  const writes: readonly (readonly [string, (store: AdminUserStore, ids: Cast, adminId: string) => ReturnType<AdminUserStore["setAdmin"]>])[] = [
+    ["setAdmin granting", (store, ids, adminId) => store.setAdmin({ id: ids.member, isAdmin: true, at: 9, adminId })],
+    ["setAdmin revoking", (store, ids, adminId) => store.setAdmin({ id: ids.admin, isAdmin: false, at: 9, adminId })],
+    ["setDeactivated", (store, ids, adminId) => store.setDeactivated({ id: ids.member, deactivated: true, at: 9, adminId })],
+    ["setDeactivated on a closed account", (store, ids, adminId) => store.setDeactivated({ id: ids.closed, deactivated: true, at: 9, adminId })],
+    ["setDeactivated reactivating", (store, ids, adminId) => store.setDeactivated({ id: ids.closed, deactivated: false, at: 9, adminId })],
+    ["remove", (store, ids, adminId) => store.remove({ id: ids.member, adminId })],
+    ["resetFactors", (store, ids, adminId) => store.resetFactors({ id: ids.member, at: 9, adminId })],
+    ["clearLocks", (store, ids, adminId) => store.clearLocks({ id: ids.member, at: 9, adminId })],
+  ];
+  const actors: readonly (readonly [string, (ids: Cast) => string])[] = [
+    ["a demoted administrator", (ids) => ids.demoted],
+    ["a deactivated administrator", (ids) => ids.deactivated],
+    ["a deleted administrator", () => generateUuidv7()],
+  ];
+
+  for (const [write, run] of writes) {
+    for (const [actor, idOf] of actors) {
+      it(`${write} by ${actor} answers actor-not-admin and changes no row`, async () => {
+        const ids = await cast();
+        const before = await everyRow();
+        const outcome = await run(createAdminUserStore(sqlite.client), ids, idOf(ids));
+        expect({ outcome, after: await everyRow() }).toEqual({ outcome: { ok: true, data: "actor-not-admin" }, after: before });
+      });
+    }
+
+    it(`${write} by an active administrator lands`, async () => {
+      const ids = await cast();
+      const before = await everyRow();
+      const outcome = await run(createAdminUserStore(sqlite.client), ids, ids.other);
+      const settled = write === "setDeactivated on a closed account" ? "unchanged" : "changed";
+      expect(outcome).toEqual({ ok: true, data: settled });
+      expect(await everyRow()).not.toEqual(before);
+    });
+  }
+
+  it("lets an administrator deactivate their own account while another stands, ending their sessions and tokens", async () => {
+    const ids = await cast();
+    const store = createAdminUserStore(sqlite.client);
+    expect(await store.setDeactivated({ id: ids.admin, deactivated: true, at: 9, adminId: ids.admin })).toEqual({ ok: true, data: "changed" });
+    const key = convertUuidToBytes(ids.admin);
+    const first = (query: string) => sqlite.d1.binding.prepare(query).bind(key).first<{ value: number }>();
+    expect([
+      (await first("SELECT COUNT(*) AS value FROM auth_sessions WHERE user_id = ?"))?.value,
+      (await first("SELECT revoked_at AS value FROM auth_access_tokens WHERE user_id = ?"))?.value,
+    ]).toEqual([0, 9]);
+  });
+
+  it("names the actor before an unknown account, so a removed administrator learns nothing of which ids exist", async () => {
+    const ids = await cast();
+    const store = createAdminUserStore(sqlite.client);
+    const outcomes = [];
+    for (const [, run] of writes)
+      outcomes.push(await run(store, { ...ids, member: generateUuidv7(), admin: generateUuidv7(), closed: generateUuidv7() }, ids.demoted));
+    expect(new Set(outcomes.map((outcome) => outcome.ok && outcome.data))).toEqual(new Set(["actor-not-admin"]));
   });
 });
 
@@ -969,8 +1151,9 @@ describe("AdminUserStore writes an administrator makes", () => {
       Parameters<AdminUserStore["setDeactivated"]>["length"],
       Parameters<AdminUserStore["resetFactors"]>["length"],
       Parameters<AdminUserStore["clearLocks"]>["length"],
+      Parameters<AdminUserStore["remove"]>["length"],
     ];
-    const arity: Arity = [1, 1, 1, 1];
-    expect(arity).toEqual([1, 1, 1, 1]);
+    const arity: Arity = [1, 1, 1, 1, 1];
+    expect(arity).toEqual([1, 1, 1, 1, 1]);
   });
 });

@@ -134,6 +134,7 @@ export type {
 export type { PasskeyAuthenticationVerifyOptions } from "./passkey/types";
 export { verifyPasskeyAuthentication } from "./passkey/authenticate";
 export type {
+  PasskeyRegistration,
   PasskeyRegistrationCredential,
   PasskeyRegistrationInput,
   PasskeyRegistrationReason,
@@ -178,6 +179,7 @@ export type {
   AuthAlgorithm,
   AuthChallenge,
   AuthCredential,
+  AuthCredentialEnrollment,
   AuthCredentialInput,
   AuthFactor,
   AuthFactorInput,

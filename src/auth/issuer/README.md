@@ -30,7 +30,8 @@ await purgeAuthClientEvents(db, Date.now());
 - **Register the shell with `theme: resolveThemeHint`** from `@y-core/forge/auth/web`, so each page paints in the app's theme
   ([`AUTH_CENTRAL.md`][ac] §2f). Where your `AuthWebOptions` name a `returnParam`, pass `createThemeHintResolver(webOptions)` instead.
 - **Name the host with `AuthWebOptions.brand`**, `{ name, logo? }`, and hand `defineApproval` the same value.
-- **Stamp every client and grant write with `{ at, adminId }`**, `adminId: null` where no administrator acted ([`AUTH_CENTRAL.md`][ac] §11).
+- **Stamp every client and grant write with `{ at, adminId }`**, `adminId: null` where no administrator acted. An `adminId`
+  that is no active administrator answers an `AuthStoreError` with code `forbidden` ([`AUTH_CENTRAL.md`][ac] §11).
 - **Give `createAuthClientSessionStore` the parent session store's `absoluteLifetimeMs` and `idleTimeoutMs`.**
 
 ## Mounting the front channel

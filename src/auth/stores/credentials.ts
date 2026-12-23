@@ -5,9 +5,9 @@ import { convertBytesToUuid, generateUuidv7Bytes } from "../../storage/db/uuid";
 import type { CredentialStore } from "../types";
 import { authSecurityEventStatement } from "./events";
 import { authFactorGuessesRecorded, authFactorGuessStatements, authRecoveryCascade, authSecondFactorRemains } from "./factors";
-import { authGuardedDeleteOutcome, readCredential, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
-import { authSessionRevocation } from "./sessions";
-import type { CredentialRow } from "./types";
+import { authGuardedDeleteOutcome, readCredential, readFactor, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
+import { authOriginSessionLives, authSessionRevocation } from "./sessions";
+import type { CredentialRow, FactorRow } from "./types";
 
 /** Creates the `CredentialStore` over a SQL database — every write scoped to the credential's owner. @public */
 export function createCredentialStore(db: D1Client): CredentialStore {
@@ -33,22 +33,28 @@ export function createCredentialStore(db: D1Client): CredentialStore {
       if (!owner) return err(unknownOwner("credentials.create"));
       const idBytes = generateUuidv7Bytes();
       const transports = input.transports ?? [];
-      const outcome = await db.batch([
+      // Read by every statement of the one batch, so a reset that ended the session first leaves this whole enrollment unwritten.
+      const live = authOriginSessionLives(owner, origin.sessionTokenHash);
+      const outcome = await db.batch<FactorRow>([
         sql`INSERT INTO auth_credentials (id, user_id, credential_id, public_key, algorithm, sign_count, transports, backup_eligible, backed_up, label, last_used_at, created_at, updated_at)
-            VALUES (${idBytes}, ${owner}, ${input.credentialId}, ${input.publicKey}, ${input.algorithm}, ${input.signCount},
-                    ${JSON.stringify(transports)}, ${input.backupEligible ? 1 : 0}, ${input.backedUp ? 1 : 0}, ${input.label ?? null}, ${null}, ${at}, ${at})`,
-        authSecurityEventStatement({
-          userKey: owner,
-          type: "factor-added",
-          factorKind: "passkey",
-          sessionTokenHash: origin.sessionTokenHash,
-          adminKey: null,
-          at,
-        }),
-        authSessionRevocation(owner, origin.sessionTokenHash),
+            SELECT ${idBytes}, ${owner}, ${input.credentialId}, ${input.publicKey}, ${input.algorithm}, ${input.signCount},
+                   ${JSON.stringify(transports)}, ${input.backupEligible ? 1 : 0}, ${input.backedUp ? 1 : 0}, ${input.label ?? null}, ${null}, ${at}, ${at}
+            WHERE ${live}`,
+        authSecurityEventStatement(
+          { userKey: owner, type: "factor-added", factorKind: "passkey", sessionTokenHash: origin.sessionTokenHash, adminKey: null, at },
+          live,
+        ),
+        sql`INSERT INTO auth_factors (id, user_id, kind, confirmed_at, created_at, updated_at)
+            SELECT ${generateUuidv7Bytes()}, ${owner}, ${"passkey"}, ${at}, ${at}, ${at}
+            WHERE ${live}
+            ON CONFLICT (user_id, kind) DO UPDATE SET confirmed_at = excluded.confirmed_at, updated_at = excluded.updated_at
+            WHERE auth_factors.confirmed_at IS NULL`,
+        authSessionRevocation(owner, origin.sessionTokenHash, live),
+        sql`SELECT * FROM auth_factors WHERE user_id = ${owner} AND kind = ${"passkey"}`,
       ]);
       if (!outcome.ok) return err(storeError("credentials.create", outcome.error));
-      return ok({
+      if ((outcome.data[0]?.rowsWritten ?? 0) === 0) return ok({ status: "session-ended" });
+      const credential = {
         id: convertBytesToUuid(idBytes),
         userId: input.userId,
         credentialId: input.credentialId,
@@ -62,7 +68,8 @@ export function createCredentialStore(db: D1Client): CredentialStore {
         lastUsedAt: null,
         createdAt: at,
         updatedAt: at,
-      });
+      };
+      return readRow("credentials.create", () => ({ status: "created", credential, factor: readFactor(outcome.data[4]?.results[0] as FactorRow) }));
     },
 
     async recordUse(id, signCount, backedUp, at, guessFloor, origin) {
@@ -104,7 +111,7 @@ export function createCredentialStore(db: D1Client): CredentialStore {
       const key = uuidKey(id);
       const owner = uuidKey(userId);
       if (!key || !owner) return ok("not-found");
-      const target = sql`id = ${key} AND user_id = ${owner}`;
+      const target = sql`id = ${key} AND user_id = ${owner} AND ${authOriginSessionLives(owner, origin.sessionTokenHash)}`;
       const lastPasskey = sql`kind = ${"passkey"} AND NOT EXISTS (SELECT 1 FROM auth_credentials WHERE user_id = ${owner} AND id != ${key})`;
       const removable = authSecondFactorRemains(owner, floor, lastPasskey);
       const held = sql`EXISTS (SELECT 1 FROM auth_credentials WHERE ${target}) AND ${removable}`;

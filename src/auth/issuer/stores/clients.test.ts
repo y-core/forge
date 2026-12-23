@@ -14,6 +14,9 @@ import { createFakeFailingStoreClient, createFakeStoreClient, statementsOf, stor
 
 const CLIENT_ID = "01920000-0000-7000-8000-000000000001";
 const CLIENT_EVENT = "INSERT INTO auth_client_events (id, client_id, user_id, admin_id, action, at) SELECT ?, ?, ?, ?, ?, ? WHERE";
+const ACTING = "EXISTS (SELECT 1 FROM auth_users AS acting WHERE acting.id = ? AND acting.is_admin = 1 AND acting.deactivated_at IS NULL)";
+const PROBE = `SELECT ${ACTING} AS acting`;
+const admitted = () => [{ acting: 1 }];
 
 function stampAt(at: number) {
   return { at, adminId: null };
@@ -54,7 +57,7 @@ describe("createAuthClientStore — create", () => {
     const params = db.calls[0]?.params ?? [];
     expect([statementsOf(db), (params[0] as Uint8Array).length, params.slice(1)]).toEqual([
       [
-        "INSERT INTO auth_clients (id, slug, name, redirect_uris, post_logout_uris, secret_hash, access_policy, default_role, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO auth_clients (id, slug, name, redirect_uris, post_logout_uris, secret_hash, access_policy, default_role, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE 1",
         `${CLIENT_EVENT} 1`,
       ],
       16,
@@ -209,7 +212,7 @@ describe("createAuthClientStore — updates", () => {
     expect(await createAuthClientStore(client).rotateSecret(CLIENT_ID, fixedSecret, stampAt(3_000))).toEqual({ ok: true, data: "changed" });
     expect([statementsOf(db), db.calls[0]?.params]).toEqual([
       [
-        "UPDATE auth_clients SET previous_secret_hash = secret_hash, secret_hash = ?, updated_at = ? WHERE id = ? AND previous_secret_hash IS NULL",
+        "UPDATE auth_clients SET previous_secret_hash = secret_hash, secret_hash = ?, updated_at = ? WHERE id = ? AND previous_secret_hash IS NULL AND 1",
         `${CLIENT_EVENT} changes() > 0`,
       ],
       [fixedSecret, 3_000, convertUuidToBytes(CLIENT_ID)],
@@ -244,11 +247,11 @@ describe("createAuthClientStore — updates", () => {
     const updates = db.calls.filter((call) => call.sql.startsWith("UPDATE"));
     expect([statementsOf(db), updates.map((call) => call.params.slice(0, -1))]).toEqual([
       [
-        "UPDATE auth_clients SET previous_secret_hash = NULL, updated_at = ? WHERE id = ?",
+        "UPDATE auth_clients SET previous_secret_hash = NULL, updated_at = ? WHERE id = ? AND 1",
         `${CLIENT_EVENT} changes() > 0`,
-        "UPDATE auth_clients SET redirect_uris = ?, post_logout_uris = ?, updated_at = ? WHERE id = ?",
+        "UPDATE auth_clients SET redirect_uris = ?, post_logout_uris = ?, updated_at = ? WHERE id = ? AND 1",
         `${CLIENT_EVENT} changes() > 0`,
-        "UPDATE auth_clients SET disabled_at = NULL, updated_at = ? WHERE id = ?",
+        "UPDATE auth_clients SET disabled_at = NULL, updated_at = ? WHERE id = ? AND 1",
         `${CLIENT_EVENT} changes() > 0`,
       ],
       [[3_000], ['["https://a.test/cb"]', "[]", 3_000], [4_000]],
@@ -269,8 +272,8 @@ describe("createAuthClientStore — updates", () => {
         { ok: true, data: true },
       ],
       [
-        "UPDATE auth_clients SET access_policy = ?, default_role = ?, updated_at = ? WHERE id = ?",
-        "UPDATE auth_clients SET access_policy = ?, default_role = ?, updated_at = ? WHERE id = ?",
+        "UPDATE auth_clients SET access_policy = ?, default_role = ?, updated_at = ? WHERE id = ? AND 1",
+        "UPDATE auth_clients SET access_policy = ?, default_role = ?, updated_at = ? WHERE id = ? AND 1",
       ],
       [
         ["open", "member", 5_000, convertUuidToBytes(CLIENT_ID)],
@@ -302,9 +305,9 @@ describe("createAuthClientStore — updates", () => {
     const writes = db.calls.filter((call) => !call.sql.includes("auth_client_events"));
     expect([statementsOf(db), writes.map((call) => call.params), batch.mock.calls.map(([statements]) => statements.length)]).toEqual([
       [
-        "UPDATE auth_clients SET disabled_at = ?, updated_at = ? WHERE id = ?",
+        "UPDATE auth_clients SET disabled_at = ?, updated_at = ? WHERE id = ? AND 1",
         `${CLIENT_EVENT} changes() > 0`,
-        "DELETE FROM auth_client_sessions WHERE client_id = ?",
+        "DELETE FROM auth_client_sessions WHERE client_id = ? AND 1",
       ],
       [[3_000, 3_000, convertUuidToBytes(CLIENT_ID)], [convertUuidToBytes(CLIENT_ID)]],
       [3],
@@ -339,13 +342,13 @@ describe("createAuthClientStore — client events", () => {
   const URIS = { redirectUris: ["https://a.test/cb"], postLogoutUris: [] };
   const MALFORMED = { at: 1, adminId: "ada" };
 
-  it("records `client-created` beside the insert, naming the id it wrote and the stamp's administrator, unguarded", async () => {
-    const [client, db] = createFakeStoreClient(() => [], { rowsWritten: () => 1 });
+  it("records `client-created` beside the insert, naming the id it wrote and the stamp's administrator, under the insert's own guard", async () => {
+    const [client, db] = createFakeStoreClient(admitted, { rowsWritten: () => 1 });
     const created = await createAuthClientStore(client).create(INPUT, byAdmin);
     const [insert, event] = db.calls;
     expect([statementsOf(db)[1], event?.params, event?.params[1] === insert?.params[0], created.ok && created.data.id]).toEqual([
-      `${CLIENT_EVENT} 1`,
-      [expect.any(Uint8Array), insert?.params[0], null, adminKey, "client-created", 7_000],
+      `${CLIENT_EVENT} ${ACTING}`,
+      [expect.any(Uint8Array), insert?.params[0], null, adminKey, "client-created", 7_000, adminKey],
       true,
       expect.any(String),
     ]);
@@ -356,96 +359,92 @@ describe("createAuthClientStore — client events", () => {
       name: "setUris",
       write: (store: ReturnType<typeof createAuthClientStore>) => store.setUris(CLIENT_ID, URIS, byAdmin),
       action: "client-updated",
-      update: "UPDATE auth_clients SET redirect_uris = ?, post_logout_uris = ?, updated_at = ? WHERE id = ?",
+      update: `UPDATE auth_clients SET redirect_uris = ?, post_logout_uris = ?, updated_at = ? WHERE id = ? AND ${ACTING}`,
     },
     {
       name: "rotateSecret",
       write: (store: ReturnType<typeof createAuthClientStore>) => store.rotateSecret(CLIENT_ID, fixedSecret, byAdmin),
       action: "secret-rotated",
-      update:
-        "UPDATE auth_clients SET previous_secret_hash = secret_hash, secret_hash = ?, updated_at = ? WHERE id = ? AND previous_secret_hash IS NULL",
+      update: `UPDATE auth_clients SET previous_secret_hash = secret_hash, secret_hash = ?, updated_at = ? WHERE id = ? AND previous_secret_hash IS NULL AND ${ACTING}`,
     },
     {
       name: "retirePreviousSecret",
       write: (store: ReturnType<typeof createAuthClientStore>) => store.retirePreviousSecret(CLIENT_ID, byAdmin),
       action: "secret-retired",
-      update: "UPDATE auth_clients SET previous_secret_hash = NULL, updated_at = ? WHERE id = ?",
+      update: `UPDATE auth_clients SET previous_secret_hash = NULL, updated_at = ? WHERE id = ? AND ${ACTING}`,
     },
     {
       name: "setDisabled(false)",
       write: (store: ReturnType<typeof createAuthClientStore>) => store.setDisabled(CLIENT_ID, false, byAdmin),
       action: "client-enabled",
-      update: "UPDATE auth_clients SET disabled_at = NULL, updated_at = ? WHERE id = ?",
+      update: `UPDATE auth_clients SET disabled_at = NULL, updated_at = ? WHERE id = ? AND ${ACTING}`,
     },
     {
       name: "setAccess",
       write: (store: ReturnType<typeof createAuthClientStore>) => store.setAccess(CLIENT_ID, { policy: "invite" }, byAdmin),
       action: "client-access-changed",
-      update: "UPDATE auth_clients SET access_policy = ?, default_role = ?, updated_at = ? WHERE id = ?",
+      update: `UPDATE auth_clients SET access_policy = ?, default_role = ?, updated_at = ? WHERE id = ? AND ${ACTING}`,
     },
   ])("$name records `$action` directly after its update, guarded on the update having matched a row", async ({ write, action, update }) => {
-    const [client, db] = createFakeStoreClient(() => [], { rowsWritten: () => 1 });
+    const [client, db] = createFakeStoreClient(admitted, { rowsWritten: () => 1 });
     const batch = spyOn(db, "batch");
     await write(createAuthClientStore(client));
     expect([statementsOf(db), db.calls[1]?.params, batch.mock.calls.length]).toEqual([
-      [update, `${CLIENT_EVENT} changes() > 0`],
+      [update, `${CLIENT_EVENT} changes() > 0`, PROBE],
       [expect.any(Uint8Array), clientKey, null, adminKey, action, 7_000],
       1,
     ]);
   });
 
   it("setDisabled(true) records `client-disabled` between the update and the session sweep, so its guard reads the update", async () => {
-    const [client, db] = createFakeStoreClient(() => [], { rowsWritten: () => 1 });
+    const [client, db] = createFakeStoreClient(admitted, { rowsWritten: () => 1 });
     await createAuthClientStore(client).setDisabled(CLIENT_ID, true, byAdmin);
     expect([statementsOf(db), db.calls[1]?.params]).toEqual([
       [
-        "UPDATE auth_clients SET disabled_at = ?, updated_at = ? WHERE id = ?",
+        `UPDATE auth_clients SET disabled_at = ?, updated_at = ? WHERE id = ? AND ${ACTING}`,
         `${CLIENT_EVENT} changes() > 0`,
-        "DELETE FROM auth_client_sessions WHERE client_id = ?",
+        `DELETE FROM auth_client_sessions WHERE client_id = ? AND ${ACTING}`,
+        PROBE,
       ],
       [expect.any(Uint8Array), clientKey, null, adminKey, "client-disabled", 7_000],
     ]);
   });
 
   it.each([
-    {
-      name: "create",
-      write: (store: ReturnType<typeof createAuthClientStore>) => store.create(INPUT, MALFORMED),
-      answer: ["reference", "clients.create"],
-    },
+    { name: "create", write: (store: ReturnType<typeof createAuthClientStore>) => store.create(INPUT, MALFORMED), operation: "clients.create" },
     {
       name: "setUris",
       write: (store: ReturnType<typeof createAuthClientStore>) => store.setUris(CLIENT_ID, URIS, MALFORMED),
-      answer: { ok: true, data: false },
+      operation: "clients.setUris",
     },
     {
       name: "rotateSecret",
       write: (store: ReturnType<typeof createAuthClientStore>) => store.rotateSecret(CLIENT_ID, fixedSecret, MALFORMED),
-      answer: { ok: true, data: "not-found" },
+      operation: "clients.rotateSecret",
     },
     {
       name: "retirePreviousSecret",
       write: (store: ReturnType<typeof createAuthClientStore>) => store.retirePreviousSecret(CLIENT_ID, MALFORMED),
-      answer: { ok: true, data: false },
+      operation: "clients.retirePreviousSecret",
     },
     {
       name: "setDisabled(true)",
       write: (store: ReturnType<typeof createAuthClientStore>) => store.setDisabled(CLIENT_ID, true, MALFORMED),
-      answer: { ok: true, data: false },
+      operation: "clients.setDisabled",
     },
     {
       name: "setDisabled(false)",
       write: (store: ReturnType<typeof createAuthClientStore>) => store.setDisabled(CLIENT_ID, false, MALFORMED),
-      answer: { ok: true, data: false },
+      operation: "clients.setDisabled",
     },
     {
       name: "setAccess",
       write: (store: ReturnType<typeof createAuthClientStore>) => store.setAccess(CLIENT_ID, { policy: "invite" }, MALFORMED),
-      answer: { ok: true, data: false },
+      operation: "clients.setAccess",
     },
-  ])("$name answers a stamp whose administrator id is not a UUID as its not-found form, sending no statement", async ({ write, answer }) => {
+  ])("$name answers a stamp whose administrator id is not a UUID as `forbidden`, sending no statement", async ({ write, operation }) => {
     const [client, db] = createFakeStoreClient(() => [{ id: clientKey }], { rowsWritten: () => 1 });
     const outcome = await write(createAuthClientStore(client));
-    expect([outcome.ok ? outcome : storeFailureOf(outcome), db.calls]).toEqual([answer, []]);
+    expect([storeFailureOf(outcome), db.calls]).toEqual([["forbidden", operation], []]);
   });
 });
