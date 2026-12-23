@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { createFakeDbIo } from "../db.fixture";
-import { buildSchemaSnapshot, readSchemaSnapshot, SCHEMA_SNAPSHOT_VERSION, writeSchemaSnapshot } from "./snapshot";
+import { buildSchemaSnapshot, isSchemaModel, readSchemaSnapshot, SCHEMA_SNAPSHOT_VERSION, writeSchemaSnapshot } from "./snapshot";
 
 describe("read and write", () => {
   it("round-trips, and leaves the bytes alone on a second write", () => {
@@ -40,5 +40,31 @@ describe("read and write", () => {
       `/five.json was written under snapshot version 5, and this forge reads ${SCHEMA_SNAPSHOT_VERSION} — delete it and compose again`,
     );
     expect(() => readSchemaSnapshot(io, "/six.json")).toThrow("/six.json is missing a field a snapshot carries — delete it and compose again");
+  });
+
+  it.each([
+    ["desired is text", { desired: "d" }],
+    ["desired is null", { desired: null }],
+    ["declared is null", { declared: null }],
+    ["migrationsDigest is a number", { migrationsDigest: 1 }],
+  ])("refuses a snapshot whose %s", (_label, field) => {
+    const io = createFakeDbIo({
+      "/s.json": JSON.stringify({ ...buildSchemaSnapshot({ desired: {}, declared: {}, migrationsDigest: "m" }), ...field }),
+    });
+    expect(() => readSchemaSnapshot(io, "/s.json")).toThrow("/s.json is missing a field a snapshot carries");
+  });
+});
+
+describe("isSchemaModel()", () => {
+  const whole = { tables: [], indexes: [], triggers: [], views: [] };
+
+  it.each([
+    ["a whole model", whole, true],
+    ["null", null, false],
+    ["text", "tables", false],
+    ["undefined", undefined, false],
+    ["a model with no views", { ...whole, views: undefined }, false],
+  ])("answers for %s", (_label, value, expected) => {
+    expect(isSchemaModel(value)).toBe(expected);
   });
 });

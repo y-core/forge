@@ -169,7 +169,7 @@ export function createOobSwapAttrs(p: OobSwapProps): HxAttrs {
   return { "hx-swap-oob": value };
 }
 
-/** Builds an `hx-swap-oob` attribute that appends to the selector's target. @public */
+/** Builds an `hx-swap-oob` attribute that appends the marked element's children, never the element itself, to the selector's target. @public */
 export function createOobAppendAttrs(selector: string): HxAttrs {
   return createOobSwapAttrs({ strategy: "beforeend", selector });
 }

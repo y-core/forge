@@ -1486,6 +1486,32 @@ describe("definePage — a client that disconnects", () => {
     expect(res.status).toBe(499);
     expect(capture.records).toEqual([]);
   });
+
+  it("calls no onError and logs nothing when the client leaves while the view runs", async () => {
+    const capture = captureLogs();
+    const client = new AbortController();
+    const seen: string[] = [];
+    const app = makeApp(
+      definePage(pageRoute, {
+        view: () => {
+          seen.push("view");
+          client.abort();
+          throw new Error("view exploded");
+        },
+        onError: () => {
+          seen.push("onError");
+          return new Response("page error", { status: 500 });
+        },
+      }),
+      capture,
+    );
+
+    const res = await app.fetch(new Request("http://localhost/test", { signal: client.signal }), {}, createFakeExecutionContext());
+    // The boundary answers on the abort itself, so the view can still be settling here.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect({ status: res.status, seen, records: capture.records }).toEqual({ status: 499, seen: ["view"], records: [] });
+  });
 });
 
 describe("definePage — route rate limits", () => {

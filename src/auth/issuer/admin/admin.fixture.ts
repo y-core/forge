@@ -15,7 +15,7 @@ import { readAttributeValues } from "../../../testing/markup";
 import { mapHandler } from "../../../testing/route";
 import { AuthStoreError } from "../../errors";
 import type { AuthSecondFactorKind } from "../../factors/types";
-import type { AdminUserStore, AuthSessionStore, AuthUser } from "../../types";
+import type { AdminUserStore, AuthSessionStore, AuthUser, UserStore } from "../../types";
 import { AUTH_FORM_MAX_BYTES } from "../../web/actions";
 import { requireAuth } from "../../web/guards";
 import { listAuthEnrollmentPaths } from "../../web/paths";
@@ -200,6 +200,8 @@ export interface IssuerAdminMountOptions {
   readonly users?: readonly AuthUser[] | undefined;
   /** What the administrative store answers in place of its reads over `users`, as a store that cannot say would. Defaults to none. */
   readonly adminUsers?: Partial<AdminUserStore> | undefined;
+  /** What the user store answers in place of its reads over `users`, as a store that cannot say would. Defaults to none. */
+  readonly userStore?: Partial<UserStore> | undefined;
   readonly userId?: string | undefined;
   /** Defaults to now, a fresh step-up; `null` signs in with none. */
   readonly stepUpAt?: number | null | undefined;
@@ -227,7 +229,7 @@ export function mountIssuerAdmin(options: IssuerAdminMountOptions = {}) {
   const sessions = { ...createFakeAuthSessionStore(users), ...options.sessions };
   const services = createFakeAuthServicesResolver<IssuerAdminEnv>({
     sessions,
-    users: createFakeAuthUserStore(users),
+    users: { ...createFakeAuthUserStore(users), ...options.userStore },
     admin: createFakeAdminUserStore(users, options.adminUsers),
   });
   const web: AuthWebOptions<IssuerAdminEnv> = { ...createFakeAuthWebOptions(), resolveServices: services, now: undefined };

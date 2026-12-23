@@ -1360,6 +1360,22 @@ describe("createReleaseCommand() — a working tree holding part of a release", 
     });
   });
 
+  it("refuses a version whose own section sits below a newer one, and writes nothing", () => {
+    const newer = WRITTEN.replace(
+      "## [1.0.0]",
+      "## [1.2.0] — 2026-01-03\n\n- newer\n\n---\n\n## [1.1.0] — 2026-01-02\n\n- older\n\n---\n\n## [1.0.0]",
+    );
+    const fake = createFakeRepo({ head: { "package.json": MANIFEST_1_0_0, "CHANGELOG.md": newer, [SECTIONS_FILE]: "{}\n" } });
+
+    const err = errorFrom(() => fake.run());
+
+    expect({ kind: err.kind, message: err.message, calls: releaseCalls(fake.deps) }).toEqual({
+      kind: "changelog-malformed",
+      message: "CHANGELOG.md could not be reopened:\n  [1.1.0] is not the newest released section, so it cannot be reopened",
+      calls: { updatePackageVersion: 0, writeChangelog: 0, commit: 0, createTag: 0 },
+    });
+  });
+
   it("refuses a package.json changing more than its version against HEAD", () => {
     const fake = writtenRepo();
     fake.repo.work["package.json"] = MANIFEST_1_1_0.replace('"version"', '"private": true,\n  "version"');
@@ -1432,6 +1448,17 @@ describe("createReleaseCommand() — a working tree holding part of a release", 
     fake.run();
 
     expect({ commit: fake.deps.commit.mock.calls.length, tags: fake.repo.tags }).toEqual({ commit: 0, tags: ["v1.0.0", "v1.1.0"] });
+  });
+
+  it("writes and commits the release over a commit that has its subject and another version", () => {
+    const fake = createFakeRepo({ subject: "chore: release 1.1.0", committed: [...RELEASE_FILES] });
+
+    fake.run();
+
+    expect({ calls: releaseCalls(fake.deps), tagged: fake.repo.head["package.json"] }).toEqual({
+      calls: { updatePackageVersion: 1, writeChangelog: 1, commit: 1, createTag: 1 },
+      tagged: MANIFEST_1_1_0,
+    });
   });
 
   it("commits the file a release commit left out, then tags", () => {
@@ -1658,6 +1685,23 @@ describe("createReleaseCommand() — the gate record", () => {
     fake.run();
 
     expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
+  });
+
+  it.each([
+    { what: "that also carries another file", subject: "chore: release 1.1.0", files: [...RELEASE_FILES, "src/a.ts"] },
+    { what: "under another subject", subject: "chore: bump", files: RELEASE_FILES },
+  ])("runs the gate again before tagging a release commit $what, though the record matches its release files", ({ subject, files }) => {
+    const fake = writtenRepo();
+    fake.repo.work["src/a.ts"] = "export {};\n";
+    fake.land(subject, files);
+    fake.repo.work = { ...fake.repo.head };
+
+    fake.run();
+
+    expect({ gate: fake.deps.runGate.mock.calls, tags: fake.repo.tags }).toEqual({
+      gate: [["/project", ["bun", "run", "verify"]]],
+      tags: ["v1.0.0", "v1.1.0"],
+    });
   });
 
   it("never consults a record on a fresh release", () => {

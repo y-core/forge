@@ -113,6 +113,24 @@ describe("checkWarden()", () => {
     expect(result.findings.map((finding) => finding.message).join("\n")).not.toContain("the index could not be built");
   });
 
+  it("names the id and the file when a kind's canon document claims the section ids of a shared one", () => {
+    const root = repo("warden-gate-collision-", { catalogue: CATALOGUE });
+    mkdirSync(join(root, "warden/canon/libs"), { recursive: true });
+    writeFileSync(join(root, "warden/canon/libs/CODE_RULES.md"), DOC, "utf-8");
+    const result = run(root);
+
+    expect([result.ok, result.findings]).toEqual([
+      false,
+      [
+        {
+          level: "fail",
+          message: "two sections claim the id `canon:CODE_RULES.md#0` — give one of them its own number",
+          file: "warden/canon/libs/CODE_RULES.md",
+        },
+      ],
+    ]);
+  });
+
   it("fails on catalogue drift, naming the command that fixes it", () => {
     const result = run(repo("warden-gate-drift-", { catalogue: `${CATALOGUE}\n- \`GHOST.md\` — Ghost: nothing.\n` }));
 

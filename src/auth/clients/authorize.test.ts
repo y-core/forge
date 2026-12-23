@@ -57,11 +57,12 @@ describe("createAuthorizeQuerySchema", () => {
     ["42 characters", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-c"],
     ["a padded spelling", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM="],
     ["standard base64", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-c+"],
+    ["43 characters behind a stray one", " E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"],
   ])("refuses a code_challenge of %s", (_label, challenge) => {
     expect(parse({ ...QUERY, code_challenge: challenge }).success).toBe(false);
   });
 
-  it.each([["-1"], ["1.5"], ["1e3"], [" 60"], ["12345678901"]])("refuses max_age %p", (maxAge) => {
+  it.each([[""], ["-1"], ["1.5"], ["1e3"], [" 60"], ["12345678901"]])("refuses max_age %p", (maxAge) => {
     expect(parse({ ...QUERY, max_age: maxAge }).success).toBe(false);
   });
 
@@ -69,8 +70,11 @@ describe("createAuthorizeQuerySchema", () => {
     expect([36, 37].map((length) => parse({ ...QUERY, client_id: "c".repeat(length) }).success)).toEqual([true, false]);
   });
 
-  it("refuses an overlong state and redirect_uri", () => {
-    expect(parse({ ...QUERY, state: "s".repeat(513) }).success).toBe(false);
-    expect(parse({ ...QUERY, redirect_uri: `https://a.example/${"p".repeat(2048)}` }).success).toBe(false);
+  it("reads a state of 512 characters and a redirect_uri of 2048, and refuses either one longer", () => {
+    const uriOf = (length: number) => `https://a.example/${"p".repeat(length - 18)}`;
+    expect({
+      state: [512, 513].map((length) => parse({ ...QUERY, state: "s".repeat(length) }).success),
+      uri: [2048, 2049].map((length) => parse({ ...QUERY, redirect_uri: uriOf(length) }).success),
+    }).toEqual({ state: [true, false], uri: [true, false] });
   });
 });

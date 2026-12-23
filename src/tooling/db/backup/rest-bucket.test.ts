@@ -64,6 +64,12 @@ describe("restBackupBucket() — list", () => {
     io.restRules.splice(0, 1, { match: () => true, reply: cfEnvelope({ objects: [] }) });
     await expect(restBackupBucket(io, REMOTE_AUTH, "b").list()).rejects.toThrow("answered an unexpected shape");
   });
+
+  it("refuses a listing reply that is no Cloudflare envelope", async () => {
+    const io = createFakeDbIo();
+    io.restRules.push({ match: () => true, reply: () => Response.json([]) });
+    await expect(restBackupBucket(io, REMOTE_AUTH, "b").list()).rejects.toThrow("answered an unexpected shape");
+  });
 });
 
 describe("restBackupBucket() — get", () => {
@@ -80,6 +86,17 @@ describe("restBackupBucket() — get", () => {
 
   it("answers null for a key the bucket does not hold", async () => {
     expect(await remote().bucket.get("d1-backups/absent.sql")).toBeNull();
+  });
+
+  it.each([
+    ["a 500 page", () => new Response("<h1>R2 is down</h1>", { status: 500 }), "HTTP 500"],
+    ["a 200 with no body", () => new Response(null), "HTTP 200"],
+  ])("refuses %s rather than hand it on as the object", async (_label, reply, status) => {
+    const io = createFakeDbIo();
+    io.restRules.push({ match: () => true, reply });
+    await expect(restBackupBucket(io, REMOTE_AUTH, "b").get("k.sql")).rejects.toMatchObject({
+      message: expect.stringContaining(`reading k.sql from b failed: ${status}`),
+    });
   });
 
   it("refuses a key with an empty, . or .. segment, before any request", async () => {

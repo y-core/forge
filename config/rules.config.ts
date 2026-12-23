@@ -3159,7 +3159,8 @@ export const rules = defineRules([
     statement: "An asymmetric primitive that forge adds for a key it owns shall be post-quantum or hybrid, never classical alone.",
     detectors: [
       {
-        // Passkey verification is exempt: the authenticator owns that key, and the probe in ring.ts tests the runtime for it.
+        // Passkey and Web Bot Auth verification are exempt: the authenticator or the bot's operator owns the key. The probe in ring.ts tests the
+        // runtime for a passkey algorithm.
         kind: "rg",
         pattern: String.raw`(name:\s*|\b(sign|verify|generateKey|deriveBits|deriveKey)\(\s*|\bimportKey\(\s*["']\w+["']\s*,\s*[^,]+,\s*)["'](ECDSA|ECDH|Ed25519|X25519|Ed448|X448|RSASSA-PKCS1-v1_5|RSA-PSS|RSA-OAEP)["']`,
         ignoreCase: true,

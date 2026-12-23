@@ -1385,6 +1385,12 @@ describe("reconcileSyncAccount and commitSyncConfig — the write held apart", (
     const { pass, path, before } = await reconcileKv(false);
     expect([commitSyncConfig(pass, false), readFileSync(path, "utf-8") === before]).toEqual([undefined, true]);
   });
+
+  it("writes nothing for an uncommitted pass that carries a changed config", async () => {
+    const { pass, path, before } = await reconcileKv(true);
+    const write = commitSyncConfig({ ...pass, report: { ...pass.report, committed: false } }, false);
+    expect([pass.changed, write, readFileSync(path, "utf-8") === before]).toEqual([true, undefined, true]);
+  });
 });
 
 describe("reconcileSyncAccount — what it reads before any request", () => {

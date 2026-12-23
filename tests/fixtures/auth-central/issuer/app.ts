@@ -51,6 +51,7 @@ export interface IssuerEnv extends Record<string, unknown> {
   readonly AUTH_KEY_B: string;
   readonly AUTH_KEY_ACTIVE: "A" | "B";
   readonly AUTH_PUBLIC_ORIGIN: string;
+  readonly TURNSTILE_SECRET_KEY: string;
 }
 
 const RATELIMITS = { LIMITER: { limit: 1000, period: 60 } } as const;
@@ -91,7 +92,7 @@ const options: AuthWebOptions<IssuerEnv> = {
   resolveServices,
   paths,
   icon: () => null,
-  turnstile: { keys: () => ({ siteKey: "auth-central-site-key", secretKey: "auth-central-secret-key" }) },
+  turnstile: { keys: (c) => ({ siteKey: "auth-central-site-key", secretKey: c.env.TURNSTILE_SECRET_KEY }) },
   journey: createAuthIssuerJourney({ routes: issuerMap, stores: issuerStores }),
 };
 

@@ -13,6 +13,12 @@ describe("hmacSign / hmacVerify", () => {
     expect(await hmacVerify(key, "test payload", sig)).toBe(true);
   });
 
+  it("imports a key that cannot be exported", async () => {
+    const key = await importHmacKey(hexToBytes(HEX_A));
+    expect(key.extractable).toBe(false);
+    await expect(crypto.subtle.exportKey("raw", key)).rejects.toThrow();
+  });
+
   it("returns false when data is tampered", async () => {
     const key = await importHmacKey(hexToBytes(HEX_A));
     const sig = await hmacSign(key, "test payload");

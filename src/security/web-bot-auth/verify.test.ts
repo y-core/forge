@@ -695,6 +695,7 @@ describe("verifyWebBotAuth", () => {
         outcome: "verified",
       },
       { name: "an expires 301 s behind the clock", created: NOW_SECONDS - 601, expires: NOW_SECONDS - 301, nowMs: NOW_MS, outcome: "expired" },
+      { name: "an expires equal to its created", created: NOW_SECONDS, expires: NOW_SECONDS, nowMs: NOW_MS, outcome: "verified" },
       {
         name: "a created exactly the default 300 s ahead of the clock",
         created: NOW_SECONDS + 300,

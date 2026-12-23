@@ -52,7 +52,8 @@ function standInScript(token) {
         }
         input.value = ${JSON.stringify(token)}
           .replaceAll("{action}", () => widget.params.action ?? "")
-          .replaceAll("{hostname}", () => location.hostname);
+          .replaceAll("{hostname}", () => location.hostname)
+          .replaceAll("{nonce}", () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join(""));
         widget.params.callback?.(input.value);
       },
       reset(id) {

@@ -55,7 +55,6 @@ function buildHeaders(obj: StoredObject, opts?: ServeOptions): Headers {
   h.set("ETag", obj.httpEtag);
   h.set("Last-Modified", obj.uploaded.toUTCString());
   h.set("Accept-Ranges", "bytes");
-  h.set("X-Content-Type-Options", "nosniff");
   const active = obj.contentType !== undefined && isActiveContentType(obj.contentType);
   if (active) h.set("Content-Security-Policy", "sandbox");
   setCacheControl(h, obj, opts);
@@ -201,11 +200,17 @@ async function serveRead(
 
 const SERVE_READS = 2;
 
-/** Serves an object from a storage backend, honoring RFC 9110 preconditions and a single byte `Range`. @public */
-export async function serveObject(backend: ObjectStorageBackend, request: Request, key: string, options?: ServeOptions): Promise<Response> {
+async function serveOneVersion(backend: ObjectStorageBackend, request: Request, key: string, options?: ServeOptions): Promise<Response> {
   for (let read = 1; read <= SERVE_READS; read++) {
     const served = await serveRead(backend, request, key, options);
     if (served !== changedMarker) return served;
   }
   return answerVersionChanged();
+}
+
+/** Serves an object from a storage backend, honoring RFC 9110 preconditions and a single byte `Range`. @public */
+export async function serveObject(backend: ObjectStorageBackend, request: Request, key: string, options?: ServeOptions): Promise<Response> {
+  const res = await serveOneVersion(backend, request, key, options);
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  return res;
 }

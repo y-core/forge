@@ -27,6 +27,12 @@ describe("aeadNonce", () => {
 });
 
 describe("importAeadKey", () => {
+  it("imports a key that cannot be exported", async () => {
+    const key = await importAeadKey(randomBytes(32));
+    expect(key.extractable).toBe(false);
+    await expect(crypto.subtle.exportKey("raw", key)).rejects.toThrow();
+  });
+
   it("refuses key material that is not 32 bytes", () => {
     expect(() => importAeadKey(randomBytes(16))).toThrow("importAeadKey: AES-256-GCM requires a 32-byte key");
     expect(() => importAeadKey(randomBytes(31))).toThrow("importAeadKey: AES-256-GCM requires a 32-byte key");

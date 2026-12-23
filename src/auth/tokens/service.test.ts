@@ -59,6 +59,7 @@ function createFakeTokenStore(fail: readonly (keyof AccessTokenStore)[] = [], re
     },
     listByUser(userId) {
       calls.push("listByUser");
+      if (fail.includes("listByUser")) return outage("accessTokens.listByUser");
       return Promise.resolve(ok(rows.filter((row) => row.record.userId === userId).map((row) => row.record)));
     },
     recordUse(id, at, intervalMs) {
@@ -137,7 +138,9 @@ describe("createAccessTokenService — issue", () => {
     const service = serviceOver(createFakeTokenStore());
     const input = { userId: USER_ID, label: "CLI", expiresAt: AT + DAY_MS };
     expect(await service.issue({ ...input, scopes: [] }, AT)).toEqual({ ok: false, error: "no-scope" });
-    expect(await service.issue({ ...input, scopes: ["admin" as "notes:read"] }, AT)).toEqual({ ok: false, error: "scope-unknown" });
+    for (const scopes of [["admin"], ["notes:read", "admin"]] as unknown as ["notes:read"][]) {
+      expect(await service.issue({ ...input, scopes }, AT)).toEqual({ ok: false, error: "scope-unknown" });
+    }
     expect(await service.issue({ ...input, scopes: ["notes:read"], expiresAt: null }, AT)).toEqual({ ok: false, error: "expiry-required" });
   });
 
@@ -156,6 +159,18 @@ describe("createAccessTokenService — issue", () => {
       AT,
     );
     expect(outcome.ok && outcome.data.accessToken.expiresAt).toBeNull();
+  });
+
+  it("admits any later expiry, and one it verifies a year on without one, once the ceiling is lifted", async () => {
+    const YEAR_MS = 365 * DAY_MS;
+    const fake = createFakeTokenStore();
+    const service = serviceOver(fake, { maxLifetimeMs: null });
+    const input = { userId: USER_ID, label: "CLI", scopes: ["notes:read"] as const };
+    const distant = await service.issue({ ...input, expiresAt: AT + 10 * YEAR_MS }, AT);
+    const endless = await service.issue({ ...input, expiresAt: null }, AT);
+    if (!distant.ok || !endless.ok) throw new Error("issue refused");
+    const verified = [await service.verify(distant.data.token, AT + YEAR_MS), await service.verify(endless.data.token, AT + YEAR_MS)];
+    expect(verified.map((outcome) => outcome.ok && outcome.data.expiresAt)).toEqual([AT + 10 * YEAR_MS, null]);
   });
 
   it("returns the store's conflict rather than a token", async () => {
@@ -259,6 +274,11 @@ describe("createAccessTokenService — list and revoke", () => {
     rewriteFirst(fake, { scopes: ["notes:read", "notes:delete"] });
     const listed = await serviceOver(fake).list(USER_ID);
     expect(listed.ok && listed.data.map((token) => token.scopes)).toEqual([["notes:read"]]);
+  });
+
+  it("answers a failed listing with the store's error", async () => {
+    const listed = await serviceOver(createFakeTokenStore(["listByUser"])).list(USER_ID);
+    expect(!listed.ok && listed.error).toMatchObject({ code: "unavailable", operation: "accessTokens.listByUser" });
   });
 
   it("passes the owner through to the store's revoke", async () => {

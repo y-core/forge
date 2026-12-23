@@ -107,6 +107,14 @@ describe("createAuthRelyingServices — requireAuth over the back channel", () =
     });
   });
 
+  it("asks the auth host on every request when no cacheMs is given, even within one millisecond", async () => {
+    const binding = createFakeBinding(() => ok(sessionAnswer()));
+    const app = relyingApp(relyingOptions(binding));
+    await app.request("/notes");
+    await app.request("/notes");
+    expect(binding.sent).toHaveLength(2);
+  });
+
   it("reuses a resolved session for cacheMs, then asks the auth host again", async () => {
     let revoked = false;
     const binding = createFakeBinding(() => ok(revoked ? null : sessionAnswer()));
@@ -203,11 +211,11 @@ describe("createAuthRelyingServices — the session cache's bound", () => {
 
     for (let index = 0; index <= 1_000; index++) await visit(index);
     const filled = binding.sent.length;
-    await visit(1_000);
-    const newestKept = binding.sent.length;
+    for (let index = 1; index <= 1_000; index++) await visit(index);
+    const restKept = binding.sent.length;
     await visit(0);
 
-    expect({ filled, newestKept, oldestAskedAgain: binding.sent.length }).toEqual({ filled: 1_001, newestKept: 1_001, oldestAskedAgain: 1_002 });
+    expect({ filled, restKept, oldestAskedAgain: binding.sent.length }).toEqual({ filled: 1_001, restKept: 1_001, oldestAskedAgain: 1_002 });
   });
 });
 
@@ -268,6 +276,27 @@ describe("createAuthRelyingServices — evictSession", () => {
     const after = await app.request("/notes");
 
     expect({ first: first.status, after: after.status, asked: binding.sent.length }).toEqual({ first: 200, after: 302, asked: 2 });
+  });
+
+  it("keeps every resolve in flight across the eviction from re-caching the revoked session, not the last one alone", async () => {
+    const releases: (() => void)[] = [];
+    let revoked = false;
+    const binding = createFakeBinding(async () => {
+      if (revoked) return ok(null);
+      await new Promise<void>((open) => void releases.push(open));
+      return ok(sessionAnswer());
+    });
+    const services = createAuthRelyingServices(relyingOptions(binding, { cacheMs: 10_000 }));
+    const app = relyingApp(relyingOptions(binding, { cacheMs: 10_000 }), { now: AT }, services);
+
+    const inFlight = [app.request("/notes"), app.request("/notes")];
+    while (releases.length < 2) await new Promise((resolve) => setTimeout(resolve, 1));
+    revoked = true;
+    services.evictSession(await sha256(TOKEN));
+    for (const release of releases) release();
+    const during = (await Promise.all(inFlight)).map((res) => res.status);
+
+    expect({ during, after: (await app.request("/notes")).status }).toEqual({ during: [200, 200], after: 302 });
   });
 
   it("evicts only its own instance's cache, so another isolate serves the session until its entry lapses", async () => {

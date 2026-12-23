@@ -258,6 +258,21 @@ for (const [key, attr] of Object.entries(stateParticipants)) {
   OVERRIDDEN[key] = await renderProbe(key, participantOf(key) as Participant, { [attr]: STATE_OVERRIDE });
 }
 
+const ARIA_STATES = new Set(["aria-invalid", "aria-busy"]);
+
+function statefulAttrs(key: string): string[] {
+  const el = elementBySlot(RENDERED_STATEFUL[key] ?? "", participantOf(key)?.slot ?? "");
+  return Object.keys(el ?? {}).filter((attr) => STATE_ATTR_NAMES.has(attr) || ARIA_STATES.has(attr));
+}
+
+const OVERRIDDEN_STATEFUL: Record<string, string> = {};
+for (const key of fixedForwarding) {
+  const participant = participantOf(key);
+  if (!participant) continue;
+  const overrides = Object.fromEntries(statefulAttrs(key).map((attr) => [attr, STATE_OVERRIDE]));
+  OVERRIDDEN_STATEFUL[key] = await renderProbe(key, participant, { ...STATEFUL_PROPS, ...participant.stateProps, ...overrides });
+}
+
 function expected(keys: string[], value: string): Record<string, string> {
   return Object.fromEntries(keys.map((key) => [key, value]));
 }
@@ -445,6 +460,45 @@ describe("ui conformance — the pass-through contracts", () => {
 
     expect(resolved.filter((row) => !row.endsWith(`: ${STATE_OVERRIDE}`))).toEqual([]);
     expect(resolved.length).toBeGreaterThan(8);
+  });
+
+  it("lets a caller's data and ARIA state beat the ones a control's own state props set", () => {
+    const resolved = fixedForwarding.flatMap((key) => {
+      const el = elementBySlot(OVERRIDDEN_STATEFUL[key] ?? "", participantOf(key)?.slot as string);
+      return statefulAttrs(key).map((attr) => `${key} ${attr}: ${el?.[attr] ?? "MISSING"}`);
+    });
+
+    expect(resolved.filter((row) => !row.endsWith(`: ${STATE_OVERRIDE}`))).toEqual([]);
+    expect(resolved.filter((row) => row.includes(" aria-")).length).toBeGreaterThan(15);
+  });
+
+  it.each([
+    ["CheckboxGroup.Item", "checkbox-group-input", core.CheckboxGroup.Item],
+    ["RadioGroup.Item", "radio-group-input", core.RadioGroup.Item],
+    ["NumberField.Input", "number-field-input", core.NumberField.Input],
+  ])("lets a caller's state beat the one %s sets, a part no barrel lists", async (_name, slot, part) => {
+    const Part = part as unknown as FC<Record<string, unknown>>;
+    const state = { "data-invalid": "false", "data-busy": "false", "aria-invalid": "grammar", "aria-busy": "false" };
+    const el = elementBySlot(await render(<Part name='n' value='1' invalid busy {...state} />), slot);
+
+    expect(el).toMatchObject(state);
+  });
+
+  it("keeps a control's own state where a caller passes the attribute as undefined", async () => {
+    const unset = { "data-invalid": undefined, "data-busy": undefined, "aria-invalid": undefined, "aria-busy": undefined };
+    const stateful = fixedForwarding.filter((key) => statefulAttrs(key).includes("aria-busy") && key.startsWith("core/") && !key.endsWith("Group"));
+    const kept = await Promise.all(
+      stateful.map(async (key) => {
+        const el = elementBySlot(
+          await renderProbe(key, participantOf(key) as Participant, { invalid: true, busy: true, ...unset }),
+          participantOf(key)?.slot ?? "",
+        );
+        return `${key}: ${el?.["data-invalid"]}|${el?.["data-busy"]}|${el?.["aria-invalid"]}|${el?.["aria-busy"]}`;
+      }),
+    );
+
+    expect(kept.filter((row) => !row.endsWith(": ||true|true"))).toEqual([]);
+    expect(kept.length).toBeGreaterThan(7);
   });
 });
 

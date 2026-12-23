@@ -49,6 +49,18 @@ describe("verifyTurnstile", () => {
     expect(result).toEqual({ ok: false, error: "missing-token" });
   });
 
+  it("returns missing-token for an empty token field, without calling fetch", async () => {
+    let fetchCalled = false;
+    withCapturedRequest(() => {
+      fetchCalled = true;
+      return new Response(JSON.stringify({ success: true, hostname: HOSTNAME }));
+    });
+    const fd = new FormData();
+    fd.append("cf-turnstile-response", "");
+    const result = await verifyTurnstile(fd, SECRET, { expectedHostname: HOSTNAME });
+    expect({ result, fetchCalled }).toEqual({ result: { ok: false, error: "missing-token" }, fetchCalled: false });
+  });
+
   it("returns ok:true when verification passes", async () => {
     createFakeFetch({ success: true, hostname: HOSTNAME });
     const fd = new FormData();
@@ -139,6 +151,18 @@ describe("verifyTurnstile", () => {
     const fd = new FormData();
     fd.append("cf-turnstile-response", "tok");
     expect(await verifyTurnstile(fd, SECRET, { expectedHostname: HOSTNAME, timeoutMs: 1 })).toEqual({ ok: false, error: "timeout" });
+  });
+
+  it.each([0, -1])("still sends under a timeoutMs of %d, its signal not yet aborted", async (timeoutMs) => {
+    let abortedAtSend: boolean | undefined;
+    withCapturedRequest(({ signal }) => {
+      abortedAtSend = signal?.aborted;
+      return new Response(JSON.stringify({ success: true, hostname: HOSTNAME }));
+    });
+    const fd = new FormData();
+    fd.append("cf-turnstile-response", "tok");
+    const result = await verifyTurnstile(fd, SECRET, { expectedHostname: HOSTNAME, timeoutMs });
+    expect({ result, abortedAtSend }).toEqual({ result: { ok: true }, abortedAtSend: false });
   });
 
   it("returns timeout when the response arrives but its body never completes", async () => {

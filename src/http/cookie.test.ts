@@ -29,6 +29,11 @@ describe("createUnsignedCookie — attributes", () => {
     expect(await createUnsignedCookie("c", { secure: false }).serialize("v")).toBe("c=dg==; Path=/; SameSite=Lax");
   });
 
+  it("keeps Secure when the caller passes secure: undefined", async () => {
+    // @ts-expect-error — `secure` takes no explicit undefined; a caller the type never saw can still pass one
+    expect(await createUnsignedCookie("c", { secure: undefined }).serialize("v")).toBe("c=dg==; Path=/; SameSite=Lax; Secure");
+  });
+
   it("overrides every attribute it names", async () => {
     const cookie = createUnsignedCookie("c", { path: "/", sameSite: "Lax" });
     const header = await cookie.serialize("v", { domain: "example.com", path: "/x", sameSite: "None", secure: true, httpOnly: true });
@@ -229,6 +234,17 @@ describe("createUnsignedCookie — the __Host- and __Secure- prefixes", () => {
       'createUnsignedCookie: "__Host-u" is a __Host- cookie, so it must be Secure (got secure: false)',
     );
   });
+
+  for (const { name, prefix } of [
+    { name: "__host-n", prefix: "__Host-" },
+    { name: "__SECURE-n", prefix: "__Secure-" },
+  ]) {
+    it(`refuses ${name} with secure: false, whatever the prefix's case`, async () => {
+      const refusal = `"${name}" is a ${prefix} cookie, so it must be Secure (got secure: false)`;
+      expect(() => createUnsignedCookie(name, { secure: false })).toThrow(refusal);
+      await expect(createUnsignedCookie(name).serialize("v", { secure: false })).rejects.toThrow(refusal);
+    });
+  }
 
   it("refuses a prefixed name with secure: false on a per-call override", async () => {
     await expect(createUnsignedCookie("__Secure-u").serialize("v", { secure: false })).rejects.toThrow(

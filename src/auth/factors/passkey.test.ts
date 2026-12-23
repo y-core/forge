@@ -447,6 +447,97 @@ describe("createPasskeyFactor — verification", () => {
   });
 });
 
+describe("createPasskeyFactor — what a browser may post", () => {
+  const UNREADABLE: [string, (credential: Record<string, unknown>) => unknown][] = [
+    ["that is null", () => null],
+    ["that is text", () => "credential"],
+    ["whose id is a number", (credential) => ({ ...credential, id: 7 })],
+    ["with no response", ({ id }) => ({ id })],
+    ["whose response is null", (credential) => ({ ...credential, response: null })],
+    ["whose response is text", (credential) => ({ ...credential, response: "response" })],
+  ];
+  const withResponse = (field: string) => (credential: Record<string, unknown>) => ({
+    ...credential,
+    response: { ...(credential.response as object), [field]: 7 },
+  });
+
+  const registration = (scene: World) =>
+    createFakePasskeyRegistration({
+      key: ES256,
+      rpId: RP_ID,
+      origin: ORIGIN,
+      challenge: issuedChallenge(scene, "register"),
+      credentialId: fixedCredentialId,
+    });
+  const assertion = (scene: World, credentialId: string, userHandle?: string) =>
+    createFakePasskeyAssertion({
+      key: ES256,
+      rpId: RP_ID,
+      origin: ORIGIN,
+      challenge: issuedChallenge(scene, "authenticate"),
+      credentialId,
+      signCount: 1,
+      ...(userHandle === undefined ? {} : { userHandle }),
+    });
+
+  it.each([
+    ...UNREADABLE,
+    ["whose clientDataJSON is a number", withResponse("clientDataJSON")] as const,
+    ["whose attestationObject is a number", withResponse("attestationObject")] as const,
+  ])("refuses a registration %s as `unrecognized`, storing nothing and leaving the ceremony open", async (_name, damage) => {
+    const scene = world();
+    await build(scene).beginEnrollment(fixedUserId, AT, createFakeFactorCaller());
+    const credential = damage({ ...(await registration(scene)) });
+    const outcome = await build(scene).completeEnrollment(fixedUserId, JSON.stringify({ credential }), AT, createFakeFactorCaller());
+    expect({ outcome, stored: scene.credentials.rows, open: scene.challenges.held.size }).toEqual({
+      outcome: { ok: false, error: "unrecognized" },
+      stored: [],
+      open: 1,
+    });
+  });
+
+  it.each([
+    ...UNREADABLE,
+    ["whose clientDataJSON is a number", withResponse("clientDataJSON")] as const,
+    ["whose authenticatorData is a number", withResponse("authenticatorData")] as const,
+    ["whose signature is a number", withResponse("signature")] as const,
+  ])("refuses an assertion %s as `unrecognized`, leaving the ceremony open", async (_name, damage) => {
+    const scene = world();
+    const credentialId = await enroll(scene);
+    await build(scene).createChallenge(fixedUserId, AT, createFakeFactorCaller());
+    const presented = JSON.stringify(damage({ ...(await assertion(scene, credentialId)) }));
+    const outcome = await build(scene).verifyChallenge(fixedUserId, presented, AT, createFakeFactorCaller());
+    expect({ outcome, open: scene.challenges.held.size }).toEqual({ outcome: { ok: false, error: "unrecognized" }, open: 1 });
+  });
+
+  it.each<[string, unknown, readonly string[]]>([
+    ["keeps the names among", ["usb", 7, null, "nfc"], ["usb", "nfc"]],
+    ["stores none for", "usb", []],
+  ])("%s reported transports of %j", async (_name, transports, stored) => {
+    const scene = world();
+    await build(scene).beginEnrollment(fixedUserId, AT, createFakeFactorCaller());
+    const { id, response } = await registration(scene);
+    const presented = JSON.stringify({ credential: { id, response: { ...response, transports } } });
+    const outcome = await build(scene).completeEnrollment(fixedUserId, presented, AT, createFakeFactorCaller());
+    expect([outcome.ok, scene.credentials.rows.map((row) => row.transports)]).toEqual([true, [stored]]);
+  });
+
+  it("accepts an assertion naming the credential's own account, refuses one naming another account, and ignores a handle that is not text", async () => {
+    const strangerHandle = new Uint8Array(64).fill(0x44) as Uint8Array<ArrayBuffer>;
+    const scene = world([userRow({ webauthnId: fixedHandle }), userRow({ id: generateUuidv7(), webauthnId: strangerHandle })]);
+    const credentialId = await enroll(scene);
+    const outcomes = [];
+    for (const handle of [base64urlEncode(fixedHandle), base64urlEncode(strangerHandle), 7]) {
+      await build(scene).createChallenge(fixedUserId, AT, createFakeFactorCaller());
+      const { id, response } = await assertion(scene, credentialId);
+      const presented = JSON.stringify({ id, response: { ...response, userHandle: handle } });
+      const outcome = await build(scene).verifyChallenge(fixedUserId, presented, AT, createFakeFactorCaller());
+      outcomes.push(outcome.ok ? "accepted" : outcome.error);
+    }
+    expect(outcomes).toEqual(["accepted", "unrecognized", "accepted"]);
+  });
+});
+
 describe("createPasskeyFactor — listing and store failures", () => {
   it("lists the one factor row this kind owns", async () => {
     const scene = world();

@@ -49,7 +49,8 @@ describe("parseSchemaRename()", () => {
   });
 
   it("refuses anything else", () => {
-    expect(() => parseSchemaRename("posts")).toThrow("--rename posts is not `table:new` or `table.column:new`");
+    for (const spec of ["posts", "a:posts:articles", "a.posts.body:content", "posts:articles:b"])
+      expect(() => parseSchemaRename(spec)).toThrow(`--rename ${spec} is not \`table:new\` or \`table.column:new\``);
     expect(() => parseSchemaRename("posts")).toThrow(CliError);
   });
 });
@@ -422,8 +423,16 @@ describe("diffSchemaModels()", () => {
     const strict = model([table("t", base.tables[0]?.columns as SchemaColumn[], { strict: true })]);
     expect(diffSchemaModels(base, strict).tables).toEqual([{ kind: "rebuild", name: "t", reasons: ["options-changed"], dropped: [] }]);
 
+    const rowidless = model([table("t", base.tables[0]?.columns as SchemaColumn[], { withoutRowid: true })]);
+    expect(diffSchemaModels(base, rowidless).tables).toEqual([{ kind: "rebuild", name: "t", reasons: ["options-changed"], dropped: [] }]);
+
     const unique = model([table("t", [...(base.tables[0] as SchemaTable).columns, column("c", "c TEXT UNIQUE")])]);
     expect(diffSchemaModels(base, unique).tables).toEqual([{ kind: "rebuild", name: "t", reasons: ["add-column-unsupported"], dropped: [] }]);
+  });
+
+  it("rebuilds a table whose columns only changed places", () => {
+    const wanted = model([table("t", [...(base.tables[0] as SchemaTable).columns].reverse())]);
+    expect(diffSchemaModels(base, wanted).tables).toEqual([{ kind: "rebuild", name: "t", reasons: ["reordered"], dropped: [] }]);
   });
 
   it("rebuilds rather than DROP COLUMN when SQLite would refuse the drop, and counts the drop as destructive", () => {

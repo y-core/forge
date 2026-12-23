@@ -31,7 +31,7 @@ const test = harnessTest({ config: configUrl, siteHost: "localhost", protocol: "
   ],
   baseURL: async ({ served }, use) => use(served.origin),
   context: async ({ context }, use) => {
-    await serveTurnstileStandIn(context, { token: `${TURNSTILE_STAND_IN_PREFIX}{action}@{hostname}` });
+    await serveTurnstileStandIn(context, { token: `${TURNSTILE_STAND_IN_PREFIX}{action}@{hostname}#{nonce}` });
     await use(context);
   },
   page: async ({ page }, use) => {

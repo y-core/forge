@@ -5,7 +5,8 @@ import { answerSiteverify } from "../../turnstile-stand-in";
 import { backChannel, createIssuerApp } from "./app";
 import type { IssuerEnv } from "./app";
 
-globalThis.fetch = answerSiteverify(globalThis.fetch);
+// Stated here and not read from the env, so a Worker bound to another secret is refused, as Cloudflare would.
+globalThis.fetch = answerSiteverify(globalThis.fetch, "auth-central-secret-key");
 
 const app = createIssuerApp();
 

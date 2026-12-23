@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { base64urlEncode } from "../../../crypto/primitives/base64";
+import { err } from "../../../result/result";
 import { AuthStoreError } from "../../errors";
 import {
   bindingService,
@@ -293,5 +294,54 @@ describe("userExists", () => {
   it("refuses a call with no user id", async () => {
     const { notes, service } = await setup();
     expect(await service.userExists(credentials(notes), CALL)).toEqual({ ok: false, error: "invalid_request" });
+  });
+});
+
+describe("a store that fails once", () => {
+  const down = async () => err(new AuthStoreError("unavailable", "store"));
+
+  type Setup = Awaited<ReturnType<typeof setup>>;
+  const redeem = async ({ notes, memory, service }: Setup) => {
+    const { code, verifier } = await issuedCode(memory.codes, NOTES_ID);
+    return service.token({ ...credentials(notes), code, codeVerifier: verifier, redirectUri: REDIRECT_URI, tokenHash: freshTokenHash() }, CALL);
+  };
+
+  it.each<[string, string, string, (context: Setup) => Promise<unknown>]>([
+    ["token", "codes", "take", redeem],
+    ["token", "clientSessions", "resolveForClient", redeem],
+    [
+      "token, its parent gone,",
+      "clientSessions",
+      "remove",
+      (context) => {
+        context.memory.state.parentLive = false;
+        return redeem(context);
+      },
+    ],
+    [
+      "resolve",
+      "clientSessions",
+      "resolveForClient",
+      ({ notes, service }) => service.resolve({ ...credentials(notes), tokenHash: freshTokenHash() }, CALL),
+    ],
+    [
+      "revoke",
+      "clientSessions",
+      "remove",
+      ({ notes, service }) => service.revoke({ ...credentials(notes), tokenHash: freshTokenHash(), scope: "child" }, CALL),
+    ],
+    [
+      "revoke of the parent",
+      "clientSessions",
+      "removeParent",
+      ({ notes, service }) => service.revoke({ ...credentials(notes), tokenHash: freshTokenHash(), scope: "parent" }, CALL),
+    ],
+    ["deletions", "tombstones", "listAfter", ({ notes, service }) => service.deletions({ ...credentials(notes), after: 0 }, CALL)],
+    ["deletions", "tombstones", "locate", ({ notes, service }) => service.deletions({ ...credentials(notes), after: 0 }, CALL)],
+    ["userExists", "users", "findById", ({ notes, service }) => service.userExists({ ...credentials(notes), userId: USER_ID }, CALL)],
+  ])("answers unavailable from %s when %s.%s fails", async (_call, store, method, call) => {
+    const context = await setup();
+    Object.assign(context.memory.stores[store as keyof typeof context.memory.stores], { [method]: down });
+    expect(await call(context)).toEqual({ ok: false, error: "unavailable" });
   });
 });

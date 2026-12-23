@@ -60,10 +60,40 @@ for (const [encoding, build] of ENCODINGS) {
       expect(refusedFields(await res.text())).toEqual(["name"]);
     });
 
-    test("refuses a body over the cap with 413, so the streaming meter still runs", async ({ served }) => {
+    test("refuses with 413 a body whose stated length is over the cap", async ({ served }) => {
       const res = await post(served.origin, { ...VALID, message: "x".repeat(8192) });
       expect(res.status).toBe(413);
     });
+  });
+}
+
+const MAX_BYTES = 4096;
+const part = (name: string, value: string) => `--B\r\ncontent-disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
+const CHUNKED = [
+  ["application/x-www-form-urlencoded", "name=Jane&email=jane%40example.com&message=", ""],
+  [
+    "multipart/form-data; boundary=B",
+    `${part("name", "Jane")}${part("email", "jane@example.com")}--B\r\ncontent-disposition: form-data; name="message"\r\n\r\n`,
+    "\r\n--B--\r\n",
+  ],
+] as const;
+
+for (const [contentType, head, tail] of CHUNKED) {
+  test(`counts a chunked body, which states no length, up to the cap and refuses one byte more: ${contentType}`, async ({ served }) => {
+    const csrf = await token(served.origin, "/api/contact");
+    const statuses: number[] = [];
+    for (const size of [MAX_BYTES, MAX_BYTES + 1]) {
+      const chunks = [head, "x".repeat(size - head.length - tail.length), tail];
+      const body = new ReadableStream({
+        start(controller) {
+          for (const chunk of chunks) if (chunk !== "") controller.enqueue(new TextEncoder().encode(chunk));
+          controller.close();
+        },
+      });
+      const init = { method: "POST", headers: { "content-type": contentType, "X-CSRF-Token": csrf }, body, duplex: "half" } as RequestInit;
+      statuses.push((await fetch(`${served.origin}/api/contact`, init)).status);
+    }
+    expect(statuses).toEqual([200, 413]);
   });
 }
 

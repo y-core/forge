@@ -143,6 +143,12 @@ describe("cborDecodeFirst — tags", () => {
   });
 });
 
+describe("cborDecodeFirst — a negative integer past the safe range", () => {
+  it("reads -1 - n exactly, as a bigint", () => {
+    expect(cborDecodeFirst(hexToBytes("3b0020000000000000")).value).toBe(-9_007_199_254_740_993n);
+  });
+});
+
 describe("cborDecodeFirst — boundary reporting", () => {
   it("reports bytesRead below the input length when the item is followed by trailing bytes", () => {
     const input = hexToBytes("a201022003" + "deadbeef");
@@ -164,6 +170,18 @@ describe("cborDecodeFirst — refusals", () => {
     expect(() => cborDecodeFirst(hexToBytes("a20102"))).toThrow("cborDecodeFirst: input ended inside a value");
   });
 
+  it("refuses a length past what a number holds, for a byte string, a text, an array and a map alike", () => {
+    for (const initial of ["5b", "7b", "9b", "bb"]) {
+      expect(() => cborDecodeFirst(hexToBytes(`${initial}0020000000000000`))).toThrow(
+        "cborDecodeFirst: length exceeds what this decoder will allocate",
+      );
+    }
+  });
+
+  it("refuses a text string that is not UTF-8", () => {
+    expect(() => cborDecodeFirst(hexToBytes("62c328"))).toThrow(TypeError);
+  });
+
   it("refuses a reserved additional-information value", () => {
     expect(() => cborDecodeFirst(hexToBytes("1c"))).toThrow("cborDecodeFirst: unsupported additional information 28");
   });
@@ -171,6 +189,7 @@ describe("cborDecodeFirst — refusals", () => {
   it("refuses nesting past the depth limit while accepting the limit itself", () => {
     expect(cborDecodeFirst(hexToBytes("81".repeat(16) + "00")).bytesRead).toBe(17);
     expect(() => cborDecodeFirst(hexToBytes("81".repeat(17) + "00"))).toThrow("cborDecodeFirst: nesting deeper than 16 items");
+    expect(cborDecodeFirst(hexToBytes("a101".repeat(16) + "00")).bytesRead).toBe(33);
   });
 
   it("refuses a map that repeats a key, and a byte-string key before it could repeat", () => {

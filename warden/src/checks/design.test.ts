@@ -310,6 +310,47 @@ describe("checkDesign() — a cited subpath resolves as the exports step parses 
   });
 });
 
+describe("checkDesign() — what the corpus cites exists", () => {
+  function citationFindings(prose: string): readonly Finding[] {
+    const dir = root();
+    writeFileSync(join(dir, "src", "kit.ts"), "export const Card = 1;\n", "utf-8");
+    writeFileSync(join(dir, "css", "theme.css"), ":root {\n  --ui-card-gap: 1rem;\n}\n", "utf-8");
+    writeFileSync(join(dir, "design", "floor.md"), "# Floor\n\n<!-- rule:forge-ui-card --> Why a card earns its border.\n", "utf-8");
+    writeFileSync(join(dir, "design", "cards.md"), `# Cards\n\n${prose}\n`, "utf-8");
+    const exports = { "./kit": "./src/kit.ts" };
+    return checkDesign({ root: dir, packageName: "@y-core/forge", exports, designDir: "design", cssDir: "css" }).findings;
+  }
+
+  it.each([
+    {
+      what: "a symbol its subpath does not export",
+      dead: 'Write `import { Card, Tile } from "@y-core/forge/kit"` first.',
+      live: 'Write `import { Card } from "@y-core/forge/kit"` first.',
+      message: "`@y-core/forge/kit` does not export `Tile`",
+    },
+    {
+      what: "a custom property no stylesheet declares",
+      dead: "Set `--ui-card-pad` on it.",
+      live: "Set `--ui-card-gap` on it.",
+      message: "`--ui-card-pad` is declared by no stylesheet in css/",
+    },
+    {
+      what: "a property family with no member",
+      dead: "Set any `--ui-tile-*` on it.",
+      live: "Set any `--ui-card-*` on it.",
+      message: "`--ui-tile-*` matches no property declared in css/",
+    },
+    {
+      what: "a rule no corpus file defines",
+      dead: "See `forge-ui-tile` for why.",
+      live: "See `forge-ui-card` for why.",
+      message: "cites rule `forge-ui-tile`, which no corpus file defines",
+    },
+  ])("fails $what at its line, and passes one that exists", ({ dead, live, message }) => {
+    expect([citationFindings(dead), citationFindings(live)]).toEqual([[createFailure(message, { file: "design/cards.md", line: 3 })], []]);
+  });
+});
+
 describe("checkDesign() — a corpus file opens with its purpose paragraph", () => {
   function openingFindings(source: string): readonly Finding[] {
     const dir = root();

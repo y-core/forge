@@ -142,13 +142,15 @@ values, D1's size limits, transaction statements, temporary and `_cf_` objects, 
 The app's `config/db.config.ts` imports `defineDbConfig` from `@y-core/forge/tooling/db/host` ([declaring what forge
 reads][db-host-config]).
 
-To fail a test when a query loses its index, assert on its plan. Pass `hasTableScan` the name the query reads the table by, such as an alias:
+To fail a test when a query loses its index, assert on its plan. Assert both index helpers, as below. Pass `hasTableScan` the name the query reads
+the table by, such as an alias:
 
 ```ts
-import { explainPlan, hasTableScan, hasIndexLookup } from "@y-core/forge/testing/d1";
+import { explainPlan, hasIndexLookup, hasIndexScan, hasTableScan } from "@y-core/forge/testing/d1";
 
 const plan = await explainPlan(db, "SELECT id FROM posts WHERE user_id = ? ORDER BY id", [userId]);
 expect(hasIndexLookup(plan, "posts_user")).toBe(true);
+expect(hasIndexScan(plan, "posts_user")).toBe(false);
 expect(hasTableScan(plan, "posts")).toBe(false);
 ```
 
@@ -231,6 +233,9 @@ const relying = createAuthRelying<Env>({ ...kitOptions, binding: () => fake.bind
 Change `fake.state` between requests, and set `fake.state.faults.resolve` to `"unavailable"` or `"hang"` to reach the app's error and timeout
 paths. `fake.calls` records every call.
 
+To hold a code to the right PKCE verifier, record the challenge the app sent `/authorize`: `fake.state.codeChallenges.set(code, challenge)`. To test
+a deleted account, push its tombstone to `fake.state.tombstones`.
+
 ## Posting through CSRF protection
 
 `issueTestCsrfToken` mints a token with the production minter from the hex key in the app's active `APP_KEY` slot, for the path you post to:
@@ -311,7 +316,8 @@ test("signs in", async ({ context, page }) => {
 ```
 
 It solves only a widget rendered with `challenge="submit"` ([`src/ui/core/README.md`][core-captcha]). Its default token passes only in an
-armed build whose `TURNSTILE_SECRET_KEY` is `TURNSTILE_TEST_KEYS.secret.pass`; pass `token` when your Worker answers siteverify itself.
+armed build whose `TURNSTILE_SECRET_KEY` is `TURNSTILE_TEST_KEYS.secret.pass`; pass `token` when your Worker answers siteverify itself, with
+`{nonce}` in it if that answer takes each token once.
 
 ## Asserting rendered markup
 

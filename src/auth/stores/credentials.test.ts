@@ -315,6 +315,30 @@ describe("createCredentialStore — recordUse clears a factor lock, against SQLi
     ]);
   });
 
+  it("clears nothing for a reused sign count where another account's credential would still advance to it", async () => {
+    await createCredentialStore(sqlite.client).create(
+      { userId: SECOND_USER, credentialId: "cred-2", publicKey: new Uint8Array([1, 2]), algorithm: -7, signCount: 0 },
+      1_000,
+      { sessionTokenHash: null },
+    );
+    const reused = await createCredentialStore(sqlite.client).recordUse(credentialId, 5, false, 3_000, 5, { sessionTokenHash: null });
+    expect([reused, await guessEvents()]).toEqual([{ ok: true, data: { used: false, guesses: null } }, []]);
+  });
+
+  it("stores the backup flag of each use, on and then off", async () => {
+    const store = createCredentialStore(sqlite.client);
+    const flags = [];
+    for (const [signCount, backedUp] of [
+      [6, true],
+      [7, false],
+    ] as const) {
+      await store.recordUse(credentialId, signCount, backedUp, 3_000, 5, { sessionTokenHash: null });
+      const held = await store.findByCredentialId("cred-1");
+      flags.push(held.ok && held.data?.backedUp);
+    }
+    expect(flags).toEqual([true, false]);
+  });
+
   it("clears nothing, records nothing and answers false for a reused sign count", async () => {
     expect(await createCredentialStore(sqlite.client).recordUse(credentialId, 5, false, 3_000, 5, { sessionTokenHash: null })).toEqual({
       ok: true,
@@ -415,6 +439,32 @@ describe("createCredentialStore — create as one guarded write, against SQLite"
     });
     expect(created.ok && created.data.status === "created" && created.data.factor).toEqual(factor.ok && factor.data);
     expect(await held()).toEqual({ credentials: 1, confirmed: 1, pending: 0, added: 1, sessions: 1 });
+  });
+
+  it.each([
+    [false, false],
+    [true, false],
+    [true, true],
+    [false, true],
+  ])("reads back backupEligible %p and backedUp %p as it was created with them, with its label", async (backupEligible, backedUp) => {
+    const store = createCredentialStore(sqlite.client);
+    const created = await store.create({ ...PASSKEY, backupEligible, backedUp, label: "Phone" }, 7_000, { sessionTokenHash: null });
+    const read = await store.findByCredentialId("cred-1");
+    const answered = created.ok && created.data.status === "created" ? created.data.credential : null;
+    expect([read, answered]).toMatchObject([
+      { ok: true, data: { backupEligible, backedUp, label: "Phone" } },
+      { backupEligible, backedUp, label: "Phone" },
+    ]);
+  });
+
+  it("answers and stores neither flag, and no label, where the caller named none", async () => {
+    const created = await create(null);
+    const read = await createCredentialStore(sqlite.client).findByCredentialId("cred-1");
+    const none = { backupEligible: false, backedUp: false, label: null };
+    expect([created, read]).toMatchObject([
+      { ok: true, data: { status: "created", credential: none } },
+      { ok: true, data: none },
+    ]);
   });
 
   it("writes nothing for a session an administrator's reset ended, and leaves the owner's new session alive", async () => {

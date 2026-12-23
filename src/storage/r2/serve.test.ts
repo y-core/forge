@@ -531,6 +531,19 @@ describe("serveObject — Content-Disposition", () => {
     );
   });
 
+  it("names a key ending in a slash download in the fallback", async () => {
+    const res = await serveObject(makeBackend(makeObjectBody({ key: "reports/" })), new Request("http://x/f"), "reports/", {
+      contentDisposition: "attachment",
+    });
+    expect(res.headers.get("Content-Disposition")).toStartWith('attachment; filename="download";');
+  });
+
+  it("percent-encodes in filename* the reserved characters encodeURIComponent leaves", async () => {
+    const key = "it's (a) *draft*!.txt";
+    const res = await serveObject(makeBackend(makeObjectBody({ key })), new Request("http://x/f"), key, { contentDisposition: "attachment" });
+    expect(res.headers.get("Content-Disposition")).toEndWith("filename*=UTF-8''it%27s%20%28a%29%20%2Adraft%2A%21.txt");
+  });
+
   it("omits Content-Disposition when no disposition is requested", async () => {
     const backend = makeBackend(makeObjectBody());
     const res = await serveObject(backend, new Request("http://x/test.txt"), "test.txt");
@@ -888,17 +901,21 @@ describe("serveObject — stored header values outside printable ASCII", () => {
   }
 });
 
-function overwrittenBackend(versions: string[]): ObjectStorageBackend {
+function overwrittenBackend(versions: string[]): ObjectStorageBackend & { readonly canceled: readonly string[]; gets(): number } {
   let heads = 0;
   let gets = 0;
+  const canceled: string[] = [];
   const at = (n: number): string => versions[Math.min(n, versions.length - 1)] ?? "";
   return {
+    canceled,
+    gets: () => gets,
     ...makeBackend(null),
     async head() {
       return makeObjectBody({ etag: at(heads), httpEtag: `"${at(heads++)}"` });
     },
     async get() {
-      return makeObjectBody({ etag: at(gets + 1), httpEtag: `"${at(++gets)}"` });
+      const etag = at(++gets);
+      return { ...makeObjectBody({ etag, httpEtag: `"${etag}"` }), body: new ReadableStream({ cancel: () => void canceled.push(etag) }) };
     },
   };
 }
@@ -920,5 +937,31 @@ describe("serveObject — an object overwritten between the head and the get", (
     const req = new Request("http://x/test.txt", { headers: { "If-Match": '"v1", "v2", "v3", "v4"' } });
     const res = await serveObject(overwrittenBackend(["v1", "v2", "v3", "v4"]), req, "test.txt");
     expect([res.status, res.headers.get("Retry-After")]).toEqual([503, "1"]);
+  });
+
+  it("cancels each body it will not serve, and reads the object twice at most", async () => {
+    const backend = overwrittenBackend(["v1", "v2", "v3", "v4"]);
+    await serveObject(backend, new Request("http://x/test.txt", { headers: { "If-Match": '"v1", "v2", "v3", "v4"' } }), "test.txt");
+    expect([backend.gets(), backend.canceled]).toEqual([2, ["v2", "v3"]]);
+  });
+});
+
+describe("serveObject — nosniff on every answer", () => {
+  const stored = () => makeBackend(makeObjectBody());
+  const answers: { status: number; method: string; backend: ObjectStorageBackend; headers?: Record<string, string> }[] = [
+    { status: 200, method: "GET", backend: stored() },
+    { status: 200, method: "HEAD", backend: stored() },
+    { status: 206, method: "GET", backend: stored(), headers: { Range: "bytes=0-4" } },
+    { status: 304, method: "GET", backend: stored(), headers: { "If-None-Match": '"abc123"' } },
+    { status: 404, method: "GET", backend: makeBackend(null) },
+    { status: 404, method: "HEAD", backend: makeBackend(null) },
+    { status: 412, method: "GET", backend: stored(), headers: { "If-Match": '"stale"' } },
+    { status: 416, method: "GET", backend: stored(), headers: { Range: "bytes=100-" } },
+    { status: 503, method: "GET", backend: overwrittenBackend(["v1", "v2", "v3"]), headers: { "If-Match": '"v1", "v2", "v3"' } },
+  ];
+
+  it.each(answers)("sets X-Content-Type-Options on a $status to $method", async ({ status, method, backend, headers = {} }) => {
+    const res = await serveObject(backend, new Request("http://x/test.txt", { method, headers }), "test.txt");
+    expect([res.status, res.headers.get("X-Content-Type-Options")]).toEqual([status, "nosniff"]);
   });
 });

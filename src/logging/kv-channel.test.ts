@@ -149,6 +149,12 @@ describe("createKvLogChannel — write", () => {
     expect(entry.expirationTtl).toBe(300);
   });
 
+  it("expires a record after seven days by default", async () => {
+    const stub = createFakeKv();
+    await createKvLogChannel(stub, { purgeProbability: 0 }).write(makeRecord());
+    expect([...stub._store.values()].map((entry) => entry.expirationTtl)).toEqual([604_800]);
+  });
+
   it("stores metadata with level, prefix, message, timestamp", async () => {
     const stub = createFakeKv();
     const channel = createKvLogChannel(stub, { prefix: "logs", purgeProbability: 0 });
@@ -250,15 +256,28 @@ describe("createKvLogChannel — purge", () => {
     expect(remaining).toContain(seeded[1249]);
   });
 
-  it("does not purge when entry count is at or below highWater", async () => {
+  it("keeps every entry at exactly highWater, and purges down to maxLogs at one more", async () => {
     const stub = createFakeKv();
-    stub._store.set(logKey("2026-05-31T01:00:00.000Z", "aaa", "logs"), { value: "{}" });
+    const channel = createKvLogChannel(stub, { prefix: "logs", maxLogs: 2, highWater: 4, purgeProbability: 1 });
+    const sizes: number[] = [];
+    for (let hour = 1; hour <= 5; hour++) {
+      await channel.write(makeRecord({ timestamp: `2026-05-31T0${hour}:00:00.000Z` }));
+      sizes.push(stub._store.size);
+    }
+    expect(sizes).toEqual([1, 2, 3, 4, 2]);
+  });
 
-    const channel = createKvLogChannel(stub, { prefix: "logs", maxLogs: 3, highWater: 5, purgeProbability: 1 });
-
-    await channel.write(makeRecord());
-
-    expect(stub._store.size).toBe(2);
+  it("purges past 600 entries down to 500 by default", async () => {
+    const t0 = Date.parse("2026-05-31T00:00:00.000Z");
+    const stub = createFakeKv();
+    for (let i = 0; i < 599; i++) stub._store.set(logKey(new Date(t0 + i * 1000).toISOString(), "aaa"), { value: "{}" });
+    const channel = createKvLogChannel(stub, { purgeProbability: 1 });
+    const sizes: number[] = [];
+    for (const i of [599, 600]) {
+      await channel.write(makeRecord({ timestamp: new Date(t0 + i * 1000).toISOString() }));
+      sizes.push(stub._store.size);
+    }
+    expect(sizes).toEqual([600, 500]);
   });
 
   it("passes a numeric limit to kv.list during purge (bounded page)", async () => {
@@ -460,6 +479,15 @@ describe("createKvLogChannel — read", () => {
     expect(row.message).toBe("slow request");
     expect(row.requestId).toBe("req-xyz");
     expect(row.timestamp).toBe("2026-05-31T10:00:00.000Z");
+  });
+
+  it("leaves out an entry that carries no metadata", async () => {
+    const stub = createFakeKv();
+    stub._store.set(logKey("2026-05-31T10:00:00.000Z", "aaa"), { value: "{}", metadata: makeMeta({ message: "kept" }) });
+    stub._store.set(logKey("2026-05-31T11:00:00.000Z", "bbb"), { value: "{}" });
+    stub._store.set(logKey("2026-05-31T12:00:00.000Z", "ccc"), { value: "{}", metadata: null });
+    const { rows } = await createKvLogChannel(stub).read!();
+    expect(rows.map((row) => row.message)).toEqual(["kept"]);
   });
 
   it("filters rows by exact level", async () => {

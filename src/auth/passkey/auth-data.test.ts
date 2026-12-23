@@ -86,6 +86,12 @@ describe("parseAuthData — the attested credential segment", () => {
     const full = await authData({ flags: FLAG.up | FLAG.at, attested: true });
     expect(parseAuthData(full.slice(0, 40))).toEqual({ ok: false, error: "malformed" });
     expect(parseAuthData(full.slice(0, 55))).toEqual({ ok: false, error: "malformed" });
+    expect(parseAuthData(full.slice(0, 70))).toEqual({ ok: false, error: "malformed" });
+  });
+
+  it("reports the key as the missing part when the data ends with the credential id", async () => {
+    const full = await authData({ flags: FLAG.up | FLAG.at, attested: true });
+    expect(parseAuthData(full.slice(0, 71))).toEqual({ ok: false, error: "unsupported-key" });
   });
 
   it("refuses a key it cannot decode", async () => {

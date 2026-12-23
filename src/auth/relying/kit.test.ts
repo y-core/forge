@@ -195,6 +195,45 @@ describe("createAuthRelying — route options", () => {
   });
 });
 
+describe("createAuthRelying — timeoutMs and logger", () => {
+  it("gives up on an auth host that never answers after timeoutMs, telling the logger which call it was", async () => {
+    const logs = captureLogs();
+    const issuer = createFakeIssuer();
+    const { app } = mountRelyingKit({ issuer, overrides: { timeoutMs: 100, logger: () => logs.logger } });
+    const signedIn = relyingBrowser(app);
+    await signedIn.signIn();
+    Object.assign(issuer.state.faults, { token: "hang", resolve: "hang" });
+    const started = performance.now();
+    const answers = await Promise.all([signedIn.get("/notes"), relyingBrowser(app).signIn()]);
+
+    expect({
+      statuses: answers.map((res) => res.status),
+      withinASecond: performance.now() - started < 1_000,
+      logged: logs.records.map((record) => [record.data?.["operation"], record.data?.["reason"]]).sort(),
+    }).toEqual({
+      statuses: [503, 503],
+      withinASecond: true,
+      logged: [
+        ["resolve", "timeout"],
+        ["token", "timeout"],
+      ],
+    });
+  });
+});
+
+describe("createAuthRelying — settledPath and signedOutPath", () => {
+  it("lands a sign-in that carried no next, and an app-only sign-out, on the two paths", async () => {
+    const overrides = { settledPath: "/home", signedOutPath: "/bye", signOut: { global: false } };
+    const browser = relyingBrowser(mountRelyingKit({ overrides }).app);
+    const landed = [await browser.signIn(), await browser.signOut()];
+
+    expect(landed.map((res) => [res.status, res.headers.get("location")])).toEqual([
+      [303, "/home"],
+      [303, "/bye"],
+    ]);
+  });
+});
+
 describe("createAuthRelying — sign-out", () => {
   it("signs out globally by default, sending the browser to the auth host's sign-out", async () => {
     const browser = relyingBrowser(mountRelyingKit().app);
@@ -642,7 +681,11 @@ function feed(held: readonly AuthUserDeletion[], accounts: readonly string[] = [
   return { binding: fake.binding, state: fake.state, asked, existsAsked, afters: () => asked().map((call) => call.after) };
 }
 
-function scheduledKit(binding: AuthBackChannelBinding, deletions: Partial<AuthRelyingKitOptions<RelyingEnv>["deletions"]> = {}) {
+function scheduledKit(
+  binding: AuthBackChannelBinding,
+  deletions: Partial<AuthRelyingKitOptions<RelyingEnv>["deletions"]> = {},
+  overrides: Partial<AuthRelyingKitOptions<RelyingEnv>> = {},
+) {
   const seen: { binding: unknown[]; secret: unknown[]; db: unknown[]; onDeletions: unknown[] } = {
     binding: [],
     secret: [],
@@ -661,6 +704,7 @@ function scheduledKit(binding: AuthBackChannelBinding, deletions: Partial<AuthRe
         logger: () => nullLogger,
         ...deletions,
       },
+      ...overrides,
     }),
   );
   return { kit, seen, handed };
@@ -692,6 +736,43 @@ describe("createAuthRelying — scheduled, caught up", () => {
     const { kit } = scheduledKit(binding, { maxPages: 2 });
 
     expect([await kit.scheduled(ENV), afters()]).toEqual([{ status: "more", cursor: 100, pages: 2, deletions: 100 }, [0, 50]]);
+  });
+});
+
+describe("createAuthRelying — scheduled against an auth host that does not answer", () => {
+  it("gives up after timeoutMs on the feed and on each userExists, logging the feed's failure to deletions.logger", async () => {
+    const logs = captureLogs();
+    const silent = feed([]);
+    silent.state.faults.deletions = "hang";
+    const gapped = feed(tombstones(9).slice(4));
+    gapped.state.faults.userExists = "hang";
+    const reasons: unknown[] = [];
+    const reconcileGap = async ({ userExists }: AuthRelyingDeletionGap<RelyingEnv>) => {
+      const checked = await userExists("u1");
+      reasons.push(checked.ok ? checked : checked.error.reason);
+      return false;
+    };
+    const started = performance.now();
+    const [report] = await Promise.all([
+      scheduledKit(silent.binding, { logger: () => logs.logger }, { timeoutMs: 100 }).kit.scheduled(ENV),
+      scheduledKit(gapped.binding, { reconcileGap }, { timeoutMs: 100 }).kit.scheduled(ENV),
+    ]);
+
+    expect({ report, reasons, withinASecond: performance.now() - started < 1_000, logged: logs.records.map((record) => record.message) }).toEqual({
+      report: { status: "failed", cursor: 0, pages: 0, deletions: 0, failedAt: "feed" },
+      reasons: ["timeout"],
+      withinASecond: true,
+      logged: ["auth relying back channel failure", "auth relying deletion sync failed"],
+    });
+  });
+
+  it("asks reconcileGap nothing when the pull failed anywhere but at a gap", async () => {
+    const { binding, state } = feed(tombstones(3));
+    state.faults.deletions = "unavailable";
+    let asked = 0;
+    const { kit } = scheduledKit(binding, { reconcileGap: async () => (asked++, true) });
+
+    expect([(await kit.scheduled(ENV)).failedAt, asked, await cursorRow()]).toEqual(["feed", 0, []]);
   });
 });
 

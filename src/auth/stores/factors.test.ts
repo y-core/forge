@@ -1126,6 +1126,8 @@ describe("createFactorStore — the guess ceiling, against SQLite", () => {
     await enrolled(fixedUserId, "recovery-code");
     const totals = await spendGuesses(fixedUserId, 3 * CEILING, 0, open, "recovery-code");
     expect(totals.every((total) => total !== null)).toBe(true);
+    const next = await createFactorStore(sqlite.client).countAttempt(fixedUserId, "recovery-code", guessAt(3 * CEILING, open), open, NO_ORIGIN);
+    expect(next.ok && next.data.lockStarted).toBe(false);
     const row = await sqlite.d1.binding
       .prepare("SELECT locked_at FROM auth_factors WHERE kind = 'recovery-code'")
       .first<number | null>("locked_at");
@@ -1139,6 +1141,49 @@ describe("createFactorStore — the guess ceiling, against SQLite", () => {
     await spendGuesses(fixedUserId, CEILING + 1);
     expect(await spendGuesses(SECOND_USER, 1, CEILING + 1)).toEqual([1]);
     expect(await lockOf(SECOND_USER)).toEqual({ failed_total: 1, locked_at: null });
+  });
+
+  it("answers the enrollment with the confirmation it stored, or none", async () => {
+    const store = createFactorStore(sqlite.client);
+    const answers = [];
+    for (const [kind, confirmedAt] of [
+      ["totp-app", 700],
+      ["recovery-code", undefined],
+    ] as const) {
+      const written = await store.enroll({ userId: fixedUserId, kind, ...(confirmedAt === undefined ? {} : { confirmedAt }) }, 700);
+      const stored = await store.find(fixedUserId, kind);
+      answers.push([written.ok && written.data.confirmedAt, stored.ok && stored.data?.confirmedAt]);
+    }
+    expect(answers).toEqual([
+      [700, 700],
+      [null, null],
+    ]);
+  });
+
+  it("locks only the acting user's factor where another user's stands at the ceiling too", async () => {
+    for (const userId of [fixedUserId, SECOND_USER]) {
+      await enrolled(userId);
+      await spendGuesses(userId, CEILING);
+    }
+    await spendGuesses(fixedUserId, 1, CEILING);
+    expect([await lockOf(fixedUserId), await lockOf(SECOND_USER)]).toEqual([
+      { failed_total: CEILING, locked_at: guessAt(CEILING) },
+      { failed_total: CEILING, locked_at: null },
+    ]);
+  });
+
+  it("answers a guess against a row it cannot read as unavailable, never as no factor", async () => {
+    await enrolled(fixedUserId);
+    await sqlite.d1.binding.prepare("UPDATE auth_factors SET id = X'00'").run();
+    const counted = await createFactorStore(sqlite.client).countAttempt(fixedUserId, "totp-app", guessAt(0), BUDGET, NO_ORIGIN);
+    expect(counted.ok ? counted.data : [counted.error.code, counted.error.operation]).toEqual(["unavailable", "factors.countAttempt"]);
+  });
+
+  it("accepts no guess against a locked factor whose count stands under the ceiling", async () => {
+    await enrolled(fixedUserId);
+    await sqlite.d1.binding.prepare("UPDATE auth_factors SET failed_total = 3, locked_at = 900").run();
+    expect(await spendGuesses(fixedUserId, 1)).toEqual([null]);
+    expect(await lockOf(fixedUserId)).toEqual({ failed_total: 3, locked_at: 900 });
   });
 
   it("leaves nothing to guess against after an administrator reset, and a fresh enrollment starts unlocked", async () => {

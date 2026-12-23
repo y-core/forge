@@ -870,3 +870,24 @@ describe("verifyPasskeyAuthentication — a store that cannot answer", () => {
     });
   }
 });
+
+describe("verifyPasskeyAuthentication — a response it cannot read", () => {
+  it.each(["clientDataJSON", "authenticatorData", "signature"] as const)(
+    "refuses a %s that is not base64url as `malformed`, spending the challenge and writing nothing",
+    async (field) => {
+      const challenges = createFakeChallenges();
+      const credentials = createFakeCredentials(credentialRow());
+      const { id, response } = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 1 });
+      const outcome = await verifyPasskeyAuthentication(
+        verifyOptions(challenges.store, credentials.store, createFakeUsers([userRow()])),
+        { sessionId: SESSION_ID, credential: { id, response: { ...response, [field]: "not*base64url" } }, origin: NO_ORIGIN },
+        AT,
+      );
+      expect({ outcome, open: challenges.entries.size, uses: credentials.uses }).toEqual({
+        outcome: { ok: false, error: "malformed" },
+        open: 0,
+        uses: [],
+      });
+    },
+  );
+});

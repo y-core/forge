@@ -12,7 +12,7 @@ import {
   FieldError,
   deriveFieldDescribedBy,
   deriveFieldItemId,
-  createFieldStateProps,
+  mergeFieldStateProps,
 } from "./field";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -125,8 +125,7 @@ export function createCheckableGroup(
             `state-busy state-disabled shrink-0 appearance-none ${input === "radio" ? "rounded-full" : "rounded-sm"} border-field state-invalid border-input bg-background focus-ring-outset checked:bg-primary`,
             FIELD_ITEM_SIZE[size],
           )}
-          {...rest}
-          {...createFieldStateProps(invalid, busy)}
+          {...mergeFieldStateProps(rest, invalid, busy)}
         />
         {children}
       </label>

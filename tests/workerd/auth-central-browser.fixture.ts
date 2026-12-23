@@ -12,7 +12,7 @@ import type { D1Database } from "../../src/storage/db/types";
 import { fixtures } from "../fixtures/auth-central/app/secrets.fixtures";
 // warden-allow code-rules-import-alias — each secrets module exports `fixtures`
 import { fixtures as issuerFixtures } from "../fixtures/auth-central/issuer/secrets.fixtures";
-import { TURNSTILE_STAND_IN_PREFIX } from "../fixtures/turnstile-stand-in";
+import { solveStandIn } from "../fixtures/turnstile-stand-in";
 import { issuerSessionCookie, seedAuthCentralFleet } from "./auth-central.fixture";
 import { harnessTest } from "./harness.fixture";
 
@@ -100,7 +100,7 @@ export function startsWith(prefix: string): (url: URL) => boolean {
 function withStandInTurnstile(html: string, hostname: string): string {
   return html.replace(TURNSTILE_WIDGET, (tag) => {
     const action = /\bdata-action="([^"]*)"/.exec(tag)?.[1] ?? "";
-    return `${tag}<input type="hidden" name="${TURNSTILE_FIELD_DEFAULT}" value="${TURNSTILE_STAND_IN_PREFIX}${action}@${hostname}">`;
+    return `${tag}<input type="hidden" name="${TURNSTILE_FIELD_DEFAULT}" value="${solveStandIn(action, hostname)}">`;
   });
 }
 

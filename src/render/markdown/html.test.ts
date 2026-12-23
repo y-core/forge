@@ -48,6 +48,26 @@ describe("createHtmlWriter", () => {
     ).toBe("<p></p>");
   });
 
+  test("drops a value its attribute's pattern refuses, checked after the URL policy rewrote it", () => {
+    const patterns = { class: /^language-\w+$/, href: /^https:/ };
+    const schema: HtmlSchema = {
+      elements: { code: { attributes: ["class"], patterns }, a: { attributes: ["href"], urls: ["href"], patterns } },
+      url: ({ value }) => value.replace("http:", "ftp:"),
+    };
+    const writer = createHtmlWriter(schema);
+    const attributes: [string, [string, string]][] = [
+      ["code", ["class", "language-ts"]],
+      ["code", ["class", "inset-0"]],
+      ["a", ["href", "https://a.example/"]],
+      ["a", ["href", "http://a.example/"]],
+    ];
+    for (const [tag, attribute] of attributes) {
+      writer.open(tag, [attribute]);
+      writer.close();
+    }
+    expect(writer.html()).toBe('<code class="language-ts"></code><code></code><a href="https://a.example/"></a><a></a>');
+  });
+
   test("drops a URL attribute the policy refuses, and unwraps an element that needed it", () => {
     expect(
       written((w) => {
@@ -104,6 +124,18 @@ describe("normalizeUrl", () => {
     expect(normalizeUrl('a b"<>\\[]^`{|}')).toBe("a%20b%22%3C%3E%5C%5B%5D%5E%60%7B%7C%7D");
     expect(normalizeUrl("%41%zz%")).toBe("%41%zz%25");
     expect(normalizeUrl("ä\u{1f600}\ud800")).toBe("%C3%A4%F0%9F%98%80%EF%BF%BD");
+  });
+});
+
+describe("renderMarkdownHtml classNames", () => {
+  test("renames and drops only the classes the map itself names, so a class named constructor keeps its name", () => {
+    const schema: HtmlSchema = { elements: { p: { attributes: ["class"] } }, url: ({ value }) => value };
+    const classed: MarkdownNodeHandler = {
+      enter: (_node, { writer }) => writer.open("p", [["class", "constructor old toString gone"]]),
+      leave: (_node, { writer }) => writer.close(),
+    };
+    const html = renderMarkdownHtml(parseMarkdown("a"), { schema, classNames: { old: "new", gone: null }, handlers: { paragraph: classed } });
+    expect(html).toBe('<p class="constructor new toString">a</p>');
   });
 });
 

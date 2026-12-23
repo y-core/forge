@@ -6,7 +6,7 @@ import { NUMBER_FIELD_INPUT_SLOT, NUMBER_FIELD_SCOPE, NUMBER_FIELD_STEPPER_SLOTS
 import type { Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
 import { buttonBox } from "./button";
-import { createFieldStateProps } from "./field";
+import { mergeFieldStateProps } from "./field";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { FIELD_SIZE } from "./utils/recipes";
@@ -49,8 +49,7 @@ const NumberFieldInput: FC<NumberFieldInputProps> = ({
     data-slot={slotToken(NUMBER_FIELD_INPUT_SLOT, inherited)}
     {...createPresentationAttrs({ size })}
     class={cn("state-busy state-disabled field-chrome w-20 state-invalid text-end tabular-nums focus-ring", FIELD_SIZE[size], cls)}
-    {...rest}
-    {...createFieldStateProps(invalid, busy)}
+    {...mergeFieldStateProps(rest, invalid, busy)}
   />
 );
 

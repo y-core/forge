@@ -20,6 +20,19 @@ describe("createMailDeadline", () => {
     expect([signal.aborted, deadline.aborted]).toEqual([true, false]);
   });
 
+  it("aborts the merged signal at the deadline when the caller's never aborts", async () => {
+    const caller = new AbortController();
+    const { signal } = createMailDeadline(5, caller.signal);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect([signal.aborted, caller.signal.aborted]).toEqual([true, false]);
+  });
+
+  it("takes a negative timeout as one millisecond rather than throwing", async () => {
+    const { deadline } = createMailDeadline(-1, undefined);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(deadline.aborted).toBe(true);
+  });
+
   it("clamps a zero deadline to one millisecond", async () => {
     const { deadline } = createMailDeadline(0, undefined);
     expect(deadline.aborted).toBe(false);

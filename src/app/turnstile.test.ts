@@ -70,6 +70,7 @@ describe("turnstileVerifyOptions", () => {
 
   it("lets an override win over every default it names", () => {
     const c = createTestContext(new Request("https://app.example/contact", { headers: { "CF-Connecting-IP": "203.0.113.7" } }));
+    cfHeadersTrustedCtx.set(c, true);
 
     expect(turnstileVerifyOptions(c, { expectedHostname: "apex.example", remoteIp: "198.51.100.1", expectedAction: "contact" })).toEqual({
       expectedHostname: "apex.example",

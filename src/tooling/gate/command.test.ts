@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 
@@ -334,6 +334,12 @@ describe("createGateCommand() — a step whose dependency is absent", () => {
 
     expect(logs.at(-1)?.startsWith("✗ verify --tier scheduled — failed at `delta` (step 2 of 2")).toBe(true);
     expect(code).toBe(1);
+  });
+
+  it("refuses a run that selects no step, rather than exiting 0 with nothing judged", async () => {
+    const { logs, code } = await run([], { tier: "static" });
+
+    expect({ logs, code }).toEqual({ logs: ["No steps selected for a static run — refusing to report a green gate that ran nothing."], code: 1 });
   });
 
   it("refuses a green when every selected step was skipped", async () => {
@@ -1809,6 +1815,26 @@ describe("createGateCommand() — a spawned step's temp dir", () => {
     const { logs } = await run([broken], {}, { cwd: root });
 
     expect([readFileSync(target, "utf-8"), logs.some((line) => line.startsWith("    full log at "))]).toEqual(["untouched\n", false]);
+  });
+
+  it.each([
+    { at: "the shared log folder", linkOf: (folder: string) => dirname(folder) },
+    { at: "the repository's folder inside it", linkOf: (folder: string) => folder },
+  ])("keeps no log where a symlink is planted at $at", async ({ linkOf }) => {
+    const root = fixtureRoot();
+    const broken: Step = { label: "test:broken", tail: 5, cmd: ["sh", "-c", "echo secret output; exit 3"] };
+    const logPath = (logs: string[]): string | undefined =>
+      logs.find((line) => line.startsWith("    full log at "))?.slice("    full log at ".length);
+    const first = logPath((await run([broken], {}, { cwd: root })).logs);
+    if (first === undefined || !first.startsWith(join(systemTmp, "forge-gate-logs"))) throw new Error("the first run kept no log to replace");
+    const folder = dirname(first);
+    const target = join(root, "planted");
+    mkdirSync(join(target, basename(folder)), { recursive: true });
+    renameSync(linkOf(folder), join(systemTmp, "moved-aside"));
+    symlinkSync(target, linkOf(folder));
+    const { logs, code } = await run([broken], {}, { cwd: root });
+
+    expect([code, logPath(logs), readdirSync(target, { recursive: true })]).toEqual([1, undefined, [basename(folder)]]);
   });
 
   it("overwrites one log per repository and step, however often the step fails", async () => {

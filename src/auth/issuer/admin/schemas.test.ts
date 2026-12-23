@@ -168,12 +168,20 @@ describe("the status, member, grant and revoke schemas", () => {
     ]);
   });
 
+  it("admit a member's address of exactly 254 characters", () => {
+    const email = `${"a".repeat(242)}@example.com`;
+    expect(issueOf(createAuthIssuerMemberSchema(), { email, role: "member" })).toBeNull();
+    expect(issueOf(createAuthIssuerMemberSchema(), { email: `a${email}`, role: "member" })).toBe("email");
+  });
+
   it.each([
     ["a status outside the closed choice", createAuthIssuerStatusSchema(), { status: "deleted" }, "status"],
     ["an empty address", createAuthIssuerMemberSchema(), { email: " ", role: "member" }, "email"],
     ["an uppercase role", createAuthIssuerMemberSchema(), { email: "a@example.com", role: "Admin" }, "role"],
     ["a role past 32 characters", createAuthIssuerGrantSchema(), { client_id: CLIENT_ID, role: `r${"x".repeat(32)}` }, "role"],
     ["a client id that is no UUID", createAuthIssuerRevokeSchema(), { client_id: "notes" }, "client_id"],
+    ["a grant to a client id that is no UUID", createAuthIssuerGrantSchema(), { client_id: "notes", role: "member" }, "client_id"],
+    ["a client id behind a stray character", createAuthIssuerGrantSchema(), { client_id: `x${CLIENT_ID}`, role: "member" }, "client_id"],
   ])("refuse %s, naming the field", (_name, schema, input, field) => {
     expect(issueOf(schema, input)).toBe(field);
   });

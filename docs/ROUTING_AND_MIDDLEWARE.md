@@ -42,6 +42,9 @@ One hook, `createApp({ notFound })`, answers every URL that matches no route, an
 a method mismatch answers as an unknown URL does. A `405` beside a `404` tells a prober which routes are real, and `Allow` names the method to forge
 a body for. Choose `"advertise"` where the routes are no secret, as for most JSON APIs.
 
+**An asset route answers the mismatches on the paths it covers.** It matches every method, so under the `"*"` that `assets: true` mounts,
+`"advertise"` never gives a `405`. Mount the assets under a prefix with `applyAssets(app, "/static/*")` to keep it.
+
 A tokenless mutation answers the CSRF `403` before routing on every path, so no `404` or `405` beside it maps the paths that exist. A path outside
 the policy reaches the answers above unverified (§3e).
 

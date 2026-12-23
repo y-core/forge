@@ -7,6 +7,7 @@ import {
   createResultSchema,
   createRevokedAnswerSchema,
   createRevokeInputSchema,
+  createSessionAnswerSchema,
   createSessionInputSchema,
   createTokenInputSchema,
   createUserExistsInputSchema,
@@ -16,6 +17,12 @@ const fixedHash = new Uint8Array(32).fill(7);
 const TOKEN = { code: "c0de", codeVerifier: "v".repeat(43), redirectUri: "https://notes.example.test/cb", tokenHash: fixedHash };
 
 describe("createCredentialsSchema", () => {
+  it("reads a client secret of up to 64 characters and none longer", () => {
+    const read = (length: number) =>
+      v.safeParse(createCredentialsSchema(), { clientId: "01920000-0000-7000-8000-0000000000c1", clientSecret: "s".repeat(length) }).success;
+    expect([64, 65].map(read)).toEqual([true, false]);
+  });
+
   it("reads the client id and secret, and refuses an empty or overlong secret", () => {
     const credentials = { clientId: "01920000-0000-7000-8000-0000000000c1", clientSecret: "s".repeat(43) };
     expect(v.parse(createCredentialsSchema(), { ...credentials, code: "c0de" })).toEqual(credentials);
@@ -27,6 +34,14 @@ describe("createCredentialsSchema", () => {
 describe("createTokenInputSchema", () => {
   it("reads the redemption, the hash as its bytes", () => {
     expect(v.parse(createTokenInputSchema(), TOKEN)).toEqual(TOKEN);
+  });
+
+  it("reads a code of 256 characters and a verifier of 128, the longest of each, and refuses one more", () => {
+    const read = (change: Record<string, string>) => v.safeParse(createTokenInputSchema(), { ...TOKEN, ...change }).success;
+    expect({
+      code: [256, 257].map((length) => read({ code: "c".repeat(length) })),
+      verifier: [128, 129].map((length) => read({ codeVerifier: "v".repeat(length) })),
+    }).toEqual({ code: [true, false], verifier: [true, false] });
   });
 
   it.each([
@@ -82,6 +97,24 @@ describe("createDeletionsInputSchema", () => {
 
   it.each([[-1], [1.5], ["3"], [Number.MAX_SAFE_INTEGER + 1]])("refuses after=%p", (after) => {
     expect(v.safeParse(createDeletionsInputSchema(), { after }).success).toBe(false);
+  });
+});
+
+describe("createSessionAnswerSchema", () => {
+  const ANSWER = {
+    user: { id: "u1", email: "ada@example.com" },
+    role: "member",
+    session: { id: "s1", signedInAt: 1, expiresAt: 3, lastSeenAt: 2, stepUpAt: 1, stepUpKind: "passkey", device: null },
+    clientSession: { id: "c1", signedInAt: 1, lastSeenAt: 2 },
+  };
+
+  it("reads whole milliseconds and refuses a fraction in any instant", () => {
+    const reads = (answer: unknown) => v.safeParse(createSessionAnswerSchema(), answer).success;
+    expect({
+      whole: reads(ANSWER),
+      session: ["signedInAt", "expiresAt", "lastSeenAt", "stepUpAt"].map((at) => reads({ ...ANSWER, session: { ...ANSWER.session, [at]: 1.5 } })),
+      child: ["signedInAt", "lastSeenAt"].map((at) => reads({ ...ANSWER, clientSession: { ...ANSWER.clientSession, [at]: 1.5 } })),
+    }).toEqual({ whole: true, session: [false, false, false, false], child: [false, false] });
   });
 });
 

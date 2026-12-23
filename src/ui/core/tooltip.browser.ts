@@ -15,6 +15,7 @@ import { Tooltip } from "./tooltip";
 declare global {
   interface Window {
     forgeResume: typeof import("../client/resume");
+    forgeTooltip: typeof import("../client/tooltip");
   }
 }
 
@@ -646,6 +647,38 @@ test.describe("Tooltip — show motion", { tag: "@cross-engine" }, () => {
       expect(frame.transitions).toEqual(["opacity"]);
       expect(frame.opacity).toBeLessThan(0.5);
     });
+  });
+});
+
+test.describe("Tooltip — a tip disposed while it is open", { tag: "@cross-engine" }, () => {
+  test("does not warm the next tip, which waits its full delay", async ({ page }) => {
+    const pair = (name: string) =>
+      Tooltip({
+        children: [
+          Tooltip.Trigger({ id: name, for: `${name}-tip`, children: name }),
+          Tooltip.Content({ id: `${name}-tip`, children: `About ${name}` }),
+        ],
+      });
+    await mount(page, `<div id="a-root">${await render(pair("a"))}</div><div id="b-root">${await render(pair("b"))}</div>`, {
+      expose: { forgeTooltip: "./ui/client/tooltip" },
+    });
+
+    const result = await page.evaluate(async () => {
+      const find = (id: string) => document.querySelector<HTMLElement>(id) as HTMLElement;
+      const [aTip, bTip] = [find("#a-tip"), find("#b-tip")];
+      const dispose = window.forgeTooltip.mountTooltip(find("#a-root"), { showDelayMs: 0 });
+      // Registered after the controller's own listener, which has then counted the tip as open.
+      const opened = new Promise((resolve) => aTip.addEventListener("toggle", resolve, { once: true }));
+      window.forgeTooltip.mountTooltip(find("#b-root"), { showDelayMs: 60_000 });
+      find("#a").dispatchEvent(new PointerEvent("pointerenter"));
+      await opened;
+      dispose();
+      find("#b").dispatchEvent(new PointerEvent("pointerenter"));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      return { first: aTip.matches(":popover-open"), second: bTip.matches(":popover-open"), instant: bTip.hasAttribute("data-instant") };
+    });
+
+    expect(result).toEqual({ first: true, second: false, instant: false });
   });
 });
 

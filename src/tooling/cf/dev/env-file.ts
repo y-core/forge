@@ -5,6 +5,7 @@ import type { EnvFileEntry } from "./types";
 
 const ENV_FILE = /^\.env(?:\..+)?$/;
 
+// dotenv's own assignment pattern, as wrangler's bundled copy reads `.dev.vars` and `.env` with it.
 const DOTENV_LINE_GRAMMAR =
   /^\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?$/gm;
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { installTimingProbe } from "../factors/factors.fixture";
 import { derivePkceChallenge, generatePkceVerifier, PKCE_CHALLENGE_SHAPE, verifyPkceProof } from "./pkce";
 
 // RFC 7636 Appendix B: the verifier and the S256 challenge it derives.
@@ -51,6 +52,19 @@ describe("verifyPkceProof", () => {
       ok: false,
       error: "mismatch",
     });
+  });
+
+  it.each([
+    ["its own verifier", RFC_VERIFIER, true],
+    ["another verifier", "a".repeat(43), false],
+  ])("asks the constant-time primitive to compare the challenge with that of %s", async (_label, verifier, matches) => {
+    const handle = installTimingProbe();
+    try {
+      await verifyPkceProof({ verifier, challenge: RFC_CHALLENGE, method: "S256" });
+    } finally {
+      handle.restore();
+    }
+    expect(handle.probe.compared).toEqual([matches]);
   });
 
   it.each([

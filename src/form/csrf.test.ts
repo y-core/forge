@@ -751,6 +751,11 @@ describe("CSRF token", () => {
     expect(csrfPayloadOf(token).split("|")[0]).toBe(ring.activeKeyId);
   });
 
+  it("mints two different tokens for one path at one instant", async () => {
+    const at = Date.now();
+    expect(await createCsrfToken(ring, "/api/contact", { at })).not.toBe(await createCsrfToken(ring, "/api/contact", { at }));
+  });
+
   it("rejects when path does not match", async () => {
     const token = await createCsrfToken(ring, "/api/contact");
     const result = await verifyCsrfToken(ring, token, "/api/other");
@@ -801,21 +806,24 @@ describe("CSRF token", () => {
     expect(result).toEqual({ ok: false, error: "invalid-format" });
   });
 
+  it("rejects a token with an empty signature segment", async () => {
+    const [payload] = (await createCsrfToken(ring, "/api/contact")).split(".");
+    expect(await verifyCsrfToken(ring, `${payload}.`, "/api/contact")).toEqual({ ok: false, error: "invalid-format" });
+  });
+
   it("rejects an empty token", async () => {
     const result = await verifyCsrfToken(ring, "", "/api/contact");
     expect(result).toEqual({ ok: false, error: "missing-token" });
   });
 
-  it("accepts a token with a timestamp slightly in the future (within clock skew)", async () => {
-    const token = await signCsrfPayload(ring, `${ring.activeKeyId}|/api/contact||${Date.now() + 5_000}|${"aa".repeat(16)}`);
-    const result = await verifyCsrfToken(ring, token, "/api/contact");
-    expect(result).toEqual({ ok: true });
-  });
-
-  it("rejects a token with a future timestamp", async () => {
-    const token = await signCsrfPayload(ring, `${ring.activeKeyId}|/api/contact||${Date.now() + 3_600_000}|${"aa".repeat(16)}`);
-    const result = await verifyCsrfToken(ring, token, "/api/contact");
-    expect(result).toEqual({ ok: false, error: "future-timestamp" });
+  it("accepts a token minted 30 seconds ahead of the clock, and rejects one minted a millisecond further", async () => {
+    const at = 1_790_000_000_000;
+    const verifiedAhead = async (ms: number) =>
+      verifyCsrfToken(ring, await createCsrfToken(ring, "/api/contact", { at: at + ms }), "/api/contact", { at });
+    expect({ atSkew: await verifiedAhead(30_000), past: await verifiedAhead(30_001) }).toEqual({
+      atSkew: { ok: true },
+      past: { ok: false, error: "future-timestamp" },
+    });
   });
 
   it("rejects a token whose kid is absent from the ring (unknown-key)", async () => {

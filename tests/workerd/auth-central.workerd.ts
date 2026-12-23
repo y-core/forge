@@ -29,7 +29,7 @@ import { fixtures } from "../fixtures/auth-central/app/secrets.fixtures";
 import type { IssuerEnv } from "../fixtures/auth-central/issuer/app";
 // warden-allow code-rules-import-alias — each secrets module exports `fixtures`
 import { fixtures as issuerFixtures } from "../fixtures/auth-central/issuer/secrets.fixtures";
-import { TURNSTILE_STAND_IN_PREFIX } from "../fixtures/turnstile-stand-in";
+import { solveStandIn } from "../fixtures/turnstile-stand-in";
 import { fleetBrowser, issuerSessionCookie } from "./auth-central.fixture";
 
 const fixture = new URL("../fixtures/auth-central/", import.meta.url);
@@ -211,7 +211,7 @@ async function enrollTotpBackTo(browser: ReturnType<typeof fleetBrowser>, enroll
   const verify = formAt(await (await browser.send(toVerify.href)).text(), "/auth/verify");
   const verified = await browser.post(new URL(verify.action, ISSUER).href, {
     code: (await deriveTotpCodes(uri, t0 + 30_000)).current,
-    [TURNSTILE_FIELD_DEFAULT]: `${TURNSTILE_STAND_IN_PREFIX}auth-verify@auth.devbox.test`,
+    [TURNSTILE_FIELD_DEFAULT]: solveStandIn("auth-verify", "auth.devbox.test"),
     [CSRF_FIELD_DEFAULT]: verify.csrf,
   });
   const toCodes = new URL(verified.headers.get("location") ?? "", ISSUER);
@@ -264,7 +264,7 @@ test("signs a new visitor up from the app's /auth/signup through prompt=create, 
     const signup = formAt(await res.text(), "/auth/signup");
     const submitted = await browser.post(new URL(signup.action, ISSUER).href, {
       email,
-      [TURNSTILE_FIELD_DEFAULT]: `${TURNSTILE_STAND_IN_PREFIX}auth-signup@auth.devbox.test`,
+      [TURNSTILE_FIELD_DEFAULT]: solveStandIn("auth-signup", "auth.devbox.test"),
       [CSRF_FIELD_DEFAULT]: signup.csrf,
     });
     const toVerify = new URL(submitted.headers.get("location") ?? "", ISSUER);
@@ -275,7 +275,7 @@ test("signs a new visitor up from the app's /auth/signup through prompt=create, 
     const verify = formAt(await (await browser.send(toVerify.href)).text(), "/auth/verify");
     const verified = await browser.post(new URL(verify.action, ISSUER).href, {
       code: await emailedCode(user.data.id),
-      [TURNSTILE_FIELD_DEFAULT]: `${TURNSTILE_STAND_IN_PREFIX}auth-verify@auth.devbox.test`,
+      [TURNSTILE_FIELD_DEFAULT]: solveStandIn("auth-verify", "auth.devbox.test"),
       [CSRF_FIELD_DEFAULT]: verify.csrf,
     });
     const toEnroll = await browser.follow(new URL(verified.headers.get("location") ?? "", ISSUER).href);
@@ -777,7 +777,7 @@ test("a step-up finished with a recovery code shows the repair page, whose Conti
   const verify = formAt(await (await browser.send(toVerify.href)).text(), "/auth/verify");
   const verified = await browser.post(new URL(verify.action, ISSUER).href, {
     code: codes[1] ?? "",
-    [TURNSTILE_FIELD_DEFAULT]: `${TURNSTILE_STAND_IN_PREFIX}auth-verify@auth.devbox.test`,
+    [TURNSTILE_FIELD_DEFAULT]: solveStandIn("auth-verify", "auth.devbox.test"),
     [CSRF_FIELD_DEFAULT]: verify.csrf,
   });
   const repair = new URL(verified.headers.get("location") ?? "", ISSUER);
@@ -938,5 +938,35 @@ test("markAuthDeletionGapReconciled moves an app's cursor to oldest - 1, backwar
     [{ ok: true, data: false }, [{ last_seq: 9, updated_at: 1000 }]],
     [{ ok: true, data: true }, [{ last_seq: 4, updated_at: 3000 }]],
     [{ ok: true, data: true }, [{ last_seq: 19, updated_at: 4000 }]],
+  ]);
+});
+
+test("refuses a sign-up whose Turnstile token was already spent, or whose secret is not the widget's", async () => {
+  const signupWith = async (token: string) => {
+    const browser = fleetBrowser(fleet, HOSTS);
+    const page = await (await browser.send(`${ISSUER}/auth/signup`)).text();
+    const signup = formAt(page, "/auth/signup");
+    const email = `${generateUuidv7()}@example.com`;
+    const res = await browser.post(new URL(signup.action, ISSUER).href, {
+      email,
+      [TURNSTILE_FIELD_DEFAULT]: token,
+      [CSRF_FIELD_DEFAULT]: signup.csrf,
+    });
+    await res.body?.cancel();
+    const user = await createUserStore(createD1Client((await fleet.harness.getWorker<IssuerEnv>(WORKER.issuer).getEnv()).DB)).findByEmailKey(email);
+    return [res.status, user.ok && user.data !== null];
+  };
+  const token = solveStandIn("auth-signup", "auth.devbox.test");
+  const answers = [await signupWith(token), await signupWith(token)];
+  await fleet.setVars({ [WORKER.issuer]: { TURNSTILE_SECRET_KEY: "another-widget-secret" } });
+  try {
+    answers.push(await signupWith(solveStandIn("auth-signup", "auth.devbox.test")));
+  } finally {
+    await fleet.setVars({ [WORKER.issuer]: { TURNSTILE_SECRET_KEY: issuerEnv.TURNSTILE_SECRET_KEY } });
+  }
+  expect(answers).toEqual([
+    [303, true],
+    [422, false],
+    [422, false],
   ]);
 });

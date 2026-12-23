@@ -46,6 +46,7 @@ import {
   approvalCode,
   approvalCodeMatches,
   authFreshStepUpWindow,
+  authStepUpOwed,
   createAuthGuards,
   requireAdmin,
   requireApproval,
@@ -296,6 +297,15 @@ describe("requireAuth", () => {
       redirect: "/auth/signin?next=%2Faccount%2Fpasskeys%3Ftab%3Dall",
       vary: "HX-Request, HX-Current-URL",
     });
+  });
+
+  it("records `/` in place of a requested or sent-from path that would leave the origin", async () => {
+    const app = guardedApp([requireAuth(guardOptions(createFakeSessions([])))]);
+    const plain = await app.request("http://localhost//evil.example/x");
+    const htmx = await app.request("/account/passkeys", {
+      headers: { "HX-Request": "true", "HX-Current-URL": "http://localhost//evil.example/x" },
+    });
+    expect([locationOf(plain).location, hxAnswerOf(htmx).redirect]).toEqual(["/auth/signin?next=%2F", "/auth/signin?next=%2F"]);
   });
 
   it("records the page an htmx mutation was sent from, which the visitor can arrive back at by GET", async () => {
@@ -1157,6 +1167,29 @@ describe("requireEnrollment", () => {
     expect(res.headers.get("location")).toBe("/auth/verify?next=%2Faccount%2Fpasskeys");
   });
 
+  it("refuses a `json` group owing an enrollment or a step-up with 403 and a body rather than a redirect", async () => {
+    const answers = [];
+    for (const resolution of [
+      { status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] },
+      { status: "step-up-required", kinds: ["totp-app"] },
+    ] as const satisfies readonly AuthFactorResolution[]) {
+      const factors = perRequest(createFakeFactors(resolution));
+      const app = guardedApp(
+        [
+          requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser()]), factors), clearsStepUp: true }),
+          requireEnrollment({ factors, ...enrollment, medium: "json" }),
+        ],
+        { userId: "u1" },
+      );
+      answers.push(await typedBodyOf(await app.request("/account/passkeys")));
+    }
+    const type = "application/json; charset=utf-8";
+    expect(answers).toEqual([
+      { status: 403, type, body: '{"error":"This account still owes a factor enrollment."}' },
+      { status: 403, type, body: '{"error":"This account owes a step-up verification."}' },
+    ]);
+  });
+
   it("carries the page it refused, query and all, under its own `returnParam`", async () => {
     const factors = perRequest(createFakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: [] }));
     const app = guardedApp(
@@ -1390,18 +1423,29 @@ describe("requirePendingEnrollment", () => {
     expect((await app.request("/auth/enroll/passkey")).status).toBe(503);
   });
 
-  it("refuses a `json` group owing a step-up with a body rather than a redirect", async () => {
-    const app = guardedApp(
-      [
-        requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser()]), stepUpOwed), medium: "json" }),
-        requirePendingEnrollment({ factors: stepUpOwed, ...enrollment, medium: "json" }),
-      ],
-      { userId: "u1" },
-    );
-    const res = await app.request("/auth/enroll/passkey");
-    expect(res.status).toBe(403);
-    expect(res.headers.get("location")).toBeNull();
-    expect(await res.json()).toEqual({ error: "This account owes a step-up verification." });
+  it("refuses a `json` group owing a step-up, or owing nothing, with 403 and a body rather than a redirect", async () => {
+    const answers = [];
+    for (const factors of [stepUpOwed, satisfied]) {
+      const app = guardedApp(
+        [
+          requireAuth({ ...guardOptions(createFakeSessions([createFakeAuthUser()]), factors), clearsStepUp: true }),
+          requirePendingEnrollment({ factors, ...enrollment, medium: "json" }),
+        ],
+        { userId: "u1" },
+      );
+      answers.push(await typedBodyOf(await app.request("/auth/enroll/passkey")));
+    }
+    const type = "application/json; charset=utf-8";
+    expect(answers).toEqual([
+      { status: 403, type, body: '{"error":"This account owes a step-up verification."}' },
+      { status: 403, type, body: '{"error":"This account owes no factor enrollment."}' },
+    ]);
+  });
+
+  it("reads the forwarded return-to under its own `returnParam`", async () => {
+    const guard = requirePendingEnrollment({ factors: satisfied, ...enrollment, returnParam: "back" });
+    const app = guardedApp([requireAuth(guardOptions(createFakeSessions([createFakeAuthUser()]))), guard], { userId: "u1" });
+    expect(locationOf(await app.request("/auth/enroll/passkey?next=%2Fwrong&back=%2Fnotes"))).toEqual({ status: 303, location: "/notes" });
   });
 
   it("throws when no identity was established", () => {
@@ -1703,6 +1747,18 @@ function approvedUnder(ring: KeyRing): Parameters<Forge["use"]>[1] {
   };
 }
 
+describe("authStepUpOwed", () => {
+  it("holds a demanded step-up as owed where no guard set a window, however fresh the mark", () => {
+    const demanded: AuthFactorResolution = { status: "step-up-required", kinds: ["totp-app"] };
+    const at = Date.now();
+    expect([
+      authStepUpOwed(demanded, at, undefined),
+      authStepUpOwed(demanded, at, { maxAgeMs: undefined, now: at }),
+      authStepUpOwed({ status: "satisfied" }, null, undefined),
+    ]).toEqual([true, false, false]);
+  });
+});
+
 describe("requireApproval", () => {
   it("answers 404 on every method while no code is configured, an empty one included", async () => {
     const statuses = [];
@@ -1733,6 +1789,23 @@ describe("requireApproval", () => {
   it("refuses an unapproved request to a json group with a body rather than a redirect", async () => {
     const res = await guardedApp([requireApproval(createFakeApproval(), { medium: "json" })]).request("/account/passkeys", { method: "POST" });
     expect({ status: res.status, body: await res.json() }).toEqual({ status: 403, body: { error: "This needs an administrator's approval." } });
+  });
+
+  it("answers a json group 404 with a JSON body while no code is configured", async () => {
+    const app = guardedApp([requireApproval(createFakeApproval({ code: () => undefined }), { medium: "json" })]);
+    expect(await typedBodyOf(await app.request("/admin/users"))).toEqual({
+      status: 404,
+      type: "application/json; charset=utf-8",
+      body: '{"error":"Not Found"}',
+    });
+  });
+
+  it("throws when no session middleware ran", async () => {
+    const app = new Forge();
+    app.setOnError((thrown) => new Response(thrown.message, { status: 500 }));
+    app.use("*", requireApproval(createFakeApproval()));
+    mapHandler(app, "GET", "/admin/users", () => new Response("users"));
+    expect(await bodyOf(await app.request("/admin/users"))).toEqual({ status: 500, body: NO_SESSION });
   });
 
   it("admits a session approved inside the window, on both methods", async () => {
@@ -2288,7 +2361,7 @@ describe("createAuthGuards", () => {
     const TO_VERIFY = { status: 303, location: "/auth/verify", body: "" };
     const STALE_JSON = { status: 403, location: null, body: JSON.stringify({ error: "This change needs a fresh verification." }) };
 
-    function tableApp(stepUpAt: number | null) {
+    function tableApp(stepUpAt: number | null, factors: () => FakeRegistry = satisfied) {
       const reached: string[] = [];
       const app = new Forge(nullLogger);
       app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
@@ -2300,7 +2373,11 @@ describe("createAuthGuards", () => {
         return next();
       });
       app.use("*", approvedSession());
-      const options = { auth: guardOptions(createFakeSessions([createFakeAuthUser({ isAdmin: true })])), approval: createFakeApproval() };
+      const options = {
+        auth: guardOptions(createFakeSessions([createFakeAuthUser({ isAdmin: true })]), factors),
+        enrollment: { factors, ...enrollment },
+        approval: createFakeApproval(),
+      };
       for (const group of createAuthGuards(unlimited({ ...chain, ...options })).guards) app.use([...group.paths], ...(group.guards ?? []));
       for (const { method, pattern } of mutations) {
         mapHandler(app, method, pattern, () => (reached.push(`${method} ${pattern}`), new Response("reached")));
@@ -2326,6 +2403,17 @@ describe("createAuthGuards", () => {
     it("refuses each one, reaching no handler, when the session never stepped up", async () => {
       const { reached, answers } = tableApp(null);
       expect({ answers: await answers(), reached }).toEqual({ answers: expectedRefusals(), reached: [] });
+    });
+
+    it("refuses each one, reaching no handler, while a mandatory factor is owed beside the one just stepped up with", async () => {
+      const owed = perRequest(createFakeFactors({ status: "enrollment-required", kinds: ["totp-app"], stepUpKinds: ["recovery-code"] }));
+      const { reached, answers } = tableApp(Date.now() - 1_000, owed);
+      const OWED_JSON = { status: 403, location: null, body: '{"error":"This account still owes a factor enrollment."}' };
+      const TO_ENROLL = { status: 303, location: "/auth/enroll/totp", body: "" };
+      expect({ answers: await answers(), reached }).toEqual({
+        answers: mutations.map(({ method, pattern }) => [`${method} ${pattern}`, pattern.includes("/register/") ? OWED_JSON : TO_ENROLL] as const),
+        reached: [],
+      });
     });
 
     it("reaches every handler once the step-up is fresh", async () => {
@@ -2739,6 +2827,23 @@ describe("createAuthGuards", () => {
         "createAuthGuards: `rateLimit` names `admin`, whose `routes` map holds no route of its own and which no group inherits, so the limit would cover nothing — remove it.",
       ),
     );
+  });
+
+  it("names only the subgroups under a limit's own group, never one sharing a path segment with it", () => {
+    const limit = { binding: "LIMITER", required: false };
+    const ceremony = (path: string) => route(path, { ceremony: { begin: post("/begin") } });
+
+    expect(() =>
+      createAuthGuards({
+        ...chain,
+        routes: { auth: { verify: ceremony("/verify"), enroll: ceremony("/enroll") } } as unknown as AuthRouteMaps,
+        groups: ["verify", "enroll"].flatMap((name) => [
+          { path: ["auth", name], guards: [], medium: "html" } as const,
+          { path: ["auth", name, "ceremony"], guards: ["require-auth"], medium: "json" } as const,
+        ]),
+        rateLimit: { "auth.verify": limit, "auth.verify.ceremony": limit, "auth.enroll.ceremony": limit },
+      }),
+    ).toThrow("every subgroup under it keys a limit of its own (`auth.verify.ceremony`), so remove it or drop a subgroup's key to inherit it.");
   });
 
   it("accepts a limit for each of the ten groups the shipped table emits, and puts each on its own group", () => {
@@ -3302,6 +3407,14 @@ describe("the enrollment guards — the step-up window they hold at construction
     }
   });
 
+  it("refuses enrollment paths naming no page, under the guard that was built", () => {
+    for (const [name, build] of Object.entries({ requireEnrollment, requirePendingEnrollment })) {
+      expect(() => build({ factors, ...enrollment, enrollmentPaths: { kinds: {} } })).toThrow(
+        `${name}: \`enrollmentPaths.kinds\` names no enrollment page, so every owed enrollment would be refused with nowhere to go`,
+      );
+    }
+  });
+
   it("refuses a fraction", () => {
     expect(() => requireEnrollment({ factors, ...enrollment, stepUpMaxAgeMs: 1_000.5 })).toThrow(
       "requireEnrollment: stepUpMaxAgeMs is 1000.5, which is not a whole number.",
@@ -3388,6 +3501,16 @@ describe("requireBearer", () => {
     const res = await bearerApp(service).request("/api/token", { headers: { Authorization: `Bearer ${await issue()}` } });
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("t1");
+  });
+
+  it("refuses a valid token behind a scheme that only ends in Bearer", async () => {
+    const { service, issue } = bearerService();
+    const res = await bearerApp(service).request("/api/token", { headers: { Authorization: `xBearer ${await issue()}` } });
+    expect({ ...(await bodyOf(res)), challenge: res.headers.get("WWW-Authenticate") }).toEqual({
+      status: 401,
+      body: '{"error":"Not signed in."}',
+      challenge: "Bearer",
+    });
   });
 
   it("reads the scheme name case-insensitively", async () => {

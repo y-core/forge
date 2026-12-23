@@ -93,6 +93,19 @@ describe("createHealthCheck", () => {
     expect(await res.json()).toEqual({ ok: true, checks: { up: true, later: true } });
   });
 
+  it("gives a check at least a millisecond under a deadline of zero or less", async () => {
+    for (const timeoutMs of [0, -5]) {
+      const app = makeApp({ up: () => true }, { timeoutMs });
+      const timers = spyOn(globalThis, "setTimeout");
+      try {
+        await app.request("/health");
+        expect(timers.mock.calls.map(([, delay]) => delay)).toEqual([1]);
+      } finally {
+        timers.mockRestore();
+      }
+    }
+  });
+
   it("waits well past a few milliseconds for a slow check when no deadline is given", async () => {
     const app = makeApp({ slow: () => new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 25)) });
     const res = await app.request("/health");

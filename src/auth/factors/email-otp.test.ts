@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 
 import { bytesToHex } from "../../crypto/primitives/bytes";
 import { sha256 } from "../../crypto/primitives/digest";
@@ -10,6 +10,7 @@ import { lateLandingLogger } from "../../testing/logs";
 import { AuthStoreError } from "../errors";
 import { redactSigninReason } from "../flows/signin";
 import { importAuthKeyRing } from "../keys/ring";
+import { encodeAuthToken } from "../keys/token";
 import { createOtpStateStore } from "../stores/otp-state";
 import { openAuthSqlite } from "../stores/schema.fixture";
 import type { AuthSqlite } from "../stores/schema.fixture";
@@ -183,6 +184,24 @@ describe("createEmailOtpFactor — issuing", () => {
     expect(issued).toEqual({ ok: true, data: { kind: "email-otp", expiresAt: NOW + TTL_MS } });
     expect(notifier.sent).toEqual([{ to: "aurora@example.test", kind: "otp", code: lastCode(notifier), expiresAt: NOW + TTL_MS }]);
     expect(lastCode(notifier)).toMatch(/^\d{6}$/);
+  });
+
+  it("draws every code of the configured length with equal chance, redrawing a value past the last whole multiple", async () => {
+    const draws = [4_294_000_000, 4_293_999_999];
+    const fill = crypto.getRandomValues.bind(crypto);
+    const drawn = spyOn(crypto, "getRandomValues").mockImplementation((array) => {
+      const next = array instanceof Uint8Array && array.byteLength === 4 ? draws.shift() : undefined;
+      if (next === undefined) return fill(array);
+      new DataView(array.buffer as ArrayBuffer).setUint32(0, next, false);
+      return array;
+    });
+    try {
+      const { factor, notifier } = await harness();
+      await factor.createChallenge(fixedUserId, NOW, createFakeFactorCaller());
+      expect([lastCode(notifier), draws]).toEqual(["999999", []]);
+    } finally {
+      drawn.mockRestore();
+    }
   });
 
   it("honors a configured digit count", async () => {
@@ -530,6 +549,27 @@ describe("createEmailOtpFactor — verifying", () => {
     expect(incorrect.ok === false && incorrect.error).toBe("unrecognized");
     expect(expired).not.toEqual(incorrect);
   });
+
+  it("refuses a live code whose token lapsed before its row, was sealed under a ring this one replaced, or names no code", async () => {
+    const replaced = await importAuthKeyRing(["9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"]);
+    const current = await importAuthKeyRing([SECRET]);
+    const payload = [fixedUserId, "123456"].join("\0");
+    const outcomes = [];
+    for (const token of [
+      await encodeAuthToken(current, "verify", payload, TTL_MS, { now: NOW - TTL_MS }),
+      await encodeAuthToken(replaced, "verify", payload, TTL_MS, { now: NOW }),
+      await encodeAuthToken(current, "verify", fixedUserId, TTL_MS, { now: NOW }),
+      await encodeAuthToken(current, "verify", payload, TTL_MS, { now: NOW }),
+    ]) {
+      const { factor, state } = await harness();
+      await state.issue(fixedUserId, { token, attempts: 0, issuedAt: NOW, expiresAt: NOW + TTL_MS }, COOLDOWN_MS, bindingA, OTP_BUDGET, {
+        sessionTokenHash: null,
+      });
+      const outcome = await factor.verifyChallenge(fixedUserId, "123456", NOW, createFakeFactorCaller());
+      outcomes.push(outcome.ok ? "accepted" : outcome.error);
+    }
+    expect(outcomes).toEqual(["expired", "unrecognized", "unrecognized", "accepted"]);
+  });
 });
 
 describe("createEmailOtpFactor — the requesting browser", () => {
@@ -806,6 +846,29 @@ describe("createEmailOtpFactor — the guess ceiling and the unlock link, agains
       budget: { failed_total: AUTH_OTP_GUESS_CEILING, locked_at: next },
       link: { ok: true, data: { userId: fixedUserId, lockedAt: next } },
     });
+  });
+
+  it("logs nothing when the unlock link is sent, and settles a failed one only once its log write has landed", async () => {
+    const sent = await wrongCodes(AUTH_OTP_GUESS_CEILING);
+    await sent.factor.createChallenge(fixedUserId, sent.next, createFakeFactorCaller());
+    const late = lateLandingLogger();
+    const { factor } = await harness({
+      state: createOtpStateStore(sqlite.client),
+      logger: late.logger,
+      notifier: { send: () => Promise.resolve(err(new AuthStoreError("unavailable", "mail"))) },
+    });
+    await factor.createChallenge(fixedUserId, sent.next + AUTH_OTP_COOLDOWN_MS, createFakeFactorCaller());
+    expect({ sent: sent.records, failed: late.landed }).toEqual({ sent: [], failed: ["auth.email-otp.unlock.failed"] });
+  });
+
+  it("answers a locked account as locked, logging the failure, when the notifier throws on the unlock link", async () => {
+    const { next } = await wrongCodes(AUTH_OTP_GUESS_CEILING);
+    const { factor, records } = await harness({
+      state: createOtpStateStore(sqlite.client),
+      notifier: { send: () => Promise.reject(new Error("mail is down")) },
+    });
+    const outcome = await factor.createChallenge(fixedUserId, next, createFakeFactorCaller());
+    expect([outcome, records.map((record) => record.message)]).toEqual([{ ok: false, error: "locked" }, ["auth.email-otp.unlock.failed"]]);
   });
 
   it("answers a locked account's request with the unlock link in place of a code, once per cooldown, writing no code", async () => {

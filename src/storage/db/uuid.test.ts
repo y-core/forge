@@ -119,6 +119,14 @@ describe("generateUuidv7 — counter overflow", () => {
     ]);
   });
 
+  it("spends the millisecond's last counter value before borrowing the next", () => {
+    const frozen = 1_700_000_000_000;
+    const generate = createUuidv7({ now: frozenClock(frozen) });
+    const frozenHex = frozen.toString(16).padStart(12, "0");
+    const own = Array.from({ length: 5000 }, generate).filter((id) => timestampHex(id) === frozenHex);
+    expect(counterOf(own.at(-1) ?? "")).toBe(0x0fff);
+  });
+
   it("resets the counter into the low 10 bits after borrowing", () => {
     const frozen = 1_700_000_000_000;
     const generate = createUuidv7({ now: frozenClock(frozen) });
@@ -292,6 +300,10 @@ describe("convertUuidToBytes", () => {
 
   it("throws on an unhyphenated 32-character string", () => {
     expect(() => convertUuidToBytes(FIXTURE_ID.replace(/-/g, ""))).toThrow("convertUuidToBytes: expected a canonical 36-character UUID");
+  });
+
+  it.each(["0", " ", "\n", "-0192"])("throws on %j after a whole UUID", (trailing) => {
+    expect(() => convertUuidToBytes(`${FIXTURE_ID}${trailing}`)).toThrow("convertUuidToBytes: expected a canonical 36-character UUID");
   });
 
   it("throws on a non-hex character", () => {

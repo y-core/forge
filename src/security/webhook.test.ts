@@ -239,7 +239,7 @@ describe("createWebhookSigning verify", () => {
   });
 
   it("answers invalid-timestamp for a timestamp that is not a plain decimal integer", async () => {
-    for (const stamp of ["abc", "1.5", "-1", "1e9"]) {
+    for (const stamp of ["abc", "1.5", "-1", "1e9", "9007199254740993"]) {
       const request = await signedRequest("{}", { headers: { "webhook-timestamp": stamp } });
       expect(await signing().verify(request)).toEqual({ ok: false, error: "invalid-timestamp" });
     }
@@ -302,6 +302,22 @@ describe("createWebhookSigning verify", () => {
     expect(await signing({ secrets: [SECRET_NEXT] }).verify(await signedOld())).toEqual({ ok: false, error: "signature-mismatch" });
   });
 
+  it("verifies by the second signature for a receiver that holds only the older secret", async () => {
+    const signedBoth = await signedRequest("{}", { secrets: [SECRET_NEXT, SECRET_OLD] });
+    expect((await signing({ secrets: [SECRET_OLD] }).verify(signedBoth)).ok).toBe(true);
+  });
+
+  it("rejects with the stream's own error when the body breaks off, rather than answering body-too-large", async () => {
+    const signed = await signing().sign({ id: "msg_1", body: "{}" });
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new Error("connection lost"));
+      },
+    });
+    const request = new Request(ENDPOINT, { method: "POST", body: stream, headers: signed });
+    await expect(signing().verify(request)).rejects.toThrow("connection lost");
+  });
+
   it("refuses a declared Content-Length over the cap without reading the body", async () => {
     const request = await signedRequest("x".repeat(11), { headers: { "content-length": "11" } });
     expect(await signing({ maxBytes: 10 }).verify(request)).toEqual({ ok: false, error: "body-too-large" });
@@ -327,8 +343,8 @@ describe("createWebhookSigning verify", () => {
     expect(await signing({ maxBytes: 10 }).verify(request)).toEqual({ ok: false, error: "body-too-large" });
   });
 
-  it("accepts a body of exactly maxBytes", async () => {
-    const request = await signedRequest("x".repeat(10));
+  it("accepts a body of exactly maxBytes that declares its length", async () => {
+    const request = await signedRequest("x".repeat(10), { headers: { "content-length": "10" } });
     expect((await signing({ maxBytes: 10 }).verify(request)).ok).toBe(true);
   });
 

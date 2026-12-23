@@ -261,6 +261,36 @@ describe("acquireStateLock — the takeover mutex", () => {
     expect([lockBody(lock), running.mock.calls, lockFiles(root)]).toEqual([OURS, [[9999]], ["test-state.lock"]]);
   });
 
+  it.each([
+    { judged: "left behind", isLive: false },
+    { judged: "still held", isLive: true },
+  ])(
+    "refuses, leaving the lock and a successor's mutex as they are, when its own mutex is replaced while the lock is judged $judged",
+    ({ isLive }) => {
+      const { root, stateDir, lock } = checkout();
+      const body = JSON.stringify(FOREIGN);
+      plantLock(lock, body, 0);
+      const successor = JSON.stringify({ ...FOREIGN, host: "box-c" });
+      const { deps, heartbeat } = seams(() => {
+        writeFileSync(`${lock}.takeover`, successor);
+        return isLive;
+      });
+      expect([
+        refusal(() => acquireStateLock(stateDir, LABEL, SERVED, deps)),
+        readFileSync(lock, "utf-8"),
+        lockFiles(root),
+        existsSync(`${lock}.takeover`) && readFileSync(`${lock}.takeover`, "utf-8"),
+        heartbeat.mock.calls.length,
+      ]).toEqual([
+        `invalid-args: ${heldMessage(`port 8795, origin https://127.0.0.1:8795, pid 9999 on host box-a, started ${iso(FOREIGN.startedAt)}`)}`,
+        body,
+        ["test-state.lock", "test-state.lock.takeover"],
+        successor,
+        0,
+      ]);
+    },
+  );
+
   it("takes no mutex when the lock is free", () => {
     const { root, stateDir } = checkout();
     const { deps } = seams();

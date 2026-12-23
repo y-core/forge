@@ -52,6 +52,7 @@ describe("encodeAuthOtpUnlockToken / decodeAuthOtpUnlockToken", () => {
       await sealed(["otp-unlock", USER_ID, `${AT}.5`]),
       await sealed(["otp-unlock", USER_ID, "9007199254740993"]),
     ];
+    refused.push(await sealAuthToken(keys, "unlock", "not*base64url", AUTH_OTP_UNLOCK_TTL_MS, { now: AT }));
     const outcomes = await Promise.all(refused.map((token) => decodeAuthOtpUnlockToken(keys, token, AT)));
     expect(outcomes).toEqual(refused.map(() => ({ ok: false, error: "unrecognized" })));
   });

@@ -302,7 +302,7 @@ describe("runMigrate()", () => {
 
   const STALE = [{ name: "0001_init", sha256: initSha, applied_at: 1, fingerprint: "stale" }];
   const DRIFT_REFUSAL = (place: Place) =>
-    `app-db (${place}) schema fingerprint ${actualFingerprint} is not the stale the last apply certified — either the schema was changed outside the migrations, or an earlier batch part-applied and is being resumed. Inspect with \`forge db migrate status\`, then restore the database to the schema its migrations describe — \`forge db bookmark restore\` on a deployed one, \`forge db reset\` and \`forge db restore\` on a local one — and run again; nothing passes this check.`;
+    `app-db (${place}) schema fingerprint ${actualFingerprint} is not the stale the last apply certified — either the schema was changed outside the migrations, or an earlier batch part-applied, which no apply resumes. Inspect with \`forge db migrate status\`, then restore the database to the schema its migrations describe — \`forge db bookmark restore\` on a deployed one, \`forge db reset\` and \`forge db restore\` on a local one — and run again; nothing passes this check.`;
 
   for (const place of ["local", "remote"] as const) {
     it(`refuses a schema fingerprint that moved since the last apply certified it on ${place}, with a migration pending or not`, async () => {

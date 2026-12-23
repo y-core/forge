@@ -3,7 +3,7 @@
 import type { FC, JSX, PropsWithChildren } from "../../render/jsx/types";
 import type { Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
-import { mergeFieldControlProps, createFieldStateProps } from "./field";
+import { mergeFieldControlProps, mergeFieldStateProps } from "./field";
 import type { FieldDescriptor } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -44,8 +44,7 @@ export const Switch: FC<PropsWithChildren<SwitchProps>> = ({
   "data-slot": inherited,
   ...props
 }) => {
-  const resolved = field ? mergeFieldControlProps(props, field) : props;
-  const state = createFieldStateProps(invalid, busy);
+  const resolved = mergeFieldStateProps(field ? mergeFieldControlProps(props, field) : props, invalid, busy);
   const bare = children === undefined || children === null;
 
   return (
@@ -60,7 +59,7 @@ export const Switch: FC<PropsWithChildren<SwitchProps>> = ({
         cls,
       )}>
       {/* eslint-disable-next-line jsx-a11y/role-has-required-aria-props -- a native checkbox supplies `aria-checked` from its own checkedness; writing it would desync on toggle. */}
-      <input data-slot={slotToken("switch-input", inherited)} type='checkbox' role='switch' class='peer sr-only' {...resolved} {...state} />
+      <input data-slot={slotToken("switch-input", inherited)} type='checkbox' role='switch' class='peer sr-only' {...resolved} />
       <span data-slot='switch-track' aria-hidden='true' class={cn(switchTrack, TRACK_SIZE[size])}>
         <span data-slot='switch-thumb' class={cn(switchThumb, THUMB_SIZE[size])} />
       </span>

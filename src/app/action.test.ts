@@ -1274,6 +1274,37 @@ describe("defineAction — a client that disconnects", () => {
     expect(res.status).toBe(499);
     expect(capture.records).toEqual([]);
   });
+
+  it("calls no onError and logs nothing when the client leaves while handle runs", async () => {
+    const capture = captureLogs();
+    const client = new AbortController();
+    const seen: string[] = [];
+    const app = makeApp(
+      defineAction(testRoute, {
+        schema: NameSchema,
+        handle: () => {
+          seen.push("handle");
+          client.abort();
+          throw new Error("handle exploded");
+        },
+        onError: () => {
+          seen.push("onError");
+          return new Response("recovered");
+        },
+      }),
+      capture,
+    );
+
+    const res = await app.fetch(
+      new Request("http://localhost/test", { method: "POST", headers: FORM_HEADERS, body: validForm.toString(), signal: client.signal }),
+      {},
+      createFakeExecutionContext(),
+    );
+    // The boundary answers on the abort itself, so the handler can still be settling here.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect({ status: res.status, seen, records: capture.records }).toEqual({ status: 499, seen: ["handle"], records: [] });
+  });
 });
 
 describe("defineAction — Turnstile under a testing secret", () => {

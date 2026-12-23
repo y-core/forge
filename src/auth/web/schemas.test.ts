@@ -49,8 +49,10 @@ describe("createAuthSigninSchema", () => {
     expect(fieldsRejected(createAuthSigninSchema(), { email: "ada@localhost" })).toEqual(["email"]);
   });
 
-  it("rejects an address past the RFC 5321 path limit", () => {
-    expect(fieldsRejected(createAuthSigninSchema(), { email: `${"a".repeat(250)}@example.com` })).toEqual(["email"]);
+  it("accepts an address of exactly the 254 characters the RFC 5321 path allows, and rejects one more", () => {
+    const addressOf = (length: number) => `${"a".repeat(64)}@${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(length - 197)}.com`;
+    expect(output(createAuthSigninSchema(), { email: addressOf(254) })).toEqual({ email: addressOf(254) });
+    expect(fieldsRejected(createAuthSigninSchema(), { email: addressOf(255) })).toEqual(["email"]);
   });
 
   it("rejects a missing address", () => {
@@ -240,6 +242,10 @@ describe("createAuthSessionRevokeSchema", () => {
 });
 
 describe("createAuthUnlockSchema", () => {
+  it("accepts a token of exactly 512 characters", () => {
+    expect(fieldsRejected(createAuthUnlockSchema(), { token: "a".repeat(512) })).toEqual([]);
+  });
+
   it("accepts a base64url token", () => {
     expect(output(createAuthUnlockSchema(), { token: "AQID-_x9" })).toEqual({ token: "AQID-_x9" });
   });
@@ -289,7 +295,8 @@ describe("createAuthAdminSearchSchema", () => {
     expect(output(createAuthAdminSearchSchema(), { q: "ada", after: cursor })).toEqual({ q: "ada", after: cursor });
   });
 
-  it("rejects a term past the length ceiling", () => {
+  it("accepts a term of exactly 200 characters and rejects one more", () => {
+    expect(output(createAuthAdminSearchSchema(), { q: "a".repeat(200) })).toEqual({ q: "a".repeat(200), after: undefined });
     expect(fieldsRejected(createAuthAdminSearchSchema(), { q: "a".repeat(201) })).toEqual(["q"]);
   });
 

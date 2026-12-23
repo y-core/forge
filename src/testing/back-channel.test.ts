@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { derivePkceChallenge } from "../auth/clients/pkce";
 import type { AuthBackChannelBinding, AuthUserDeletion } from "../auth/relying/types";
 import { base64urlEncode } from "../crypto/primitives/base64";
 import { createFakeAuthBackChannel } from "./back-channel";
@@ -12,6 +13,7 @@ const wrongSecret = secretOf(0x01);
 const previousSecret = secretOf(0x02);
 const DEFAULT_USER_ID = "01920000-0000-7000-8000-00000000000a";
 const CALLBACK = "https://notes.example.test/auth/callback";
+const VERIFIER = "v".repeat(43);
 const CREDENTIALS = { clientId: CLIENT_ID, clientSecret: secret };
 
 function hashOf(fill: number): Uint8Array {
@@ -23,7 +25,7 @@ function createFakeChannel(overrides: Partial<FakeAuthBackChannelOptions> = {}) 
 }
 
 function tokenInput(code: string, fill: number, extra: Record<string, unknown> = {}) {
-  return { ...CREDENTIALS, code, codeVerifier: "verifier", redirectUri: CALLBACK, tokenHash: hashOf(fill), ...extra };
+  return { ...CREDENTIALS, code, codeVerifier: VERIFIER, redirectUri: CALLBACK, tokenHash: hashOf(fill), ...extra };
 }
 
 function tombstonesOf(seqs: readonly number[]): AuthUserDeletion[] {
@@ -153,6 +155,56 @@ describe("createFakeAuthBackChannel — token", () => {
     const answer = await createFakeChannel().binding.token(tokenInput("c0de", 7, { redirectUri: "https://elsewhere.example.test/cb" }));
 
     expect(answer.ok).toBe(true);
+  });
+});
+
+describe("createFakeAuthBackChannel — the PKCE verifier", () => {
+  const REFUSED = { ok: false, error: "invalid_grant" } as const;
+
+  it.each([
+    ["42 characters", "v".repeat(42)],
+    ["a character outside RFC 7636's", `${"v".repeat(43)}!`],
+  ])("refuses a verifier of %s as invalid_grant, spending the code", async (_label, codeVerifier) => {
+    const fake = createFakeChannel();
+    const malformed = await fake.binding.token(tokenInput("c0de", 7, { codeVerifier }));
+    const retried = await fake.binding.token(tokenInput("c0de", 7));
+
+    expect({ malformed, retried }).toEqual({ malformed: REFUSED, retried: REFUSED });
+  });
+
+  it("holds a code whose challenge it was given to the verifier behind that challenge", async () => {
+    const fake = createFakeChannel();
+    const challenge = await derivePkceChallenge(VERIFIER);
+    fake.state.codeChallenges.set("c0de", challenge).set("c0de-2", challenge);
+    const wrong = await fake.binding.token(tokenInput("c0de", 7, { codeVerifier: "w".repeat(43) }));
+    const right = await fake.binding.token(tokenInput("c0de-2", 7));
+
+    expect({ wrong, right: right.ok }).toEqual({ wrong: REFUSED, right: true });
+  });
+});
+
+describe("createFakeAuthBackChannel — a deleted user", () => {
+  it("answers as the host does once the user's sessions went with the account", async () => {
+    const fake = createFakeChannel();
+    await fake.binding.token(tokenInput("c0de", 7));
+    fake.state.tombstones.push({ seq: 1, userId: DEFAULT_USER_ID, deletedAt: 10 });
+    const resolved = await fake.binding.resolve({ ...CREDENTIALS, tokenHash: hashOf(7) });
+    const revoked = await fake.binding.revoke({ ...CREDENTIALS, tokenHash: hashOf(7) });
+    const redeemed = await fake.binding.token(tokenInput("c0de-2", 8));
+
+    expect({ resolved, revoked, redeemed }).toEqual({
+      resolved: { ok: true, data: null },
+      revoked: { ok: true, data: { revoked: false } },
+      redeemed: { ok: false, error: "invalid_grant" },
+    });
+  });
+
+  it("keeps the sessions of a user another account's tombstone names", async () => {
+    const fake = createFakeChannel({ tombstones: tombstonesOf([1]) });
+    await fake.binding.token(tokenInput("c0de", 7));
+    const resolved = await fake.binding.resolve({ ...CREDENTIALS, tokenHash: hashOf(7) });
+
+    expect(resolved.ok && resolved.data?.user.id).toBe(DEFAULT_USER_ID);
   });
 });
 

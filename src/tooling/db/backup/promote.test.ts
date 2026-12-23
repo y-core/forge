@@ -11,7 +11,7 @@ import { createFakeDbIo, onStdin, r2RestRules, runDbCli } from "../db.fixture";
 import type { FakeDbIo } from "../db.fixture";
 import { appHome } from "../home";
 import type { DbConfig, DbRunContext } from "../types";
-import { describePromotion, executePromotion } from "./promote";
+import { describePromotion, executePromotion, preparePromotion } from "./promote";
 import { restoreReportKey } from "./report";
 import type { D1RestoreReport } from "./types";
 import type { PromotionPlan } from "./types";
@@ -213,6 +213,7 @@ describe("forge db promote", () => {
       [[...REMOTE], "promote takes --restored <database id>, or --database-id and --database-name"],
       [[...REMOTE, "--restored", REPORT.databaseId, "--database-id", "x"], "promote takes --restored <database id>"],
       [[...REMOTE, "--database-id", "x"], "--database-id and --database-name go together"],
+      [[...REMOTE, "--database-name", "y"], "--database-id and --database-name go together"],
       [[...REMOTE, "--database-id", "x", "--database-name", "y"], `names database id "x", which is not a D1 id`],
       [[...REMOTE, "--database-id", OLD_ID, "--database-name", "app-db"], `DB already points at app-db (${OLD_ID})`],
     ] as const) {
@@ -222,34 +223,59 @@ describe("forge db promote", () => {
     }
   });
 
-  it("refuses, leaving the file untouched, an edit that would not point the binding at the promoted database", () => {
+  function promotion(text: string, databases: readonly Record<string, unknown>[] = []) {
     const io = createFakeDbIo();
     const configPath = "/app/wrangler.jsonc";
-    io.writeText(configPath, CONFIG);
+    io.writeText(configPath, text);
     const config: DbConfig = {
       root: "/app",
       configPath,
-      config: { name: "app", compatibility_date: "2026-01-01" } as WranglerConfig,
+      config: { name: "app", compatibility_date: "2026-01-01", d1_databases: databases } as unknown as WranglerConfig,
       env: null,
       entry: { binding: "DB", databaseName: "app-db", databaseId: OLD_ID, previewDatabaseId: null },
       target: { place: "remote", database: null },
     };
     const run: DbRunContext = { config, home: appHome(config), io, host: {}, json: false, yes: true, style: stylePlain, print: () => {} };
     const to = { databaseId: REPORT.databaseId, name: REPORT.name };
-    const plan: PromotionPlan = {
+    const planned = (edits: PromotionPlan["edits"]): PromotionPlan => ({
       configPath,
       binding: "DB",
       env: null,
       from: { databaseId: OLD_ID, name: "app-db" },
       to,
-      edits: [
-        { path: ["d1_databases", 0, "database_id"], value: to.databaseId },
-        { path: ["d1_databases", 0, "database_name"], value: to.name },
-      ],
-    };
+      edits,
+    });
+    return { run, to, planned, text: () => io.readText(configPath) };
+  }
 
-    expect(() => executePromotion(run, plan)).toThrow(`would not point DB at ${to.name} (${to.databaseId}), so it is left as it was`);
-    expect(io.readText(configPath)).toBe(CONFIG);
+  const idAt = (index: number) => ({ path: ["d1_databases", index, "database_id"], value: REPORT.databaseId });
+  const nameAt = (index: number) => ({ path: ["d1_databases", index, "database_name"], value: REPORT.name });
+
+  it.each([
+    ["another binding", [idAt(0), nameAt(0)]],
+    ["the id alone", [idAt(1)]],
+    ["the name alone", [nameAt(1)]],
+  ])("refuses, leaving the file untouched, an edit that points %s at the promoted database", (_label, edits) => {
+    const { run, to, planned, text } = promotion(CONFIG);
+    expect(() => executePromotion(run, planned(edits))).toThrow(`would not point DB at ${to.name} (${to.databaseId}), so it is left as it was`);
+    expect(text()).toBe(CONFIG);
+  });
+
+  it("refuses a config the edit cannot be made in, leaving the file untouched", () => {
+    const broken = '{ "name": "app", ';
+    const { run, planned, text } = promotion(broken);
+    expect(() => executePromotion(run, planned([idAt(1)]))).toThrow("/app/wrangler.jsonc could not be edited: ");
+    expect(text()).toBe(broken);
+  });
+
+  it.each([
+    ["does not declare", []],
+    ["gives no database_id", [{ binding: "DB", database_name: "app-db" }]],
+  ])("refuses a binding the config %s", async (_label, databases) => {
+    const { run, to } = promotion(CONFIG, databases);
+    await expect(preparePromotion(run, { databaseId: to.databaseId, databaseName: to.name })).rejects.toThrow(
+      "/app/wrangler.jsonc gives the DB binding no database_id to replace",
+    );
   });
 });
 

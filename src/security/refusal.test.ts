@@ -1,4 +1,4 @@
-import { describe, expect, it, spyOn } from "bun:test";
+import { afterEach, describe, expect, it, setSystemTime, spyOn } from "bun:test";
 
 import { RequestContext } from "@remix-run/fetch-router";
 
@@ -193,6 +193,25 @@ describe("createRefusalAnswer — the refusal log", () => {
       ]);
     });
   }
+
+  describe("identical 429s", () => {
+    afterEach(() => {
+      setSystemTime();
+    });
+
+    it("holds one 59,999 ms after the first and logs one exactly 60,000 ms after it", async () => {
+      const { context, lines } = loggedContext();
+      const answer = createRefusalAnswer();
+      const loggedAt: number[] = [];
+      for (const offset of [0, 59_999, 60_000]) {
+        setSystemTime(new Date(1_790_000_000_000 + offset));
+        const before = lines().length;
+        await answer(context, { guard: "rate-limit", status: 429 });
+        if (lines().length > before) loggedAt.push(offset);
+      }
+      expect(loggedAt).toEqual([0, 60_000]);
+    });
+  });
 
   it("logs a null route pattern and request id when neither was set", async () => {
     const { context, lines } = loggedContext();

@@ -165,9 +165,15 @@ export const FieldRoot: FC<PropsWithChildren<FieldProps>> = ({
   );
 };
 
-/** The state hooks a control emits for its own `invalid` and `busy` props: the `data-` styling hook and the ARIA state beside it. @internal */
-export function createFieldStateProps(invalid = false, busy = false): Record<string, string> {
+function createFieldStateProps(invalid = false, busy = false): Record<string, string> {
   return { ...createStateAttrs({ invalid, busy }), ...(invalid ? { "aria-invalid": "true" } : {}), ...(busy ? { "aria-busy": "true" } : {}) };
+}
+
+/** A field control's props over the state its own `invalid` and `busy` give it: a state attribute the caller sets wins, and one left `undefined` counts as unset. @internal */
+export function mergeFieldStateProps<T extends object>(props: T, invalid = false, busy = false): T {
+  const state = createFieldStateProps(invalid, busy);
+  const given = Object.entries(props).filter(([name, value]) => value !== undefined || !Object.hasOwn(state, name));
+  return { ...state, ...Object.fromEntries(given) } as T;
 }
 
 /** A `<label>` whose `for` is derived from the field's name and scope unless given explicitly. @internal */

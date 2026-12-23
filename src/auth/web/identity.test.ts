@@ -18,6 +18,7 @@ import {
   AUTH_SITE_DATA_OWED_SESSION_KEY,
   authFactorCaller,
   authOtpBinding,
+  authSignedInAt,
   clearAuthSession,
   establishAuthSession,
   markApproval,
@@ -78,6 +79,14 @@ describe("establishAuthSession", () => {
     expect(await establishAuthSession(session, store, "u1", NOW + 5_000, NOW, { kind: "email-otp" })).toEqual({ ok: true, data: undefined });
     expect([...rows.values()].map(({ id: _id, ...row }) => row)).toEqual([
       { userId: "u1", signedInAt: NOW, expiresAt: NOW + AUTH_SESSION_MAX_MS, lastSeenAt: NOW, stepUpAt: null, stepUpKind: null, device: null },
+    ]);
+  });
+
+  it("keeps an `at` earlier than `now` as the instant of the sign-in, so its lifetime runs from the proof", async () => {
+    const { store, rows } = recordingStore();
+    await establishAuthSession(createSession("sid-1"), store, "u1", NOW - 5_000, NOW, { kind: "email-otp" });
+    expect([...rows.values()].map(({ signedInAt, expiresAt }) => ({ signedInAt, expiresAt }))).toEqual([
+      { signedInAt: NOW - 5_000, expiresAt: NOW - 5_000 + AUTH_SESSION_MAX_MS },
     ]);
   });
 
@@ -182,7 +191,7 @@ describe("establishAuthSession", () => {
 });
 
 describe("markAuthStepUp", () => {
-  it("moves the row onto a new token carrying the step-up, so the token held before it resolves nothing, and rotates the id", async () => {
+  it("moves the row onto a new token carrying the step-up, so the token held before it resolves nothing, and rotates the id, deleting the old one", async () => {
     const { store, rows } = recordingStore();
     const token = await signedInToken(store);
     const session = loaded({ [AUTH_SESSION_TOKEN_KEY]: token });
@@ -194,7 +203,8 @@ describe("markAuthStepUp", () => {
       stepUpAt: rows.get(await keyOf(next))?.stepUpAt,
       previous: await store.resolve(await sha256(token), NOW),
       id: session.id !== "sid-1",
-    }).toEqual({ rotated: true, rows: [await keyOf(next)], stepUpAt: NOW + 42, previous: { ok: true, data: null }, id: true });
+      deleteId: session.deleteId,
+    }).toEqual({ rotated: true, rows: [await keyOf(next)], stepUpAt: NOW + 42, previous: { ok: true, data: null }, id: true, deleteId: "sid-1" });
   });
 
   it("clamps a mark dated after the caller's `now` to `now`, so a skewed clock cannot make one last forever", async () => {
@@ -216,6 +226,17 @@ describe("markAuthStepUp", () => {
     const { store, calls } = recordingStore();
     expect(await markAuthStepUp(createSession("sid-1"), store, NOW, NOW, "email-otp")).toEqual({ ok: true, data: false });
     expect(calls).toEqual([]);
+  });
+
+  it("answers `false` for a row that is gone, leaving the session on the token it held", async () => {
+    const { store } = recordingStore();
+    const session = loaded({ [AUTH_SESSION_TOKEN_KEY]: "a".repeat(43) });
+    const marked = await markAuthStepUp(session, store, NOW, NOW, "email-otp");
+    expect({ marked, token: session.get(AUTH_SESSION_TOKEN_KEY), id: session.id }).toEqual({
+      marked: { ok: true, data: false },
+      token: "a".repeat(43),
+      id: "sid-1",
+    });
   });
 
   it("answers the store's failure, leaving the session on the token it held", async () => {
@@ -440,6 +461,25 @@ describe("revokeOtherAuthSessions", () => {
     const { store } = recordingStore([fixedAda], { revokeOthers: failure("revokeOthers") });
     const result = await revokeOtherAuthSessions(loaded({ [AUTH_SESSION_TOKEN_KEY]: await signedInToken(store) }), store, "u1", NOW);
     expect(result.ok ? null : result.error.code).toBe("unavailable");
+  });
+});
+
+describe("authSignedInAt", () => {
+  it("answers when this session's row was signed in, and `null` for a session with no token or whose row is gone", async () => {
+    const { store } = recordingStore();
+    const held = loaded({ [AUTH_SESSION_TOKEN_KEY]: await signedInToken(store) });
+    const gone = loaded({ [AUTH_SESSION_TOKEN_KEY]: "a".repeat(43) });
+    expect([
+      await authSignedInAt(held, store, NOW + 1),
+      await authSignedInAt(createSession("sid-1"), store, NOW + 1),
+      await authSignedInAt(gone, store, NOW + 1),
+    ]).toEqual([ok(NOW), ok(null), ok(null)]);
+  });
+
+  it("answers the store's failure", async () => {
+    const { store } = recordingStore([fixedAda], { resolve: failure("resolve") });
+    const held = loaded({ [AUTH_SESSION_TOKEN_KEY]: "a".repeat(43) });
+    expect(await authSignedInAt(held, store, NOW)).toEqual(err(new AuthStoreError("unavailable", "sessions.resolve")));
   });
 });
 

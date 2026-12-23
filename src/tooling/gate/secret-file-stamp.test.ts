@@ -48,6 +48,13 @@ describe("digestSecretFiles", () => {
     expect([armedFile === plain, digestSecretFiles(root, { WRANGLER_BUILD_CONDITIONS: "forge-dev" }) === armedFile]).toEqual([false, false]);
   });
 
+  it("changes when an `.env` file arms `WRANGLER_BUILD_CONDITIONS` in a form only dotenv's grammar reads", () => {
+    const digestOf = (text: string) => digestSecretFiles(fixtureRoot({ ".env": text }));
+
+    expect(digestOf("WRANGLER_BUILD_CONDITIONS: forge-dev\n")).not.toBe(digestOf("WRANGLER_BUILD_CONDITIONS: workerd\n"));
+    expect(digestOf('WRANGLER_BUILD_CONDITIONS="workerd,\nforge-dev"\n')).not.toBe(digestOf('WRANGLER_BUILD_CONDITIONS="workerd,\nx"\n'));
+  });
+
   it("never carries a value into the digest, so it is the same whatever the secret is", () => {
     const one = fixtureRoot({ ".env": "API_TOKEN=one\n", ".dev.vars": "API_TOKEN=one\n" });
     const two = fixtureRoot({ ".env": "API_TOKEN=two\n", ".dev.vars": "API_TOKEN=two\n" });

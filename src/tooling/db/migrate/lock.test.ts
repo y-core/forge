@@ -68,6 +68,16 @@ describe("acquireApplyLock()", () => {
     );
   });
 
+  it("leaves a later lock of the same process alone when the run it took over releases", () => {
+    const io = createFakeDbIo({}, { now: fixedNow });
+    const release = acquireApplyLock(io, home);
+    const later = JSON.stringify({ pid: process.pid, startedAt: fixedNow.getTime() + APPLY_LOCK_TTL_MS + 1 });
+    io.files.set(LOCK, later);
+
+    release();
+    expect(io.files.get(LOCK)).toBe(later);
+  });
+
   it("leaves a successor's lock alone when a taken-over run releases", () => {
     const io = createFakeDbIo({}, { now: fixedNow });
     const release = acquireApplyLock(io, home);

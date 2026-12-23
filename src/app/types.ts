@@ -37,7 +37,7 @@ export interface AppOptions<Bindings = Record<string, unknown>> {
   routes?: (app: Forge<Bindings & object>) => void;
   /** Renders an unmatched URL — the router's no-match path and the asset catch-all's misses alike. */
   notFound?: (c: AppContext<Bindings>, config: unknown) => Response | Promise<Response>;
-  /** Answers a URL a pattern matched but no route's method did; defaults to `"notFound"`. */
+  /** Answers a URL a pattern matched but no route's method did; defaults to `"notFound"`, which `assets: true` keeps in force. */
   methodMismatch?: MethodMismatch;
   /** Wiring step 3 — late registrations, made before the asset catch-all. */
   finalize?: (app: Forge<Bindings & object>) => void;

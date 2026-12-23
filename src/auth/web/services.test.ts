@@ -11,7 +11,7 @@ import { createKeyRingResolver } from "../../crypto/keyring/resolver";
 import type { KeyRingResolver } from "../../crypto/keyring/types";
 import { requestLog } from "../../logging/request-logger";
 import type { Logger, LogRecord } from "../../logging/types";
-import { ok } from "../../result/result";
+import { err, ok } from "../../result/result";
 import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { createD1Client } from "../../storage/db/client";
 import { createFakeAuthD1 } from "../../testing/auth-fakes";
@@ -20,6 +20,7 @@ import { createFakeD1 } from "../../testing/fakes";
 import { captureLogs } from "../../testing/logs";
 import { mapHandler } from "../../testing/route";
 import type { FakeAuthUser } from "../../testing/types";
+import { AuthStoreError } from "../errors";
 import * as passkeyFactor from "../factors/passkey";
 import * as recoveryCodeFactor from "../factors/recovery-code";
 import * as factorRegistry from "../factors/registry";
@@ -794,6 +795,18 @@ describe("createAuthRequestServices address", () => {
       code: "unavailable",
       operation: "address",
     });
+  });
+
+  it("passes on the user store's own failure when the address cannot be read", async () => {
+    const failing = servicesOver(adaD1(), { secondFactors: { "totp-app": TOTP } });
+    const unread = new AuthStoreError("unavailable", "users.findById");
+    const createStore = userStoreModule.createUserStore;
+    spyOn(userStoreModule, "createUserStore").mockImplementation((...args) => ({
+      ...createStore(...args),
+      findById: () => Promise.resolve(err(unread)),
+    }));
+    const { factors } = await createAuthRequestServices(failing)(request());
+    await expect(enrollIn(factors, "totp-app", USER_ID)).rejects.toBe(unread);
   });
 
   it("addresses through an override, handing it the services' own user store", async () => {

@@ -29,6 +29,20 @@ describe("defaultLogRedaction — one case per BOUNDARIES.md §4a field class", 
   }
 });
 
+describe("defaultLogRedaction — every built-in stem", () => {
+  const stems =
+    "email displayname username firstname lastname givenname familyname fullname nickname password passwd passphrase passcode pass pwd " +
+    "secret token apikey accesskey privatekey signingkey encryptionkey masterkey credential signature hmac otp body payload formdata " +
+    "authorization bearer cookie session sessid csrf recoverycode assertion clientdatajson codeverifier sid jwt ip forwarded ipaddr " +
+    "remoteaddr clientaddr peeraddr sourceaddr remoteip clientip userip realip peerip sourceip srcip visitorip hostip pin mac sig auth ipv";
+
+  for (const key of stems.split(" ")) {
+    it(`masks a field named \`${key}\``, () => {
+      expect(masked({ [key]: "live" })).toStrictEqual({ [key]: LOG_REDACTED });
+    });
+  }
+});
+
 describe("defaultLogRedaction — the compound key names a bare `key` stem would leave out", () => {
   for (const key of ["apiKey", "accessKey", "privateKey", "signingKey", "encryptionKey", "masterKey"]) {
     it(`masks \`${key}\``, () => {

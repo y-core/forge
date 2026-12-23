@@ -12,6 +12,7 @@ import { getAppContext } from "../../context/types";
 import type { AppContext } from "../../context/types";
 import { sha256 } from "../../crypto/primitives/digest";
 import { csrfMinterCtx } from "../../form/csrf";
+import { csrfFieldCtx, csrfHeaderCtx } from "../../form/csrf-context";
 import { TURNSTILE_TEST_KEYS } from "../../form/turnstile-keys.dev";
 import { renderToString } from "../../render/jsx/render-to-string";
 import type { FC, JSXElement } from "../../render/jsx/types";
@@ -74,6 +75,7 @@ import { AUTH_NOTICE_SESSION_KEY, AUTH_RESENT_PARAM } from "./paths";
 import { AUTH_VIEWS } from "./render";
 import {
   AUTH_FACTOR_LOCKED_NOTICE,
+  AUTH_TOTP_SETUP_RESTARTED,
   AUTH_VIEW_GUARDS,
   authAfterEnrollTarget,
   authAfterStepUpTarget,
@@ -1865,6 +1867,22 @@ describe("the verify page's resend notice after a `?resent` stamp, with the cont
     },
     // A negative number, which the digits-only stamp refuses rather than reading as long ago.
     { label: "shows the notice with the control live for a signed stamp", query: "?resent=-5", expected: { notice: ASKED, disabled: undefined } },
+    {
+      label: "names no wait for a stamp in exponent form, which is no run of digits",
+      query: "?resent=1e7",
+      expected: { notice: ASKED, disabled: undefined },
+    },
+    {
+      label: "names no wait for a stamp in hexadecimal, which is no run of digits",
+      query: "?resent=0x989680",
+      expected: { notice: ASKED, disabled: undefined },
+    },
+    {
+      label: "reads a stamp of 15 digits",
+      query: `?resent=${"9".repeat(15)}`,
+      expected: { notice: `${ASKED} You can ask again in 45 seconds.`, disabled: undefined },
+    },
+    { label: "names no wait for a stamp of 16 digits", query: `?resent=${"9".repeat(16)}`, expected: { notice: ASKED, disabled: undefined } },
     { label: "shows the notice with the control live for a bare `?resent`", query: "?resent", expected: { notice: ASKED, disabled: undefined } },
     { label: "says nothing and leaves the control live with no `?resent` at all", query: "", expected: { notice: "", disabled: undefined } },
   ] as const;
@@ -3647,4 +3665,393 @@ describe("the setup trail each page is handed", () => {
       expect(await onboardingOn("accountRecoveryCodes", options)).toEqual(expected);
     });
   }
+});
+
+describe("the onboarding pages refuse an enrollment this session has not freshly proved, or does not owe", () => {
+  const FRESH_MS = 900_000;
+  const SIGNED_IN_AT = 1_000;
+  const pages = {
+    totp: { load: loadEnrollTotp, kind: "totp-app", other: "passkey", path: "/auth/enroll/totp" },
+    passkey: { load: loadPasskeyEnroll, kind: "passkey", other: "totp-app", path: "/auth/enroll/passkey" },
+  } as const;
+
+  async function answerOf(
+    load: Loader,
+    seed: { mandatory: AuthSecondFactorKind[]; held?: AuthFactorKind[]; stepUpAt?: number; now?: number; sessionsDown?: boolean },
+  ) {
+    const factors = createFactorRegistry(createFakeFactorStore(seed.held ?? []), {
+      primary: createFakeFactorService("email-otp"),
+      second: createFakeSecondFactorOffering(["passkey", totpService], seed.mandatory),
+    });
+    const down = { ...onboardingSessions, resolve: async () => err(new AuthStoreError("unavailable", "sessions.resolve")) };
+    const services = createFakeAuthServices({
+      users: createFakeAuthUserStore([viewer]),
+      sessions: seed.sessionsDown === true ? down : onboardingSessions,
+      factors,
+    });
+    const options = createFakeAuthWebOptions({ resolveServices: () => services, now: () => seed.now ?? SIGNED_IN_AT });
+    const identity = { ...member, stepUpAt: seed.stepUpAt ?? null };
+    const res = await loaderApp(load, options, identity, "/page", {}, [signedInJustNow]).request("/page");
+    return [res.status, res.headers.get("location")];
+  }
+
+  it.each(Object.entries(pages))("%s: a stale sign-in, a stale step-up, a factor not owed and an unreadable session", async (_name, page) => {
+    const { load, kind, other, path } = page;
+    const stale = SIGNED_IN_AT + FRESH_MS;
+    expect({
+      freshSignin: await answerOf(load, { mandatory: [kind], now: stale - 1 }),
+      staleSignin: await answerOf(load, { mandatory: [kind], now: stale }),
+      freshStepUp: await answerOf(load, { mandatory: ["passkey", "totp-app"], held: [other], stepUpAt: Date.now() }),
+      staleStepUp: await answerOf(load, { mandatory: ["passkey", "totp-app"], held: [other], stepUpAt: Date.now() - FRESH_MS }),
+      notOwed: await answerOf(load, { mandatory: [other] }),
+      unreadable: await answerOf(load, { mandatory: [kind], sessionsDown: true }),
+    }).toEqual({
+      freshSignin: [200, null],
+      staleSignin: [303, "/auth/signin?expired=1"],
+      freshStepUp: [200, null],
+      staleStepUp: [303, `/auth/verify?next=${encodeURIComponent(path)}`],
+      notOwed: [404, null],
+      unreadable: [503, null],
+    });
+  });
+});
+
+interface PageVisit {
+  readonly identity?: AuthIdentity | null;
+  readonly method?: "GET" | "POST";
+  readonly pattern?: string;
+  readonly path?: string;
+  readonly state?: AuthPageState;
+  readonly headers?: Record<string, string>;
+  readonly sessionless?: boolean;
+  readonly guards?: readonly Middleware[];
+}
+
+async function visitPage<Name extends AuthViewName>(
+  name: Name,
+  options: AuthWebOptions,
+  {
+    identity = member,
+    method = "GET",
+    pattern = "/page",
+    path = "/page",
+    state = {},
+    headers = {},
+    sessionless = false,
+    guards = [],
+  }: PageVisit = {},
+) {
+  let props: Partial<AuthViewProps[Name]> = {};
+  const resolve = async (c: AppContext) => {
+    const view = await resolveAuthView(c, options, { name, state, guarded: AUTH_VIEW_GUARDS[name] });
+    if (!view.ok) return view.error;
+    props = view.data.props;
+    return new Response("");
+  };
+  const session = sessionless ? [] : [createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie)];
+  const app = guardedApp(resolve, identity, pattern, [...session, ...guards]);
+  mapHandler(app, "POST", pattern, (context) => resolve(getAppContext(context)));
+  const res = await app.request(path, { method, headers });
+  return { status: res.status, location: res.headers.get("location"), cookies: res.headers.getSetCookie(), props };
+}
+
+describe("every page posting a form names the app's own CSRF header and field", () => {
+  const own: Middleware = (context, next) => {
+    csrfHeaderCtx.set(context, "X-Own");
+    csrfFieldCtx.set(context, "_own");
+    return next();
+  };
+  const TOKENLESS = new Set<AuthViewName>(["accountHome", "accountFactors", "accountActivity", "adminUsers"]);
+  const namesOf = ({ csrfHeader, csrfField }: { csrfHeader?: string | undefined; csrfField?: string | undefined }) => [csrfHeader, csrfField];
+
+  for (const one of CASES) {
+    if (TOKENLESS.has(one.name)) continue;
+    it(`on ${one.label}`, async () => {
+      const { props } = await visitPage(one.name, one.options, { ...one, identity: one.identity ?? null, guards: [...(one.guards ?? []), own] });
+      const { reset, clearLocks } = props as Partial<AuthViewProps["adminUserFactors"]>;
+      const forms = reset !== undefined && clearLocks !== undefined ? [reset, clearLocks] : [props as Parameters<typeof namesOf>[0]];
+      expect(forms.map(namesOf)).toEqual(forms.map(() => ["X-Own", "_own"]));
+    });
+  }
+});
+
+describe("the verify page hands its view only what the demanded factor uses", () => {
+  const holder = (held: readonly AuthFactorKind[], holding: Holding = {}) =>
+    optionsWith({ users: createFakeAuthUserStore([viewer]), ...holdingServices(held, holding) });
+
+  it("gives a step-up by authenticator app no resend, no passkey ceremony, no picker of one and no word on a code sent", async () => {
+    const { props } = await visitPage("verify", holder(["totp-app"]), { identity: unproved });
+    const { factor, codeSent, resendPath, resendToken, resendTurnstile, passkey, choices } = props;
+    expect({ factor, codeSent, resendPath, resendToken, resendTurnstile, passkey, choices }).toEqual({ factor: "totp-app" } as never);
+  });
+
+  it("says no code was sent only on the GET of a re-proof, never on its refused POST or on a sign-in's second half", async () => {
+    const sentOn = async (visit: PageVisit) => (await visitPage("verify", holder([]), visit)).props.codeSent;
+    expect([await sentOn({ identity: unproved }), await sentOn({ identity: unproved, method: "POST" }), await sentOn({ identity: null })]).toEqual([
+      false,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("says a locked app is locked on the GET alone, leaving a refused code's page its field error only", async () => {
+    const options = holder(["totp-app"], { locked: ["totp-app"] });
+    const refused = await visitPage("verify", options, { identity: unproved, method: "POST", state: { fieldError: "Enter 6 digits." } });
+    const opened = await visitPage("verify", options, { identity: unproved });
+    expect([opened.props.error, refused.props.error, refused.props.fieldError]).toEqual([AUTH_FACTOR_LOCKED_NOTICE, undefined, "Enter 6 digits."]);
+  });
+});
+
+describe("the page an owed enrollment leads to", () => {
+  it("is the settled path where the kind owed has no enrollment page", async () => {
+    const registry = createFakeFactorRegistry(["totp-app"]);
+    const resolve = async () => ok({ status: "enrollment-required" as const, kinds: ["email-otp" as const], stepUpKinds: [] });
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), factors: { ...registry, resolve } });
+    const verify = await visitPage("verify", options);
+    const after = await answerTo(options, (c) => authAfterStepUpTarget(c, options, member, "totp-app", "/otherwise"));
+    expect([verify.location, after]).toEqual([authSettledPath(options), authSettledPath(options)]);
+  });
+
+  it("is passed for the page asked for once the last one confirms on an account with codes to spare", async () => {
+    const options = optionsWith({
+      users: createFakeAuthUserStore([viewer]),
+      ...holdingServices(["totp-app", "recovery-code"], { mandatory: ["totp-app", "passkey"], passkey: true, remaining: 4 }),
+    });
+    expect(await answerTo(options, (c) => authAfterEnrollTarget(c, options, member, "passkey", "/otherwise"))).toBe("/otherwise");
+  });
+
+  it("is a 503 on the passkey enrollment page when the demand goes unreadable between its two reads", async () => {
+    const registry = createFakeFactorRegistry(["passkey"], ["passkey"]);
+    let reads = 0;
+    const resolve: typeof registry.resolve = async (userId) =>
+      (reads += 1) === 1 ? registry.resolve(userId) : err(new AuthStoreError("unavailable", "factors.resolve"));
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]), sessions: onboardingSessions, factors: { ...registry, resolve } });
+    expect((await visitPage("enrollPasskey", options, { guards: [signedInJustNow] })).status).toBe(503);
+  });
+});
+
+describe("a deployment naming its own returnParam", () => {
+  const renamed = (overrides: Partial<AuthRequestServices>): AuthWebOptions => ({ ...optionsWith(overrides), returnParam: "return" });
+
+  it("carries the return-to under that name to sign-in, to an onboarding step-up and to the repair page", async () => {
+    const users = createFakeAuthUserStore([viewer]);
+    const owing = renamed({ users, ...holdingServices(["totp-app"], { mandatory: ["passkey"], passkey: true }) });
+    const anonymous = await visitPage("accountPasskeys", owing, { identity: null });
+    const stale = await visitPage("enrollPasskey", owing, { identity: unproved });
+    const repair = await answerTo(owing, (c) => authAfterStepUpTarget(c, owing, member, "recovery-code", "/otherwise"));
+    expect([anonymous.location, stale.location, repair]).toEqual([
+      "/auth/signin?return=%2Fpage",
+      "/auth/verify?return=%2Fauth%2Fenroll%2Fpasskey",
+      "/account/factors?recovered=1&return=%2Fotherwise",
+    ]);
+  });
+});
+
+describe("a page naming something the account or the deployment does not hold", () => {
+  it.each([
+    ["accountPasskey", { factors: createFakeFactorRegistry(["passkey"]), credentials: createFakeAuthCredentialStore(credentials) }],
+    ["adminUserFactors", { admin: createFakeAdminUserStore(roster), factors: totpRegistry }],
+  ] as const)("answers 404 on %s for an unknown id", async (name, services) => {
+    const visit = { identity: admin, pattern: "/page/:id", path: "/page/nobody" };
+    expect((await visitPage(name, optionsWith(services), visit)).status).toBe(404);
+  });
+
+  it("answers 404 on the recovery-codes page where no recovery codes are offered", async () => {
+    expect((await visitPage("accountRecoveryCodes", optionsWith({ users: createFakeAuthUserStore([viewer]) }))).status).toBe(404);
+  });
+});
+
+describe("the authenticator-app pages' own state", () => {
+  type Peek = TotpAppFactorService["peekEnrollment"];
+  const PENDING = { secret: "JBSWY3DP", uri: "otpauth://totp/x" };
+  const peeking = (peekEnrollment: Peek, held: Parameters<typeof createFakeFactorStore>[0] = []) => {
+    const store = createFakeFactorStore(held);
+    return optionsWith({
+      users: createFakeAuthUserStore([viewer]),
+      sessions: onboardingSessions,
+      enrollments: store,
+      factors: createFactorRegistry(createFakeFactorStore([]), {
+        primary: createFakeFactorService("email-otp"),
+        second: createFakeSecondFactorOffering([{ ...totpService, peekEnrollment } as TotpAppFactorService, "passkey"], ["totp-app"]),
+      }),
+    });
+  };
+  const pending: Peek = async () => ok({ kind: "totp-app", expiresAt: 1_000, options: PENDING });
+  const none: Peek = async () => ok(null);
+  const replacing = optionsWith({
+    users: createFakeAuthUserStore([viewer]),
+    factors: createFactorRegistry(createFakeFactorStore(["totp-app"]), {
+      primary: createFakeFactorService("email-otp"),
+      second: createFakeSecondFactorOffering([replaceableTotp], ["totp-app"]),
+    }),
+  });
+
+  it("answers 503 rather than throwing where no session middleware ran or the pending setup cannot be read", async () => {
+    const down: Peek = async () => err("unavailable");
+    expect([
+      (await visitPage("accountTotp", peeking(none), { sessionless: true })).status,
+      (await visitPage("accountTotp", peeking(down))).status,
+      (await visitPage("accountTotpReplace", replacing, { sessionless: true, guards: [freshForAdmin] })).status,
+    ]).toEqual([503, 503, 503]);
+  });
+
+  it("offers setup to a stale step-up whose only unfinished enrollment is another factor's", async () => {
+    const { status, props } = await visitPage("accountTotp", peeking(none, [{ kind: "passkey", confirmedAt: null }]));
+    expect([status, props.state?.status]).toEqual([200, "unstarted"]);
+  });
+
+  it("calls an app mandatory only once one is set up, which is when removing it is refused", async () => {
+    const guards = [signedInJustNow];
+    const visits = [
+      await visitPage("enrollTotp", peeking(pending), { guards }),
+      await visitPage("enrollTotp", peeking(none), { guards }),
+      await visitPage("accountTotpReplace", replacing, { guards: [freshForAdmin] }),
+      await visitPage("accountTotp", peeking(none, ["totp-app"])),
+    ];
+    expect(visits.map(({ props }) => [props.state?.status, props.mandatory])).toEqual([
+      ["enrolling", false],
+      ["unstarted", false],
+      ["unstarted", false],
+      ["enrolled", true],
+    ]);
+  });
+
+  it("draws the onboarding steps before a setup has begun and after", async () => {
+    const stepsOf = async (peek: Peek) => (await visitPage("enrollTotp", peeking(peek), { guards: [signedInJustNow] })).props.onboarding?.steps;
+    const steps = ["email-otp", "totp-app", "recovery-code"] as const;
+    expect([await stepsOf(none), await stepsOf(pending)]).toEqual([steps, steps]);
+  });
+
+  it("tells a refused code that its setup lapsed, and says so to nobody who sent none", async () => {
+    const saidTo = async (state: AuthPageState) => {
+      const { props } = await visitPage("accountTotp", peeking(none), { state });
+      return { fieldError: props.fieldError, error: props.error };
+    };
+    expect([await saidTo({ fieldError: "Wrong.", error: "Held." }), await saidTo({})]).toEqual([
+      { fieldError: AUTH_TOTP_SETUP_RESTARTED, error: "Held." },
+      { fieldError: undefined, error: undefined },
+    ]);
+  });
+
+  it("keeps the error a refused write left over the notice that the app went away", async () => {
+    const { props } = await visitPage("accountTotp", peeking(none), { path: "/page?removed=1", state: { error: "Held." } });
+    expect(props.error).toBe("Held.");
+  });
+});
+
+describe("the factors panel's repair link and code count", () => {
+  const offering = (held: readonly AuthFactorKind[]) => {
+    const store = createFakeFactorStore(held);
+    return optionsWith({
+      enrollments: store,
+      admin: createFakeAdminUserStore(roster),
+      factors: createFactorRegistry(store, {
+        primary: createFakeFactorService("email-otp"),
+        second: createFakeSecondFactorOffering([replaceableTotp, "passkey"]),
+      }),
+    });
+  };
+  const partsOf = async (held: readonly AuthFactorKind[], path: string) => {
+    const { props } = await visitPage("accountFactors", offering(held), { path });
+    return [props.recovered, props.replaceAppPath];
+  };
+
+  it("appear only after a recovery code, and the link only to an account holding the app it replaces", async () => {
+    expect([
+      await partsOf(["totp-app"], "/page?recovered=1"),
+      await partsOf(["passkey"], "/page?recovered=1"),
+      await partsOf(["totp-app"], "/page"),
+    ]).toEqual([
+      [0, "/account/totp/replace"],
+      [0, undefined],
+      [undefined, undefined],
+    ]);
+  });
+
+  it("never appear on an administrator's view of an account", async () => {
+    const visit = { identity: admin, pattern: "/page/:id", path: "/page/u2?recovered=1" };
+    const { status, props } = await visitPage("adminUserFactors", offering(["totp-app"]), visit);
+    expect([status, props.recovered, props.replaceAppPath]).toEqual([200, undefined, undefined]);
+  });
+
+  it("answers 503 when the account an administrator opens cannot be read", async () => {
+    const store = createFakeAdminUserStore(roster, { findById: async () => err(new AuthStoreError("unavailable", "admin.findById")) });
+    const visit = { identity: admin, pattern: "/page/:id", path: "/page/u2" };
+    expect((await visitPage("adminUserFactors", optionsWith({ admin: store, factors: totpRegistry }), visit)).status).toBe(503);
+  });
+});
+
+describe("the account home, served as an htmx fragment", () => {
+  it("resolves at level 2, and at no level as a whole page", async () => {
+    const options = optionsWith({ users: createFakeAuthUserStore([viewer]) });
+    const partial = await visitPage("accountHome", options, { headers: { "HX-Request": "true", "HX-Request-Type": "partial" } });
+    expect([partial.props.level, (await visitPage("accountHome", options)).props.level]).toEqual([2, undefined]);
+  });
+});
+
+describe("the admin user pages' reads", () => {
+  it("asks the list and the search alike for one row past the page, after the cursor", async () => {
+    const after = "0190c7a4-0000-7000-8000-000000000001";
+    const asked: unknown[] = [];
+    const store = createFakeAdminUserStore(roster, {
+      list: async (page) => (asked.push(["list", page]), ok([])),
+      search: async (query, page) => (asked.push([query, page]), ok([])),
+    });
+    for (const query of ["", `?after=${after}`, "?q=ad", "?q=ad&after=ada@example.com"])
+      await visitPage("adminUsers", optionsWith({ admin: store }), { identity: admin, path: `/page${query}` });
+    expect(asked).toEqual([
+      ["list", { limit: 26 }],
+      ["list", { limit: 26, after }],
+      ["ad", { limit: 26 }],
+      ["ad", { limit: 26, after: "ada@example.com" }],
+    ]);
+  });
+
+  it("calls an account the last administrator only while it is the one active one", async () => {
+    const lastOf = async (overrides: Partial<typeof viewer>, admins: number) => {
+      const store = createFakeAdminUserStore([createFakeAuthUser({ id: "u2", ...overrides })], { countAdmins: async () => ok(admins) });
+      const visit = { identity: admin, pattern: "/page/:id", path: "/page/u2" };
+      return (await visitPage("adminUser", optionsWith({ admin: store }), visit)).props.lastAdmin;
+    };
+    expect([
+      await lastOf({ isAdmin: true }, 1),
+      await lastOf({ isAdmin: true }, 2),
+      await lastOf({ isAdmin: false }, 1),
+      await lastOf({ isAdmin: true, deactivatedAt: 5 }, 1),
+    ]).toEqual([true, false, false, false]);
+  });
+});
+
+describe("the app an account page's `?client` names", () => {
+  const CLIENT = "/page?client=01920000-0000-7000-8000-000000000001";
+  const journey: AuthJourneyOptions = {
+    resolveClient: async () => null,
+    resolveReturn: async () => ({ name: "Notes", href: "https://notes.example.test" }),
+  };
+  const services = {
+    users: createFakeAuthUserStore([viewer]),
+    admin: createFakeAdminUserStore(roster),
+    factors: createFakeFactorRegistry(["passkey"]),
+  };
+  const remembers = async (name: AuthViewName, options: AuthWebOptions) => {
+    const { status, cookies } = await visitPage(name, options, { identity: admin, path: CLIENT });
+    return [name, status, cookies.some((cookie) => cookie.startsWith("__Host-auth-return="))];
+  };
+
+  it("is remembered on a signed-in account page, and on no page that is not one", async () => {
+    const options = { ...optionsWith(services), journey };
+    expect([
+      await remembers("accountPasskeys", options),
+      await remembers("adminUsers", options),
+      await remembers("accountEmailChangeConfirm", options),
+    ]).toEqual([
+      ["accountPasskeys", 200, true],
+      ["adminUsers", 200, false],
+      ["accountEmailChangeConfirm", 200, false],
+    ]);
+  });
+
+  it("is ignored on a mount with no journey", async () => {
+    expect(await remembers("accountPasskeys", optionsWith(services))).toEqual(["accountPasskeys", 200, false]);
+  });
 });

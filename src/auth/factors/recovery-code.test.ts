@@ -6,7 +6,7 @@ import { err, ok } from "../../result/result";
 import { generateUuidv7 } from "../../storage/db/uuid";
 import { AUTH_RECOVERY_CODE_COUNT, AUTH_TOTP_LOCKOUT_MS, AUTH_TOTP_MAX_ATTEMPTS } from "../config";
 import { AuthStoreError } from "../errors";
-import type { AuthFactor, AuthFactorInput, FactorStore, RecoveryCodeStore } from "../types";
+import type { AuthChallenge, AuthFactor, AuthFactorInput, FactorStore, RecoveryCodeStore } from "../types";
 import { createFakeFactorCaller, createFakeChallengeStore } from "./factors.fixture";
 import { createRecoveryCodeFactor, formatRecoveryCode, hashRecoveryCode, normalizeRecoveryCode } from "./recovery-code";
 
@@ -515,16 +515,62 @@ describe("createRecoveryCodeFactor — enrollment edges", () => {
       const working = { ...held.codes };
       const confirm = () => createRecoveryCodeFactor(held).completeEnrollment(fixedUserId, codes[0] as string, AT, signedIn);
       held.codes[broken] = outage;
+      const budget = JSON.stringify([...held.challenges.held]);
       const during = await confirm();
       const confirmedAt = held.rows[0]?.confirmedAt;
+      const spent = JSON.stringify([...held.challenges.held]) !== budget;
       Object.assign(held.codes, working);
-      outcomes.push({ broken, during, confirmedAt, after: (await confirm()).ok });
+      outcomes.push({ broken, during, confirmedAt, spent, after: (await confirm()).ok });
     }
     const during = { ok: false, error: "unavailable" };
     expect(outcomes).toEqual([
-      { broken: "holdsStaged", during, confirmedAt: null, after: true },
-      { broken: "commit", during, confirmedAt: null, after: true },
+      { broken: "holdsStaged", during, confirmedAt: null, spent: false, after: true },
+      { broken: "commit", during, confirmedAt: null, spent: false, after: true },
     ]);
+  });
+});
+
+describe("createRecoveryCodeFactor — how long an issued set waits, and for whom", () => {
+  const HOUR_MS = 3_600_000;
+  const confirmAt = (held: World, code: string | undefined, at: number) =>
+    createRecoveryCodeFactor(held).completeEnrollment(fixedUserId, code as string, at, signedIn);
+
+  it("confirms up to an hour after the set was shown and answers `expired` from then on, though the store still holds the record", async () => {
+    const inside = world();
+    const past = world();
+    const [insideCode] = await issued(inside);
+    const [pastCode] = await issued(past);
+    expect({
+      inside: (await confirmAt(inside, insideCode, AT + HOUR_MS - 1)).ok,
+      past: await confirmAt(past, pastCode, AT + HOUR_MS),
+      confirmedAt: past.rows[0]?.confirmedAt,
+    }).toEqual({ inside: true, past: { ok: false, error: "expired" }, confirmedAt: null });
+  });
+
+  it("tells the challenge store the time that is left, never less than a second", async () => {
+    const held = world();
+    const ttls: number[] = [];
+    const put = held.challenges.put;
+    held.challenges.put = (key, record, ttlSeconds) => {
+      ttls.push(ttlSeconds);
+      return put(key, record, ttlSeconds);
+    };
+    await issued(held);
+    for (const at of [AT + HOUR_MS - 1500, AT + HOUR_MS - 1]) await confirmAt(held, "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA", at);
+    expect(ttls).toEqual([3600, 2, 1]);
+  });
+
+  it.each<[string, (record: AuthChallenge) => Partial<AuthChallenge>]>([
+    ["another user's", () => ({ userId: generateUuidv7() })],
+    ["one with a third field", (record) => ({ challenge: `${record.challenge}.0` })],
+    ["one with no attempts", (record) => ({ challenge: record.challenge.split(".")[0] as string })],
+    ["one whose attempts are not a number", (record) => ({ challenge: `${record.challenge.split(".")[0]}.x` })],
+    ["one that never expires", () => ({ challenge: "Infinity.0" })],
+  ])("answers `expired`, confirming nothing, when the held record is %s", async (_name, change) => {
+    const held = world();
+    const [code] = await issued(held);
+    for (const [key, record] of held.challenges.held) held.challenges.held.set(key, { ...record, ...change(record) });
+    expect([await confirmAt(held, code, AT), held.rows[0]?.confirmedAt]).toEqual([{ ok: false, error: "expired" }, null]);
   });
 });
 

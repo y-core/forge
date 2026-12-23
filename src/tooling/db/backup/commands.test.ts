@@ -608,6 +608,13 @@ describe("forge db restore --from", () => {
     ]);
   });
 
+  it("creates a fresh database under --into fresh, as it does with no --into", async () => {
+    const root = appRoot();
+    const { io, rest } = await deployedTarget();
+    const buffer = await runDbCli(io, ["restore", "--root", root, "--target", "remote", "--from", DUMP_KEY, "--into", "fresh"]);
+    expect([buffer.err, rest.databases.has(`uuid-${FRESH}`)]).toEqual([[], true]);
+  });
+
   it("prints on --json the report it stored", async () => {
     const root = appRoot();
     const { io, bucket } = await deployedTarget();

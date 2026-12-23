@@ -793,6 +793,28 @@ describe("Forge — an abort mid-request", () => {
   });
 });
 
+describe("Forge — a 405 the app answers itself on a path no route matches", () => {
+  it.each(["advertise", "notFound"] as const)("is served as given, asked for once, under the %s method-mismatch mode", async (mode) => {
+    let asked = 0;
+    const app = new Forge();
+    app.setMethodMismatch(mode);
+    app.setNotFound(() => {
+      asked += 1;
+      return new Response("read-only host", { status: 405, headers: { allow: "GET" } });
+    });
+    mapHandler(app, "GET", "/page", () => new Response("page"));
+
+    const res = await app.request("/missing", { method: "POST" });
+
+    expect({ status: res.status, allow: res.headers.get("allow"), body: await res.text(), asked }).toEqual({
+      status: 405,
+      allow: "GET",
+      body: "read-only host",
+      asked: 1,
+    });
+  });
+});
+
 describe("Forge — the matcher resource budget", () => {
   // Over forge's 4096-byte ceiling, under route-pattern's own 64 KiB default.
   const oversized = `/${"a".repeat(5000)}`;
@@ -1324,6 +1346,29 @@ describe("Forge — a context.url rewritten after route resolution", () => {
     expect(outcome(answer)).toStrictEqual(refusedAnswer("/admin/x", "/x", ["route middleware"]));
   });
 
+  it.each([
+    { how: "in place", rewrite: toX },
+    { how: "by reassignment", rewrite: reassignToX },
+  ])("refuses a prefix strip made $how in the last middleware of a route before its handler runs", async ({ rewrite }) => {
+    const answer = await serve((app, ran) => {
+      mapHandler(app, "GET", "/admin/x", { middleware: [rewrite], handler: () => (ran.push("GET /admin/x"), new Response("admin")) });
+      mapHandler(app, "GET", "/x", () => (ran.push("GET /x"), new Response("public")));
+    }, "/admin/x");
+    expect(outcome(answer)).toStrictEqual(refusedAnswer("/admin/x", "/x"));
+  });
+
+  it.each([
+    { how: "in place", rewrite: toX },
+    { how: "by reassignment", rewrite: reassignToX },
+  ])("refuses a prefix strip made $how before a guard on every path runs", async ({ rewrite }) => {
+    const answer = await serve((app, ran) => {
+      app.use("*", rewrite);
+      app.use("*", probe("every-path guard", ran));
+      adminAndPublic(app, ran);
+    }, "/admin/x");
+    expect(outcome(answer)).toStrictEqual(refusedAnswer("/admin/x", "/x"));
+  });
+
   it("refuses a rewrite restored in place before the skipped guard or the handler runs", async () => {
     const answer = await serve((app, ran) => {
       app.use("*", toX);
@@ -1709,6 +1754,20 @@ describe("Forge — a supplied logger that throws", () => {
     const res = await app.fetch(new Request("http://test/boom"), {}, ctx());
     printed.mockRestore();
     expect(res.status).toBe(500);
+  });
+});
+
+describe("Forge — HEAD over an error outside the router", () => {
+  it("answers the error page's status and headers with no body", async () => {
+    const app = new Forge(capturingLogger([]));
+    registerConfig(app, {
+      get: () => {
+        throw new Error("config exploded");
+      },
+    });
+    const [head, got] = [await app.request("/", { method: "HEAD" }), await app.request("/")];
+    expect({ status: head.status, body: head.body, headers: [...head.headers] }).toEqual({ status: 500, body: null, headers: [...got.headers] });
+    expect(await got.text()).toBe(renderErrorPage("An unexpected error occurred."));
   });
 });
 

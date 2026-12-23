@@ -3,7 +3,7 @@
 import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import type { Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
-import { mergeFieldControlProps, createFieldStateProps } from "./field";
+import { mergeFieldControlProps, mergeFieldStateProps } from "./field";
 import type { FieldDescriptor } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -38,8 +38,7 @@ export const Textarea: FC<TextareaProps> = ({
       data-slot={slotToken("textarea", inherited)}
       {...createPresentationAttrs({ size })}
       class={cn(textareaBase, FIELD_TEXT_SIZE[size], cls)}
-      {...resolved}
-      {...createFieldStateProps(invalid, busy)}>
+      {...mergeFieldStateProps(resolved, invalid, busy)}>
       {value ?? children}
     </textarea>
   );

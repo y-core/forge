@@ -55,6 +55,32 @@ describe("a JPEG goes in as it stands", () => {
     expect(embedded(await createPdfImage(file))).toMatchObject({ width: 8, height: 6, bytes: file, decode: "[1 0 1 0 1 0 1 0]" });
   });
 
+  for (const { name, file, message } of [
+    {
+      name: "a byte that starts no marker where a segment should begin",
+      file: jpegBytes(8, 8, 3, 0xc0, [0x00]),
+      message: "jpeg: the file's marker segments do not line up, so its frame header cannot be read",
+    },
+    {
+      name: "a frame of two components",
+      file: jpegBytes(8, 8, 2),
+      message: "jpeg: a frame of 2 components is not one PDF names a color space for",
+    },
+    {
+      name: "a file that ends before any frame",
+      file: new Uint8Array([0xff, 0xd8, ...ADOBE_APP14]),
+      message: "jpeg: the file ends before a frame header, so it carries no image",
+    },
+    {
+      name: "a file cut off inside its frame header",
+      file: jpegBytes(8, 8, 3).subarray(0, 11),
+      message: "jpeg: the file ends before a frame header, so it carries no image",
+    },
+  ])
+    test(`refuses ${name}`, async () => {
+      expect(refusal(await createPdfImage(file))).toBe(message);
+    });
+
   test("declines a progressive frame by name rather than writing a stream a reader may not open", async () => {
     expect(refusal(await createPdfImage(jpegBytes(8, 8, 3, 0xc2)))).toContain("progressive");
   });
@@ -188,6 +214,18 @@ describe("alpha is the one channel PDF cannot carry interleaved", () => {
 });
 
 describe("a crafted PNG is refused rather than acted on", () => {
+  test("a file with no IHDR chunk is refused", async () => {
+    const file = await pngBytes({ width: 1, height: 1, depth: 8, color: 0, rows: [[0]] });
+    const [signature, headerChunk] = [8, 25];
+    const headless = new Uint8Array([...file.subarray(0, signature), ...file.subarray(signature + headerChunk)]);
+    expect(refusal(await createPdfImage(headless))).toBe("png: the file carries no IHDR chunk, so it is not a PNG this engine can read");
+  });
+
+  test("a color type PNG does not define is refused", async () => {
+    const file = await pngBytes({ width: 1, height: 1, depth: 8, color: 5, rows: [[0]] });
+    expect(refusal(await createPdfImage(file))).toBe("png: color type 5 is not one this engine reads");
+  });
+
   test("a chunk declaring a length past the end of the file is refused, not walked forever", async () => {
     expect(refusal(await createPdfImage(pngDeclaringLength(0xfffffff4)))).toContain("past the end of the file");
   });

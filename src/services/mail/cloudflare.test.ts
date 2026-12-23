@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 
 import { captureLogs, lateLandingLogger } from "../../testing/logs";
 import { classifyCloudflareError, createCloudflareEmailMessage, createCloudflareEmailTransport } from "./cloudflare";
@@ -157,6 +157,22 @@ describe("createCloudflareEmailTransport", () => {
     const { binding } = createBinding(never);
     const result = await createCloudflareEmailTransport(binding, { from: "app@example.com" }, { logger: quietLogger, timeoutMs: 5 }).send(MESSAGE);
     expect(result.ok ? null : [result.error.failure, result.error.code]).toEqual(["unknown", "timeout"]);
+  });
+
+  it("leaves no listener on its deadline once the send settles", async () => {
+    const { signal } = new AbortController();
+    const held = new Set<unknown>();
+    signal.addEventListener = (_type: string, listener: unknown) => void held.add(listener);
+    signal.removeEventListener = (_type: string, listener: unknown) => void held.delete(listener);
+    const added = spyOn(held, "add");
+    const deadline = spyOn(AbortSignal, "timeout").mockReturnValue(signal);
+    try {
+      const { binding } = createBinding(async () => ({ messageId: "m-1" }));
+      await createCloudflareEmailTransport(binding, { from: "app@example.com" }, { logger: quietLogger }).send(MESSAGE);
+    } finally {
+      deadline.mockRestore();
+    }
+    expect([added.mock.calls.length, held.size]).toEqual([1, 0]);
   });
 
   it("rejects when the caller aborts, mid-flight or before sending", async () => {

@@ -8,7 +8,7 @@ export const TURNSTILE_STAND_IN_RENDERED = "data-stand-in";
 
 /** What the stand-in widget hands back on execute. @public */
 export interface TurnstileStandInOptions {
-  /** `TURNSTILE_TEST_KEYS.token` by default; `{action}` and `{hostname}` in it become the widget's action and the page's hostname. */
+  /** `TURNSTILE_TEST_KEYS.token` by default; `{action}` and `{hostname}` in it become the widget's action and the page's hostname, and `{nonce}` a new value on each solve, so a siteverify of your own can refuse a token sent twice. */
   readonly token?: string;
 }
 
@@ -39,7 +39,8 @@ function standInScript(token: string): string {
         }
         input.value = ${JSON.stringify(token)}
           .replaceAll("{action}", () => widget.params.action ?? "")
-          .replaceAll("{hostname}", () => location.hostname);
+          .replaceAll("{hostname}", () => location.hostname)
+          .replaceAll("{nonce}", () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join(""));
         widget.params.callback?.(input.value);
       },
       reset(id) {

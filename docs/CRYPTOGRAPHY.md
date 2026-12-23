@@ -1,6 +1,6 @@
 ---
 title: Cryptography
-description: "Forge's algorithm ruling and post-quantum posture: the threat, each primitive and its status, what Cloudflare owns, the rules a new primitive meets, and passkey signatures."
+description: "Forge's algorithm ruling and post-quantum posture: the threat, each primitive and its status, what Cloudflare owns, the rules a new primitive meets, and signatures under third-party keys."
 audience: consumer
 defers:
   - src/crypto/keyring/README.md
@@ -23,11 +23,11 @@ ML-DSA early (§5) and keeps algorithms replaceable (§4a).
 
 **Every key forge owns is symmetric, and a quantum attacker gains too little against it to matter.** HMAC-SHA-256, HKDF-SHA-256, AES-256-GCM and
 SHA-256 each keep a 128-bit margin under Grover, and each file in `src/crypto/primitives/` owns its algorithm and size. A value sealed today stays
-sealed against a later quantum attacker. Forge meets RSA and elliptic-curve keys only in passkey signatures (§5), because a passkey's key belongs to
-the authenticator.
+sealed against a later quantum attacker. Forge meets RSA and elliptic-curve keys only in the two signatures it verifies under a third party's key
+(§5): a passkey's belongs to the authenticator, and a Web Bot Auth key to the bot's operator.
 
-**Forge verifies no JWT or JWS.** No token forge issues or reads carries a public-key signature, so the passkey check is forge's only asymmetric
-verification.
+**Forge verifies no JWT or JWS.** No token forge issues or reads carries a public-key signature, so those two checks are forge's only
+asymmetric verification.
 
 ## 3. What Cloudflare owns
 
@@ -50,7 +50,7 @@ quantum computer breaks, and a signature made under it cannot be protected again
 **Forge prefers a hybrid scheme to a post-quantum one alone.** A hybrid holds while either half holds, so it keeps a classical floor if research
 against the lattice problems behind ML-KEM and ML-DSA succeeds.
 
-<!-- rule:forge-crypto-jws-accepts-ml-dsa --> A verifier limited to classical signatures would be a second exposure beside the passkey one (§5).
+<!-- rule:forge-crypto-jws-accepts-ml-dsa --> A verifier limited to classical signatures would be one more exposure beside the two in §5.
 
 <!-- rule:forge-crypto-no-js-post-quantum --> A JavaScript implementation ships in every Worker bundle, and forge would have to audit it for
 constant-time behavior itself. Where the runtime lacks a primitive, forge refuses the configuration that needs it (§5) instead.
@@ -61,11 +61,17 @@ constant-time behavior itself. Where the runtime lacks a primitive, forge refuse
 new algorithm joins without a migration and an old credential stays verifiable. Forge's symmetric formats name their algorithms through the key id
 instead (§7b).
 
-## 5. Passkey signatures — the one exposure
+## 5. Signatures under third-party keys — the two exposures
 
-**A passkey signature is a forgery risk, not a harvest-now-decrypt-later risk.** A signature protects no secret, so a recorded sign-in reveals
-nothing later. An attacker who breaks the algorithm derives the private key from the public key forge stores, and then signs as that user.
-`AUTH_SUPPORTED_ALGORITHMS` (`src/auth/config.ts`) holds the default set, and Ed25519 is opt-in.
+**Each signature is a forgery risk, not a harvest-now-decrypt-later risk.** A signature protects no secret, so a recorded one reveals nothing later.
+An attacker who breaks the algorithm derives the private key from the public key, and then signs as its owner.
+
+| Check | Algorithm | What a forged signature gains |
+| --- | --- | --- |
+| Passkey sign-in, `src/auth/passkey/` | ECDSA, RSA, Ed25519 or ML-DSA, as configured | That user's passkey factor, which never starts a sign-in ([`AUTH_FLOWS.md` §3b](./AUTH_FLOWS.md#3b-a-passkey-never-starts-a-sign-in)) |
+| `verifyWebBotAuth`, `src/security/web-bot-auth/` | Ed25519 only | A request that passes as that bot, with whatever the app grants it |
+
+The rest of this section is about passkeys. `AUTH_SUPPORTED_ALGORITHMS` (`src/auth/config.ts`) holds the default set, and Ed25519 is opt-in.
 
 **ML-DSA is the post-quantum answer, and a deployment opts in to it.** `src/auth/passkey/cose.ts` holds the ML-DSA ids forge verifies. They join the
 default only once authenticators emit them: until then a default that lists them gains no user and fails every deployment without the flag below. A

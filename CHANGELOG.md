@@ -169,6 +169,20 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   206, a `Vary: *` response and a request that is no GET.
 - **A failed KV write no longer fails `KVStore.getOrSet`**, which answers the value it made and logs `kv.write-error`. Watch that record if you relied
   on the error.
+- **`createFakeAuthBackChannel` refuses a malformed PKCE verifier and ends a deleted user's sessions.** Send a verifier of 43 to 128 allowed
+  characters, and remove the tombstone where the session should live. It also checks the verifier of a code whose challenge you record in
+  `state.codeChallenges`.
+- **`hasTableScan` also finds a table scanned by a `LEFT JOIN`.** A test that now fails has found a real scan; add the index, or change the
+  assertion.
+- **A field control's own `aria-invalid`, `aria-busy`, `data-invalid` and `data-busy` win over its `invalid` and `busy` props**, on every control
+  from `Input` to `RadioGroup.Item`. Remove the attribute where the prop was meant to override it.
+
+### Added
+
+- **`hasIndexScan` in `@y-core/forge/testing/d1` tells a query that reads a whole index from one the index narrows.** `hasIndexLookup` answers true
+  for both.
+- **`TurnstileStandInOptions.token` in `@y-core/forge/testing/turnstile` reads a `{nonce}` placeholder**, a new value on each solve, for a spec whose
+  own siteverify refuses a repeated token.
 
 ### Security
 
@@ -198,6 +212,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   CSP. A client's redirect and post-logout URIs are held to the same rule, and one already registered on such a host is refused as malformed.
 - **`hx-confirm` and htmx request attributes are dropped when braces hide a `js:` scheme**, as in `{js:…}` or `j{}s:…`.
 - **A mail address holding a control character is refused.**
+- **`serveObject` sends `X-Content-Type-Options: nosniff` on every answer**, where a 304, 404, 412, 416 or 503 left it out.
 
 ### Fixed
 
@@ -328,6 +343,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`applyJsoncEdits` inserts after a block comment that spans lines**, not inside it.
 - **`queryOne` accepts a `SELECT` that ends in a semicolon and a comment.**
 - **`forge db compose` refuses a reserved prefix in any case**, such as `_FORGE_audit`.
+- **The app README no longer promises a `405` where the asset route answers first.** Under `methodMismatch: "advertise"`, mount the assets at a
+  prefix such as `/static/*` to keep it.
+- **The htmx README's append example adds the `<li>` it shows.** It added bare text, because htmx drops the marked element.
+- **`verify --reuse` runs the gate again when an `.env` file sets `WRANGLER_BUILD_CONDITIONS` with a colon or in quotes that span lines.** Only a
+  one-line `NAME=value` counted, so a pass recorded before the change was reused.
+- **The seeded `CLAUDE.md` no longer promises that the review agents cannot write.** They are told to edit no file, but they hold Bash.
 
 ### Changed
 

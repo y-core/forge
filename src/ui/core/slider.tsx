@@ -7,7 +7,7 @@ import { createStateAttrs } from "../contracts/state-attrs";
 import type { SliderAction } from "../contracts/types";
 import type { Orientation, Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
-import { mergeFieldControlProps, createFieldStateProps } from "./field";
+import { mergeFieldControlProps, mergeFieldStateProps } from "./field";
 import type { FieldDescriptor } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -80,13 +80,12 @@ export const Slider: FC<SliderProps> = ({
   "data-slot": inherited,
   ...props
 }) => {
-  const resolved = field ? mergeFieldControlProps(props, field) : props;
+  const resolved = mergeFieldStateProps(field ? mergeFieldControlProps(props, field) : props, invalid, busy);
   const isVertical = orientation === "vertical";
   const sliderCls = cn(sliderBase, "cursor-pointer", FIELD_SIZE[size], isVertical && sliderVertical, cls);
   // Published beside the class rather than left to it: whether an engine derives orientation for its
   // accessibility tree from `writing-mode` is unverified, and the attribute costs nothing.
   const axis = isVertical ? { "aria-orientation": "vertical", ...createStateAttrs({ orientation }) } : {};
-  const state = createFieldStateProps(invalid, busy);
   if (!output) {
     return (
       <input
@@ -96,7 +95,6 @@ export const Slider: FC<SliderProps> = ({
         {...axis}
         class={sliderCls}
         {...resolved}
-        {...state}
       />
     );
   }
@@ -111,7 +109,6 @@ export const Slider: FC<SliderProps> = ({
       class={sliderCls}
       {...(bound === undefined ? createScopeAttrs<SliderAction>({ onInput: "sync" }) : {})}
       {...resolved}
-      {...state}
     />
   );
   const readout = sanitizeRangeValue(resolved);

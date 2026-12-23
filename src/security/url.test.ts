@@ -103,6 +103,12 @@ describe("BaseUrlConfigSchema", () => {
     expect(result.success).toBe(false);
   });
 
+  for (const url of ["http://localhost.evil.test", "http://127.0.0.1.evil.test"]) {
+    it(`rejects ${url}, whose host only starts as a loopback one`, () => {
+      expect(v.safeParse(BaseUrlConfigSchema, url).success).toBe(false);
+    });
+  }
+
   it("accepts http://127.0.0.1 for local development", () => {
     const result = v.safeParse(BaseUrlConfigSchema, "http://127.0.0.1:8787");
     expect(result.success).toBe(true);

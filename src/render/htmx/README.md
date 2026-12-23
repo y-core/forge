@@ -65,15 +65,18 @@ link and form inside it ([`HTMX.md`][h-9] §9). For any other inherited attribut
 
 ## Updating a region the request did not target
 
-`createOobSwapAttrs` marks a fragment element that updates another place on the page, and `createOobAppendAttrs(selector)` appends instead. Both
-take a selector that holds a colon, such as `#rows > tr:last-child`, which a hand-written `beforeend:<selector>` can split in the wrong place.
+`createOobSwapAttrs` marks a fragment element that updates another place on the page. `createOobAppendAttrs(selector)` marks a wrapper instead: htmx
+drops it and appends its children. Both take a selector that holds a colon, such as `#rows > tr:last-child`, which a hand-written
+`beforeend:<selector>` can split in the wrong place.
 
 ```tsx
 import { createOobAppendAttrs, createOobSwapAttrs } from "@y-core/forge/render/htmx";
 
 <>
   <span id='cart-count' {...createOobSwapAttrs({ selector: "#cart-count" })}>{count}</span>
-  <li {...createOobAppendAttrs("#notifications")}>New message</li>
+  <ul {...createOobAppendAttrs("#notifications")}>
+    <li>New message</li>
+  </ul>
 </>
 ```
 

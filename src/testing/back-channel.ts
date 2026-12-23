@@ -7,6 +7,7 @@ import {
   createUserExistsInputSchema,
   isDeletionFeedReset,
 } from "../auth/clients/back-channel";
+import { derivePkceChallenge, PKCE_METHOD, verifyPkceProof } from "../auth/clients/pkce";
 import { CLIENT_SECRET_BYTES, hashClientSecret, verifyClientSecret } from "../auth/clients/secret";
 import type { AuthBackChannelResult, AuthBackChannelSession, ClientSecretSlots } from "../auth/clients/types";
 import type { AuthBackChannelBinding } from "../auth/relying/types";
@@ -53,6 +54,7 @@ export function createFakeAuthBackChannel(options: FakeAuthBackChannelOptions): 
     stepUpKind: options.stepUpKind ?? "passkey",
     tombstones: [...(options.tombstones ?? [])],
     accounts: new Set(options.accounts ?? [user.id]),
+    codeChallenges: new Map(),
     faults: {},
   };
   const sessions = new Set<string>();
@@ -70,7 +72,7 @@ export function createFakeAuthBackChannel(options: FakeAuthBackChannelOptions): 
     method: keyof AuthBackChannelBinding,
     input: unknown,
     schema: v.GenericSchema<unknown, Input>,
-    body: (parsed: Input) => AuthBackChannelResult<Output>,
+    body: (parsed: Input) => AuthBackChannelResult<Output> | Promise<AuthBackChannelResult<Output>>,
   ): Promise<AuthBackChannelResult<Output>> {
     const fault = state.faults[method];
     if (fault === "hang") return new Promise<never>(() => {});
@@ -78,6 +80,14 @@ export function createFakeAuthBackChannel(options: FakeAuthBackChannelOptions): 
     if (!(await authenticate(input))) return err("invalid_client");
     const parsed = v.safeParse(schema, input);
     return parsed.success ? body(parsed.output) : err("invalid_request");
+  }
+
+  const isDeleted = (userId: string): boolean => state.tombstones.some((tombstone) => tombstone.userId === userId);
+
+  async function provesCode(code: string, verifier: string): Promise<boolean> {
+    // With no challenge recorded, the verifier's own leaves only its shape to refuse.
+    const challenge = state.codeChallenges.get(code) ?? (await derivePkceChallenge(verifier));
+    return (await verifyPkceProof({ verifier, challenge, method: PKCE_METHOD })).ok;
   }
 
   const answer = (hash: string): AuthBackChannelSession => ({
@@ -98,11 +108,12 @@ export function createFakeAuthBackChannel(options: FakeAuthBackChannelOptions): 
   const binding: AuthBackChannelBinding = {
     token(input) {
       calls.push({ method: "token", tokenHash: encodeTokenHash(input), input });
-      return serve("token", input, createTokenInputSchema(), (parsed) => {
+      return serve("token", input, createTokenInputSchema(), async (parsed) => {
         // As the host does, the code is spent before anything else is checked, so a failed redemption cannot be retried.
         if (spent.has(parsed.code)) return err("invalid_grant");
         spent.add(parsed.code);
         if (options.redirectUris !== undefined && !options.redirectUris.includes(parsed.redirectUri)) return err("invalid_grant");
+        if (!(await provesCode(parsed.code, parsed.codeVerifier)) || isDeleted(state.user.id)) return err("invalid_grant");
         const hash = base64urlEncode(parsed.tokenHash);
         if (sessions.has(hash)) return err("invalid_request");
         sessions.add(hash);
@@ -113,13 +124,13 @@ export function createFakeAuthBackChannel(options: FakeAuthBackChannelOptions): 
       calls.push({ method: "resolve", tokenHash: encodeTokenHash(input), input });
       return serve("resolve", input, createSessionInputSchema(), (parsed) => {
         const hash = base64urlEncode(parsed.tokenHash);
-        return ok(sessions.has(hash) ? answer(hash) : null);
+        return ok(sessions.has(hash) && !isDeleted(state.user.id) ? answer(hash) : null);
       });
     },
     revoke(input) {
       calls.push({ method: "revoke", tokenHash: encodeTokenHash(input), input });
       return serve("revoke", input, createRevokeInputSchema(), (parsed) => {
-        const revoked = sessions.delete(base64urlEncode(parsed.tokenHash));
+        const revoked = sessions.delete(base64urlEncode(parsed.tokenHash)) && !isDeleted(state.user.id);
         if (revoked && parsed.scope === "parent") sessions.clear();
         return ok({ revoked });
       });
@@ -140,7 +151,7 @@ export function createFakeAuthBackChannel(options: FakeAuthBackChannelOptions): 
     userExists(input) {
       calls.push({ method: "userExists", tokenHash: encodeTokenHash(input), input });
       return serve("userExists", input, createUserExistsInputSchema(), ({ userId }) =>
-        ok({ exists: state.accounts.has(userId) && !state.tombstones.some((tombstone) => tombstone.userId === userId) }),
+        ok({ exists: state.accounts.has(userId) && !isDeleted(userId) }),
       );
     },
   };

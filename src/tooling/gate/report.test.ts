@@ -125,6 +125,12 @@ describe("formatSummary()", () => {
     );
   });
 
+  it("refuses a green when no step passed, was skipped or was left untouched", () => {
+    expect(formatSummary({ gate: "verify", passed: 0, skipped: 0, untouched: 0, selected: 3, total: 3, scoped: false, ms: 400 })).toStartWith(
+      "✗ verify — ",
+    );
+  });
+
   it("refuses a green when every selected step was skipped, as the selection refuses an empty run", () => {
     expect(formatSummary({ gate: "verify", passed: 0, skipped: 3, selected: 3, total: 3, scoped: false, ms: 400 })).toBe(
       "✗ verify — every step skipped (0 of 3 ran, 0.4s) — refusing to report a green gate that ran nothing",

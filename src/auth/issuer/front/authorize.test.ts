@@ -1,7 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
+import { createTestContext } from "../../../testing/context";
 import { findElement, readAttribute, readAttributeValues, readInnerMarkup } from "../../../testing/markup";
 import type { AuthSessionStore } from "../../types";
+import { authCtx } from "../../web/identity";
+import { createFakeAuthWebOptions } from "../../web/web.fixture";
+import { createAuthorizeAction } from "./authorize";
 import {
   fixedAda,
   authorizeUrl,
@@ -244,6 +248,13 @@ describe("/authorize — max_age", () => {
     expect([location.pathname, location.searchParams.get("next"), stores.codes.issued.size]).toEqual(["/auth/verify", authorizeUrl(), 0]);
   });
 
+  it("carries the return-to of a forced step-up under the web options' return parameter", async () => {
+    const { browser } = await signedIn({ web: { returnParam: "return" } });
+    const res = await browser.get(authorizeUrl({ max_age: "0" }));
+    const { pathname, searchParams } = new URL(res.headers.get("location") ?? "", "http://localhost");
+    expect([pathname, Object.fromEntries(searchParams)]).toEqual(["/auth/verify", { return: authorizeUrl() }]);
+  });
+
   it("forces a step-up on a session that never stepped up", async () => {
     const { browser } = await signedIn();
     const res = await browser.get(authorizeUrl({ max_age: "3600" }));
@@ -383,6 +394,32 @@ describe("/authorize — a store that cannot answer", () => {
     const { browser } = await signedIn({ stores: createFakeIssuerStores(undefined, undefined, failing) });
     const res = await browser.get(authorizeUrl());
     expect([res.status, res.headers.get("location")]).toEqual([503, null]);
+  });
+});
+
+describe("/authorize — mounted without createAuthIssuerGuards", () => {
+  it.each([
+    ["nobody is signed in", undefined],
+    [
+      "an identity was resolved but never admitted",
+      {
+        userId: fixedAda.id,
+        email: fixedAda.email,
+        isAdmin: false,
+        sessionId: "01920000-0000-7000-8000-0000000000bb",
+        stepUpAt: null,
+        stepUpKind: null,
+      },
+    ],
+  ])("throws naming the guards where %s, issuing no code", async (_name, identity) => {
+    const stores = createFakeIssuerStores();
+    const c = createTestContext(new Request(`https://auth.example.test${authorizeUrl()}`));
+    if (identity !== undefined) authCtx.set(c, identity);
+    const action = createAuthorizeAction({ auth: createFakeAuthWebOptions(), stores: () => stores }, "/auth/signout");
+    await expect(Promise.resolve(action(c))).rejects.toThrow(
+      "authorize: no identity on this request — mount `createAuthIssuerGuards`, whose `requireAuth` establishes it, ahead of the route.",
+    );
+    expect(stores.codes.issued.size).toBe(0);
   });
 });
 

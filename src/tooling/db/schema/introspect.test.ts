@@ -151,3 +151,23 @@ describe("an index that writes a string in double quotes", () => {
     );
   });
 });
+
+describe("a trigger or view that writes a string", () => {
+  const T = "CREATE TABLE o (id INTEGER PRIMARY KEY, s TEXT);";
+
+  const trigger = (literal: string) => `${T}CREATE TRIGGER t AFTER INSERT ON o BEGIN UPDATE o SET s = ${literal} WHERE id = NEW.id; END;`;
+  const view = (literal: string) => `${T}CREATE VIEW v AS SELECT id FROM o WHERE s = ${literal};`;
+
+  it.each([
+    ["trigger", "'open'", trigger],
+    ["trigger", '"open"', trigger],
+    ["view", "'open'", view],
+    ["view", '"open"', view],
+  ])("a %s writing %s differs from one that writes the string in another case", (_kind, literal, schema) => {
+    const difference = describeSchemaDifference(modelFromSql(schema(literal)), modelFromSql(schema(literal.toUpperCase())), {
+      left: "old",
+      right: "new",
+    });
+    expect(difference).toEqual([expect.stringContaining("differs between old and new")]);
+  });
+});

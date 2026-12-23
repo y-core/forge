@@ -195,6 +195,26 @@ test.describe("openPopoverAt", { tag: "@cross-engine" }, () => {
   });
 });
 
+test.describe("openPopoverAt waiting for the pointer release", () => {
+  test("a popover removed before the release is neither shown nor placed, and throws nothing", async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await mount(page, await markup(false), EXPOSE);
+
+    const placed = await page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>("#ctx");
+      if (!el) return null;
+      window.forgePopoverAnchor.openPopoverAt(el, 40, 40, { afterPointerUp: true });
+      const before = el.outerHTML;
+      el.remove();
+      document.dispatchEvent(new PointerEvent("pointerup"));
+      return el.outerHTML !== before;
+    });
+
+    expect({ placed, errors }).toEqual({ placed: false, errors: [] });
+  });
+});
+
 test.describe("openPopoverAt with flip", { tag: "@cross-engine" }, () => {
   test.beforeEach(({ page }) => page.emulateMedia({ reducedMotion: "reduce" }));
 

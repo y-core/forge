@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, matchesGlob } from "node:path";
 
 import { MARKDOWN } from "../../../config/markdown";
 import { checkMarkdown } from "../../../src/tooling/gate/checks/markdown";
@@ -209,13 +209,22 @@ describe("sync()", () => {
     expect(existsSync(join(repo, ".claude/agents/dropped.md"))).toBe(false);
   });
 
-  it("leaves the destination intact when the copy fails partway", () => {
+  it("leaves the destination intact when a corpus file cannot be read", () => {
     const from = tree({ "kept.md": "new" }, "warden-sync-fail-from-");
     const repo = tree({ ".claude/agents/kept.md": "old" }, "warden-sync-fail-repo-");
-    // A dangling symlink makes the copy throw partway.
     symlinkSync(join(from, "absent.md"), join(from, "broken.md"));
 
     expect(() => applySyncPlan(repo, plan([{ tree: ".claude/agents", from: [from] }]))).toThrow();
+    expect(readFileSync(join(repo, ".claude/agents/kept.md"), "utf-8")).toBe("old");
+  });
+
+  it("leaves the destination intact, and no staged tree, when writing the new one fails partway", () => {
+    const shared = tree({ "a.md": "a", nested: "a file here, a directory in the next layer" }, "warden-sync-clash-shared-");
+    const kind = tree({ "nested/b.md": "b" }, "warden-sync-clash-kind-");
+    const repo = tree({ ".claude/agents/kept.md": "old" }, "warden-sync-clash-repo-");
+
+    expect(() => applySyncPlan(repo, plan([{ tree: ".claude/agents", from: [shared, kind] }]))).toThrow();
+    expect(walkSyncedTree(repo)).toEqual([join(".claude", "agents", "kept.md")]);
     expect(readFileSync(join(repo, ".claude/agents/kept.md"), "utf-8")).toBe("old");
   });
 
@@ -265,10 +274,9 @@ describe("the shipped agent definitions, merged per kind", () => {
   });
 
   it("grant LSP to every agent whose text tells it to use the language server", () => {
-    const missing = agents.filter(({ text }) => {
-      const tools = /^tools: (.*)$/m.exec(text)?.[1]?.split(", ") ?? [];
-      return text.includes("LSP plugin") && !tools.includes("LSP");
-    });
+    const told = agents.filter(({ text }) => /\bLSP\b/.test(text.replace(/^---\n[\s\S]*?\n---\n/, "")));
+    const missing = told.filter(({ text }) => !(/^tools: (.*)$/m.exec(text)?.[1]?.split(", ") ?? []).includes("LSP"));
+    expect(told.length).toBeGreaterThan(0);
     expect(missing.map(({ name }) => name)).toEqual([]);
   });
 
@@ -672,6 +680,20 @@ describe("the shipped fleet settings", () => {
     ]) {
       expect(denies(command)).toBe(false);
     }
+  });
+
+  it("denies `rm -rf` and an edit inside any `.git`", () => {
+    const deny: string[] = settings.permissions.deny;
+    expect([denies("rm -rf build"), denies("rm build"), deny.includes("Edit(**/.git/**)")]).toEqual([true, false, true]);
+  });
+
+  it("denies reading each local secret file, at the root or in an app below it, and no ordinary source file", () => {
+    const globs = settings.permissions.deny.flatMap((rule: string) => /^Read\((.*)\)$/.exec(rule)?.[1] ?? []);
+    const readable = (path: string) => !globs.some((glob: string) => matchesGlob(path, glob));
+    const secret = [".dev.vars", ".dev.vars.staging", ".env", ".env.local", ".forge/secrets/provided.json"];
+
+    expect(secret.flatMap((path) => [path, `apps/web/${path}`]).filter(readable)).toEqual([]);
+    expect(["src/env.ts", "src/app/secrets.ts", "wrangler.jsonc", ".forge/settings.json"].filter((path) => !readable(path))).toEqual([]);
   });
 
   it("is forge's own settings.json byte for byte", () => {

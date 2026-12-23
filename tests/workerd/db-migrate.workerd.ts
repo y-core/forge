@@ -267,6 +267,70 @@ test.describe("forge db migrate --target local against real D1", () => {
     }
   });
 
+  async function inFreshApp(use: (app: string, compose: (name: string, body: string) => void) => Promise<void>): Promise<void> {
+    const app = mkdtempSync(join(tmpdir(), "forge-db-batch-"));
+    const dir = join(app, "config", "db", "migrations");
+    mkdirSync(dir, { recursive: true });
+    cpSync(join(fixturePath, "wrangler.jsonc"), join(app, "wrangler.jsonc"));
+    try {
+      await use(app, (name, body) =>
+        writeFileSync(join(dir, `${name}.sql`), `${formatComposeHeader({ desired: {}, baseline: "", forge: "0.0.0" }, body)}${body}`),
+      );
+    } finally {
+      rmSync(app, { recursive: true, force: true });
+    }
+  }
+
+  async function execOn(app: string, sql: string): Promise<void> {
+    const db = await openD1(app);
+    try {
+      await db.exec(sql);
+    } finally {
+      await db.dispose();
+    }
+  }
+
+  const migrateLocal = (app: string) => runForgeDb(app, ["migrate", "--target", "local", "--yes"]);
+  const NOTES = "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT);\n";
+  const UNIQUE_BODY = "CREATE UNIQUE INDEX notes_body ON notes (body);\n";
+  const TAGS = "CREATE TABLE tags (id INTEGER PRIMARY KEY);\n";
+  const DUPLICATES = "INSERT INTO notes (id, body) VALUES (1, 'a'), (2, 'a');\n";
+
+  test("resumes a first apply that stopped part-way, once the rows its next file refuses are gone", async () => {
+    await inFreshApp(async (app, compose) => {
+      await execOn(app, NOTES + DUPLICATES);
+      compose("0001_tags", TAGS);
+      compose("0002_unique", UNIQUE_BODY);
+      const stopped = await migrateLocal(app);
+      expect([stopped.code, stopped.stderr.includes("UNIQUE constraint failed")]).toEqual([1, true]);
+      await execOn(app, "DELETE FROM notes WHERE id = 2");
+      const resumed = await migrateLocal(app);
+      expect([resumed.code, resumed.stdout.includes("0001_tags"), resumed.stdout.includes("0002_unique")]).toEqual([0, false, true]);
+    });
+  });
+
+  test("refuses to resume a part-applied batch over a certified schema, until a reset lets every migration run again", async () => {
+    await inFreshApp(async (app, compose) => {
+      compose("0001_notes", NOTES);
+      const certified = await migrateLocal(app);
+      expect(certified.code, certified.stderr).toBe(0);
+      await execOn(app, DUPLICATES);
+      compose("0002_tags", TAGS);
+      compose("0003_unique", UNIQUE_BODY);
+      const stopped = await migrateLocal(app);
+      expect([stopped.code, stopped.stderr.includes("UNIQUE constraint failed")]).toEqual([1, true]);
+
+      await execOn(app, "DELETE FROM notes WHERE id = 2");
+      const retried = await migrateLocal(app);
+      expect([retried.code, retried.stderr.includes("an earlier batch part-applied")]).toEqual([1, true]);
+
+      const reset = await runForgeDb(app, ["reset", "--expect", "db-migrate-fixture", "--allow-unbacked", "--yes"]);
+      expect(reset.code, reset.stderr).toBe(0);
+      const rerun = await migrateLocal(app);
+      expect(rerun.code, rerun.stderr).toBe(0);
+    });
+  });
+
   test("names each column holding a value D1's dumper would not reproduce, and none whose escape it writes intact", async () => {
     await withD1(async (db) => {
       await db.exec(

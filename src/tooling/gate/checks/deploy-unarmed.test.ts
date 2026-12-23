@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { rmSync } from "node:fs";
+import { join } from "node:path";
 
 import { ARMED_MARKER } from "../../cf/dev/armed";
 import type { CheckResult } from "../types";
@@ -223,6 +224,22 @@ describe("checkDeployUnarmed — `forge-cf-deploy-through-forge`, a deploy that 
     expect(findings.map((finding) => [finding.file, finding.message.split(" — ")[0]])).toEqual([
       [".github/workflows/d.yml", "cannot be read as YAML, so no deploy it runs is judged"],
     ]);
+  });
+
+  it("passes a deploy naming the root itself, whose `.forge` holds an armed build, or an armed path outside the root", () => {
+    const outer = fixture({
+      ...Object.fromEntries(
+        Object.entries({
+          ...PLAIN,
+          ...wrangler({}),
+          ...scripts({ here: "forge cf deploy --secrets=.", outside: "forge cf deploy --secrets ../armed/secrets.ts" }),
+          [`.forge/build/${ARMED_MARKER}`]: "",
+        }).map(([path, text]) => [`app/${path}`, text]),
+      ),
+      "armed/secrets.ts": "export const secrets = {};\n",
+      [`armed/${ARMED_MARKER}`]: "",
+    });
+    expect(checkDeployUnarmed({ root: join(outer, "app"), env: {} }).findings).toEqual([]);
   });
 
   it("passes a command naming a shell script that deploys nothing, a missing one, one outside the root and a directory", () => {

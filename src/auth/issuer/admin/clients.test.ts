@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { CSRF_FIELD_DEFAULT } from "../../../form/constants";
-import { err } from "../../../result/result";
+import { err, ok } from "../../../result/result";
 import { findElement, findElements, findTags, readAttribute, readAttributes, readAttributeValues, readInnerMarkup } from "../../../testing/markup";
 import { hashClientSecret } from "../../clients/secret";
 import { AuthStoreError } from "../../errors";
@@ -64,6 +64,11 @@ function fieldErrorsOf(html: string): string[] {
 
 function valueOf(html: string, field: string): string {
   return readInnerMarkup(findElement(html, "textarea", `name="${field}"`));
+}
+
+function inputOf(html: string, field: string): string | undefined {
+  const [input = ""] = findTags(html, `name="${field}"`);
+  return readAttributes(input)["value"];
 }
 
 function typedAccessOf(html: string): { readonly checked: string[]; readonly defaultRole: string } {
@@ -170,12 +175,13 @@ describe("registering an app", () => {
     const typed = { ...TASKS, ...change };
     const res = await browser.submit(clients.new.href(), clients.create.href(), typed);
     const html = await res.text();
-    expect([res.status, errorOf(html, field), valueOf(html, "redirect_uris"), stores.clientRows.size]).toEqual([
-      422,
-      AUTH_ISSUER_FIELD_REFUSALS[field],
-      typed.redirect_uris,
-      0,
-    ]);
+    expect([res.status, errorOf(html, field), stores.clientRows.size]).toEqual([422, AUTH_ISSUER_FIELD_REFUSALS[field], 0]);
+    expect({
+      name: inputOf(html, "name"),
+      slug: inputOf(html, "slug"),
+      redirect_uris: valueOf(html, "redirect_uris"),
+      post_logout_uris: valueOf(html, "post_logout_uris"),
+    }).toEqual({ name: typed.name, slug: typed.slug, redirect_uris: typed.redirect_uris, post_logout_uris: typed.post_logout_uris });
   });
 
   it.each([
@@ -232,6 +238,13 @@ describe("registering an app", () => {
       "Another app already uses this slug. Choose another.",
       1,
     ]);
+  });
+
+  it("answers 503 when only the write fails, storing nothing", async () => {
+    const { browser, stores } = await signedIn();
+    Object.assign(stores.clients, { create: async () => err(new AuthStoreError("unavailable", "clients.create")) });
+    const res = await browser.submit(clients.new.href(), clients.create.href(), TASKS);
+    expect([res.status, stores.clientRows.size]).toEqual([503, 1]);
   });
 
   it("answers 503 when the client store is down", async () => {
@@ -458,6 +471,46 @@ describe("the app page's writes", () => {
       ].map(async (action) => [(await browser.postWithToken(action, { status: "disabled", access_policy: "invite", default_role: "" })).status]),
     );
     expect(answers).toEqual([[503], [503], [503], [503], [503]]);
+  });
+
+  const WRITES = [
+    ["setUris", clients.uris, { redirect_uris: "https://moved.example.test/cb", post_logout_uris: "" }],
+    ["rotateSecret", clients.rotate, {}],
+    ["retirePreviousSecret", clients.retire, {}],
+    ["setDisabled", clients.status, { status: "disabled" }],
+    ["setAccess", clients.access, { access_policy: "open", default_role: "member" }],
+  ] as const;
+
+  it.each(WRITES)("answers 503 when %s alone fails, and 404 when the app went away before it, changing no row", async (method, route, fields) => {
+    const statuses = [];
+    for (const answer of [err(new AuthStoreError("unavailable", method)), ok(method === "rotateSecret" ? "not-found" : false)]) {
+      const held = { ...NOTES, previousSecretHash: method === "retirePreviousSecret" ? new Uint8Array(32) : null };
+      const { browser, stores } = await signedIn(createFakeIssuerAdminStores([held]));
+      Object.assign(stores.clients, { [method]: async () => answer });
+      const res = await browser.submit(clients.show.href({ id }), route.href({ id }), fields);
+      statuses.push([res.status, stores.clientRows.get(id) === held]);
+    }
+    expect(statuses).toEqual([
+      [503, true],
+      [404, true],
+    ]);
+  });
+
+  it.each<[string, Partial<Pick<AuthClient, "redirectUris" | "postLogoutUris">>]>([
+    ["the sign-in addresses", { redirectUris: ["https://moved.example.test/cb"] }],
+    ["the sign-out addresses", { postLogoutUris: ["https://moved.example.test/"] }],
+    ["an address added after those held", { redirectUris: [...NOTES.redirectUris, "https://moved.example.test/cb"] }],
+  ])("writes a change to %s alone, and writes nothing for the addresses already held", async (_name, change) => {
+    const { browser, stores } = await signedIn();
+    const wanted = { redirectUris: NOTES.redirectUris, postLogoutUris: NOTES.postLogoutUris, ...change };
+    const send = (uris: Pick<AuthClient, "redirectUris" | "postLogoutUris">) =>
+      browser.submit(clients.show.href({ id }), clients.uris.href({ id }), {
+        redirect_uris: uris.redirectUris.join("\n"),
+        post_logout_uris: uris.postLogoutUris.join("\n"),
+      });
+    const unchanged = [(await send({ redirectUris: NOTES.redirectUris, postLogoutUris: NOTES.postLogoutUris })).status, stores.stamps.length];
+    const changed = [(await send(wanted)).status, stores.stamps.length];
+    expect({ unchanged, changed, held: stores.clientRows.get(id) }).toMatchObject({ unchanged: [303, 0], changed: [303, 1], held: wanted });
   });
 });
 

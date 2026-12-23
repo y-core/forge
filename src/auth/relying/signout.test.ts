@@ -48,7 +48,8 @@ describe("the sign-out route", () => {
     await browser.signIn();
     issuer.state.faults.revoke = "unavailable";
 
-    expect([(await browser.signOut()).status, (await browser.get("/notes")).status]).toEqual([503, 200]);
+    const refused = await browser.signOut();
+    expect([refused.status, refused.headers.get("cache-control"), (await browser.get("/notes")).status]).toEqual([503, "no-store", 200]);
   });
 
   it("signs out a browser holding no session without calling the auth host", async () => {
@@ -166,6 +167,13 @@ describe("the back-channel global sign-out", () => {
     const res = await browser.signOut(APP_ORIGIN, { referer });
 
     expect([res.status, res.headers.get("location"), res.headers.get("cache-control")]).toEqual([303, location, "no-store"]);
+  });
+
+  it("lands a browser holding no session on the signed-out path, asking the auth host nothing and never sending it there", async () => {
+    const { browser, issuer } = signedInAt();
+    const res = await browser.signOut();
+
+    expect([res.status, res.headers.get("location"), issuer.calls.length]).toEqual([303, "/bye", 0]);
   });
 
   it("answers a plain form carrying no Referer with a 303 to the signed-out path", async () => {

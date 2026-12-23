@@ -150,6 +150,12 @@ describe("cloneLogValue — the per-key verdict", () => {
     expect(cloneLogValue({ users: [{ a: "live" }] }, verdicts({ a: "mask" }))).toStrictEqual({ users: [{ a: LOG_REDACTED }] });
   });
 
+  it("reaches a key inside a Set's value", () => {
+    expect(cloneLogValue({ users: new Set([{ a: "live" }]) }, verdicts({ a: "mask" }))).toStrictEqual({
+      users: { type: "Set", values: [{ a: LOG_REDACTED }] },
+    });
+  });
+
   it("applies the verdict to a Map's string keys, masking or removing the entry", () => {
     const m = new Map([
       ["a", "live"],

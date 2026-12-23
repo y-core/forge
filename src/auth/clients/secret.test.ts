@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { base64urlDecode } from "../../crypto/primitives/base64";
 import { bytesToHex } from "../../crypto/primitives/bytes";
+import { installTimingProbe } from "../factors/factors.fixture";
 import { CLIENT_SECRET_BYTES, generateClientSecret, hashClientSecret, verifyClientSecret } from "./secret";
 
 describe("generateClientSecret", () => {
@@ -53,6 +54,24 @@ describe("verifyClientSecret", () => {
       ok: true,
       data: "current",
     });
+  });
+
+  it.each([
+    ["the current secret", "current", [true, false]],
+    ["the previous secret", "previous", [false, true]],
+    ["neither secret", "neither", [false, false]],
+    ["the current secret and no previous slot", "alone", [true, true]],
+  ])("asks the constant-time primitive about both slots for %s", async (_label, which, compared) => {
+    const [current, previous] = [generateClientSecret(), generateClientSecret()];
+    const slots = { secretHash: await hashClientSecret(current), previousSecretHash: which === "alone" ? null : await hashClientSecret(previous) };
+    const presented = which === "neither" ? generateClientSecret() : which === "previous" ? previous : current;
+    const handle = installTimingProbe();
+    try {
+      await verifyClientSecret(presented, slots);
+    } finally {
+      handle.restore();
+    }
+    expect(handle.probe.compared).toEqual(compared);
   });
 
   it.each([

@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { ok } from "../../result/result";
 import { createD1Client } from "../../storage/db/client";
-import type { D1Client } from "../../storage/db/types";
+import type { D1Client, D1DatabaseLike, D1PreparedStatement } from "../../storage/db/types";
 import { createFakeAuthBackChannel } from "../../testing/back-channel";
 import { nullLogger } from "../../testing/context";
 import { openBunD1 } from "../../testing/d1/bun";
@@ -94,6 +94,18 @@ describe("syncAuthDeletions", () => {
   it("stops at maxPages and reports more", async () => {
     const { binding } = feed(tombstones(101));
     expect(await syncAuthDeletions(pullOptions(binding, { maxPages: 2 }))).toEqual({ status: "more", cursor: 100, pages: 2, deletions: 100 });
+  });
+
+  it("reads twenty pages when no maxPages is given, and up to 1 000 when asked", async () => {
+    const reports = [];
+    for (const overrides of [{}, { maxPages: 1_000 }]) {
+      await d1.reset();
+      reports.push(await syncAuthDeletions(pullOptions(feed(tombstones(1_001)).binding, overrides)));
+    }
+    expect(reports).toEqual([
+      { status: "more", cursor: 1_000, pages: 20, deletions: 1_000 },
+      { status: "caught-up", cursor: 1_001, pages: 21, deletions: 1_001 },
+    ]);
   });
 
   it("writes no cursor for an empty feed", async () => {
@@ -359,7 +371,29 @@ describe("checkAuthUserExists", () => {
   });
 });
 
+describe("checkAuthUserExists — its own client id", () => {
+  it("rejects a client slug in place of the UUID, naming the function that was called", async () => {
+    const options = { binding: feed([], ["u1"]).binding, clientId: "notes", clientSecret: fixedClientSecret };
+    await expect(checkAuthUserExists(options, "u1")).rejects.toThrow(/^checkAuthUserExists: /);
+  });
+});
+
 describe("markAuthDeletionGapReconciled", () => {
+  it("sends the move again after D1 drops the connection once", async () => {
+    let dropped = 0;
+    const lossy: D1DatabaseLike = {
+      prepare: (query) => {
+        if (dropped++ > 0) return d1.binding.prepare(query);
+        const lost = () => Promise.reject(new Error("D1_ERROR: Network connection lost."));
+        const statement: D1PreparedStatement = { bind: () => statement, all: lost, run: lost };
+        return statement;
+      },
+      batch: (statements) => d1.binding.batch(statements),
+    };
+    const flaky = createD1Client(lossy, { logger: nullLogger, retry: { baseDelayMs: 0 } });
+    expect([await markAuthDeletionGapReconciled(flaky, 10, AT), await cursorRow()]).toEqual([ok(true), [{ id: 1, last_seq: 9, updated_at: AT }]]);
+  });
+
   it("moves the cursor to oldest - 1 in either direction, answering whether it moved", async () => {
     const steps: [number, number][] = [
       [10, AT],

@@ -102,6 +102,14 @@ describe("parseStructuredDictionary", () => {
     ]);
   });
 
+  it("keeps the last value of a repeated parameter, in its first-seen place", () => {
+    const item = readItem("Signature-Input", "a=1;x=1;y=2;x=3", "a");
+    expect([...item.params]).toEqual([
+      ["x", { type: "integer", value: 3 }],
+      ["y", { type: "integer", value: 2 }],
+    ]);
+  });
+
   it("ignores leading and trailing spaces around the field value", () => {
     const parsed = parseStructuredDictionary("Signature-Input", "  a=1  ");
     expect(parsed.ok ? [...parsed.data] : parsed).toEqual([["a", { kind: "item", value: { type: "integer", value: 1 }, params: new Map() }]]);
@@ -156,6 +164,7 @@ describe("parseStructuredDictionary", () => {
     { value: 'a="x\\n"', member: "a", offset: 5, problem: "invalid escape in string" },
     { value: 'a="é"', member: "a", offset: 3, problem: "invalid character in string" },
     { value: 'a="x\ty"', member: "a", offset: 4, problem: "invalid character in string" },
+    { value: 'a="x\u007f"', member: "a", offset: 4, problem: "invalid character in string" },
     { value: "a=1234567890123456", member: "a", offset: 17, problem: "integer has more than 15 digits" },
     { value: "a=-x", member: "a", offset: 3, problem: "expected a digit" },
     { value: "a=:AAAA", member: "a", offset: 7, problem: "unterminated byte sequence" },
@@ -167,6 +176,8 @@ describe("parseStructuredDictionary", () => {
     { value: "a=1;", member: "a", offset: 4, problem: "expected a key" },
     { value: "a=1;K", member: "a", offset: 4, problem: "expected a key" },
     { value: 'a=("x"', member: "a", offset: 6, problem: 'expected ")" or a space in an inner list' },
+    { value: "a=(", member: "a", offset: 3, problem: 'expected ")" or a space in an inner list' },
+    { value: 'a=("x""y")', member: "a", offset: 6, problem: 'expected ")" or a space in an inner list' },
     { value: "A=1", member: undefined, offset: 0, problem: "expected a key" },
   ];
 

@@ -19,6 +19,6 @@ export function refuseSchemaDrift(run: DbRunContext, drift: SchemaDrift): void {
   if (drift.state !== "mismatch") return;
   throw new CliError(
     "invalid-args",
-    `${describeDbLocation(run)} schema fingerprint ${drift.actual} is not the ${drift.recorded} the last apply certified — either the schema was changed outside the migrations, or an earlier batch part-applied and is being resumed. Inspect with \`forge db migrate status\`, then restore the database to the schema its migrations describe — \`forge db bookmark restore\` on a deployed one, \`forge db reset\` and \`forge db restore\` on a local one — and run again; nothing passes this check.`,
+    `${describeDbLocation(run)} schema fingerprint ${drift.actual} is not the ${drift.recorded} the last apply certified — either the schema was changed outside the migrations, or an earlier batch part-applied, which no apply resumes. Inspect with \`forge db migrate status\`, then restore the database to the schema its migrations describe — \`forge db bookmark restore\` on a deployed one, \`forge db reset\` and \`forge db restore\` on a local one — and run again; nothing passes this check.`,
   );
 }

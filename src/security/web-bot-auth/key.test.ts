@@ -17,6 +17,7 @@ async function importK1(): Promise<CryptoKey> {
 const refusedKeys: ReadonlyArray<{ name: string; jwk: JsonWebKey }> = [
   { name: "an RSA key", jwk: { kty: "RSA", n: "AQAB", e: "AQAB" } },
   { name: "an EC key", jwk: { kty: "EC", crv: "P-256", x: TEST_KEY_ED25519.jwk.x, y: TEST_KEY_ED25519.jwk.x } },
+  { name: "an EC key naming the Ed25519 curve", jwk: { kty: "EC", crv: "Ed25519", x: TEST_KEY_ED25519.jwk.x } },
   { name: "an X25519 OKP key", jwk: { kty: "OKP", crv: "X25519", x: TEST_KEY_ED25519.jwk.x } },
   { name: "an Ed25519 key without x", jwk: { kty: "OKP", crv: "Ed25519" } },
   { name: "an x of 31 bytes", jwk: { kty: "OKP", crv: "Ed25519", x: "A".repeat(42) } },

@@ -43,6 +43,15 @@ describe("createRowLoader()", () => {
     expect([first?.ok && first.data, second?.ok && second.data, db.calls.map((call) => call.params)]).toEqual([USERS[1], USERS[1], [["[2]"]]]);
   });
 
+  it("answers a key two rows carry with the first of them", async () => {
+    const rows: User[] = [
+      { id: 1, email: "first@example.com" },
+      { id: 1, email: "second@example.com" },
+    ];
+    const answer = await createRowLoader(createD1Client(createFakeD1(() => rows)), byId).load(1);
+    expect(answer.ok && answer.data).toEqual(rows[0]);
+  });
+
   it("collects loads made after an earlier batch answered into the next statement", async () => {
     const db = usersDb();
     const loader = createRowLoader(createD1Client(db), byId);

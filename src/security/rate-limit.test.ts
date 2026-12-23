@@ -345,6 +345,11 @@ describe("createRateLimiter — the default key for an IPv6 client", () => {
       ips: ["::ffff:203.0.113.9", "::FFFF:cb00:7109", "0:0:0:0:0:ffff:203.0.113.9"],
       expected: ["203.0.113.9", "203.0.113.9", "203.0.113.9"],
     },
+    {
+      name: "keys an address ending in dotted IPv4 under a prefix other than ::ffff by its /64",
+      ips: ["::1:2.3.4.5", "64:ff9b::203.0.113.9"],
+      expected: ["0:0:0:0::/64", "64:ff9b:0:0::/64"],
+    },
   ];
 
   for (const { name, ips, expected } of cases) {
@@ -383,7 +388,10 @@ describe("createRateLimiter — the default key for an IPv6 client", () => {
     "2001:db8:0:1:0:0:0:0:9",
     "2001:db8:0:1:0:0:0",
     "2001:db8:0:1::g",
+    "2001:db8:0:1::5:6:7:8",
+    "2001:db8:0:1::00001",
     "::ffff:203.0.113.256",
+    "::ffff:203.0.113.9.1",
     "fe80::1%eth0",
     ":",
   ]) {
@@ -892,7 +900,7 @@ describe("createRateLimiter — the methods it counts", () => {
 });
 
 describe("createRateLimiter — the rateLimits table published on the request", () => {
-  function tabledApp(table: RateLimitTable, methods?: readonly string[]) {
+  function tabledApp(table: RateLimitTable, methods?: readonly string[], binding = "LIMITER") {
     const reached: string[] = [];
     const app = new Forge<Env>();
     app.setOnError((err) => new Response(err.message, { status: 500 }));
@@ -900,7 +908,7 @@ describe("createRateLimiter — the rateLimits table published on the request", 
       rateLimitsCtx.set(context, table);
       return next();
     });
-    app.use("*", createRateLimiter<Env>({ binding: "LIMITER", key: () => "client-1", ...(methods ? { methods } : {}) }));
+    app.use("*", createRateLimiter({ binding, key: () => "client-1", ...(methods ? { methods } : {}) }));
     mapHandler(app, "GET", "/test", () => (reached.push("handler"), new Response("ok")));
     return { app, reached };
   }
@@ -934,6 +942,17 @@ describe("createRateLimiter — the rateLimits table published on the request", 
       });
     });
   }
+
+  it('throws for a binding named "constructor", which every object inherits, when the table does not declare it', async () => {
+    const { app, reached } = tabledApp({ LIMITER: { limit: 10, period: 60 } }, undefined, "constructor");
+    const res = await app.request("/test", {}, {});
+    expect({ status: res.status, message: await res.text(), reached }).toEqual({
+      status: 500,
+      message:
+        "createRateLimiter: the binding \"constructor\" is not in the chain's `rateLimits` — declare it in wrangler.jsonc's `ratelimits` and regenerate RATELIMITS, or correct the name.",
+      reached: [],
+    });
+  });
 
   it("counts and serves when the table holds its binding", async () => {
     const spent: string[] = [];

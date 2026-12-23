@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 
 import { createConfig } from "../../config/config";
+import { EnvKey } from "../../context/types";
 import { derivePseudonym } from "../../crypto/keyring/pseudonym";
 import { createKeyRingResolver } from "../../crypto/keyring/resolver";
 import { importKeyRing, lookupKeyRingKey } from "../../crypto/keyring/ring";
@@ -130,6 +131,23 @@ describe("resolveAuthServices", () => {
     await resolveAuthServices(contextFor({}), options);
     await resolveAuthServices(contextFor({}), options);
     expect(calls).toBe(2);
+  });
+
+  it("resolves on every call, caching nothing, where the request carries no env object", async () => {
+    let calls = 0;
+    const options = {
+      ring: () => {
+        calls++;
+        return ring();
+      },
+    };
+    const active: string[] = [];
+    for (const env of [undefined, null, "env"]) {
+      const context = contextFor({});
+      context.set(EnvKey, env);
+      active.push((await resolveAuthServices(context, options)).keys.activeKeyId);
+    }
+    expect({ active, calls }).toEqual({ active: ["k1", "k1", "k1"], calls: 3 });
   });
 
   it("resolves the ring once for two concurrent cold calls on one env", async () => {

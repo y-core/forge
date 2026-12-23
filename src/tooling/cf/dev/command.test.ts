@@ -1340,6 +1340,19 @@ describe("createDevCommand — .forge/settings.json", () => {
   });
 });
 
+describe("createDevCommand — a required secret with no declaration", () => {
+  const NAMES = ["FORGE_TEST_REQUIRED_SECRET", "FORGE_TEST_SHELL_VARIABLE"] as const;
+  afterEach(() => {
+    for (const name of NAMES) delete process.env[name];
+  });
+
+  it("keeps the shell's value of it from wrangler dev, and passes any other shell variable", async () => {
+    for (const name of NAMES) process.env[name] = PASSTHROUGH_VALUE;
+    const { exits } = await runDev([], plainApp({ secrets: { required: [NAMES[0]] } }));
+    expect([exits, ...NAMES.map((name) => spawned().opts.env[name])]).toEqual([[], undefined, PASSTHROUGH_VALUE]);
+  });
+});
+
 describe("createDevCommand — --ip, --port and --origin", () => {
   const addressOf = (args: string[]): string[] => args.filter((arg) => /^--(ip|port|var)=/.test(arg));
 

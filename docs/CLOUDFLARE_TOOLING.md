@@ -145,8 +145,8 @@ point.
 has one root wrangler config, so the folder beside it already names the Worker. A symbolic link anywhere on the path is refused, because it would
 send a value outside the folder the guards name.
 
-<!-- rule:forge-local-secrets-gitignored --> **A value is written only where git cannot commit it.** Outside a git work tree, or where git cannot
-run, nothing can commit the file, so the write proceeds.
+<!-- rule:forge-local-secrets-gitignored --> **A value is written only where git cannot commit it.** Where no `.git` sits at or above the app,
+nothing can commit the file, so the write proceeds. Under one, a git that cannot answer refuses the write, because the file may be one git commits.
 
 **The two files have two owners.** Forge owns `generated.json`: `forge cf dev` fills each declared root's slots and prunes a key no root declares,
 since a pruned key is a renamed or removed root. A malformed file is left as it is, since rewriting it would discard every value in it. The

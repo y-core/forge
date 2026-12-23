@@ -18,16 +18,18 @@ const SECRET = "c15f22e5e9af45d15e1068ac2186b479735f5c60e4fc302f8916ab67aaf6b2c6
 
 function createFakeSessionKV() {
   const data = new Map<string, string>();
+  const ttls: (number | undefined)[] = [];
   const kv: SessionKVBinding = {
     get: async (key) => data.get(key) ?? null,
-    put: async (key, value) => {
+    put: async (key, value, options) => {
+      ttls.push(options?.expirationTtl);
       data.set(key, value);
     },
     delete: async (key) => {
       data.delete(key);
     },
   };
-  return { kv, data };
+  return { kv, data, ttls };
 }
 
 type Env = { SESSION_SECRET: string; SESSIONS: SessionKVBinding };
@@ -410,9 +412,18 @@ describe("createAnonymousSession — key rotation", () => {
     expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), storage: "cookie", prefix: "s" })).toThrow(KV_ONLY);
   });
 
-  it("accepts a prefix and ttlSeconds under kv storage", () => {
-    const kv = () => createFakeSessionKV().kv;
-    expect(() => createAnonymousSession({ ring: () => importKeyRing([SECRET]), kv, prefix: "s", ttlSeconds: 3600 })).not.toThrow();
+  it.each([
+    { given: { prefix: "s", ttlSeconds: 3600 }, prefix: "s:", ttl: 3600 },
+    { given: { maxAge: 7200 }, prefix: "session:", ttl: 7200 },
+    { given: { maxAge: 7200, ttlSeconds: 3600 }, prefix: "session:", ttl: 3600 },
+    { given: {}, prefix: "session:", ttl: 15_552_000 },
+  ])("saves the record under $prefix with a TTL of $ttl for $given", async ({ given, prefix, ttl }) => {
+    const { kv, data, ttls } = createFakeSessionKV();
+    const app = new Forge();
+    app.use("*", createAnonymousSession({ ring: () => importKeyRing([SECRET]), kv: () => kv, ...given }));
+    mapHandler(app, "POST", "/save", (context) => (sessionCtx.get(context).set("a", 1), new Response("saved")));
+    await app.request("/save", { method: "POST" });
+    expect({ prefixed: [...data.keys()].map((key) => key.startsWith(prefix)), ttls }).toEqual({ prefixed: [true], ttls: [ttl] });
   });
 });
 

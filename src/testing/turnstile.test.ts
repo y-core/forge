@@ -89,6 +89,13 @@ describe("serveTurnstileStandIn", () => {
     expect(runExecute(body, {}, "localhost").input.value).toBe("a::b");
   });
 
+  it("fills {nonce} with a new value on each solve", async () => {
+    const { body } = await (await routeStandIn({ token: "{action}#{nonce}" })).fulfil();
+    const [first, second] = [1, 2].map(() => runExecute(body, { action: "signin" }, "localhost").input.value);
+    expect([first, second]).toEqual([1, 2].map(() => expect.stringMatching(/^signin#[0-9a-f]{32}$/)));
+    expect(first).not.toBe(second);
+  });
+
   it("carries a token holding quotes or a $ pattern into the page verbatim", async () => {
     const token = `q"'$&\\{hostname}`;
     const { body } = await (await routeStandIn({ token })).fulfil();

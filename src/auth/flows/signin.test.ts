@@ -696,6 +696,23 @@ describe("createSigninFlow — a store outage", () => {
     }).toEqual({ requested: { ok: false, error: "unavailable" }, steppedUp: { ok: false, error: "unavailable" }, reached: 0 });
   });
 
+  it("answers `unavailable` from a sign-in or a step-up whose account cannot be read, reaching no factor", async () => {
+    const world = scene();
+    const unread = () => Promise.resolve(err(new AuthStoreError("unavailable", "users")));
+    const built = flow(world, "optional", [], undefined, { users: { ...world.users.store, findById: unread, findByEmailKey: unread } });
+    expect({
+      completed: await built.complete(EMAIL, "123456", AT, createFakeFactorCaller()),
+      requested: await built.requestStepUp(fixedUserId, "totp-app", AT, createFakeFactorCaller()),
+      steppedUp: await built.stepUp(fixedUserId, "totp-app", "123456", AT, createFakeFactorCaller()),
+      reached: [...world.primary.verified, ...world.stepUp.challenged, ...world.stepUp.verified, ...world.decoyed],
+    }).toEqual({
+      completed: { ok: false, error: "unavailable" },
+      requested: { ok: false, error: "unavailable" },
+      steppedUp: { ok: false, error: "unavailable" },
+      reached: [],
+    });
+  });
+
   it("answers `unavailable` from a sign-in whose second-factor resolution cannot be read", async () => {
     expect(await unresolvable(scene()).complete(EMAIL, "123456", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
   });

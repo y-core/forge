@@ -55,6 +55,15 @@ describe("readBackupKey()", () => {
     ).toBeNull();
   });
 
+  it("answers null for a dump of another database whose id is as long", () => {
+    const key = keyOn("2026-11-01").replace(DB, RESTORED);
+    expect(readBackupKey({ key, size: 1, complete: true }, { databaseId: DB })).toBeNull();
+  });
+
+  it("answers null for a name that carries on past .sql", () => {
+    expect(readBackupKey({ key: `${keyOn("2026-11-01")}.bak`, size: 1, complete: true }, { databaseId: DB })).toBeNull();
+  });
+
   it("answers null for a restore report kept beside the dumps", () => {
     expect(
       readBackupKey({ key: `${DEFAULT_BACKUP_PREFIX}/${DB}/restores/${RESTORED}.json`, size: 1, complete: false }, { databaseId: DB }),
@@ -96,6 +105,19 @@ describe("listD1Backups()", () => {
 
     const listed = await listD1Backups(bucket, { databaseId: DB });
     expect(listed.map((record) => record.takenAt)).toEqual(["2026-11-01T02:00:00.000Z", "2026-10-31T02:00:00.000Z", "2026-10-30T02:00:00.000Z"]);
+  });
+
+  it("asks for every page under the database's prefix", async () => {
+    const bucket = createFakeBackupBucket(1);
+    for (const day of ["2026-10-30", "2026-10-31"]) seed(bucket, keyOn(day), 1, false);
+    const asked: unknown[] = [];
+    const list: typeof bucket.list = (options) => {
+      asked.push(options);
+      return bucket.list(options);
+    };
+    await listD1Backups({ ...bucket, list }, { databaseId: DB });
+    const prefix = deriveDatabasePrefix({ databaseId: DB });
+    expect(asked).toEqual([{ prefix }, { prefix, cursor: "1" }]);
   });
 
   it("marks a dump complete only when its sidecar sits beside it, even across a page boundary", async () => {

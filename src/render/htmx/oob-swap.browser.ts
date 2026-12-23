@@ -26,11 +26,13 @@ test("an out-of-band fragment reaches a target its selector names past a colon, 
     jsx("div", { id: "main" }),
     list("appended", "a"),
     list("replaced", "a:b"),
+    list("notifications", "b"),
     jsx("div", { id: "user:42" }),
   ]);
   const response = await render([
     jsx("p", { id: "done", children: "Done" }),
     jsx("div", { ...createOobAppendAttrs("#appended>li:last-child"), children: jsx("b", { children: "more" }) }),
+    jsx("ul", { ...createOobAppendAttrs("#notifications"), children: jsx("li", { children: "New message" }) }),
     jsx("li", { ...createOobSwapAttrs({ selector: '#replaced>[data-key="a:b"]' }), children: "swapped" }),
     FlashOob({ messages: [{ type: "info", text: "Saved" }], selector: "#user\\:42" }),
   ]);
@@ -47,5 +49,7 @@ test("an out-of-band fragment reaches a target its selector names past a colon, 
   await expect(page.locator("#main #done")).toHaveText("Done");
   await expect(page.locator("#appended > li:last-child > b")).toHaveText("more");
   await expect(page.locator("#replaced > li")).toHaveText(["first", "swapped"]);
+  await expect(page.locator("#notifications > *")).toHaveText(["first", "last", "New message"]);
+  await expect(page.locator("#notifications > li")).toHaveCount(3);
   await expect(page.locator('[id="user:42"]')).toContainText("Saved");
 });

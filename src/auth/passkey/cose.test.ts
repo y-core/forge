@@ -83,6 +83,36 @@ describe("decodeCoseKey — EdDSA and RS256", () => {
     expect(bytesToHex((key as { point: Uint8Array }).point)).toBe(ED_X_HEX);
   });
 
+  it("refuses a key whose type or curve contradicts its algorithm", () => {
+    const ed25519 = (kty: number, crv: number) =>
+      coseMap([
+        [1, kty],
+        [3, -8],
+        [-1, crv],
+        [-2, hexToBytes(ED_X_HEX)],
+      ]);
+    const X25519 = 4;
+    const rsa = rsaMap();
+    rsa.set(1, 1);
+    expect(() => decodeCoseKey(ed25519(2, 6))).toThrow("decodeCoseKey: algorithm -8 requires an OKP key");
+    expect(() => decodeCoseKey(ed25519(1, X25519))).toThrow("decodeCoseKey: algorithm -8 requires curve Ed25519");
+    expect(() => decodeCoseKey(rsa)).toThrow("decodeCoseKey: algorithm -257 requires an RSA key");
+  });
+
+  it("reads a modulus of 1024 bytes, an exponent of eight and an exponent of three, each at its bound", () => {
+    const read = (modulusBytes: number, exponent: string) => {
+      const key = rsaMap();
+      key.set(-1, hexToBytes("c3".repeat(modulusBytes)));
+      key.set(-2, hexToBytes(exponent));
+      const decoded = decodeCoseKey(key) as { modulus: Uint8Array; exponent: Uint8Array };
+      return [decoded.modulus.byteLength, bytesToHex(decoded.exponent)];
+    };
+    expect([read(1024, "0100000000000001"), read(256, "03")]).toEqual([
+      [1024, "0100000000000001"],
+      [256, "03"],
+    ]);
+  });
+
   it("returns the RSA modulus and exponent separately, each in its shortest unsigned form", () => {
     const key = decodeCoseKey(rsaMap());
     expect(key.algorithm).toBe(-257);

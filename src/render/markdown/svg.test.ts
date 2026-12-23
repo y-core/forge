@@ -42,15 +42,20 @@ describe("tokenizeSvg", () => {
 
   for (const [name, markup] of [
     ["an unquoted attribute value", "<svg><rect width=1></rect></svg>"],
+    ["an unquoted attribute value that ends as it begins", "<svg><rect width=121></rect></svg>"],
+    ["a raw < in an attribute value", '<svg><rect id="a<b"></rect></svg>'],
+    ["a reference to the NUL character", "<svg><text>&#0;</text></svg>"],
     ["an attribute written twice", '<svg><rect width="1" WIDTH="2"></rect></svg>'],
     ["an unknown named reference", "<svg><text>&nosuch;</text></svg>"],
     ["an unterminated reference", "<svg><text>a &amp b</text></svg>"],
     ["a raw < in text", "<svg><text>a < b</text></svg>"],
     ["a mismatched closing tag", "<svg><g></text></svg>"],
-    ["an unclosed element", "<svg><g></svg>"],
+    ["an element closed by its parent's tag", "<svg><g></svg>"],
+    ["an unclosed element", "<svg><g></g>"],
     ["a CDATA section", "<svg><text><![CDATA[x]]></text></svg>"],
     ["a processing instruction inside the root", "<svg><?php x ?></svg>"],
     ["a DOCTYPE with an internal subset", '<!DOCTYPE svg [<!ENTITY x "y">]><svg></svg>'],
+    ["a DOCTYPE with an empty internal subset", "<!DOCTYPE svg []><svg></svg>"],
     ["nesting past 64 levels", "<svg>" + "<g>".repeat(64) + "</g>".repeat(64) + "</svg>"],
   ] as const) {
     it(`refuses ${name}, so the fence renders as code`, () => {
@@ -70,6 +75,20 @@ describe("tokenizeSvg", () => {
 });
 
 describe("sanitizeSvg", () => {
+  it("drops an attribute the element's list does not name, before any writer sees it", () => {
+    const clean = sanitizeSvg('<svg onload="alert(1)" style="x"><rect ONCLICK="alert(1)" width="1"></rect></svg>');
+    expect(clean).toEqual({
+      ok: true,
+      data: { tag: "svg", attributes: [], children: [{ tag: "rect", attributes: [["width", "1"]], children: [] }] },
+    });
+  });
+
+  it("unwraps every SVG animation element, which could set an attribute after the sanitizer has checked it", () => {
+    const animations = ["animate", "animateMotion", "animateTransform", "set", "discard", "mpath"];
+    const markup = animations.map((tag) => `<${tag} attributeName="href" to="javascript:alert(1)"></${tag}>`).join("");
+    expect(written(`<svg><a>${markup}</a></svg>`)).toBe("<svg><a></a></svg>");
+  });
+
   it("writes element and attribute names in their SVG case, whatever case the fence used", () => {
     expect(written('<SVG VIEWBOX="0 0 1 1"><lineargradient GradientUnits="userSpaceOnUse"></lineargradient></SVG>')).toBe(
       '<svg viewBox="0 0 1 1"><linearGradient gradientUnits="userSpaceOnUse"></linearGradient></svg>',
@@ -114,6 +133,7 @@ describe("sanitizeSvg", () => {
 
   it("answers unparseable for an HTML element that would carry a browser out of the svg", () => {
     expect(written("<svg><p><style>*{x:y}</style></p><text>a</text></svg>")).toBe("unparseable");
+    expect(written("<svg><P>a</P></svg>")).toBe("unparseable");
   });
 
   it("keeps an HTML element inside an integration point, which is stripped with it", () => {
@@ -279,6 +299,11 @@ describe("sanitizeSvg's own guards, under a schema with no URL rule behind them"
     expect(guarded(`<svg>${groups.join("")}</svg>`)).toBe(`<svg>${"<g></g><pattern></pattern>".repeat(nested.length)}</svg>`);
     const every = "matrix(1 0 0 1 0 0),translate(1,2) scale(2) rotate(3 4 5) skewX(1) skewY(2)";
     expect(guarded(`<svg><g transform="${every}"></g></svg>`)).toBe(`<svg><g transform="${every}"></g></svg>`);
+  });
+
+  it("drops a paint holding a backslash, which CSS reads as an escape, and a color where only a reference or none belongs", () => {
+    const resources = ["clip-path", "mask", "marker-start", "marker-mid", "marker-end"].map((name) => `${name}="red"`).join(" ");
+    expect(guarded(`<svg><path fill="\\72 ed" stroke="rgb(1 2 3\\)" ${resources}></path></svg>`)).toBe("<svg><path></path></svg>");
   });
 
   it("keeps a color as paint and none as a resource, and drops any other resource value", () => {

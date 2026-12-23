@@ -15,6 +15,7 @@ import { createRequestIdMiddleware } from "../security/request-id";
 import { mapHandler } from "../testing/route";
 import { v } from "../validation/validation";
 import { createApp } from "./app";
+import { applyAssets } from "./assets";
 import { Forge } from "./forge-app";
 import { createHandlerFactory } from "./handler-factory";
 
@@ -875,6 +876,23 @@ describe("createApp — a method mismatch, under `advertise`", () => {
     expect(res.status).toBe(404);
     expect(res.headers.get("allow")).toBeNull();
     expect(await res.text()).toBe("hook ran");
+  });
+
+  it("answers the 405 on every path outside a prefix the assets are mounted under", async () => {
+    const app = createApp<{ ASSETS?: { fetch: (req: Request) => Promise<Response> } }>({
+      methodMismatch: "advertise",
+      routes: (a) => mapHandler(a, "GET", "/page", () => new Response("real route")),
+      finalize: (a) => applyAssets(a, "/static/*"),
+    });
+    const env = { ASSETS: { fetch: async () => new Response("asset") } };
+
+    const mismatch = await app.request("/page", { method: "POST" }, env);
+    const asset = await app.request("/static/app.css", {}, env);
+    expect({ status: mismatch.status, allow: mismatch.headers.get("allow"), asset: await asset.text() }).toEqual({
+      status: 405,
+      allow: "GET, HEAD",
+      asset: "asset",
+    });
   });
 
   it("reaches the 405 through the middleware chain, so a guard's headers still land on it", async () => {

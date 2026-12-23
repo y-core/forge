@@ -2,10 +2,9 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { envFileKeys } from "../cf/secrets/env-file";
+import { parseEnvFile } from "../cf/dev/env-file";
 
 const BUILD_CONDITIONS = "WRANGLER_BUILD_CONDITIONS";
-const BUILD_CONDITIONS_LINE = /^\s*(?:export\s+)?WRANGLER_BUILD_CONDITIONS\s*=(.*)$/gm;
 const SECRET_FILE_PREFIXES = [".env", ".dev.vars", ".secrets.local.json"];
 
 function isSecretFileName(name: string): boolean {
@@ -20,9 +19,9 @@ function describeSecretFile(path: string, name: string): unknown {
     return "unreadable";
   }
   if (!name.toLowerCase().startsWith(".env")) return "present";
-  const text = readFileSync(path, "utf-8");
-  const conditions = [...text.matchAll(BUILD_CONDITIONS_LINE)].map((match) => (match[1] ?? "").trim());
-  return { keys: [...new Set(envFileKeys(text))].sort(), conditions };
+  const entries = parseEnvFile(readFileSync(path, "utf-8"));
+  const conditions = entries.filter(({ key }) => key === BUILD_CONDITIONS).map(({ value }) => value);
+  return { keys: [...new Set(entries.map(({ key }) => key))].sort(), conditions };
 }
 
 /** A digest of the gitignored secret files in `dir` and `WRANGLER_BUILD_CONDITIONS`, read for names and keys and never a value. @internal */

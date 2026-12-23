@@ -175,6 +175,18 @@ describe("createSignedObjectUrl / verifySignedObjectUrl", () => {
     expect(await verifySignedObjectUrl(ring, parsed.toString())).toEqual({ ok: false, error: "invalid-format" });
   });
 
+  it("verifies a URL through the whole second it expires in", async () => {
+    const ring = await ringOf(SECRET_A);
+    const url = await createSignedObjectUrl(ring, "https://x.com/", "file.txt", { expiresInSeconds: 60 });
+    const exp = Number(new URL(url).searchParams.get("exp"));
+    const now = spyOn(Date, "now").mockReturnValue(exp * 1000 + 999);
+    try {
+      expect(await verifySignedObjectUrl(ring, url)).toEqual({ ok: true, data: "file.txt" });
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it("returns expired for a URL past its expiry", async () => {
     const ring = await ringOf(SECRET_A);
     const url = await createSignedObjectUrl(ring, "https://x.com/", "file.txt", { expiresInSeconds: 60 });

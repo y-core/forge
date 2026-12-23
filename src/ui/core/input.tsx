@@ -4,7 +4,7 @@ import type { FC, JSX } from "../../render/jsx/types";
 import { applyFormat, INPUT_FORMAT_ATTR, INPUT_FORMAT_SCOPE } from "../contracts/input-format-contract";
 import type { Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
-import { mergeFieldControlProps, createFieldStateProps } from "./field";
+import { mergeFieldControlProps, mergeFieldStateProps } from "./field";
 import type { FieldDescriptor } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
@@ -45,8 +45,7 @@ export const Input: FC<InputProps> = ({
       {...(format ? { [INPUT_FORMAT_ATTR]: format } : {})}
       {...createPresentationAttrs({ size })}
       class={cn(inputBase, FIELD_SIZE[size], cls)}
-      {...painted}
-      {...createFieldStateProps(invalid, busy)}
+      {...mergeFieldStateProps(painted, invalid, busy)}
     />
   );
 };

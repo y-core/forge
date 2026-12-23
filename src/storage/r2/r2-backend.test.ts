@@ -70,6 +70,12 @@ describe("createR2Backend", () => {
     expect(obj.key).toBe("file.txt");
   });
 
+  it("put forwards metadata as the bucket's custom metadata", async () => {
+    const bucket = makeBucket();
+    await createR2Backend(bucket).put("file.txt", "hello", { metadata: { owner: "ada" } });
+    expect(bucket._store.get("file.txt")?.customMetadata).toEqual({ owner: "ada" });
+  });
+
   it("put forwards sha256 to the bucket's put options", async () => {
     let seen: unknown;
     const bucket: R2Bucket = {

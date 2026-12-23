@@ -193,6 +193,14 @@ describe("pullDump()", () => {
   });
 });
 
+describe("pullDump() of a dump the bucket has lost", () => {
+  it("refuses, naming the sidecar left behind, and keeps no file", async () => {
+    const { run, io } = await context("remote", null);
+    await expect(pullDump(run, source(run), fixedKey, "/out")).rejects.toThrow(`${fixedKey} is gone from BACKUPS, though its sidecar is there`);
+    expect([...io.files.keys()]).toEqual([]);
+  });
+});
+
 describe("pushDump()", () => {
   async function pulled(where: "local" | "remote"): Promise<{ run: DbRunContext; io: FakeDbIo; bucket: FakeBackupBucket; path: string }> {
     const from = await context(where);
@@ -228,6 +236,18 @@ describe("pushDump()", () => {
     const { run, io, path } = await pulled("remote");
     io.files.delete(path.replace(/\.sql$/, ".json"));
     await expect(pushDump(run, source(run), path)).rejects.toThrow(`${path} has no sidecar beside it`);
+    expect(io.restCalls).toEqual([]);
+  });
+
+  it("refuses a path that is no dump's, is absent, or whose sidecar forge did not write, before any request", async () => {
+    const { run, io, path } = await pulled("remote");
+    const sidecarPath = path.replace(/\.sql$/, ".json");
+    await expect(pushDump(run, source(run), sidecarPath)).rejects.toThrow(`${sidecarPath} is not a dump — a dump's file name ends in .sql`);
+    await expect(pushDump(run, source(run), "/out/absent.sql")).rejects.toThrow("/out/absent.sql does not exist");
+    for (const text of ["{", JSON.stringify({ key: fixedKey })]) {
+      io.files.set(sidecarPath, text);
+      await expect(pushDump(run, source(run), path)).rejects.toThrow(`${sidecarPath} is not a sidecar forge db backup wrote`);
+    }
     expect(io.restCalls).toEqual([]);
   });
 

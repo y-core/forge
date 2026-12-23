@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
 import { CSRF_FIELD_DEFAULT } from "../../../form/constants";
+import { err } from "../../../result/result";
 import { findElement, findElements, readAttributeValues, readInnerMarkup } from "../../../testing/markup";
+import { AuthStoreError } from "../../errors";
 import { AUTH_FORM_MAX_BYTES } from "../../web/actions";
 import { issuerDocument, recordingView } from "../front/front.fixture";
 import type { AuthClientGrant } from "../types";
@@ -15,6 +17,7 @@ import {
   NOTES,
   serveWithAndWithout,
 } from "./admin.fixture";
+import type { IssuerAdminMountOptions } from "./admin.fixture";
 import { AuthIssuerUserGrantsView } from "./grant-views";
 import { AUTH_ISSUER_FIELD_REFUSALS } from "./schemas";
 import type { AuthIssuerAdminViews, AuthIssuerMembersViewProps, AuthIssuerUserGrantsViewProps } from "./types";
@@ -257,6 +260,40 @@ describe("the access page's writes", () => {
     const put = await browser.postWithToken(grants.put.href({ id: fixedGrace.id }), { client_id: id, role: "member" });
     const revoke = await browser.postWithToken(grants.revoke.href({ id: fixedGrace.id }), { client_id: id });
     expect([put.status, revoke.status]).toEqual([503, 503]);
+  });
+});
+
+describe("the grant pages while one read or write fails", () => {
+  const down = async () => err(new AuthStoreError("unavailable", "store"));
+  const addMember = clients.addMember.href({ id });
+  const put = grants.put.href({ id: fixedGrace.id });
+  const member = { email: fixedGrace.email, role: "member" };
+  const access = { client_id: id, role: "member" };
+
+  const FAILING: readonly [string, Partial<IssuerAdminMountOptions>, (browser: Browser) => Promise<Response>][] = [
+    ["the account behind an access page", { adminUsers: { findById: down } }, (browser) => browser.get(graceGrants)],
+    ["the addresses a members page names", { adminUsers: { findById: down } }, (browser) => browser.get(fixedMembers)],
+    ["the account an address names", { userStore: { findByEmailKey: down } }, (browser) => browser.postWithToken(addMember, member)],
+  ];
+
+  it.each(FAILING)("answers 503 when %s cannot be read, granting nothing", async (_name, failing, drive) => {
+    const mounted = mountIssuerAdmin({ stores: createFakeIssuerAdminStores([NOTES], [grant(fixedAda.id)]), ...failing });
+    const browser = issuerAdminBrowser(mounted.app);
+    await browser.signIn();
+    expect([(await drive(browser)).status, mounted.stores.grantRows.size]).toEqual([503, 1]);
+  });
+
+  it.each<["clients" | "grants", string, (browser: Browser) => Promise<Response>]>([
+    ["clients", "list", (browser) => browser.get(graceGrants)],
+    ["grants", "listByUser", (browser) => browser.get(graceGrants)],
+    ["clients", "findById", (browser) => browser.postWithToken(put, access)],
+    ["grants", "put", (browser) => browser.postWithToken(put, access)],
+    ["grants", "put", (browser) => browser.postWithToken(addMember, member)],
+    ["grants", "revoke", (browser) => browser.postWithToken(grants.revoke.href({ id: fixedGrace.id }), { client_id: id })],
+  ])("answers 503 when %s.%s fails, changing no grant", async (store, method, drive) => {
+    const { browser, stores } = await signedIn(createFakeIssuerAdminStores([NOTES], [grant(fixedAda.id)]));
+    Object.assign(stores[store], { [method]: down });
+    expect([(await drive(browser)).status, [...stores.grantRows.keys()]]).toEqual([503, [`${fixedAda.id}/${id}`]]);
   });
 });
 

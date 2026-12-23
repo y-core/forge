@@ -153,7 +153,7 @@ export interface IssuerMountOptions<Sessions extends AuthSessionStore> {
   readonly stepUpAt?: number;
   readonly factors?: AuthFactorRegistry;
   readonly returnParam?: string;
-  readonly web?: Pick<AuthWebOptions<IssuerEnv>, "signOut" | "signoutClearsSiteData" | "brand">;
+  readonly web?: Pick<AuthWebOptions<IssuerEnv>, "signOut" | "returnParam" | "signoutClearsSiteData" | "brand">;
   readonly views?: AuthIssuerViews;
   readonly publicOrigin?: AuthPerRequest<IssuerEnv, string>;
   readonly onRefuse?: RefuseHook<IssuerEnv>;

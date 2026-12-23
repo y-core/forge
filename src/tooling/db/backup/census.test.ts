@@ -42,6 +42,12 @@ describe("hasRealAffinity()", () => {
   });
 });
 
+describe("hasRealAffinity() of a type naming two affinities", () => {
+  it("gives TEXT and BLOB precedence over REAL", () => {
+    expect(["REAL TEXT", "DOUBLE CHAR", "FLOAT CLOB", "REAL BLOB"].filter(hasRealAffinity)).toEqual([]);
+  });
+});
+
 describe("hazardSelect()", () => {
   it("counts, per column, an escape beside its control character, a wide integer, and an integral REAL outside REAL affinity", () => {
     const select = hazardSelect("notes", [

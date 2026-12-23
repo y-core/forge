@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Forge } from "../app/forge-app";
 import { RequestContext } from "../context/types";
 import type { KVNamespace } from "../storage/kv/types";
-import { collectExecutionContext, createFakeExecutionContext } from "../testing/context";
+import { collectExecutionContext, createFakeExecutionContext, createTestContext } from "../testing/context";
 import { mapHandler } from "../testing/route";
 import { createConsoleChannel, withLevels } from "./channels";
 import { createKvLogChannel } from "./kv-channel";
@@ -191,18 +191,17 @@ describe("createRequestLogger — per-request summary record", () => {
     expect(records[0]!.level).toBe("info");
   });
 
-  it("logs 4xx responses at warn level", async () => {
+  it.each([
+    [399, "info"],
+    [400, "warn"],
+    [404, "warn"],
+    [499, "warn"],
+    [500, "error"],
+    [503, "error"],
+  ] as const)("logs a %d response at %s level", async (status, level) => {
     const { records, channel } = makeCapture();
-    await makeStatusApp(channel, 404).request("/thing");
-    expect(records[0]!.level).toBe("warn");
-    expect(records[0]!.data?.status).toBe(404);
-  });
-
-  it("logs 5xx responses at error level", async () => {
-    const { records, channel } = makeCapture();
-    await makeStatusApp(channel, 503).request("/thing");
-    expect(records[0]!.level).toBe("error");
-    expect(records[0]!.data?.status).toBe(503);
+    await makeStatusApp(channel, status).request("/thing");
+    expect(records.map((record) => ({ level: record.level, status: record.data?.status }))).toEqual([{ level, status }]);
   });
 
   it("a 200 summary carries no error field", async () => {
@@ -288,6 +287,19 @@ describe("createRequestLogger — per-request summary record", () => {
     const res = await app.fetch(new Request("http://localhost/boom", { signal: AbortSignal.abort() }), {}, createFakeExecutionContext());
 
     expect(res.status).toBe(499);
+    expect(records).toStrictEqual([]);
+  });
+
+  it("emits no record and rethrows when the client leaves while the request is still running", async () => {
+    const { records, channel } = makeCapture();
+    const client = new AbortController();
+    const context = createTestContext(new Request("http://localhost/boom", { signal: client.signal }));
+    const handled = createRequestLogger({ channels: () => [channel] })(context, async () => {
+      client.abort();
+      throw new Error("handler exploded");
+    });
+
+    await expect(handled).rejects.toThrow("handler exploded");
     expect(records).toStrictEqual([]);
   });
 });

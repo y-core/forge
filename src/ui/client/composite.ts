@@ -326,14 +326,10 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
   const observer = hasObserver
     ? new win.MutationObserver((records) => {
         if (!touchesRing(records)) return;
-        const focused = readActiveElement(root);
-        const inside = focused !== null && hasDescendant(root, focused);
-
         const items = listItems();
         if (items.length === 0) return;
         normalizeRing(items);
 
-        if (inside) return;
         if (lastFocusedIndex === -1) return;
         if (!focusStranded()) return;
 

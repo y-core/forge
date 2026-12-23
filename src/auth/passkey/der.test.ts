@@ -81,6 +81,27 @@ describe("unwrapEcdsaSignature", () => {
     expect(() => unwrapEcdsaSignature(der)).toThrow("unwrapEcdsaSignature: ASN.1 INTEGER runs past the end of the signature");
   });
 
+  it("refuses an INTEGER whose length is absent, zero or in the long form", () => {
+    const withLength = (length: number) => {
+      const der = derSignature(LOW_R, LOW_S);
+      der[3] = length;
+      return der;
+    };
+    const unsupported = "unwrapEcdsaSignature: unsupported ASN.1 INTEGER length";
+    expect(() => unwrapEcdsaSignature(hexToBytes("300102"))).toThrow(unsupported);
+    for (const length of [0, 0x80, 0x81, 0xff]) expect(() => unwrapEcdsaSignature(withLength(length))).toThrow(unsupported);
+    expect(() => unwrapEcdsaSignature(withLength(0x7f))).toThrow("unwrapEcdsaSignature: ASN.1 INTEGER runs past the end of the signature");
+  });
+
+  it("refuses a SEQUENCE whose length is absent or in the long form, and reads the longest short form", () => {
+    const long = (r: number, s: number) => derSignature("41".repeat(r), "22".repeat(s));
+    const longForm = long(61, 62);
+    longForm[1] = 0x81;
+    const unsupported = "unwrapEcdsaSignature: unsupported ASN.1 SEQUENCE length";
+    for (const der of [hexToBytes("30"), long(62, 62), longForm]) expect(() => unwrapEcdsaSignature(der, 62)).toThrow(unsupported);
+    expect(bytesToHex(unwrapEcdsaSignature(long(61, 62), 62))).toBe(`00${"41".repeat(61)}${"22".repeat(62)}`);
+  });
+
   it("refuses trailing bytes after the second integer", () => {
     const body = `02${(LOW_R.length / 2).toString(16)}${LOW_R}02${(LOW_S.length / 2).toString(16)}${LOW_S}ff`;
     expect(() => unwrapEcdsaSignature(hexToBytes(`30${(body.length / 2).toString(16)}${body}`))).toThrow(

@@ -234,10 +234,11 @@ import { applyAssets, createApp } from "@y-core/forge/app";
 import { renderPage } from "@y-core/forge/render/jsx";
 
 const app = createApp<Bindings>({ notFound: (c) => renderPage(<NotFound />), methodMismatch: "advertise" });
-applyAssets(app);
+applyAssets(app, "/static/*");
 ```
 
-`notFound` answers every unmatched URL, and a method mismatch unless `methodMismatch: "advertise"` answers `405` with `Allow`.
+`notFound` answers every unmatched URL and every method mismatch. `methodMismatch: "advertise"` answers a mismatch `405` with `Allow` instead,
+outside the paths an asset route covers ([`ROUTING_AND_MIDDLEWARE.md`](../../docs/ROUTING_AND_MIDDLEWARE.md) §1e).
 
 ## Serving the app under a subpath
 

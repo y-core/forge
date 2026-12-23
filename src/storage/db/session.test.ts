@@ -202,6 +202,25 @@ describe("createD1Sessions()", () => {
     expect([resolved, db.sessions]).toEqual([[false, true], ["first-primary"]]);
   });
 
+  it("keeps the session of each database a request opens one for", async () => {
+    const first = createFakeD1();
+    const second = createFakeD1();
+    const context = createTestContext(new Request("http://x/"), { env: { DB: first, OTHER: second } });
+    const open = (db: D1DatabaseLike) => createD1Sessions({ binding: () => db });
+    const sessioned: boolean[] = [];
+    await open(first)(
+      context as never,
+      () =>
+        Promise.resolve(
+          open(second)(context as never, async () => {
+            sessioned.push(resolveQueryable(context as never, first) !== first, resolveQueryable(context as never, second) !== second);
+            return new Response("ok");
+          }),
+        ) as Promise<Response>,
+    );
+    expect(sessioned).toEqual([true, true]);
+  });
+
   it("passes a binding with no withSession through untouched", async () => {
     const { prepare, batch } = createFakeD1();
     const { forge, env } = app({ prepare, batch });

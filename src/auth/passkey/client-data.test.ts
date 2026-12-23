@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { base64urlEncode } from "../../crypto/primitives/base64";
 import { utf8Encode } from "../../crypto/primitives/bytes";
+import { installTimingProbe } from "../factors/factors.fixture";
 import { parseClientData, verifyClientData } from "./client-data";
 import type { ClientDataExpectation } from "./types";
 
@@ -37,10 +38,9 @@ describe("parseClientData", () => {
     expect(parseClientData(utf8Encode("[1,2]"))).toEqual({ ok: false, error: "malformed" });
     expect(parseClientData(utf8Encode("null"))).toEqual({ ok: false, error: "malformed" });
     expect(parseClientData(utf8Encode(JSON.stringify({ type: "webauthn.get", origin: ORIGIN })))).toEqual({ ok: false, error: "malformed" });
-    expect(parseClientData(utf8Encode(JSON.stringify({ type: 7, challenge: fixedChallenge, origin: ORIGIN })))).toEqual({
-      ok: false,
-      error: "malformed",
-    });
+    for (const mistyped of [{ type: 7 }, { challenge: 7 }, { origin: 7 }]) {
+      expect(parseClientData(clientData(mistyped))).toEqual({ ok: false, error: "malformed" });
+    }
   });
 });
 
@@ -130,5 +130,20 @@ describe("verifyClientData — cross-origin", () => {
       ok: true,
       data: { type: "webauthn.get", challenge: fixedChallenge, origin: ORIGIN, topOrigin: "https://embedder.test" },
     });
+  });
+});
+
+describe("verifyClientData — the challenge comparison", () => {
+  it.each([
+    ["the expected challenge", fixedChallenge, true],
+    ["another challenge", base64urlEncode(new Uint8Array(32).fill(8)), false],
+  ])("asks the constant-time primitive about %s", (_label, challenge, matches) => {
+    const handle = installTimingProbe();
+    try {
+      verifyClientData(clientData({ challenge }), EXPECTED);
+    } finally {
+      handle.restore();
+    }
+    expect(handle.probe.compared).toEqual([matches]);
   });
 });

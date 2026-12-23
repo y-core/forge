@@ -3,7 +3,7 @@
 import type { FC, JSX, PropsWithChildren } from "../../render/jsx/types";
 import type { Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
-import { mergeFieldControlProps, createFieldStateProps } from "./field";
+import { mergeFieldControlProps, mergeFieldStateProps } from "./field";
 import type { FieldDescriptor } from "./types";
 import type { ForgeIcon } from "./types";
 import { slotToken } from "./utils/as-child";
@@ -54,8 +54,7 @@ const SelectRoot: FC<PropsWithChildren<SelectProps>> = ({
         size={rows}
         multiple={multiple}
         class={cn(selectChrome, listbox ? "h-full" : "pe-10", "focus-ring", listbox ? FIELD_TEXT_SIZE[size] : FIELD_SIZE[size])}
-        {...resolved}
-        {...createFieldStateProps(invalid, busy)}>
+        {...mergeFieldStateProps(resolved, invalid, busy)}>
         {children}
       </select>
       {listbox ? null : (

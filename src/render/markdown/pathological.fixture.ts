@@ -69,10 +69,12 @@ const GFM_AUTOLINK_SHAPES: readonly PathologicalShape[] = [
   { name: "trailing closing parens", origin: "gfm-autolink", generate: (n) => "www.x" + ")".repeat(n) },
   { name: "balanced parens", origin: "gfm-autolink", generate: (n) => "https://x" + "(".repeat(n) + ")".repeat(n) },
   { name: "trailing entity-like runs", origin: "gfm-autolink", generate: (n) => "www.a" + "&b;".repeat(n) },
+  { name: "failed trails of URL punctuation", origin: "gfm-autolink", generate: (n) => "http://a.b" + "!.".repeat(n) + "c" },
   { name: "underscores in the domain", origin: "gfm-autolink", generate: (n) => "www." + "a_".repeat(n) + "b" },
 ];
 
 const DIALECT_SHAPES: readonly PathologicalShape[] = [
+  repeated("code spans of one backtick, each behind an unmatched pair", "dialect", "`a`` "),
   repeated("quotes", "dialect", "> q\n\n"),
   repeated("callouts", "dialect", "> [!note] Callout\n> body line\n\n"),
   { name: "callout children", origin: "dialect", generate: (count) => "> [!note] T\n" + "> a\n>\n".repeat(count) },

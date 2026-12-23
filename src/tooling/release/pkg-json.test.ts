@@ -117,12 +117,16 @@ describe("readRepositoryUrl()", () => {
         "http://github.com/owner/repo",
         "file:///srv/repo.git",
         "https://user:secret@github.com/owner/repo",
+        "https://user@github.com/owner/repo",
+        "https://:secret@github.com/owner/repo",
+        "https://github.com/owner/repo?token=secret",
+        "https://github.com/owner/repo#readme",
         "javascript:alert(1)",
         "",
         7,
         undefined,
       ].map(baseFor),
-    ).toEqual([null, null, null, null, null, null, null]);
+    ).toEqual(Array.from({ length: 11 }, () => null));
   });
 
   it("answers null when package.json does not parse", () => {

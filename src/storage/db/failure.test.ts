@@ -61,6 +61,16 @@ describe("classifyD1Error()", () => {
     });
   }
 
+  it.each([
+    "statement too long",
+    "string or blob too big: SQLITE_TOOBIG",
+    "too many columns on t",
+    "the account storage limit was reached",
+    "the free tier daily row read limit was reached",
+  ])("classes a message carrying %j alone as limit", (message) => {
+    expect(classifyD1Error(new Error(message)).kind).toBe("limit");
+  });
+
   it("classes the overflow as guard only when the call carried a guard, rewording it", () => {
     const failure = classifyD1Error(new Error("D1_ERROR: integer overflow: SQLITE_ERROR"), { guarded: true });
     expect([failure.kind, failure.message]).toEqual(["guard", "a guarded statement in this batch wrote no row, so the batch was rolled back"]);

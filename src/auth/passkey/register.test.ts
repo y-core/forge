@@ -5,7 +5,14 @@ import { err, ok } from "../../result/result";
 import { generateUuidv7 } from "../../storage/db/uuid";
 import { AuthStoreError } from "../errors";
 import type { AuthChallenge, AuthCredential, AuthCredentialInput, AuthFactor, AuthWriteOrigin, ChallengeStore, CredentialStore } from "../types";
-import { PASSKEY_FLAG, ceremonyCborEncode, createPasskeyKeyPair, createFakeClientData, createFakePasskeyRegistration } from "./passkey.fixture";
+import {
+  PASSKEY_FLAG,
+  ceremonyCborEncode,
+  createPasskeyKeyPair,
+  createFakeAuthenticatorData,
+  createFakeClientData,
+  createFakePasskeyRegistration,
+} from "./passkey.fixture";
 import type { CeremonyCborValue, PasskeyKeyPair } from "./passkey.fixture";
 import { verifyPasskeyRegistration } from "./register";
 import type { PasskeyRegistrationVerifyOptions } from "./types";
@@ -621,6 +628,66 @@ describe("verifyPasskeyRegistration — the bounds on what reaches the store", (
   it("refuses a transport list longer than eight, and one entry longer than 32 characters", async () => {
     expect((await register({ transports: Array.from({ length: 9 }, () => "usb") })).outcome).toEqual({ ok: false, error: "malformed" });
     expect((await register({ transports: ["x".repeat(33)] })).outcome).toEqual({ ok: false, error: "malformed" });
-    expect((await register({ transports: ["usb", "nfc"] })).created[0]?.transports).toEqual(["usb", "nfc"]);
+    for (const transports of [["usb", "nfc"], Array.from({ length: 8 }, () => "usb"), ["x".repeat(32)]]) {
+      expect((await register({ transports })).created[0]?.transports).toEqual(transports);
+    }
+  });
+});
+
+describe("verifyPasskeyRegistration — a response it cannot read", () => {
+  const readable = async (): Promise<Map<CeremonyCborValue, CeremonyCborValue>> =>
+    new Map<CeremonyCborValue, CeremonyCborValue>([
+      ["fmt", "none"],
+      ["attStmt", new Map()],
+      [
+        "authData",
+        await createFakeAuthenticatorData({
+          rpId: RP_ID,
+          flags: PASSKEY_FLAG.up | PASSKEY_FLAG.uv | PASSKEY_FLAG.at,
+          credentialId: fixedCredentialId,
+          cosePublicKey: ES256.cosePublicKey,
+        }),
+      ],
+    ]);
+
+  async function register(response: { clientDataJSON?: string; attestationObject?: string }) {
+    const credentials = createFakeCredentials();
+    const whole = await createFakePasskeyRegistration({ ...base(), key: ES256 });
+    const credential = { id: whole.id, response: { ...whole.response, ...response } };
+    const outcome = await verifyPasskeyRegistration(
+      verifyOptions(createFakeChallenges().store, credentials.store),
+      { sessionId: SESSION_ID, userId: fixedUserId, origin: ORIGIN_OF_TEST, credential },
+      AT,
+    );
+    return { outcome: outcome.ok ? "stored" : outcome.error, stored: credentials.created.length };
+  }
+
+  it.each(["clientDataJSON", "attestationObject"])("refuses a %s that is not base64url, storing nothing", async (field) => {
+    expect(await register({ [field]: "not*base64url" })).toEqual({ outcome: "malformed", stored: 0 });
+  });
+
+  it("stores the attestation object the refusals below each damage in one place", async () => {
+    expect(await register({ attestationObject: base64urlEncode(ceremonyCborEncode(await readable())) })).toEqual({ outcome: "stored", stored: 1 });
+  });
+
+  it.each<[string, CeremonyCborValue]>([
+    ["fmt", 7],
+    ["attStmt", "none"],
+    ["authData", "text"],
+  ])("refuses an attestation object whose %s is of another type", async (field, value) => {
+    const object = (await readable()).set(field, value);
+    expect(await register({ attestationObject: base64urlEncode(ceremonyCborEncode(object)) })).toEqual({ outcome: "malformed", stored: 0 });
+  });
+
+  it("refuses an attestation object that is not a map, and authenticator data that attests no credential", async () => {
+    const none = await createFakeAuthenticatorData({ rpId: RP_ID, flags: PASSKEY_FLAG.up | PASSKEY_FLAG.uv });
+    const object = (await readable()).set("authData", none);
+    expect([
+      await register({ attestationObject: base64urlEncode(ceremonyCborEncode("none")) }),
+      await register({ attestationObject: base64urlEncode(ceremonyCborEncode(object)) }),
+    ]).toEqual([
+      { outcome: "malformed", stored: 0 },
+      { outcome: "malformed", stored: 0 },
+    ]);
   });
 });

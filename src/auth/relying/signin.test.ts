@@ -237,6 +237,32 @@ describe("the callback route", () => {
     expect((await relyingBrowser(mountRelying().app).get(path)).status).toBe(400);
   });
 
+  it("refuses a callback naming no iss as missing-params before reading the sign-in, which then still finishes", async () => {
+    const failures: AuthRelyingFailure[] = [];
+    const onFailure: AuthRelyingFailureHook<RelyingEnv> = (_c, failure) => (failures.push(failure), undefined);
+    const { app, issuer } = mountRelying(createFakeIssuer(), { onFailure });
+    const browser = relyingBrowser(app);
+    const state = stateOf(await browser.get("/auth/signin"));
+    const res = await browser.get(`/auth/callback?code=c0de&state=${state}`);
+    expect([res.status, failures.map((failure) => failure.reason), issuer.calls.length]).toEqual([400, ["missing-params"], 0]);
+    expect((await browser.get(callbackPath(state))).status).toBe(303);
+  });
+
+  it("lands uncached on the sign-in's next, and on the settled path in place of one a planted cookie points off the origin", async () => {
+    const landed = [];
+    for (const next of ["/notes", "//evil.example/x", "/\\evil.example"]) {
+      const browser = relyingBrowser(mountRelying(createFakeIssuer(), { settledPath: "/home" }).app);
+      browser.jar.set("__Host-auth-signin", btoa(JSON.stringify([{ state: "s-planted", verifier: "v".repeat(43), next }])));
+      const res = await browser.get(callbackPath("s-planted"));
+      landed.push([res.status, res.headers.get("location"), res.headers.get("cache-control")]);
+    }
+    expect(landed).toEqual([
+      [303, "/notes", "no-store"],
+      [303, "/home", "no-store"],
+      [303, "/home", "no-store"],
+    ]);
+  });
+
   it("answers 400 and sets no session when the auth host refuses the code", async () => {
     const issuer = createFakeIssuer();
     issuer.state.faults.token = "invalid_grant";
@@ -271,6 +297,21 @@ describe("the callback route", () => {
       held: issuer.sessions.size,
       admitted: (await browser.get("/notes")).status,
     }).toEqual({ revoked: [first], held: 1, admitted: 200 });
+  });
+});
+
+describe("the callback route replacing a session", () => {
+  it.each([
+    ["nothing when the auth host revoked it", undefined, []],
+    ["the revocation the auth host failed, still signing in", "unavailable", ["revoke"]],
+  ] as const)("logs %s", async (_label, fault, operations) => {
+    const logs = captureLogs();
+    const issuer = createFakeIssuer();
+    const browser = relyingBrowser(mountRelying(issuer, { logger: () => logs.logger }).app);
+    await browser.signIn();
+    issuer.state.faults.revoke = fault;
+    const again = await browser.signIn();
+    expect([again.status, logs.records.map((record) => record.data?.["operation"])]).toEqual([303, [...operations]]);
   });
 });
 

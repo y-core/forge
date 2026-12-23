@@ -39,7 +39,13 @@ import { createRecoveryCodeFactor } from "../factors/recovery-code";
 import { createFactorRegistry } from "../factors/registry";
 import { createTotpAppFactor } from "../factors/totp-app";
 import { sealTotpSecret } from "../factors/totp-secret";
-import type { AuthSecondFactorKind, AuthSecondFactorRequirement, AuthSecondFactorService, RecoveryCodeFactorService } from "../factors/types";
+import type {
+  AuthFactorResolution,
+  AuthSecondFactorKind,
+  AuthSecondFactorRequirement,
+  AuthSecondFactorService,
+  RecoveryCodeFactorService,
+} from "../factors/types";
 import type { AuthFactorCaller, AuthFactorReason, TotpAppEnrollment, TotpAppFactorService, TotpReplaceableFactorService } from "../factors/types";
 import { createEmailChangeFlow } from "../flows/email-change";
 import { createSigninFlow } from "../flows/signin";
@@ -1237,6 +1243,36 @@ describe("createVerifyActions on a step-up", () => {
       });
     });
 
+    it("answers a spent attempt budget at 429, with Retry-After from the factor's attempt window", async () => {
+      expect(await resendRefusedWith("too-many-attempts")).toMatchObject({ status: 429, location: null, retryAfter: "900" });
+    });
+
+    it("sends a viewer who owes an enrollment and no code to that enrollment, asking for no code", async () => {
+      const asked: string[] = [];
+      const options = optionsWith({
+        users: createFakeAuthUserStore([signedIn]),
+        factors: createFakeFactorRegistry(["totp-app"], ["totp-app"]),
+        signin: createFakeAuthSigninFlow({ requestStepUp: async (userId) => (asked.push(userId), err("too-soon")) }),
+      });
+      const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify/resend", createVerifyActions(options).resend);
+      const res = await app.request("/auth/verify/resend", solvedBody("auth-resend", {}));
+      expect({ status: res.status, location: res.headers.get("location"), asked }).toEqual({
+        status: 303,
+        location: "/auth/enroll/totp",
+        asked: [],
+      });
+    });
+
+    it("answers 500 to a body an earlier, smaller cap already refused, which is the mount's mistake and no field's", async () => {
+      const app = actionApp({ userId: "u9" });
+      app.use("*", async (c, next) => {
+        await parseFormData(c, { maxBytes: 4 }).catch(() => {});
+        return next();
+      });
+      mounted(app, "POST", "/auth/verify/resend", createVerifyActions(optionsWith(reproving)).resend);
+      expect((await app.request("/auth/verify/resend", solvedBody("auth-resend", {}))).status).toBe(500);
+    });
+
     it("re-renders any other refusal at 422 with the redacted notice", async () => {
       expect(await resendRefusedWith("not-enrolled")).toEqual({
         status: 422,
@@ -2332,6 +2368,31 @@ describe("the passkey begin endpoints", () => {
     };
   }
 
+  it.each(["begin", "finish"] as const)(
+    "refuses the step-up %s at 401 to nobody signed in, and on a deployment offering no passkey",
+    async (half) => {
+      const statuses = [];
+      for (const [seed, services] of [
+        [{}, passkeyServices()],
+        [{ userId: "u9" }, { users: createFakeAuthUserStore([signedIn]) }],
+      ] as const) {
+        const app = mounted(actionApp(seed), "POST", "/step-up", createPasskeyStepUpActions(optionsWith(services))[half]);
+        const res = await app.request("/step-up", jsonBody({ credential: { id: "c" } }));
+        statuses.push([res.status, await res.json()]);
+      }
+      expect(statuses).toEqual([
+        [401, { error: "The passkey was not accepted." }],
+        [401, { error: "The passkey was not accepted." }],
+      ]);
+    },
+  );
+
+  it.each(["begin", "finish"] as const)("refuses the account enrollment %s at 401 on a deployment offering no passkey", async (half) => {
+    const actions = createPasskeyAccountEnrollActions(optionsWith({ users: createFakeAuthUserStore([signedIn]) }));
+    const app = mounted(withFreshWindow(actionApp({ userId: "u9", stepUpAt: Date.now() })), "POST", "/enroll", actions[half]);
+    expect((await app.request("/enroll", jsonBody({ credential: { id: "c" } }))).status).toBe(401);
+  });
+
   it("answers the step-up begin with the factor's options verbatim, extensions included", async () => {
     const actions = createPasskeyStepUpActions(optionsWith(passkeyServices()));
     const app = mounted(actionApp({ userId: "u9" }), "POST", "/auth/verify/passkey/begin", actions.begin);
@@ -2433,10 +2494,15 @@ describe("the owed enrollment's fresh proof, behind `requirePendingEnrollment`",
   const FRESH_MS = 900_000;
   const BEGIN = "/auth/enroll/passkey/register/begin";
   const TOTP_BEGIN = "/auth/enroll/totp/begin";
+  const TOTP_CONFIRM = "/auth/enroll/totp";
   const STALE_PROOF = { status: 403, body: { error: "This change needs a fresh verification." } };
   const BEGUN = { status: 200, body: {} };
 
-  function onboarding(confirmedKinds: readonly AuthFactorKind[], mandatoryKinds: readonly AuthSecondFactorKind[]) {
+  function onboarding(
+    confirmedKinds: readonly AuthFactorKind[],
+    mandatoryKinds: readonly AuthSecondFactorKind[],
+    unreadable?: "factors" | "sessions",
+  ) {
     const calls: string[] = [];
     const passkey = {
       ...createFakeFactorService("passkey"),
@@ -2445,12 +2511,22 @@ describe("the owed enrollment's fresh proof, behind `requirePendingEnrollment`",
     const totp = {
       ...createFakeFactorService("totp-app"),
       beginEnrollment: async () => (calls.push("totp-app"), ok({ kind: "totp-app" as const, expiresAt: NOW })),
-    } as AuthSecondFactorService;
-    const factors = createFactorRegistry(createFakeFactorStore(confirmedKinds), {
-      primary: createFakeFactorService("email-otp"),
-      second: createFakeSecondFactorOffering([passkey, totp], mandatoryKinds),
+      completeEnrollment: async () => (calls.push("totp-app confirm"), ok({})),
+    } as unknown as AuthSecondFactorService;
+    const registry = (down: boolean) =>
+      createFactorRegistry(createFakeFactorStore(confirmedKinds, { down }), {
+        primary: createFakeFactorService("email-otp"),
+        second: createFakeSecondFactorOffering([passkey, totp], mandatoryKinds),
+      });
+    const factors = registry(false);
+    const services = createFakeAuthServices({
+      users: createFakeAuthUserStore([signedIn]),
+      sessions:
+        unreadable === "sessions"
+          ? { ...actionSessions, resolve: async () => err(new AuthStoreError("unavailable", "sessions.resolve")) }
+          : actionSessions,
+      factors: registry(unreadable === "factors"),
     });
-    const services = createFakeAuthServices({ users: createFakeAuthUserStore([signedIn]), sessions: actionSessions, factors });
     const options = postingOptions({ resolveServices: () => services, now: () => NOW });
     const guard = (medium: "json" | "html") =>
       requirePendingEnrollment({
@@ -2473,7 +2549,14 @@ describe("the owed enrollment's fresh proof, behind `requirePendingEnrollment`",
       const res = await mounted(app, "POST", TOTP_BEGIN, createTotpEnrollActions(options).totpBegin).request(TOTP_BEGIN, formBody({}));
       return { status: res.status, location: res.headers.get("location"), calls };
     };
-    return { begin, beginTotp };
+    const confirmTotp = async (seed: Seed) => {
+      const app = actionApp({ userId: "u9", ...seed });
+      app.use("*", guard("html"));
+      const { totpEnroll } = createTotpEnrollActions(options);
+      const res = await mounted(app, "POST", TOTP_CONFIRM, totpEnroll).request(TOTP_CONFIRM, formBody({ code: "123456" }));
+      return { status: res.status, location: res.headers.get("location"), calls };
+    };
+    return { begin, beginTotp, confirmTotp };
   }
 
   it("admits a user holding no factor whose sign-in is inside the window", async () => {
@@ -2511,6 +2594,37 @@ describe("the owed enrollment's fresh proof, behind `requirePendingEnrollment`",
       notOwed: { status: 404, location: null, calls: [] },
     });
   });
+
+  it("confirms an authenticator app only on a fresh proof: a stale holder goes to verify and back, anyone else to sign in", async () => {
+    const back = `?next=${encodeURIComponent("/auth/enroll/totp")}`;
+    const holder = () => onboarding(["passkey"], ["passkey", "totp-app"]);
+    expect({
+      fresh: (await holder().confirmTotp({ signedInAt: NOW - 1, stepUpAt: NOW - FRESH_MS + 1 })).calls,
+      freshSignin: (await onboarding([], ["totp-app"]).confirmTotp({ signedInAt: NOW - FRESH_MS + 1 })).calls,
+      holder: await holder().confirmTotp({ signedInAt: NOW - 1, stepUpAt: NOW - FRESH_MS }),
+      none: await onboarding([], ["totp-app"]).confirmTotp({ signedInAt: NOW - FRESH_MS }),
+      notOwed: await onboarding([], ["passkey"]).confirmTotp({ signedInAt: NOW - 1 }),
+    }).toEqual({
+      fresh: ["totp-app confirm"],
+      freshSignin: ["totp-app confirm"],
+      holder: { status: 303, location: `/auth/verify${back}`, calls: [] },
+      none: { status: 303, location: "/auth/signin?expired=1", calls: [] },
+      notOwed: { status: 404, location: null, calls: [] },
+    });
+  });
+
+  for (const unreadable of ["factors", "sessions"] as const) {
+    it(`answers 503, enrolling nothing, when the ${unreadable} cannot be read after the guard admitted the request`, async () => {
+      const seed = { signedInAt: NOW - 1 };
+      expect({
+        begin: await onboarding([], ["passkey"], unreadable).begin(seed),
+        confirm: await onboarding([], ["totp-app"], unreadable).confirmTotp(seed),
+      }).toEqual({
+        begin: { status: 503, body: { error: "The passkey service is unavailable." }, calls: [] },
+        confirm: { status: 503, location: null, calls: [] },
+      });
+    });
+  }
 });
 
 describe("the ceremony endpoints cap what they read", () => {
@@ -2529,6 +2643,35 @@ describe("the ceremony endpoints cap what they read", () => {
 
   it("answers 413 on a body whose Content-Length already says too much", async () => {
     const res = await ceremonyApp().request(CEREMONY_PATH, { method: "POST", body: oversized, headers: { "content-type": "application/json" } });
+    expect(await answerOf(res)).toEqual(TOO_LARGE);
+  });
+
+  it("answers 413 to a declared 65,537 bytes without reading one of them", async () => {
+    let pulls = 0;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull() {
+          pulls += 1;
+          throw new Error("the body was read");
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    const headers = { "content-type": "application/json", "content-length": "65537" };
+    const res = await ceremonyApp().request(CEREMONY_PATH, { method: "POST", body, headers, duplex: "half" } as RequestInit);
+    expect({ ...(await answerOf(res)), pulls }).toEqual({ ...TOO_LARGE, pulls: 0 });
+  });
+
+  it("answers 413 to a stream whose first bytes are a whole ceremony and whose rest overruns the cap", async () => {
+    const chunks = ['{"credential":{"id":"c"}}', " ".repeat(AUTH_CEREMONY_MAX_BYTES)];
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+        controller.close();
+      },
+    });
+    const headers = { "content-type": "application/json" };
+    const res = await ceremonyApp().request(CEREMONY_PATH, { method: "POST", body, headers, duplex: "half" } as RequestInit);
     expect(await answerOf(res)).toEqual(TOO_LARGE);
   });
 
@@ -2771,6 +2914,28 @@ describe("createTotpEnrollActions", () => {
     const res = await app.request("/auth/enroll/totp", formBody({ code: "123456" }));
     expect({ status: res.status, location: res.headers.get("location") }).toEqual({ status: 303, location: "/auth/verify" });
   });
+  it.each([
+    { label: "nothing else confirmed goes to the enrollment still owed", stepUpKinds: [], location: "/auth/enroll/passkey" },
+    { label: "a factor to step up with proves that one first", stepUpKinds: ["recovery-code"], location: "/auth/verify" },
+  ] as const)("after a confirmed enrollment, a holder with $label", async ({ stepUpKinds, location }) => {
+    let resolution: AuthFactorResolution = { status: "enrollment-required", kinds: ["totp-app", "passkey"], stepUpKinds: [] };
+    const totp = {
+      ...createFakeFactorService("totp-app"),
+      completeEnrollment: async () => {
+        resolution = { status: "enrollment-required", kinds: ["passkey"], stepUpKinds };
+        return ok({ userId: "u9", kind: "totp-app" } as AuthFactor);
+      },
+    } as AuthSecondFactorService;
+    const registry = createFactorRegistry(createFakeFactorStore([]), {
+      primary: createFakeFactorService("email-otp"),
+      second: createFakeSecondFactorOffering([totp, "passkey"], ["totp-app", "passkey"]),
+    });
+    const options = optionsWith({ users: createFakeAuthUserStore([signedIn]), factors: { ...registry, resolve: async () => ok(resolution) } });
+    const app = mounted(actionApp({ userId: "u9", signedInAt: 1_000 }), "POST", "/auth/enroll/totp", createTotpEnrollActions(options).totpEnroll);
+    const res = await app.request("/auth/enroll/totp", formBody({ code: "123456" }));
+    expect({ status: res.status, location: res.headers.get("location") }).toEqual({ status: 303, location });
+  });
+
   it("answers 503 when the factor demand cannot be read after the enrollment confirms, rather than guessing a page", async () => {
     const confirmed: AuthFactor = {
       id: "f-totp-app",
@@ -3080,10 +3245,12 @@ describe("createTotpManageActions — replacing the authenticator app", () => {
     answer: Awaited<ReturnType<TotpReplaceableFactorService["completeReplacement"]>>,
     guard: { readonly freshStepUpMaxAgeMs?: number | null; readonly mounted?: boolean } = {},
     peeked: TotpAppEnrollment | null = PENDING,
+    service: Partial<TotpAppFactorService> = {},
   ) {
     const calls: string[] = [];
     const totp = {
       ...createFakeFactorService("totp-app"),
+      ...service,
       beginReplacement: async () => ok({ kind: "totp-app" as const, expiresAt: NOW, options: PENDING }),
       peekReplacement: async () => ok(peeked === null ? null : { kind: "totp-app" as const, expiresAt: NOW, options: peeked }),
       completeReplacement: async (userId: string, presented: string) => {
@@ -3131,6 +3298,26 @@ describe("createTotpManageActions — replacing the authenticator app", () => {
       sent: [{ to: "grace@example.com", notice: { type: "factor-replaced", factorKind: "totp-app", at: NOW } }],
       flashed: ["totp-replaced"],
     });
+  });
+
+  it("reads the code at the width the factor asks for, not at a constant", async () => {
+    const { calls, request } = replacePost(ok(REPLACED), {}, PENDING, { codeDigits: 8 });
+    const statuses = [(await request(fresh, "123456")).status, (await request(fresh, "12345678")).status];
+    expect({ statuses, calls }).toEqual({ statuses: [422, 303], calls: ["complete:u9:12345678"] });
+  });
+
+  it("answers 404 where the deployment's authenticator app replaces nothing", async () => {
+    const options = optionsWith({
+      users: createFakeAuthUserStore([signedIn]),
+      factors: createFakeFactorRegistry(["totp-app"], [], createFakeFactorStore(["totp-app"])),
+    });
+    const app = mounted(
+      withFreshWindow(actionApp({ userId: "u9", stepUpAt: Date.now() })),
+      "POST",
+      "/account/totp/replace",
+      createTotpManageActions(options).totpReplaceConfirm,
+    );
+    expect((await app.request("/account/totp/replace", formBody({ code: "123456" }))).status).toBe(404);
   });
 
   it("flashes nothing on a refused code, which re-renders the page", async () => {
@@ -3531,6 +3718,7 @@ describe("createRecoveryCodeActions", () => {
     returnParam?: string,
     refusal: AuthFactorReason = "unrecognized",
     mandatory: readonly AuthSecondFactorKind[] = [],
+    codes: readonly unknown[] = ISSUED,
   ) {
     const calls: string[] = [];
     const store = createFakeFactorStore(holds);
@@ -3538,7 +3726,7 @@ describe("createRecoveryCodeActions", () => {
       ...createFakeRecoveryCodeService(),
       beginEnrollment: async (userId: string, at: number) => {
         calls.push(`begin:${userId}`);
-        return ok({ kind: "recovery-code" as const, expiresAt: at, options: { codes: ISSUED } });
+        return ok({ kind: "recovery-code" as const, expiresAt: at, options: { codes } });
       },
       completeEnrollment: async (userId: string, presented: string) => {
         calls.push(`complete:${userId}:${presented}`);
@@ -3575,6 +3763,23 @@ describe("createRecoveryCodeActions", () => {
     };
     return { calls, app, notices };
   }
+
+  it("answers 404 where the deployment offers no recovery codes", async () => {
+    const options = optionsWith({ users: createFakeAuthUserStore([signedIn]) });
+    const app = mounted(
+      withFreshWindow(actionApp({ userId: "u9", stepUpAt: Date.now() })),
+      "POST",
+      "/account/recovery-codes",
+      createRecoveryCodeActions(options).recoveryCodesGenerate,
+    );
+    expect((await app.request("/account/recovery-codes", formBody({}))).status).toBe(404);
+  });
+
+  it("shows only the issued codes that are text", async () => {
+    const { app } = codePages(["totp-app"], {}, undefined, "unrecognized", [], [...ISSUED, 7, null]);
+    const res = await app({ userId: "u9", stepUpAt: NOW - 1 }).request("/account/recovery-codes", formBody({}));
+    expect({ status: res.status, codes: recoveryCodesOf(await res.text()) }).toEqual({ status: 200, codes: ISSUED });
+  });
 
   it("shows a freshly staged set once, uncached, to a holder of an authenticator who has just stepped up", async () => {
     const { calls, app } = codePages(["totp-app"]);

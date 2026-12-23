@@ -103,7 +103,7 @@ function scene(seed: readonly AuthUser[] = [], options: { conflict?: boolean } =
     defer: deferral.defer,
     ...overrides,
   });
-  return { flow, users, deferral, challenged, callers };
+  return { flow, primary, users, deferral, challenged, callers };
 }
 
 function capturingLogger() {
@@ -205,6 +205,16 @@ describe("createSignupFlow — a store failure returned inside the deferred work
       });
     });
   }
+});
+
+describe("createSignupFlow — a primary factor that refuses", () => {
+  it("settles to unavailable with no log line of its own", async () => {
+    const captured = capturingLogger();
+    const refusing = { ...scene().primary, createChallenge: () => Promise.resolve(err("unavailable" as const)) };
+    const built = scene([userRow()], {}, { factors: createFactorRegistry(NO_FACTOR_ROWS, { primary: refusing }), logger: captured.logger });
+    built.flow.request(EMAIL, AT, createFakeFactorCaller());
+    expect({ settled: await settle(built.deferral.scheduled), records: captured.records }).toEqual({ settled: ["unavailable"], records: [] });
+  });
 });
 
 describe("createSignupFlow — a deferred failure logged to an asynchronous channel", () => {

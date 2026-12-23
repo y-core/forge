@@ -517,6 +517,18 @@ describe("each step's outcome on the branch it ends by", () => {
     ]);
   });
 
+  it("writes the id the account holds over a stale one under --commit, and leaves the config's bytes alone in a plan", async () => {
+    const before = `${JSON.stringify({ name: "proj", kv_namespaces: [{ binding: "KV", id: "ns-stale" }] }, null, 2)}\n`;
+    const fetch = answering((_method, path) => (path.endsWith("/namespaces") ? [{ id: "ns-live", title: "PROJ_KV" }] : []));
+    const sync = stepNamed(createApplySteps({ remote: { fetch, env: CREDENTIALS } }), "sync");
+    const configAfter = async (commit: boolean): Promise<string> => {
+      const root = appRoot({ "wrangler.jsonc": before });
+      await sync.run(inputFor(root, { commit }));
+      return readFileSync(join(root, "wrangler.jsonc"), "utf-8");
+    };
+    expect([await configAfter(false), await configAfter(true)]).toEqual([before, before.replace("ns-stale", "ns-live")]);
+  });
+
   it("fails a committed sync whose write-back the config cannot take, leaving the file as it was", async () => {
     const before = `{\n  // a comment the write would lose\n  "name": "proj",\n  "secrets": { "required": "APP_KEY_A" }\n}\n`;
     const root = appRoot({ "wrangler.jsonc": before, "src/app/secrets.ts": DECLARATION });

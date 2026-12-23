@@ -654,6 +654,28 @@ test.describe("resume — shadow-root discovery", () => {
     expect(calls).toEqual(["btn"]);
   });
 
+  test("one command event the shadow root and the document both hear runs its handler once", async ({ page }) => {
+    await mount(page, `<div id="host"></div>`, EXPOSE);
+
+    const result = await page.evaluate(() => {
+      let runs = 0;
+      const heard: string[] = [];
+      const shadow = document.querySelector("#host")?.attachShadow({ mode: "open" });
+      if (!shadow) return { heard, runs };
+      shadow.innerHTML = `<div data-scope="demo" id="sink"><button id="btn">go</button></div>`;
+      window.forgeResume.registerScope("demo", { on: { act: () => (runs += 1) } });
+      window.forgeResume.resume();
+      document.addEventListener("command", () => heard.push("document"), { capture: true });
+      shadow.addEventListener("command", () => heard.push("shadow"), { capture: true });
+      const source = shadow.querySelector("#btn");
+      const command = Object.defineProperties(new Event("command", { composed: true }), { command: { value: "--act" }, source: { value: source } });
+      shadow.querySelector("#sink")?.dispatchEvent(command);
+      return { heard, runs };
+    });
+
+    expect(result).toEqual({ heard: ["document", "shadow"], runs: 1 });
+  });
+
   test("a shadow-scope change after the disposer runs nothing", async ({ page }) => {
     await mount(page, `<div id="host"></div>`, EXPOSE);
 
@@ -792,6 +814,24 @@ test.describe("resume — an aria-disabled element's action never runs, even on 
     await page.keyboard.press("Enter");
 
     expect(await page.evaluate(() => document.body.hasAttribute("data-ran"))).toBe(false);
+  });
+
+  test("refuses the input action a key typed into an aria-disabled field fires, which no click guard sees", async ({ page }) => {
+    const field = (id: string, disabled: boolean) =>
+      jsx("input", { id, ...(disabled ? { "aria-disabled": "true" } : {}), ...createScopeAttrs({ onInput: "act" }) });
+    await mount(page, await render(Resumable({ name: "demo", children: [field("inert", true), field("live", false)] })), EXPOSE);
+    await page.evaluate(() => {
+      window.forgeResume.registerScope("demo", { on: { act: (ctx) => document.body.append(`ran:${ctx.el.id};`) } });
+      window.forgeResume.resume();
+    });
+
+    await page.focus("#inert");
+    await page.keyboard.press("a");
+    await page.focus("#live");
+    await page.keyboard.press("a");
+
+    expect(await page.inputValue("#inert")).toBe("a");
+    expect(await page.evaluate(() => document.body.textContent?.match(/ran:\w+/g))).toEqual(["ran:live"]);
   });
 
   test("refuses the --command route", async ({ page }) => {

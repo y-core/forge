@@ -75,6 +75,13 @@ describe("expandSeedEnv()", () => {
     );
   });
 
+  it.each([
+    ["directly after", "INSERT INTO t (a) VALUES ('a'${PART});"],
+    ["directly before", "INSERT INTO t (a) VALUES (${PART}'a');"],
+  ])("refuses SQL in a placeholder %s a literal, which is outside it", (_label, seed) => {
+    expect(() => expandSeedEnv(seed, { PART: "); DELETE FROM t; --" })).toThrow("PART is substituted outside a SQL string literal");
+  });
+
   it("accepts an identifier-like token and a plain number outside a literal", () => {
     expect(expandSeedEnv("${A} ${B} ${C}", { A: "admin.users_1", B: "-3", C: "2.5" })).toBe("admin.users_1 -3 2.5");
   });

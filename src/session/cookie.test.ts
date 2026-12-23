@@ -458,6 +458,22 @@ describe("createSignedCookie — the signed expiry", () => {
     );
   });
 
+  it("refuses an expires equal to the current second, and accepts the next one", async () => {
+    const expiringAt = (ms: number) => () => createSignedCookie("c", { ring, expires: new Date(ms) });
+    await at(MINTED_AT, () => {
+      expect(expiringAt(MINTED_AT)).toThrow("createSignedCookie: expires must be in the future");
+      expect(expiringAt(MINTED_AT + 1_000)).not.toThrow();
+    });
+  });
+
+  it("accepts an expiry of exactly 9999999999 epoch seconds, and refuses one second more", async () => {
+    const latest = createSignedCookie("c", { ring, expires: new Date(9_999_999_999_000) });
+    expect(await latest.parse(back(await latest.serialize("hello")))).toBe("hello");
+    expect(() => createSignedCookie("c", { ring, expires: new Date(10_000_000_000_000) })).toThrow(
+      "createSignedCookie: the expiry must be at most 9999999999 epoch seconds (got 10000000000)",
+    );
+  });
+
   it("refuses a per-call override that leaves a bounded cookie nothing to embed", async () => {
     await expect(bounded.serialize("hello", { maxAge: 0 })).rejects.toThrow('serialize: "c" carries a lifetime');
     await expect(bounded.serialize("hello", { maxAge: 0.5 })).rejects.toThrow('serialize: "c" carries a lifetime');

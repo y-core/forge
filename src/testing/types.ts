@@ -158,10 +158,12 @@ export interface FakeAuthBackChannelState {
   role: string;
   stepUpAt: number | null;
   stepUpKind: AuthBackChannelSession["session"]["stepUpKind"];
-  /** The deletion feed, in any order; its least `seq` is the `oldest` the feed answers. */
+  /** The deletion feed, in any order; its least `seq` is the `oldest` the feed answers. A tombstone of `user` ends every child session. */
   tombstones: AuthUserDeletion[];
   /** The user ids `userExists` holds, less any with a tombstone. */
   readonly accounts: Set<string>;
+  /** The `S256` challenge each code was issued for, by code; a code with none redeems with any well-formed verifier. */
+  readonly codeChallenges: Map<string, string>;
   /** Per method, what it answers in place of serving the call; `undefined` serves it. */
   readonly faults: { [M in keyof AuthBackChannelBinding]?: FakeAuthBackChannelFault | undefined };
 }

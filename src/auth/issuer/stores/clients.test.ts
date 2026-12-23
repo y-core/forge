@@ -9,7 +9,7 @@ import { nullLogger } from "../../../testing/context";
 import { openBunD1 } from "../../../testing/d1/bun";
 import type { TestD1 } from "../../../testing/d1/bun";
 import type { AuthClientInput, AuthClientStore } from "../types";
-import { createAuthClientStore } from "./clients";
+import { createAuthClientStore, isSameUriList } from "./clients";
 import { createFakeFailingStoreClient, createFakeStoreClient, statementsOf, storeFailureOf } from "./store-client.fixture";
 
 const CLIENT_ID = "01920000-0000-7000-8000-000000000001";
@@ -523,5 +523,18 @@ describe("createAuthClientStore — client events", () => {
     const [client, db] = createFakeStoreClient(() => [{ id: clientKey }], { rowsWritten: () => 1 });
     const outcome = await write(createAuthClientStore(client));
     expect([storeFailureOf(outcome), db.calls]).toEqual([["forbidden", operation], []]);
+  });
+});
+
+describe("isSameUriList", () => {
+  const [a, b] = ["https://a.test/cb", "https://b.test/cb"] as const;
+  it.each([
+    ["the same addresses in order", [a, b], true],
+    ["one address changed", [a, `${b}2`], false],
+    ["the same addresses in another order", [b, a], false],
+    ["an address fewer", [a], false],
+    ["an address more", [a, b, a], false],
+  ])("answers for %s", (_label, wanted, expected) => {
+    expect(isSameUriList([a, b], wanted)).toBe(expected);
   });
 });

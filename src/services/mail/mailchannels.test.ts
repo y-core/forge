@@ -209,6 +209,15 @@ describe("createMailChannelsTransport", () => {
     }
   });
 
+  it("cancels the response body it never reads, on success or failure", async () => {
+    const canceled: number[] = [];
+    for (const status of [202, 400, 429, 500]) {
+      const { fetch } = createFetch(() => new Response(new ReadableStream({ cancel: () => void canceled.push(status) }), { status }));
+      await createMailChannelsTransport(CONFIG, { fetch, logger: quietLogger }).send(MESSAGE);
+    }
+    expect(canceled).toEqual([202, 400, 429, 500]);
+  });
+
   it("gives an error a fixed message that holds no provider text", async () => {
     const { fetch } = createFetch(() => new Response("refused alice@example.com", { status: 400 }));
     const result = await createMailChannelsTransport(CONFIG, { fetch, logger: quietLogger }).send(MESSAGE);

@@ -626,6 +626,16 @@ describe("writing a value git could commit — refused", () => {
     ]);
   });
 
+  it("refuses syncGenerated as git-failed under a `.git` git cannot read, creating no folder", () => {
+    const { app, config: appConfig, secrets } = freshApp();
+    mkdirSync(join(app, ".git"));
+    const synced = syncGenerated(appConfig, DEFINITIONS);
+    expect([synced.ok || synced.error.map(({ kind, path }) => ({ kind, path })), existsSync(secrets)]).toEqual([
+      [{ kind: "git-failed", path: secrets }],
+      false,
+    ]);
+  });
+
   it("generates both slots when `.forge/` is ignored", () => {
     const { app, config: appConfig } = freshApp();
     gitWorkTree(app, { ignore: IGNORED });

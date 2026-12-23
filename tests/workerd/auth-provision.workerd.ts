@@ -24,7 +24,7 @@ import type { IssuerEnv } from "../fixtures/auth-central/issuer/app";
 import { secrets } from "../fixtures/auth-central/issuer/secrets";
 // warden-allow code-rules-import-alias — each secrets module exports `fixtures`
 import { fixtures as issuerFixtures } from "../fixtures/auth-central/issuer/secrets.fixtures";
-import { TURNSTILE_STAND_IN_PREFIX } from "../fixtures/turnstile-stand-in";
+import { solveStandIn } from "../fixtures/turnstile-stand-in";
 import { fleetBrowser, issuerSessionCookie } from "./auth-central.fixture";
 
 const fixture = new URL("../fixtures/auth-central/", import.meta.url);
@@ -173,7 +173,7 @@ test("provisions a client, a TOTP account and its grant through forge auth --tes
   const verify = formAt(await started.res.text(), "/auth/verify");
   const verified = await browser.post(new URL(verify.action, ISSUER).href, {
     code: (await deriveTotpCodes(`otpauth://totp/forge:${EMAIL}?secret=${TOTP_BASE32}`, Date.now())).current,
-    [TURNSTILE_FIELD_DEFAULT]: `${TURNSTILE_STAND_IN_PREFIX}auth-verify@auth.devbox.test`,
+    [TURNSTILE_FIELD_DEFAULT]: solveStandIn("auth-verify", "auth.devbox.test"),
     [CSRF_FIELD_DEFAULT]: verify.csrf,
   });
   await verified.body?.cancel();

@@ -164,6 +164,13 @@ describe("verifyOrigin", () => {
     expect(verifyOrigin(req, ALLOWED)).toEqual({ ok: false, error: "disallowed" });
   });
 
+  for (const referer of ["https://example.com.evil.test/p", "https://example.company/p", "about"]) {
+    it(`rejects the Referer ${referer} as disallowed`, () => {
+      const req = new Request("https://example.com/api/contact", { method: "POST", headers: { Referer: referer } });
+      expect(verifyOrigin(req, ALLOWED)).toEqual({ ok: false, error: "disallowed" });
+    });
+  }
+
   it("rejects when both Origin and Referer are absent", () => {
     const req = new Request("https://example.com/api/contact", { method: "POST" });
     expect(verifyOrigin(req, ALLOWED)).toEqual({ ok: false, error: "missing" });

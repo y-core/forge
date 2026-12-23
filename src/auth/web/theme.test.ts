@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { Forge } from "../../app/forge-app";
+import { setPendingHeader } from "../../context/pending-headers";
 import { getAppContext } from "../../context/types";
 import { mapHandler } from "../../testing/route";
 import { createThemeHintResolver, readThemeHint, rememberThemeHint, resolveThemeHint } from "./theme";
@@ -80,6 +81,20 @@ describe("createThemeHintResolver", () => {
 
   it("reads next when the options name no returnParam", async () => {
     expect(await resolveWith({}, `?${next(authorize("dark"))}`)).toBe("dark");
+  });
+});
+
+describe("rememberThemeHint", () => {
+  it("keeps a cookie the request already queued beside the one it sets", async () => {
+    const forge = new Forge();
+    mapHandler(forge, "GET", "/page", async (context) => {
+      const c = getAppContext(context);
+      setPendingHeader(c, "set-cookie", "held=1; Path=/", { append: true });
+      await rememberThemeHint(c);
+      return new Response("");
+    });
+    const names = (await forge.request("/page?theme=dark")).headers.getSetCookie().map((cookie) => cookie.split("=")[0]);
+    expect(names).toEqual(["held", "__Host-theme"]);
   });
 });
 

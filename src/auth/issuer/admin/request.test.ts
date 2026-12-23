@@ -3,11 +3,12 @@ import { describe, expect, it } from "bun:test";
 import { convertUuidToBytes } from "../../../storage/db/uuid";
 import { createTestContext } from "../../../testing/context";
 import { openAuthSqlite } from "../../stores/schema.fixture";
+import { createFakeAuthWebOptions } from "../../web/web.fixture";
 import { createAuthClientStore } from "../stores/clients";
 import { createAuthClientEventStore } from "../stores/events";
 import { createAuthClientGrantStore } from "../stores/grants";
 import { fixedAda, adminRoutes, createFakeIssuerAdminStores, fixedGrace, issuerAdminBrowser, mountIssuerAdmin, NOTES } from "./admin.fixture";
-import { AUTH_ISSUER_PAGE_SIZE, deriveNextCursor, readCursor, summarizeIssuerClient } from "./request";
+import { AUTH_ISSUER_PAGE_SIZE, deriveNextCursor, readCursor, resolveAdmittedAdmin, summarizeIssuerClient } from "./request";
 
 describe("readCursor", () => {
   it.each([
@@ -70,6 +71,15 @@ describe("resolveAdmittedAdmin", () => {
     [adminRoutes.clients.access.href({ id: NOTES.id }), { access_policy: "open", default_role: "member" }],
     [adminRoutes.grants.put.href({ id: fixedGrace.id }), { client_id: NOTES.id, role: "member" }],
   ];
+
+  it("sends a request nobody signed in on to sign-in, though the host mounted no guard", async () => {
+    const auth = createFakeAuthWebOptions();
+    const res = await resolveAdmittedAdmin(createTestContext(new Request(`https://auth.example.test${adminRoutes.clients.new.href()}`)), {
+      auth,
+      stores: () => createFakeIssuerAdminStores(),
+    });
+    expect(res instanceof Response && [res.status, res.headers.get("location")]).toEqual([303, auth.paths.auth.signin()]);
+  });
 
   it("refuses the new-app page to a non-administrator with 403 when no `requireAdmin` ran", async () => {
     const { browser } = await withoutRequireAdmin(fixedGrace.id);

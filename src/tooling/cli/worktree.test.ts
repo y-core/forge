@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { basename, delimiter, dirname, join } from "node:path";
 
 import { gateFixtureRoot } from "../gate/checks/gate.fixture";
 import {
@@ -71,6 +71,51 @@ function withGitEnv<T>(vars: Record<string, string>, run: () => T): T {
   }
 }
 
+function whereGitFails<T>(command: string, read: () => T): T {
+  const real = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf-8" }).stdout.trim();
+  // The stub prints git's whole answer before it fails, so a caller that ignores the exit code reads a plausible one.
+  const stub = `#!/bin/sh\n"${real}" "$@"\ncode=$?\ncase " $* " in *" ${command} "*) exit 1 ;; esac\nexit $code\n`;
+  const bin = fixtureRoot({ git: stub });
+  chmodSync(join(bin, "git"), 0o755);
+  return withGitEnv({ PATH: `${bin}${delimiter}${process.env.PATH ?? ""}` }, read);
+}
+
+describe("a git command that fails", () => {
+  const readers = { worktreeHash, worktreeFiles, worktreeChanges, worktreeSourcesAt: (root: string) => worktreeSourcesAt(root, ["a.txt"]) };
+
+  it.each<[keyof typeof readers, string]>([
+    ["worktreeHash", "ls-files -s"],
+    ["worktreeHash", "update-index"],
+    ["worktreeHash", "hash-object"],
+    ["worktreeHash", "add"],
+    ["worktreeHash", "write-tree"],
+    ["worktreeFiles", "--cached"],
+    ["worktreeFiles", "--deleted"],
+    ["worktreeChanges", "--show-prefix"],
+    ["worktreeChanges", "--show-toplevel"],
+    ["worktreeChanges", "ls-files -v"],
+    ["worktreeChanges", "ls-files -z --others"],
+    ["worktreeChanges", "diff --name-only"],
+    ["worktreeSourcesAt", "cat-file"],
+  ])("leaves %s undefined, never a partial answer, when `git %s` is the one that fails", (reader, command) => {
+    const root = worktreeClone();
+
+    expect(readers[reader](root)).toBeDefined();
+    expect(whereGitFails(command, () => readers[reader](root))).toBeUndefined();
+  });
+});
+
+describe("a failed diff over the files git marks", () => {
+  it("leaves worktreeChanges undefined rather than drop the marked file's edit", () => {
+    const root = worktreeClone();
+    gitIn(root, ["update-index", "--assume-unchanged", "a.txt"]);
+    writeFileSync(join(root, "a.txt"), "edited\n");
+
+    expect(worktreeChanges(root)).toEqual(["a.txt"]);
+    expect(whereGitFails("diff.autoRefreshIndex=true diff", () => worktreeChanges(root))).toBeUndefined();
+  });
+});
+
 describe("worktreeHash()", () => {
   it("equals the tree of HEAD on a clean checkout", () => {
     const root = worktreeClone();
@@ -84,6 +129,17 @@ describe("worktreeHash()", () => {
     writeFileSync(join(root, "ignored.log"), "noise\n");
 
     expect(worktreeHash(root)).toBe(clean);
+  });
+
+  it("changes when an ignored file is force-added, and again when it is edited", () => {
+    const root = worktreeClone();
+    writeFileSync(join(root, "ignored.log"), "first\n");
+    const ignored = worktreeHash(root);
+    gitIn(root, ["add", "-f", "ignored.log"]);
+    const added = worktreeHash(root);
+    writeFileSync(join(root, "ignored.log"), "second\n");
+
+    expect(new Set([ignored, added, worktreeHash(root)]).size).toBe(3);
   });
 
   it("changes on an edit, an untracked file and a deletion, and returns once each is reverted", () => {
@@ -507,11 +563,18 @@ describe("worktreeUnignored()", () => {
 
 describe("worktreeGitEnv()", () => {
   it("drops git's repository-location variables and keeps the rest of the environment", () => {
-    const env = withGitEnv({ GIT_DIR: "/elsewhere/.git", GIT_INDEX_FILE: "/elsewhere/index", GIT_WORK_TREE: "/elsewhere" }, worktreeGitEnv);
+    const location = [
+      "GIT_DIR",
+      "GIT_WORK_TREE",
+      "GIT_INDEX_FILE",
+      "GIT_PREFIX",
+      "GIT_OBJECT_DIRECTORY",
+      "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+      "GIT_COMMON_DIR",
+    ];
+    const env = withGitEnv(Object.fromEntries(location.map((name) => [name, "/elsewhere"])), worktreeGitEnv);
 
-    expect(env.GIT_DIR).toBeUndefined();
-    expect(env.GIT_INDEX_FILE).toBeUndefined();
-    expect(env.GIT_WORK_TREE).toBeUndefined();
+    expect(location.filter((name) => env[name] !== undefined)).toEqual([]);
     expect(env.PATH).toBe(process.env.PATH);
   });
 });

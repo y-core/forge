@@ -215,6 +215,13 @@ describe("defineD1Binding()", () => {
     });
   });
 
+  it.each([
+    ["absent", {}],
+    ["no D1 database", { DB: { get: () => null } }],
+  ])("fails the binding's own health check when it is %s", (_label, env) => {
+    expect(defineD1Binding({ name: "DB" }).health.DB?.({ env } as never)).toBe(false);
+  });
+
   it("answers 503 on a schema mismatch, naming the schema check", async () => {
     const { app } = mounted();
     expect(await health(app, { DB: database(() => EMPTY_FINGERPRINT) })).toEqual({

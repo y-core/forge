@@ -174,8 +174,8 @@ otherwise re-issue its code or lock its sign-in. A per-address or per-IP limit i
 approximately, and an IP is cheap to rotate. The forms are the keys of `AUTH_TURNSTILE_ACTIONS` in
 [`src/auth/web/options.ts`](../src/auth/web/options.ts), and no option narrows them.
 
-**Sign-out, the passkey ceremonies and every page behind `require-auth` are exempt.** Sign-out sends nothing, WebAuthn's user-presence check already
-proves a person, and a signed-in page mails only notices to an address the account holds.
+**Sign-out, the passkey ceremonies and every page behind `require-auth` but one are exempt.** Sign-out sends nothing, and WebAuthn's user-presence
+check already proves a person. The exception is the account email-change form, whose request leads to mail at an address the visitor types.
 
 **It is a field of `AuthWebOptions`, not middleware.** That object reaches both the loader that renders the widget and the action that verifies it,
 and a token is a form field ([`INPUT_VALIDATION.md` §1d](./INPUT_VALIDATION.md#1d-defineaction--the-schema-contract)). Forge names each form's

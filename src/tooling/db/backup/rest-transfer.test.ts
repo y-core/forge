@@ -248,6 +248,12 @@ describe("restTransfer() — the export", () => {
     const error = await failure(transfer.openExport("00000085-0000024c-00004c6d-8e61117bf38d7adb"));
     expect([error.message.includes("HTTP 403"), error.message.includes("X-Amz-Signature")]).toEqual([true, false]);
   });
+
+  it("refuses a download that carries no body", async () => {
+    const { transfer } = wire((url) => (url === SIGNED ? new Response(null) : exportReply(COMPLETE)));
+    const error = await failure(transfer.openExport(COMPLETE.at_bookmark));
+    expect(error.message).toBe("downloading the D1 export failed (HTTP 200)");
+  });
 });
 
 describe("restTransfer() — a transfer that stalls", () => {
@@ -478,6 +484,17 @@ describe("restTransfer() — the import", () => {
     }
   });
 
+  it("fails an import D1 refuses to ingest once the dump is uploaded", async () => {
+    const { transfer } = wire((url, init) => {
+      if (url === UPLOAD) return new Response(null, { headers: { etag: `"${MD5}"` } });
+      return String(init?.body).includes('"ingest"')
+        ? new Response("{}", { status: 403 })
+        : exportReply({ upload_url: UPLOAD, filename: "secret-file.sql" });
+    });
+    const error = await failure(transfer.startImport(TARGET, tracked()));
+    expect([error.kind, error.message.startsWith("the D1 import request failed: ")]).toEqual(["external", true]);
+  });
+
   it("waits a second on io.sleep before polling a running import by its bookmark", async () => {
     const { transfer, calls, slept, sleptBefore } = wire(() =>
       exportReply({ success: true, status: "complete", result: { num_queries: 2, final_bookmark: "00000085-0000024c-00004c6d-8e61117bf38d7adf" } }),
@@ -540,8 +557,11 @@ describe("readImportState()", () => {
   });
 
   it("refuses a running import with no bookmark, or one outside D1's grammar", () => {
-    for (const bad of [reply({ status: "active" }), reply({ status: "active", at_bookmark: "../x" })]) {
-      expect(() => readImportState(bad)).toThrow(CliError);
+    for (const [bad, message] of [
+      [reply({ status: "active" }), "D1 answered an import still running without its bookmark"],
+      [reply({ status: "active", at_bookmark: "../x" }), "D1 answered a bookmark outside its documented grammar"],
+    ] as const) {
+      expect(() => readImportState(bad)).toThrow(new CliError("external", message));
     }
   });
 

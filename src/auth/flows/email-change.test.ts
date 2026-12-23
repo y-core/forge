@@ -416,6 +416,30 @@ describe("createEmailChangeFlow — confirming", () => {
     expect(await built.flow.confirm(token, AT + 1_000)).toEqual(err("unavailable"));
   });
 
+  it("refuses an account deleted since at either stage as `unrecognized`, writing nothing", async () => {
+    for (const stage of ["approve", "move"] as const) {
+      const built = scene();
+      const token = stage === "approve" ? await requested(built) : await approved(built);
+      built.users.rows.length = 0;
+      expect([stage, await built.flow.confirm(token, AT + 1_000), built.users.writes]).toEqual([stage, err("unrecognized"), []]);
+    }
+  });
+
+  it("answers `unavailable` to a request whose account, or a confirm whose spent-link record, cannot be reached, mailing nothing", async () => {
+    const outage = () => Promise.resolve(err(new AuthStoreError("unavailable", "store")));
+    const unread = scene();
+    unread.users.store.findById = outage;
+    const unspent = scene();
+    const token = await requested(unspent);
+    unspent.nonces.store.markConsumed = outage;
+    expect([
+      await unread.flow.request(userId, "new@example.com", AT),
+      unread.mail.sent.length,
+      await unspent.flow.confirm(token, AT + 1_000),
+      unspent.mail.sent.length,
+    ]).toEqual([err("unavailable"), 0, err("unavailable"), 1]);
+  });
+
   it("reports an account lookup outage as `unavailable` at either stage, writing nothing", async () => {
     for (const stage of ["approve", "move"] as const) {
       const built = scene();

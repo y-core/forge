@@ -1294,6 +1294,17 @@ describe("createTotpAppFactor — showing a pending enrollment without changing 
     await confirmed(spy);
     expect(await build(spy).peekEnrollment(fixedUserId, AT, enroller)).toEqual({ ok: false, error: "already-enrolled" });
   });
+
+  it("shows nothing and confirms nothing on an entry held for another user, though it names this user's row", async () => {
+    const spy = createFakeFactors();
+    const secret = await enrolled(spy);
+    for (const [key, record] of spy.pending) spy.pending.set(key, { ...record, userId: generateUuidv7() });
+    expect({
+      peeked: await build(spy).peekEnrollment(fixedUserId, AT, enroller),
+      completed: await build(spy).completeEnrollment(fixedUserId, await hotpCode(secret, fixedCurrent), AT, enroller),
+      confirmedAt: spy.rows[0]?.confirmedAt,
+    }).toEqual({ peeked: { ok: true, data: null }, completed: { ok: false, error: "expired" }, confirmedAt: null });
+  });
 });
 
 describe("createTotpAppFactor — showing a pending replacement without spending it", () => {
@@ -1358,6 +1369,29 @@ describe("createTotpAppFactor — showing a pending replacement without spending
     await build(spy, 2).completeReplacement(fixedUserId, wrong, AT, caller);
     const afterTwo = await build(spy, 2).peekReplacement(fixedUserId, AT, caller);
     expect([secretOf(afterOne), afterTwo]).toEqual([bytesToHex(next), { ok: true, data: null }]);
+  });
+
+  it.each<[string, (fields: [string, string, string]) => string]>([
+    ["a fourth field", (fields) => [...fields, "0"].join(".")],
+    ["no secret", ([expiresAt, attempts]) => `${expiresAt}.${attempts}`],
+    ["a secret that is not base64url", ([expiresAt, attempts]) => `${expiresAt}.${attempts}.*`],
+    ["attempts that are not a number", ([expiresAt, , sealed]) => `${expiresAt}.x.${sealed}`],
+    ["no end to its lifetime", ([, attempts, sealed]) => `Infinity.${attempts}.${sealed}`],
+  ])("shows nothing and replaces nothing on an entry with %s", async (_name, rewrite) => {
+    const spy = createFakeFactors();
+    await confirmed(spy);
+    const settled = new Set(spy.pending.keys());
+    const next = await replacing(spy);
+    for (const [key, record] of spy.pending) {
+      if (!settled.has(key)) spy.pending.set(key, { ...record, challenge: rewrite(record.challenge.split(".") as [string, string, string]) });
+    }
+    expect([
+      await build(spy).peekReplacement(fixedUserId, AT, caller),
+      await build(spy).completeReplacement(fixedUserId, await hotpCode(next, fixedCurrent), AT, caller),
+    ]).toEqual([
+      { ok: true, data: null },
+      { ok: false, error: "expired" },
+    ]);
   });
 });
 

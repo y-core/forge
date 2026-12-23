@@ -60,7 +60,8 @@ native range input is horizontal without it, so `Slider` emits it only when vert
 
 <!-- rule:forge-state-attrs-before-caller-props --> A caller who passes a state attribute has decided it, so the caller wins over state attributes
 on the same terms as over classes
-([`UI_CLASS_COMPOSITION.md` §1a](./UI_CLASS_COMPOSITION.md#1a-conflict-resolution-the-fail-open-boundary-and-the-memo)).
+([`UI_CLASS_COMPOSITION.md` §1a](./UI_CLASS_COMPOSITION.md#1a-conflict-resolution-the-fail-open-boundary-and-the-memo)). The ARIA state a field
+control sets for `invalid` and `busy` gives way too, so `aria-invalid="grammar"` stands beside `invalid`. One passed as `undefined` counts as unset.
 
 ### 1d. Busy is server-stamped; requests are not
 

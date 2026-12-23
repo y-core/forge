@@ -34,7 +34,9 @@ describe("createKVSessionStorage — read", () => {
     const storage = createKVSessionStorage(kv);
     const fresh = await storage.read(null);
     expect(typeof fresh.id).toBe("string");
-    expect((await storage.read("")).id).not.toBe(fresh.id);
+    const empty = await storage.read("");
+    expect([empty.id, fresh.id]).not.toContain("");
+    expect(empty.id).not.toBe(fresh.id);
   });
 
   it("restores an unknown id under the same id, holding no data", async () => {
@@ -111,6 +113,14 @@ describe("createKVSessionStorage — save/read round-trip", () => {
 
   it("accepts a fractional ttlSeconds above the floor, which KV truncates to whole seconds", () => {
     expect(() => createKVSessionStorage(createFakeSessionKV().kv, { ttlSeconds: 60.5 })).not.toThrow();
+  });
+
+  it("saves under a TTL of 365 days by default", async () => {
+    const { kv, data } = createFakeSessionKV();
+    const session = createSession();
+    session.set("a", 1);
+    await createKVSessionStorage(kv).save(session);
+    expect(data.get(`session:${session.id}`)?.ttl).toBe(31_536_000);
   });
 
   it("applies the configured prefix and sliding TTL on every save", async () => {

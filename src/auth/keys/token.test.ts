@@ -168,6 +168,17 @@ describe("decodeAuthToken — refusals", () => {
     expect(await decodeAuthToken(ring, "verify", base64urlEncode(new Uint8Array(35)), { now: NOW })).toEqual({ ok: false, error: "malformed" });
   });
 
+  it("judges expiry by the current time when no clock is given", async () => {
+    const ring = await ringOf(SECRET_A);
+    const DAY = 86_400_000;
+    const lapsed = await encodeAuthToken(ring, "verify", "x", 60_000, { now: Date.now() - DAY });
+    const live = await encodeAuthToken(ring, "verify", "x", 60_000);
+    expect([await decodeAuthToken(ring, "verify", lapsed), (await decodeAuthToken(ring, "verify", live)).ok]).toEqual([
+      { ok: false, error: "expired" },
+      true,
+    ]);
+  });
+
   it("refuses a frame version it does not write", async () => {
     const ring = await ringOf(SECRET_A);
     const bytes = base64urlDecode(await encodeAuthToken(ring, "verify", "x", TTL, { now: NOW }));
@@ -288,11 +299,24 @@ describe("deriveAuthNonceKey", () => {
     expect(await deriveAuthNonceKey(after, token)).toEqual(await deriveAuthNonceKey(before, token));
   });
 
-  it("refuses a malformed token and an unknown key id", async () => {
+  it("refuses a malformed token, a frame of another version and an unknown key id", async () => {
     const ring = await ringOf(SECRET_A);
     expect(await deriveAuthNonceKey(ring, "not a token!")).toEqual({ ok: false, error: "malformed" });
     const token = await encodeAuthToken(await ringOf(SECRET_B), "verify", "x", TTL, { now: NOW });
     expect(await deriveAuthNonceKey(ring, token)).toEqual({ ok: false, error: "unknown-key" });
+    const bytes = base64urlDecode(await encodeAuthToken(ring, "verify", "x", TTL, { now: NOW }));
+    bytes[0] = AUTH_TOKEN_VERSION + 1;
+    expect(await deriveAuthNonceKey(ring, base64urlEncode(bytes))).toEqual({ ok: false, error: "malformed" });
+  });
+});
+
+describe("readTokenKeyId", () => {
+  it("names the key of a frame it could have written, and none for another version or for no frame at all", async () => {
+    const ring = await ringOf(SECRET_A);
+    const token = await encodeAuthToken(ring, "verify", "x", TTL, { now: NOW });
+    const bytes = base64urlDecode(token);
+    bytes[0] = AUTH_TOKEN_VERSION + 1;
+    expect([token, base64urlEncode(bytes), "not a token!", ""].map(readTokenKeyId)).toEqual([ring.activeKeyId, undefined, undefined, undefined]);
   });
 });
 

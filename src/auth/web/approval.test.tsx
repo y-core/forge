@@ -3,16 +3,18 @@
 
 import { afterEach, describe, expect, it } from "bun:test";
 
+import type { Middleware } from "@remix-run/fetch-router";
 import { createCookieSessionStorage } from "@remix-run/session/cookie-storage";
 
 import { Forge } from "../../app/forge-app";
 import { applyMiddlewareChain } from "../../app/middleware-chain";
+import { shellCtx } from "../../app/shell";
 import type { MiddlewareContribution, MiddlewareGuardGroup } from "../../app/types";
 import { createKeyRingResolver } from "../../crypto/keyring/resolver";
 import { importKeyRing } from "../../crypto/keyring/ring";
 import type { KeyRingResolver } from "../../crypto/keyring/types";
 import { csrfMinterCtx } from "../../form/csrf";
-import { csrfFieldCtx } from "../../form/csrf-context";
+import { csrfFieldCtx, csrfHeaderCtx } from "../../form/csrf-context";
 import { parseFormData } from "../../form/parse-form-data";
 import { requestLog } from "../../logging/request-logger";
 import type { RateLimit } from "../../security/types";
@@ -23,6 +25,7 @@ import { mapHandler } from "../../testing/route";
 import { createIcon } from "../../ui/core/icon";
 import type { ForgeIcon } from "../../ui/core/types";
 import { APPROVAL_TTL_MS } from "../config";
+import { installTimingProbe } from "../factors/factors.fixture";
 import type { AuthSessionStore } from "../types";
 import { AUTH_FORM_MAX_BYTES } from "./actions";
 import { APPROVAL_TURNSTILE_ACTION, defineApproval, registerApproval } from "./approval";
@@ -68,7 +71,12 @@ function approvalApp(
   approval: Approval = postingApproval(),
   warnings: unknown[] = [],
   ids: [string, string][] = [],
-  { counter = ADMITTING, raisedParse = false, ...chain }: { trustCfHeaders?: boolean; counter?: RateLimit; raisedParse?: boolean } = {},
+  {
+    counter = ADMITTING,
+    raisedParse = false,
+    ahead,
+    ...chain
+  }: { trustCfHeaders?: boolean; counter?: RateLimit; raisedParse?: boolean; ahead?: Middleware } = {},
 ): Forge {
   const app = limitedBy(new Forge(), counter);
   app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
@@ -90,6 +98,7 @@ function approvalApp(
     requestLog.set(context, { ...nullLogger, warn: (message: string, data?: Record<string, unknown>) => void warnings.push([message, data]) });
     return next();
   });
+  if (ahead !== undefined) app.use("*", ahead);
   applyMiddlewareChain(app, {
     securityHeaders: {},
     csrf: false,
@@ -149,7 +158,11 @@ describe("defineApproval", () => {
 
   it("keeps a window it is given, and freezes what it returns", () => {
     const approval = postingApproval({ ttlMs: 60_000 });
-    expect({ ttlMs: approval.ttlMs, frozen: Object.isFrozen(approval) }).toEqual({ ttlMs: 60_000, frozen: true });
+    expect({ ttlMs: approval.ttlMs, frozen: Object.isFrozen(approval), contribution: Object.isFrozen(approval.contribution) }).toEqual({
+      ttlMs: 60_000,
+      frozen: true,
+      contribution: true,
+    });
   });
 
   it("refuses a window under a second, which no approval could ever be inside", () => {
@@ -391,6 +404,27 @@ describe("registerApproval — the prompt page", () => {
       token: attrOf(html, 'data-slot="form-csrf"', "value"),
       code: attrOf(html, 'data-ref="approval-code"', "name"),
     }).toEqual({ action: "/approve?next=%2Fadmin%2Fusers", token: "csrf-for:/approve", code: "code" });
+  });
+
+  it("names the app's own CSRF header and field, and tells the app's shell which page it draws", async () => {
+    const pages: unknown[] = [];
+    const app = approvalApp(postingApproval(), [], [], {
+      ahead: (context, next) => {
+        csrfHeaderCtx.set(context, "X-Own");
+        csrfFieldCtx.set(context, "_own");
+        shellCtx.set(context, (_c, content, slot) => {
+          pages.push([slot?.mount, slot?.page]);
+          return <main>{content}</main>;
+        });
+        return next();
+      },
+    });
+    const html = await (await app.request("/approve")).text();
+    expect({ pages, field: attrOf(html, 'data-slot="form-csrf"', "name"), headers: attrOf(html, 'data-slot="form"', "hx-headers") }).toEqual({
+      pages: [["auth", "approval"]],
+      field: "_own",
+      headers: "{&quot;X-Own&quot;:&quot;csrf-for:/approve&quot;}",
+    });
   });
 
   it("titles the page with the prompt's heading", async () => {
@@ -684,6 +718,21 @@ describe("registerApproval — presenting the code", () => {
     });
   });
 
+  it("asks the constant-time primitive about the code, and is told yes or no", async () => {
+    const compared = [];
+    for (const code of [FAKE_APPROVAL_CODE, FAKE_APPROVAL_CODE.toUpperCase()]) {
+      const app = approvalApp();
+      const handle = installTimingProbe();
+      try {
+        await app.request("/approve", solvedPresented({ code }));
+      } finally {
+        handle.restore();
+      }
+      compared.push(handle.probe.compared);
+    }
+    expect(compared).toEqual([[true], [false]]);
+  });
+
   for (const [name, code] of [
     ["an empty code", ""],
     ["a code of only spaces", "   "],
@@ -772,7 +821,7 @@ describe("registerApproval — behind a Turnstile challenge", () => {
 
   it("renders the widget bound to the approval's own action", async () => {
     const html = await (await approvalApp(createFakeApproval({ turnstile })).request("/approve")).text();
-    expect(attrOf(html, 'data-sitekey="site-key"', "data-action")).toBe(APPROVAL_TURNSTILE_ACTION);
+    expect(attrOf(html, 'data-sitekey="site-key"', "data-action")).toBe("approval");
   });
 
   it("refuses a failed challenge with the 422 a wrong code gets, naming neither cause, even when the code is right", async () => {

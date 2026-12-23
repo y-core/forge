@@ -613,6 +613,19 @@ test.describe("focus restoration", () => {
     await expect.poll(() => focusedId(page)).toBe("b1");
   });
 
+  test("leaves focus in a field inside the root that took it as the last item was removed", async ({ page }) => {
+    await mount(page, '<div id="root"><button id="b0" data-item>a</button><button id="b1" data-item>b</button><input id="field"></div>', EXPOSE);
+    await install(page);
+
+    await page.focus("#b1");
+    await page.evaluate(() => {
+      document.querySelector("#b1")?.remove();
+      document.querySelector<HTMLElement>("#field")?.focus();
+    });
+    await expect.poll(() => page.evaluate(() => document.querySelector("#b0")?.getAttribute("tabindex"))).toBe("0");
+    expect(await focusedId(page)).toBe("field");
+  });
+
   test("leaves focus alone when an unfocused item is removed", async ({ page }) => {
     await mount(page, toolbar({ count: 3 }), EXPOSE);
     await install(page);

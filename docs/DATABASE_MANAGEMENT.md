@@ -135,9 +135,9 @@ rehearsal locks its scratch database** (§6f), which a second rehearsal would cl
 
 ### 6c. `status --check` exit conditions
 
-A database holds an applied history that no apply ever certified after a restore over the migrations route, or after an apply whose certifying
-write failed; one `forge db migrate` clears it. A Worker reads the same clause as a report, never as a refusal
-([`STORAGE_BINDINGS.md`](./STORAGE_BINDINGS.md#1f-checkschemahealth-compares-the-stored-fingerprint) §1f).
+A database holds an applied history that no apply ever certified after a restore over the migrations route. A first apply that stopped before its
+certifying write leaves one too. Once whatever stopped it is fixed, one `forge db migrate` clears it. A Worker reads the same clause as a report,
+never as a refusal ([`STORAGE_BINDINGS.md`](./STORAGE_BINDINGS.md#1f-checkschemahealth-compares-the-stored-fingerprint) §1f).
 
 ### 6d. Check, then apply
 
@@ -152,6 +152,9 @@ the body can commit without its history row. The recovery is the bookmark the ru
 written from the file alone would assert that the body ran, which is the thing in doubt.
 
 **The fingerprint is certified after the batch, in a statement of its own.** A crash between the two leaves a `NULL` fingerprint (§4a).
+
+**A batch that part-applied over a certified schema is not resumed.** Its first files moved the schema and nothing certified it, so the next `forge
+db migrate` refuses it as drifted, even once the bad rows are fixed. The refusal names the recovery for the place (§3).
 
 ### 6e. Other verbs that check the fingerprint
 

@@ -183,7 +183,7 @@ async function seedGuesses(db: D1DatabaseLike, seed: JourneySeed): Promise<Respo
 
 /** The whole auth mount over real D1 and KV, in the order `web/mount.test.ts` holds it to. @internal */
 export function journeyWorker(ddl: string): { fetch(request: Request, env: JourneyEnv, ctx: ExecutionContext): Promise<Response> } {
-  globalThis.fetch = answerSiteverify(globalThis.fetch);
+  globalThis.fetch = answerSiteverify(globalThis.fetch, JOURNEY_SECRET_KEY);
   const options: AuthWebOptions<JourneyEnv> = {
     resolveServices,
     paths,

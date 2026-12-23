@@ -17,8 +17,14 @@ export function hasIndexLookup(plan: readonly PlanStep[], index: string): boolea
   return plan.some((step) => pattern.test(step.detail));
 }
 
+/** True when some step reads every entry of the named index, which `hasIndexLookup` also answers true for. @public */
+export function hasIndexScan(plan: readonly PlanStep[], index: string): boolean {
+  const pattern = new RegExp(`^SCAN .+ USING (?:COVERING )?INDEX ${quoted(index)}(?:\\s|$)`);
+  return plan.some((step) => pattern.test(step.detail));
+}
+
 /** True when some step reads every row of a table with no index to narrow it; `name` is what the query calls the table, its alias where it gives one. @public */
 export function hasTableScan(plan: readonly PlanStep[], name: string): boolean {
-  const pattern = new RegExp(`^SCAN ${quoted(name)}$`);
+  const pattern = new RegExp(`^SCAN ${quoted(name)}(?: LEFT-JOIN)?$`);
   return plan.some((step) => pattern.test(step.detail));
 }

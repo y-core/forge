@@ -4,7 +4,7 @@ import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import type { Size } from "../contracts/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
 import { buttonBox } from "./button";
-import { createFieldStateProps } from "./field";
+import { mergeFieldStateProps } from "./field";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { pressedPaint } from "./utils/recipes";
@@ -41,8 +41,7 @@ export const Toggle: FC<ToggleProps> = ({
       type='checkbox'
       class='sr-only'
       {...(pressed ? { checked: true } : {})}
-      {...rest}
-      {...createFieldStateProps(invalid, busy)}
+      {...mergeFieldStateProps(rest, invalid, busy)}
     />
     {children}
   </label>

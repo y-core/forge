@@ -1,9 +1,17 @@
 import { describe, expect, it } from "bun:test";
 
+import { createSession } from "@remix-run/session";
+
 import { Forge } from "../../app/forge-app";
+import { setPendingHeader } from "../../context/pending-headers";
 import { getAppContext } from "../../context/types";
+import { base64urlEncode } from "../../crypto/primitives/base64";
+import { err, ok } from "../../result/result";
 import { mapHandler } from "../../testing/route";
-import { forgetAuthReturn, readAuthReturnCookie, rememberAuthReturn } from "./return";
+import { AuthStoreError } from "../errors";
+import type { AuthSessionStore } from "../types";
+import { AUTH_SESSION_TOKEN_KEY } from "./identity";
+import { forgetAuthReturn, readAuthReturnCookie, rememberAuthReturn, signOutAuthHost } from "./return";
 
 const CLIENT_ID = "01920000-0000-7000-8000-000000000001";
 
@@ -65,5 +73,44 @@ describe("forgetAuthReturn", () => {
       pair: "__Host-auth-return=",
       attributes: expect.arrayContaining(["max-age=0", "path=/", "secure"]),
     });
+  });
+});
+
+describe("the pending cookies beside __Host-auth-return", () => {
+  for (const [name, queue] of [
+    ["rememberAuthReturn", (c) => rememberAuthReturn(c, CLIENT_ID)],
+    ["forgetAuthReturn", forgetAuthReturn],
+  ] as const satisfies readonly (readonly [string, (c: Parameters<typeof forgetAuthReturn>[0]) => Promise<void>])[]) {
+    it(`${name} keeps a cookie already queued on the answer`, async () => {
+      const forge = new Forge();
+      mapHandler(forge, "GET", "/both", async (context) => {
+        const c = getAppContext(context);
+        setPendingHeader(c, "set-cookie", "earlier=1", { append: true });
+        await queue(c);
+        return new Response(null, { status: 204 });
+      });
+      const set = (await forge.request("/both")).headers.getSetCookie();
+      expect(set.map((cookie) => cookie.split("=")[0])).toEqual(["earlier", "__Host-auth-return"]);
+    });
+  }
+});
+
+describe("signOutAuthHost", () => {
+  async function signOut(remove: AuthSessionStore["remove"]) {
+    const forge = new Forge();
+    mapHandler(forge, "POST", "/signout", async (context) => {
+      const session = createSession<Record<string, unknown>>("sid-1", [{ [AUTH_SESSION_TOKEN_KEY]: base64urlEncode(new Uint8Array(32)) }, {}]);
+      const cleared = await signOutAuthHost(getAppContext(context), session, { remove });
+      return Response.json({ code: cleared.ok ? null : cleared.error.code });
+    });
+    const res = await forge.request("/signout", { method: "POST" });
+    return { answer: await res.json(), set: res.headers.getSetCookie().map((cookie) => cookie.split(";")[0]) };
+  }
+
+  it("removes __Host-auth-return once the session is gone, and keeps it while the store refuses", async () => {
+    expect({
+      signedOut: await signOut(async () => ok(true)),
+      refused: await signOut(async () => err(new AuthStoreError("unavailable", "sessions.remove"))),
+    }).toEqual({ signedOut: { answer: { code: null }, set: ["__Host-auth-return="] }, refused: { answer: { code: "unavailable" }, set: [] } });
   });
 });

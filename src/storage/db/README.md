@@ -67,7 +67,7 @@ for any input that names none:
 import { sql } from "@y-core/forge/storage/db";
 
 const ORDER = { name: sql`ORDER BY name`, created: sql`ORDER BY created_at DESC` } as const;
-const order = ORDER[input as keyof typeof ORDER] ?? ORDER.name;
+const order = Object.hasOwn(ORDER, input) ? ORDER[input as keyof typeof ORDER] : ORDER.name;
 ```
 
 ### Logging queries

@@ -9,7 +9,7 @@ describe("FileInput", () => {
     expect(await render(<FileInput invalid busy class='p-99' data-note='a&b' />)).toBe(
       '<input type="file" data-slot="file-input" data-size="md" class="state-busy state-disabled field-chrome state-invalid focus-ring' +
         ' file:me-3 file:h-full file:border-0 file:bg-transparent file:font-medium file:text-foreground h-control-md text-sm p-99"' +
-        ' data-note="a&amp;b" data-invalid="" data-busy="" aria-invalid="true" aria-busy="true">',
+        ' data-invalid="" data-busy="" aria-invalid="true" aria-busy="true" data-note="a&amp;b">',
     );
   });
 

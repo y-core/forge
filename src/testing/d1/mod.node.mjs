@@ -380,13 +380,18 @@ function hasIndexLookup(plan, index) {
   const pattern = new RegExp(`\\bUSING (?:COVERING )?INDEX ${quoted(index)}(?:\\s|$)`);
   return plan.some((step) => pattern.test(step.detail));
 }
+function hasIndexScan(plan, index) {
+  const pattern = new RegExp(`^SCAN .+ USING (?:COVERING )?INDEX ${quoted(index)}(?:\\s|$)`);
+  return plan.some((step) => pattern.test(step.detail));
+}
 function hasTableScan(plan, name) {
-  const pattern = new RegExp(`^SCAN ${quoted(name)}$`);
+  const pattern = new RegExp(`^SCAN ${quoted(name)}(?: LEFT-JOIN)?$`);
   return plan.some((step) => pattern.test(step.detail));
 }
 export {
   explainPlan,
   hasIndexLookup,
+  hasIndexScan,
   hasTableScan,
   openTestD1
 };
