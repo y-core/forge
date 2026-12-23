@@ -5,7 +5,7 @@ import type { LogRecord } from "../../logging/types";
 import { createD1Client } from "./client";
 import { D1_LIMITS } from "./limits";
 import { requireRowsWritten, sql } from "./sql";
-import type { D1DatabaseLike, D1PreparedStatement, D1Result } from "./types";
+import type { D1Client, D1DatabaseLike, D1Outcome, D1PreparedStatement, D1Result } from "./types";
 
 type BoundCall = { text: string; params: unknown[] };
 
@@ -371,6 +371,20 @@ describe("createD1Client() retry and attempts", () => {
     const res = await createD1Client(db, fast).execute(sql`INSERT INTO t (a) VALUES (${1})`);
     expect([res.ok ? null : res.error.kind, res.meta.attempts, dispatched()]).toEqual(["transient", 1, 1]);
   });
+
+  const UNMARKED: { op: string; run: (client: D1Client) => Promise<D1Outcome<unknown>> }[] = [
+    { op: "query", run: (client) => client.query(sql`INSERT INTO t (a) VALUES (${1}) RETURNING id`) },
+    { op: "queryOne", run: (client) => client.queryOne(sql`INSERT INTO t (a) VALUES (${1}) RETURNING id`) },
+    { op: "a batch not marked idempotent", run: (client) => client.batch([sql`INSERT INTO t (a) VALUES (${1})`]) },
+  ];
+
+  for (const { op, run } of UNMARKED) {
+    it(`never retries ${op}, whose lost answer may follow a commit`, async () => {
+      const { db, dispatched } = flaky([LOST]);
+      const res = await run(createD1Client(db, fast));
+      expect([res.ok ? null : res.error.kind, res.meta.attempts, dispatched()]).toEqual(["transient", 1, 1]);
+    });
+  }
 
   for (const [kind, message] of [
     ["constraint", "D1_ERROR: UNIQUE constraint failed: t.a: SQLITE_CONSTRAINT"],

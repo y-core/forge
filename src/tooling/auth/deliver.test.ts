@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from "bun:test";
 
+import { CliError } from "../cli/errors";
 import { resolveDbContext } from "../db/context";
 import { cfEnvelope, cfRefusal, createFakeDbIo, REMOTE_ENV } from "../db/db.fixture";
 import type { FakeDbIo } from "../db/db.fixture";
@@ -101,6 +102,24 @@ describe("assertAppSecretUnset()", () => {
       kind: "external",
       message: expect.stringContaining("reading the secret names of notes failed"),
     });
+  });
+});
+
+describe("assertAppSecretUnset() on a refusal that echoes the request", () => {
+  it("names the failed read without quoting Cloudflare's message", async () => {
+    const io = createFakeDbIo();
+    const echoed = "GET /workers/scripts/notes/secrets x-request-body: c2VjcmV0";
+    io.restRules.push({ match: (url) => new URL(url).pathname.endsWith("/secrets"), reply: () => cfRefusal(10021, echoed, 400) });
+    const target = { env: null, prefix: "", scriptName: "notes", compatibilityDate: undefined, accountId: undefined };
+
+    const refused = await assertAppSecretUnset(target, "AUTH_CLIENT_SECRET", await runOn(io)).then(
+      () => "admitted",
+      (cause: unknown) => (cause instanceof CliError ? `${cause.kind}: ${cause.message}` : "not a CliError"),
+    );
+
+    expect(refused).toStartWith("external: reading the secret names of notes failed: ");
+    expect(refused).toContain("message withheld");
+    expect(refused).not.toContain("x-request-body");
   });
 });
 

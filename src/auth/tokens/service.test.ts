@@ -206,6 +206,16 @@ describe("createAccessTokenService — verify", () => {
     expect((await serviceOver(fake).verify(token, AT, ["notes:read"])).ok).toBe(true);
   });
 
+  it("requires every scope asked for, so a token holding one of two is refused", async () => {
+    const fake = createFakeTokenStore();
+    const { token: reader } = await issued(fake, ["notes:read"]);
+    const { token: both } = await issued(fake, ["notes:read", "notes:write"]);
+    const service = serviceOver(fake);
+    expect(await service.verify(reader, AT, ["notes:read", "notes:write"])).toEqual({ ok: false, error: "insufficient-scope" });
+    expect(await service.verify(reader, AT, ["notes:write", "notes:read"])).toEqual({ ok: false, error: "insufficient-scope" });
+    expect((await service.verify(both, AT, ["notes:read", "notes:write"])).ok).toBe(true);
+  });
+
   it("surfaces a lookup failure and a use-stamp failure as the store's error", async () => {
     const failing = createFakeTokenStore(["findByHash"]);
     const lookup = await serviceOver(failing).verify(formatAccessToken("nt_", new Uint8Array(24)), AT);

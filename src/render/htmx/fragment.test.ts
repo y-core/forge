@@ -214,6 +214,12 @@ describe("fragment option escaping", () => {
     );
   });
 
+  it("escapes a malicious class value in renderValidationErrors", () => {
+    expect(readAttribute(String(renderValidationErrors(["bad"], { class: '"><script>x</script>' })), "class")).toBe(
+      "&quot;&gt;&lt;script&gt;x&lt;/script&gt;",
+    );
+  });
+
   it("escapes a malicious ulClass value in renderValidationErrors", () => {
     expect(String(renderValidationErrors(["bad"], { ulClass: '"><script>x</script>' }))).toBe(
       `<div class="${errorClass}" data-announce-failure="Please correct the following fields."><p>Please correct the following fields.</p><ul class="&quot;&gt;&lt;script&gt;x&lt;/script&gt;"><li>bad</li></ul></div>`,

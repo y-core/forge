@@ -1,5 +1,6 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 
+import { bytesToHex } from "../../../crypto/primitives/bytes";
 import { isHexKey } from "../../../crypto/primitives/strength";
 import { generateSecret } from "./random";
 
@@ -26,5 +27,15 @@ describe("generateSecret", () => {
 
   it("returns a different value on each call", () => {
     expect(new Set(Array.from({ length: 16 }, () => generateSecret())).size).toBe(16);
+  });
+
+  it("takes its bytes from crypto.getRandomValues", () => {
+    const filled = spyOn(crypto, "getRandomValues");
+    try {
+      const secret = generateSecret(4);
+      expect(filled.mock.calls.map(([array]) => bytesToHex(array as Uint8Array<ArrayBuffer>))).toEqual([secret]);
+    } finally {
+      filled.mockRestore();
+    }
   });
 });

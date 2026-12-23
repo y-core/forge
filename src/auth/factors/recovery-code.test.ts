@@ -506,18 +506,25 @@ describe("createRecoveryCodeFactor — enrollment edges", () => {
     });
   });
 
-  it("reports a store outage on the staged lookup or the commit as `unavailable`, leaving the row unconfirmed", async () => {
+  it("reports a store outage on the staged lookup or the commit as `unavailable`, and the same code confirms once the store is back", async () => {
     const outage = () => Promise.resolve(err(new AuthStoreError("unavailable", "recoveryCodes")));
     const outcomes = [];
     for (const broken of ["holdsStaged", "commit"] as const) {
       const held = world();
       const codes = await issued(held);
+      const working = { ...held.codes };
+      const confirm = () => createRecoveryCodeFactor(held).completeEnrollment(fixedUserId, codes[0] as string, AT, signedIn);
       held.codes[broken] = outage;
-      const outcome = await createRecoveryCodeFactor(held).completeEnrollment(fixedUserId, codes[0] as string, AT, signedIn);
-      outcomes.push(`${broken}: ${JSON.stringify(outcome)} ${held.rows[0]?.confirmedAt}`);
+      const during = await confirm();
+      const confirmedAt = held.rows[0]?.confirmedAt;
+      Object.assign(held.codes, working);
+      outcomes.push({ broken, during, confirmedAt, after: (await confirm()).ok });
     }
-    const unavailable = JSON.stringify({ ok: false, error: "unavailable" });
-    expect(outcomes).toEqual([`holdsStaged: ${unavailable} null`, `commit: ${unavailable} null`]);
+    const during = { ok: false, error: "unavailable" };
+    expect(outcomes).toEqual([
+      { broken: "holdsStaged", during, confirmedAt: null, after: true },
+      { broken: "commit", during, confirmedAt: null, after: true },
+    ]);
   });
 });
 
@@ -546,6 +553,31 @@ describe("createRecoveryCodeFactor — the challenge and the enrollment list", (
     expect(await createRecoveryCodeFactor(held).createChallenge(fixedUserId, AT, createFakeFactorCaller())).toEqual({
       ok: false,
       error: "unavailable",
+    });
+  });
+
+  it("reports a challenge store that cannot hold or take the staged budget, and a factor store that cannot be read on a confirm, as `unavailable`", async () => {
+    const outage = () => Promise.resolve(err(new AuthStoreError("unavailable", "store")));
+    const unheld = world();
+    unheld.challenges.put = outage;
+    const outcomes: unknown[] = [await createRecoveryCodeFactor(unheld).beginEnrollment(fixedUserId, AT, createFakeFactorCaller())];
+    for (const broken of ["find", "take", "put"] as const) {
+      const held = world();
+      const codes = await issued(held);
+      if (broken === "find") held.factors.find = outage;
+      else held.challenges[broken] = outage;
+      const presented = broken === "put" ? "AAAA-AAAA-AAAA-AAAA-AAAA-AAAA" : (codes[0] as string);
+      outcomes.push(await createRecoveryCodeFactor(held).completeEnrollment(fixedUserId, presented, AT, signedIn));
+    }
+    expect(outcomes).toEqual(Array.from({ length: 4 }, () => ({ ok: false, error: "unavailable" })));
+  });
+
+  it("answers the store's error from listEnrollments, never an empty list", async () => {
+    const held = world();
+    held.factors.find = () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.find")));
+    expect(await createRecoveryCodeFactor(held).listEnrollments(fixedUserId)).toEqual({
+      ok: false,
+      error: new AuthStoreError("unavailable", "factors.find"),
     });
   });
 

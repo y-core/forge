@@ -1,9 +1,22 @@
 import { describe, expect, it } from "bun:test";
 
 import { CSRF_FIELD_DEFAULT } from "../../../form/constants";
+import { err } from "../../../result/result";
 import { findElement, readAttribute, readInnerMarkup } from "../../../testing/markup";
+import { AuthStoreError } from "../../errors";
 import type { AuthSessionStore } from "../../types";
-import { authorizeUrl, createFakeIssuerStores, issuerBrowser, issuerDocument, mountIssuer, NOTES, recordingView, tokenIn } from "./front.fixture";
+import { createFakeAuthSessionStore } from "../../web/web.fixture";
+import {
+  authorizeUrl,
+  createFakeIssuerStores,
+  fixedAda,
+  issuerBrowser,
+  issuerDocument,
+  mountIssuer,
+  NOTES,
+  recordingView,
+  tokenIn,
+} from "./front.fixture";
 import type { IssuerMountOptions } from "./front.fixture";
 import type { AuthIssuerRefusedViewProps, AuthIssuerViews } from "./types";
 
@@ -76,6 +89,26 @@ describe("/signout — the confirm page", () => {
   });
 });
 
+describe("/signout — a client an administrator switched off", () => {
+  const disabled = () => createFakeIssuerStores([{ ...NOTES, disabledAt: 5 }]);
+  const answerOf = async (res: Response) => [
+    res.status,
+    res.headers.get("location"),
+    readAttribute(await res.text(), "id", 'data-slot="auth-layout"'),
+  ];
+
+  it("refuses the confirm page and the submission on the refusal page, redirecting nowhere and keeping the session", async () => {
+    const { browser, sessions } = await signedIn(disabled());
+    const shown = await answerOf(await browser.get(toNotes));
+    const submitted = await answerOf(await browser.post(toNotes, { [CSRF_FIELD_DEFAULT]: await browser.token() }));
+    expect({ shown, submitted, sessions: sessions.rows.size }).toEqual({
+      shown: [400, null, "issuer-refused"],
+      submitted: [400, null, "issuer-refused"],
+      sessions: 1,
+    });
+  });
+});
+
 describe("/signout — the submission", () => {
   it("deletes the parent session and lands on the exact registered post-logout URI", async () => {
     const { browser, sessions } = await signedIn();
@@ -127,6 +160,15 @@ describe("/signout — the submission", () => {
     const { browser, sessions } = await signedIn(createFakeIssuerStores(undefined, undefined, "clients"));
     const res = await browser.post(toNotes, { [CSRF_FIELD_DEFAULT]: await browser.token() });
     expect([res.status, res.headers.get("location"), sessions.rows.size]).toEqual([503, null, 1]);
+  });
+
+  it("answers 503 rather than redirecting as signed out when the session row cannot be deleted", async () => {
+    const held = createFakeAuthSessionStore([fixedAda]);
+    const sessions = { ...held, remove: async () => err(new AuthStoreError("unavailable", "sessions.remove")) };
+    const browser = issuerBrowser(mountIssuer({ sessions }).app);
+    await browser.signIn();
+    const res = await browser.submit(toNotes);
+    expect([res.status, res.headers.get("location"), held.rows.size]).toEqual([503, null, 1]);
   });
 
   it("keeps options.auth.signOut: with keepVisitorData the session cookie is rotated, not cleared", async () => {

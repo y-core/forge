@@ -151,6 +151,26 @@ describe("forge cf secret delete — a declared optional secret on a deployed Wo
   });
 });
 
+describe("forge cf secret delete — a write that did not land", () => {
+  for (const { name, code, status, reason } of [
+    { name: "a Worker gone between the read and the write", code: 10007, status: 404, reason: "writing the secrets failed: " },
+    {
+      name: "a latest version that is not the deployed one",
+      code: 10215,
+      status: 400,
+      reason: "app's latest uploaded version is not the one deployed",
+    },
+  ]) {
+    it(`exits with an error over ${name}, never as deleted`, async () => {
+      const { fetch, sent } = cloudflare(listed("ADMIN_APPROVAL_CODE"), failure(code, status));
+      const run = await runDelete(freshApp(), ["ADMIN_APPROVAL_CODE", "--remote"], { fetch, env: EDIT_ENV });
+
+      expect([run.exits, run.out, sent.map((s) => s.method)]).toEqual([[1], [], ["GET", "PATCH"]]);
+      expect(run.err.join("\n")).toStartWith(`Error: ADMIN_APPROVAL_CODE was not deleted from app: ${reason}`);
+    });
+  }
+});
+
 describe("forge cf secret delete — refused before any request", () => {
   const cases: { case: string; argv: string[]; env?: Record<string, string>; declared?: boolean; message: string }[] = [
     {

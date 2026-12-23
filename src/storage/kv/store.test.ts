@@ -93,6 +93,38 @@ describe("createKVStore — prefix round-trip", () => {
   });
 });
 
+describe("createKVStore — a prefixed store beside another's keys", () => {
+  const SEEDED = { "a||1": '"a1"', "a||2": '"a2"', "a||3": '"a3"', "ab||1": '"ab1"', "b||1": '"b1"', loose: '"loose"' };
+
+  it("lists its own keys alone", async () => {
+    const res = await createKVStore(createFakeKV(SEEDED), { prefix: "a" }).list();
+    expect(res.ok && [res.data.keys.map((key) => key.name), res.data.complete]).toEqual([["1", "2", "3"], true]);
+  });
+
+  it("pages by the caller's limit and the cursor it answered", async () => {
+    const store = createKVStore(createFakeKV(SEEDED), { prefix: "a" });
+    const first = await store.list({ limit: 2 });
+    if (!first.ok) throw first.error;
+    expect([first.data.keys.map((key) => key.name), first.data.complete]).toEqual([["1", "2"], false]);
+    expect(first.data.cursor).toBeString();
+    const rest = await store.list({ limit: 2, cursor: first.data.cursor! });
+    expect(rest.ok && [rest.data.keys.map((key) => key.name), rest.data.complete]).toEqual([["3"], true]);
+  });
+
+  it("lists the metadata a key was written with", async () => {
+    const store = createKVStore<string>(createFakeKV(SEEDED), { prefix: "a" });
+    await store.set("new", "x", { metadata: { owner: "u1" } });
+    const res = await store.list({ prefix: "new" });
+    expect(res.ok && res.data.keys).toEqual([{ name: "new", metadata: { owner: "u1" } }]);
+  });
+
+  it("deletes its own key and leaves another store's of the same name", async () => {
+    const kv = createFakeKV(SEEDED);
+    expect((await createKVStore(kv, { prefix: "a" }).delete("1")).ok).toBe(true);
+    expect((await kv.list()).keys.map((key) => key.name)).toEqual(["ab||1", "a||2", "a||3", "b||1", "loose"]);
+  });
+});
+
 describe("createKVStore — getOrSet (cache-aside)", () => {
   it("calls factory only on a miss, not on a hit", async () => {
     const stub = createFakeCopyingKV();
@@ -269,38 +301,6 @@ describe("createKVStore — createBytesCodec round-trip", () => {
   }
 });
 
-describe("createKVStore — || key rejection", () => {
-  it("get with a valid key does not throw", async () => {
-    const store = createKVStore(createFakeCopyingKV());
-    const res = await store.get("valid-key");
-    expect(res.ok).toBe(true);
-  });
-
-  it("get with a key containing || returns ok:false with a message referencing ||", async () => {
-    const store = createKVStore(createFakeCopyingKV());
-    const res = await store.get("prefix||suffix");
-    expect(res.ok).toBe(false);
-    if (res.ok) return;
-    expect(res.error.message).toContain("||");
-  });
-
-  it("set with a key containing || returns ok:false with a message referencing ||", async () => {
-    const store = createKVStore(createFakeCopyingKV());
-    const res = await store.set("prefix||suffix", "value");
-    expect(res.ok).toBe(false);
-    if (res.ok) return;
-    expect(res.error.message).toContain("||");
-  });
-
-  it("delete with a key containing || returns ok:false with a message referencing ||", async () => {
-    const store = createKVStore(createFakeCopyingKV());
-    const res = await store.delete("prefix||suffix");
-    expect(res.ok).toBe(false);
-    if (res.ok) return;
-    expect(res.error.message).toContain("||");
-  });
-});
-
 describe("createKVStore() logging", () => {
   it("keeps the debug miss off the console when no logger is passed", async () => {
     const written = spyOn(console, "log").mockImplementation(() => {});
@@ -446,23 +446,26 @@ describe("createKVStore — a key and a prefix cannot meet across the || separat
     });
   }
 
-  const OPERATIONS: { op: string; run: (store: KVStore<string>) => Promise<Result<unknown>> }[] = [
-    { op: "get", run: (store) => store.get("|x") },
-    { op: "getWithMeta", run: (store) => store.getWithMeta("|x") },
-    { op: "set", run: (store) => store.set("|x", "v") },
-    { op: "delete", run: (store) => store.delete("|x") },
-    { op: "getOrSet", run: (store) => store.getOrSet("|x", () => "made") },
+  const OPERATIONS: { op: string; run: (store: KVStore<string>, key: string) => Promise<Result<unknown>> }[] = [
+    { op: "get", run: (store, key) => store.get(key) },
+    { op: "getWithMeta", run: (store, key) => store.getWithMeta(key) },
+    { op: "set", run: (store, key) => store.set(key, "v") },
+    { op: "delete", run: (store, key) => store.delete(key) },
+    { op: "getOrSet", run: (store, key) => store.getOrSet(key, () => "made") },
   ];
+
+  const unreachable = new Proxy({} as KVNamespace, {
+    get: (_target, method) => () => {
+      throw new Error(`the binding's ${String(method)} was called`);
+    },
+  });
 
   for (const { op, run } of OPERATIONS) {
     for (const prefix of ["a", undefined]) {
-      it(`${op} refuses a key starting with | ${prefix ? "under a prefix" : "with no prefix"}, and writes nothing`, async () => {
-        const kv = createFakeKV({ "a||keep": '"kept"', keep: '"kept"' });
-        const res = await run(createKVStore<string>(kv, prefix ? { prefix } : undefined));
-        expect(res.ok).toBe(false);
-        if (res.ok) return;
-        expect(res.error.message).toBe(leadingPipe);
-        expect(await storedNames(kv)).toEqual(["a||keep", "keep"]);
+      it(`${op} refuses a key starting with | or holding || ${prefix ? "under a prefix" : "with no prefix"}, without calling the binding`, async () => {
+        const store = createKVStore<string>(unreachable, prefix ? { prefix } : undefined);
+        const refusals = [await run(store, "|x"), await run(store, "x||y")].map((res) => (res.ok ? null : res.error.message));
+        expect(refusals).toEqual([leadingPipe, 'KV key must not contain "||"']);
       });
     }
   }

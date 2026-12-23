@@ -3921,6 +3921,12 @@ describe("createAdminUserActions — resetFactors", () => {
     expect({ answer: await answerOf(res), resets }).toEqual({ answer: { status: 303, location: "/admin/users/u2/factors" }, resets: ["u2@1000"] });
   });
 
+  it("resets the stored id where the route spells it in upper case", async () => {
+    const { resets, app } = resetApp({ fresh: true, userId: "u9", admin: true });
+    await app.request("/admin/users/U2/factors/reset", formBody({}));
+    expect(resets).toEqual(["u2@1000"]);
+  });
+
   it("records the acting administrator on the reset and tells the account's own address, and tells nobody of a reset that found no account", async () => {
     const done = resetApp({ fresh: true, userId: "u9", admin: true });
     await done.app.request("/admin/users/u2/factors/reset", formBody({}));
@@ -4023,6 +4029,12 @@ describe("createAdminUserActions — clearLocks", () => {
       cleared: ["u2@1000 by u9"],
       sent: [{ to: "member@example.com", notice: { type: "locks-cleared", factorKind: null, at: 1_000 } }],
     });
+  });
+
+  it("clears the locks of the stored id where the route spells it in upper case", async () => {
+    const { cleared, app } = unlockApp({ fresh: true, userId: "u9", admin: true });
+    await app.request("/admin/users/U2/factors/unlock", formBody({}));
+    expect(cleared).toEqual(["u2@1000 by u9"]);
   });
 
   it("returns to the factors panel and tells nobody when the account held no lock", async () => {
@@ -4261,19 +4273,14 @@ describe("createAdminUserActions", () => {
   it("still lets an administrator demote somebody else", async () => {
     const self = createFakeAuthUser({ id: "u9", email: "grace@example.com", isAdmin: true });
     const other = createFakeAuthUser({ id: "u2", email: "ada@example.com", isAdmin: true });
-    const demoted: string[] = [];
-    const admin = createFakeAdminUserStore([self, other], {
-      setAdmin: async ({ id }) => {
-        demoted.push(id);
-        return ok("changed" as const);
-      },
-    });
+    const writes: unknown[] = [];
+    const admin = createFakeAdminUserStore([self, other], { setAdmin: async (write) => (writes.push(write), ok("changed" as const)) });
     const options = optionsWith({ users: createFakeAuthUserStore([self]), admin });
     const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
 
     const res = await app.request("/admin/users/u2", formBody({ role: "member", expectedRole: "admin" }, "PATCH"));
     expect(res.status).toBe(200);
-    expect(demoted).toEqual(["u2"]);
+    expect(writes).toEqual([{ id: "u2", isAdmin: false, at: 1_000, adminId: "u9" }]);
   });
 
   it("refuses an administrator deleting their own account, which is not even reversible", async () => {
@@ -4294,11 +4301,14 @@ describe("createAdminUserActions", () => {
 
   it("still lets an administrator reactivate their own account, which locks nobody out", async () => {
     const self = createFakeAuthUser({ id: "u9", email: "grace@example.com", isAdmin: true, deactivatedAt: 1 });
-    const options = optionsWith({ users: createFakeAuthUserStore([self]), admin: createFakeAdminUserStore([self]) });
+    const writes: unknown[] = [];
+    const admin = createFakeAdminUserStore([self], { setDeactivated: async (write) => (writes.push(write), ok("changed" as const)) });
+    const options = optionsWith({ users: createFakeAuthUserStore([self]), admin });
     const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
 
     const res = await app.request("/admin/users/u9", formBody({ status: "active", expectedStatus: "deactivated" }, "PATCH"));
     expect(res.status).toBe(200);
+    expect(writes).toEqual([{ id: "u9", deactivated: false, at: 1_000, adminId: "u9" }]);
   });
 
   it("refuses a self-delete whose route parameter is the acting administrator's own id uppercased", async () => {

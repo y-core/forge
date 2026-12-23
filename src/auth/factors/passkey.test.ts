@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from "bun:test";
 
 import { base64urlEncode } from "../../crypto/primitives/base64";
 import { err, ok } from "../../result/result";
+import type { Result } from "../../result/types";
 import { generateUuidv7 } from "../../storage/db/uuid";
 import { AUTH_PASSKEY_TTL_MAX_SECONDS, AUTH_KV_MIN_TTL_SECONDS, AUTH_PASSKEY_TTL_SECONDS, AUTH_TOTP_MAX_ATTEMPTS } from "../config";
 import { AuthStoreError } from "../errors";
@@ -467,28 +468,79 @@ describe("createPasskeyFactor — listing and store failures", () => {
       Promise.resolve(err(new AuthStoreError("conflict", "credentials.create", { constraint: "auth_credentials.credential_id" })));
     expect(await offer(scene)).toEqual({ ok: false, error: "already-enrolled" });
   });
+});
 
-  it("still reports a store outage on that same write as `unavailable`", async () => {
-    const scene = world();
-    scene.credentials.store.create = () => Promise.resolve(err(new AuthStoreError("unavailable", "credentials.create")));
-    expect(await offer(scene)).toEqual({ ok: false, error: "unavailable" });
-  });
+describe("createPasskeyFactor — a store that cannot answer", () => {
+  const down = () => Promise.resolve(err(new AuthStoreError("unavailable", "store")));
+  const caller = createFakeFactorCaller();
 
-  it("reports an I/O failure as `unavailable`, never as a refused ceremony", async () => {
-    const scene = world();
-    const broken: UserStore = { ...scene.users.store, findById: () => Promise.resolve(err(new AuthStoreError("unavailable", "users.findById"))) };
-    const service = createPasskeyFactor({
+  const begin = (scene: World) => build(scene).beginEnrollment(fixedUserId, AT, caller);
+  const challenge = (scene: World) => build(scene).createChallenge(fixedUserId, AT, caller);
+
+  async function complete(scene: World, fail: () => void) {
+    if (!(await begin(scene)).ok) throw new Error("enrollment refused");
+    const credential = await createFakePasskeyRegistration({
+      key: ES256,
       rpId: RP_ID,
-      rpName: "Forge Demo",
       origin: ORIGIN,
-      sessionId: SESSION_ID,
-      users: broken,
-      factors: scene.factors.store,
-      credentials: scene.credentials.store,
-      challenges: scene.challenges,
-      subject: () => ({ name: "person@example.com", displayName: "A Person" }),
+      challenge: issuedChallenge(scene, "register"),
+      credentialId: fixedCredentialId,
     });
-    expect(await service.beginEnrollment(fixedUserId, AT, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+    fail();
+    return build(scene).completeEnrollment(fixedUserId, JSON.stringify({ credential }), AT, caller);
+  }
+
+  async function stepUp(scene: World, fail: () => void) {
+    const credentialId = await enroll(scene);
+    if (!(await challenge(scene)).ok) throw new Error("challenge refused");
+    const assertion = await createFakePasskeyAssertion({
+      key: ES256,
+      rpId: RP_ID,
+      origin: ORIGIN,
+      challenge: issuedChallenge(scene, "authenticate"),
+      credentialId,
+      signCount: 1,
+    });
+    fail();
+    return build(scene).verifyChallenge(fixedUserId, JSON.stringify(assertion), AT, caller);
+  }
+
+  type Broken = (scene: World) => void;
+  const listCredentials: Broken = (scene) => (scene.credentials.store.listByUser = down);
+  const findCredential: Broken = (scene) => (scene.credentials.store.findByCredentialId = down);
+  const create: Broken = (scene) => (scene.credentials.store.create = down);
+  const recordUse: Broken = (scene) => (scene.credentials.store.recordUse = down);
+  const put: Broken = (scene) => (scene.challenges.put = down);
+  const take: Broken = (scene) => (scene.challenges.take = down);
+  const findUser: Broken = (scene) => (scene.users.store.findById = down);
+  const mint: Broken = (scene) => (scene.users.store.setWebAuthnIdIfAbsent = down);
+
+  const CALLS: { step: string; call: string; fail: Broken; run: (scene: World, fail: () => void) => Promise<Result<unknown, unknown>> }[] = [
+    { step: "beginEnrollment", call: "users.findById", fail: findUser, run: (scene, fail) => (fail(), begin(scene)) },
+    { step: "beginEnrollment", call: "users.setWebAuthnIdIfAbsent", fail: mint, run: (scene, fail) => (fail(), begin(scene)) },
+    { step: "beginEnrollment", call: "credentials.listByUser", fail: listCredentials, run: (scene, fail) => (fail(), begin(scene)) },
+    { step: "beginEnrollment", call: "challenges.put", fail: put, run: (scene, fail) => (fail(), begin(scene)) },
+    { step: "completeEnrollment", call: "challenges.take", fail: take, run: complete },
+    { step: "completeEnrollment", call: "credentials.create", fail: create, run: complete },
+    { step: "createChallenge", call: "credentials.listByUser", fail: listCredentials, run: (scene, fail) => (fail(), challenge(scene)) },
+    { step: "createChallenge", call: "challenges.put", fail: put, run: (scene, fail) => (fail(), challenge(scene)) },
+    { step: "verifyChallenge", call: "challenges.take", fail: take, run: stepUp },
+    { step: "verifyChallenge", call: "credentials.findByCredentialId", fail: findCredential, run: stepUp },
+    { step: "verifyChallenge", call: "users.findById", fail: findUser, run: stepUp },
+    { step: "verifyChallenge", call: "credentials.recordUse", fail: recordUse, run: stepUp },
+  ];
+
+  for (const { step, call, fail, run } of CALLS) {
+    it(`answers \`unavailable\` from ${step} when ${call} fails`, async () => {
+      const scene = world();
+      expect(await run(scene, () => fail(scene))).toEqual({ ok: false, error: "unavailable" });
+    });
+  }
+
+  it("answers the store's error from listEnrollments, never an empty list", async () => {
+    const scene = world();
+    scene.factors.store.find = down;
+    expect(await build(scene).listEnrollments(fixedUserId)).toEqual({ ok: false, error: new AuthStoreError("unavailable", "store") });
   });
 });
 

@@ -923,6 +923,33 @@ describe("createCfClient() — the API token in a refusal", () => {
     );
   });
 
+  it("withholds every occurrence of a token a refusal names twice", async () => {
+    const message = `Authorization: Bearer ${TOKEN} is not ${TOKEN}`;
+    const r = await createCfClient(auth, makeFetch(400, { success: false, errors: [{ code: 7000, message }], messages: [], result: null })).get(
+      "/path",
+      ANY,
+    );
+    const scrubbed = "Authorization: Bearer [CLOUDFLARE_API_TOKEN withheld] is not [CLOUDFLARE_API_TOKEN withheld]";
+
+    expect(r.ok ? null : [r.error.message, r.error.cfErrors]).toEqual([scrubbed, [{ code: 7000, message: scrubbed }]]);
+  });
+
+  it("withholds a token only a later Cloudflare error names", async () => {
+    const errors = [
+      { code: 7000, message: "bad request" },
+      { code: 7001, message: `sent with ${TOKEN}` },
+    ];
+    const r = await createCfClient(auth, makeFetch(400, { success: false, errors, messages: [], result: null })).get("/path", ANY);
+
+    expect(r.ok ? null : [r.error.message, r.error.cfErrors]).toEqual([
+      "bad request",
+      [
+        { code: 7000, message: "bad request" },
+        { code: 7001, message: "sent with [CLOUDFLARE_API_TOKEN withheld]" },
+      ],
+    ]);
+  });
+
   it("withholds the token an error envelope echoes, in the message and in each Cloudflare error", async () => {
     const fetchFn = makeFetch(400, { success: false, errors: [{ code: 7000, message: `no route for ${TOKEN}` }], messages: [], result: null });
     const r = await createCfClient(auth, fetchFn).get("/path", ANY);

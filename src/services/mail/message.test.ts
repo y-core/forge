@@ -32,6 +32,29 @@ describe("validateMailMessage", () => {
     expect(refusal({ to: BASE.to, subject: BASE.subject, text: "T" })).toBe("from");
   });
 
+  for (const refused of [" ", "\t", "\r", "\n", "@", "<", ">", "(", ")", '"', ",", ";", ":", "\\", "[", "]"]) {
+    for (const { side, email } of [
+      { side: "local part", email: `a${refused}b@example.com` },
+      { side: "domain", email: `a@example${refused}b.com` },
+    ]) {
+      it(`refuses ${JSON.stringify(refused)} in the ${side} of an address, in every address field`, () => {
+        expect(refusal({ ...BASE, from: email })).toBe("from");
+        expect(refusal({ ...BASE, replyTo: email })).toBe("reply-to");
+        expect(refusal({ ...BASE, to: [email] })).toBe("recipient");
+        expect(refusal({ ...BASE, cc: [email] })).toBe("recipient");
+        expect(refusal({ ...BASE, bcc: [email] })).toBe("recipient");
+      });
+    }
+  }
+
+  it("refuses a NUL in the subject, a display name, a header value or a filename", () => {
+    expect(refusal({ ...BASE, subject: "Hi\0" })).toBe("subject");
+    expect(refusal({ ...BASE, to: [{ email: "a@example.com", name: "A\0" }] })).toBe("recipient");
+    expect(refusal({ ...BASE, headers: { "X-Tag": "a\0" } })).toBe("header");
+    const content = new Uint8Array(1);
+    expect(refusal({ ...BASE, attachments: [{ filename: "a\0.pdf", type: "application/pdf", content }] })).toBe("attachment");
+  });
+
   it("requires text or html, a subject and a `to` recipient", () => {
     expect(refusal({ from: "s@example.com", to: BASE.to, subject: "S" })).toBe("no-content");
     expect(refusal({ ...BASE, text: "", html: "" })).toBe("no-content");
@@ -52,6 +75,32 @@ describe("validateMailMessage", () => {
     ).toBeNull();
     expect(refusal({ ...BASE, headers: { Bcc: "x@evil.test" } })).toBe("header-not-allowed");
     expect(refusal({ ...BASE, headers: { "X-Bad Name": "1" } })).toBe("header-not-allowed");
+  });
+
+  it("refuses a header name that starts another header ahead of an allowed one, or continues past it", () => {
+    for (const name of ["Bcc: a@b.c\r\nX-A", "Bcc: a@b.c\nList-Unsubscribe", "X-A: 1\r\nBcc", "X-A\r\n", "X-"]) {
+      expect({ name, code: refusal({ ...BASE, headers: { [name]: "1" } }) }).toEqual({ name, code: "header-not-allowed" });
+    }
+  });
+
+  it("holds a message to the default attachment limits, and takes one at each of them", () => {
+    const sized = (bytes: number) => ({ filename: "a.pdf", type: "application/pdf", content: new Uint8Array(bytes) });
+    const many = (count: number) => Array.from({ length: count }, () => sized(1));
+    expect(refusal({ ...BASE, attachments: many(32) })).toBeNull();
+    expect(refusal({ ...BASE, attachments: many(33) })).toBe("too-many-attachments");
+    expect(refusal({ ...BASE, attachments: [sized(16 * 1024 * 1024)] })).toBeNull();
+    expect(refusal({ ...BASE, attachments: [sized(16 * 1024 * 1024), sized(1)] })).toBe("attachments-too-large");
+  });
+
+  it("takes a content id of 255 characters and refuses one of 256", () => {
+    const withId = (contentId: string) => ({ filename: "a.png", type: "image/png", content: new Uint8Array(1), contentId });
+    expect(refusal({ ...BASE, attachments: [withId("a".repeat(255))] })).toBeNull();
+    expect(refusal({ ...BASE, attachments: [withId("a".repeat(256))] })).toBe("attachment");
+  });
+
+  it("refuses attachment content that is not bytes", () => {
+    const content = "JVBERi0=" as unknown as Uint8Array;
+    expect(refusal({ ...BASE, attachments: [{ filename: "a.pdf", type: "application/pdf", content }] })).toBe("attachment");
   });
 
   it("bounds the attachment count and their combined bytes before encoding", () => {

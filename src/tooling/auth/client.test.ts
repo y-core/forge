@@ -1,10 +1,29 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 import { createAuthIssuerClientSchema } from "../../auth/issuer/admin/schemas";
 import type { AuthClient } from "../../auth/issuer/types";
+import type { TestD1 } from "../../testing/d1/bun";
 import { v } from "../../validation/validation";
 import { CliError } from "../cli/errors";
-import { assertClientAccess, assertClientName, assertClientSlug, assertClientUris, describeStoreFailure, reportClient } from "./client";
+import { resolveDbContext } from "../db/context";
+import type { DbRunContext } from "../db/types";
+import { authHostRoot, authIo, openIssuerD1, relyingAppRoot, removeAuthRoots } from "./auth.fixture";
+import {
+  addTestsClient,
+  assertClientAccess,
+  assertClientName,
+  assertClientSlug,
+  assertClientUris,
+  describeStoreFailure,
+  disableClient,
+  grantClientRole,
+  reportClient,
+  retirePreviousSecret,
+  rotateClient,
+  updateClient,
+} from "./client";
 
 function refusalOf(check: () => void): [string, string] | null {
   try {
@@ -180,5 +199,126 @@ describe("describeStoreFailure()", () => {
       "auth store unavailable: D1 refused",
     );
     expect(describeStoreFailure(new Error("plain"))).toBe("plain");
+  });
+});
+
+describe("a client write that does not land", () => {
+  const SECRET = "A".repeat(43);
+  const REDIRECT = "https://notes.example.test/cb";
+  const MOVED = { redirectUris: ["https://notes.example.test/moved"], postLogoutUris: [] };
+  const NO_ACCESS = { policy: undefined, defaultRole: undefined };
+
+  let d1: TestD1;
+
+  beforeAll(async () => {
+    d1 = await openIssuerD1();
+  });
+
+  afterAll(async () => {
+    await d1.dispose();
+    removeAuthRoots();
+  });
+
+  afterEach(() => d1.reset());
+
+  async function registeredRun(): Promise<DbRunContext> {
+    const run = await resolveDbContext(
+      { target: "local", db: undefined, config: "wrangler.jsonc", env: undefined, root: authHostRoot(), json: false, yes: true },
+      undefined,
+      { io: authIo(d1) },
+    );
+    await addTestsClient(
+      run,
+      { id: undefined, slug: "notes", name: "Notes", redirectUris: [REDIRECT], postLogoutUris: [], policy: "invite", defaultRole: undefined },
+      SECRET,
+    );
+    return run;
+  }
+
+  async function failureOf(write: Promise<unknown>): Promise<string> {
+    return write.then(
+      () => "reported as done",
+      (cause: unknown) => (cause instanceof CliError ? `${cause.kind}: ${cause.message}` : `not a CliError: ${String(cause)}`),
+    );
+  }
+
+  const failWrites = (table: string, event: "UPDATE" | "INSERT", raise: "IGNORE" | "ABORT, 'refused'") =>
+    d1.binding.prepare(`CREATE TRIGGER fail_write BEFORE ${event} ON ${table} BEGIN SELECT RAISE(${raise}); END`).run();
+
+  const WRITES: { write: string; what: string; arrange?: () => Promise<unknown>; run: (run: DbRunContext) => Promise<unknown> }[] = [
+    { write: "disable", what: "disabling notes", run: (run) => disableClient(run, "notes") },
+    { write: "update of the URIs", what: "replacing notes's URIs", run: (run) => updateClient(run, { slug: "notes", uris: MOVED, ...NO_ACCESS }) },
+    {
+      write: "update of the access",
+      what: "setting notes's access",
+      run: (run) => updateClient(run, { slug: "notes", uris: undefined, policy: "open", defaultRole: "member" }),
+    },
+    {
+      write: "retiring of the previous secret",
+      what: "retiring notes's previous secret",
+      arrange: () => d1.binding.prepare("UPDATE auth_clients SET previous_secret_hash = secret_hash").run(),
+      run: (run) => retirePreviousSecret(run, "notes"),
+    },
+  ];
+
+  for (const { write, what, arrange, run } of WRITES) {
+    it(`fails the ${write} that matched no row, because the client went after the read`, async () => {
+      const context = await registeredRun();
+      await arrange?.();
+      await failWrites("auth_clients", "UPDATE", "IGNORE");
+      expect(await failureOf(run(context))).toBe(`external: ${what} on app-db (local) matched no row; the client went while this ran`);
+    });
+
+    it(`fails the ${write} the database refused, naming its cause`, async () => {
+      const context = await registeredRun();
+      await arrange?.();
+      await failWrites("auth_clients", "UPDATE", "ABORT, 'refused'");
+      const failure = await failureOf(run(context));
+      expect(failure).toStartWith(`external: ${what} on app-db (local) failed: `);
+      expect(failure).toContain("refused");
+    });
+  }
+
+  it("fails a rotation the database refused, setting no secret on the app", async () => {
+    const context = await registeredRun();
+    await failWrites("auth_clients", "UPDATE", "ABORT, 'refused'");
+    const appRoot = relyingAppRoot();
+    const delivery = { appRoot, remote: false, appEnv: undefined, secretName: "AUTH_CLIENT_SECRET" };
+    expect(await failureOf(rotateClient(context, "notes", delivery))).toStartWith("external: rotating notes's secret on app-db (local) failed: ");
+    expect(existsSync(join(appRoot, ".forge", "secrets", "provided.json"))).toBe(false);
+  });
+
+  it("fails a rotation whose client went after the read, setting no secret on the app", async () => {
+    const context = await registeredRun();
+    const batch = d1.binding.batch.bind(d1.binding);
+    const write = spyOn(d1.binding, "batch").mockImplementation(async (statements) => {
+      await d1.binding.prepare("DELETE FROM auth_clients WHERE slug = 'notes'").run();
+      return batch(statements);
+    });
+    const appRoot = relyingAppRoot();
+    const delivery = { appRoot, remote: false, appEnv: undefined, secretName: "AUTH_CLIENT_SECRET" };
+    const failure = await failureOf(rotateClient(context, "notes", delivery)).finally(() => write.mockRestore());
+    expect(failure).toBe("external: rotating notes's secret on app-db (local) matched no row; the client went while this ran");
+    expect(existsSync(join(appRoot, ".forge", "secrets", "provided.json"))).toBe(false);
+  });
+
+  it("fails an update whose URIs were replaced and whose access write matched no row, saying which part landed", async () => {
+    const context = await registeredRun();
+    await d1.binding.prepare("CREATE TRIGGER fail_access BEFORE UPDATE OF access_policy ON auth_clients BEGIN SELECT RAISE(IGNORE); END").run();
+    expect(await failureOf(updateClient(context, { slug: "notes", uris: MOVED, policy: "open", defaultRole: "member" }))).toBe(
+      "external: notes's URIs were replaced on app-db (local), but setting its access failed: it matched no row, so the client went while this ran. Run the same update again",
+    );
+  });
+
+  it("fails a role grant the database refused, naming the account, the role and the client", async () => {
+    const context = await registeredRun();
+    await d1.binding
+      .prepare(
+        "INSERT INTO auth_users (id, email, email_key, email_verified_at, is_admin, created_at, updated_at) VALUES (x'01920000000070008000000000000001', 'ada@example.test', 'ada@example.test', 1, 0, 1, 1)",
+      )
+      .run();
+    await failWrites("auth_client_grants", "INSERT", "ABORT, 'refused'");
+    const failure = await failureOf(grantClientRole(context, { slug: "notes", email: "ada@example.test", role: "member" }));
+    expect(failure).toStartWith("external: granting ada@example.test member on notes on app-db (local) failed: ");
   });
 });

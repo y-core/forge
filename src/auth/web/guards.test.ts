@@ -3417,6 +3417,14 @@ describe("requireBearer", () => {
     expect(await res.json()).toEqual({ error: "insufficient_scope" });
   });
 
+  it("answers 403 to a token holding one of two scopes, naming both", async () => {
+    const { service, issue } = bearerService();
+    const token = await issue();
+    const app = guardedApp([requireBearer({ tokens: perRequest(service), scopes: ["notes:read", "notes:write"], now: () => AT })]);
+    const res = await app.request("/account/passkeys", { headers: { Authorization: `Bearer ${token}` } });
+    expect([res.status, res.headers.get("WWW-Authenticate")]).toEqual([403, 'Bearer error="insufficient_scope", scope="notes:read notes:write"']);
+  });
+
   it("answers 503 with no challenge when the store cannot be read", async () => {
     const { service } = bearerService(true);
     const token = formatAccessToken("nt_", new Uint8Array(24));

@@ -50,6 +50,15 @@ describe("matchOrigin", () => {
     expect(matchOrigin("https://sub.api.example.com", ["https://*.example.com"])).toBe(false);
   });
 
+  it("refuses an origin that continues past the trusted suffix", () => {
+    expect(matchOrigin("https://a.example.com.evil.test", ["https://*.example.com"])).toBe(false);
+    expect(matchOrigin("https://a.example.com:8443", ["https://*.example.com"])).toBe(false);
+  });
+
+  it("does not match a pattern without a scheme inside an origin", () => {
+    expect(matchOrigin("https://api.example.com", ["*.example.com"])).toBe(false);
+  });
+
   describe("wildcard delimiter confusion", () => {
     it("returns false when a path separator precedes the trusted suffix", () => {
       expect(matchOrigin("https://a/b.example.com", ["https://*.example.com"])).toBe(false);
@@ -137,6 +146,18 @@ describe("createCors factory", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("https://example.com");
     expect(res.headers.get("Access-Control-Allow-Credentials")).toBe("true");
+  });
+
+  it("sends Access-Control-Allow-Credentials on a credentialed preflight, and not on one without credentials", async () => {
+    const preflight = async (credentials: boolean) => {
+      const res = await makeApp({ origins: ["https://example.com"], credentials }).request("/test", {
+        method: "OPTIONS",
+        headers: { Origin: "https://example.com", "Access-Control-Request-Method": "POST" },
+      });
+      return [res.status, res.headers.get("Access-Control-Allow-Credentials")];
+    };
+    expect(await preflight(true)).toEqual([204, "true"]);
+    expect(await preflight(false)).toEqual([204, null]);
   });
 
   it("matches a subdomain pattern on an actual request", async () => {

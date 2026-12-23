@@ -140,6 +140,18 @@ interface FakeWorker {
 
 const deployment = (at: string, ...versions: (readonly [string, number])[]): Deployment => ({ at, versions });
 
+function listing(deployments: readonly Deployment[]): Response {
+  return envelope({
+    deployments: deployments.map((d, index) => ({
+      id: `d${index}`,
+      created_on: d.at,
+      source: "wrangler",
+      strategy: "percentage",
+      versions: d.versions.map(([version_id, percentage]) => ({ version_id, percentage })),
+    })),
+  });
+}
+
 const HISTORY: readonly Deployment[] = [deployment(LATEST_AT, ["v3", 100]), deployment(FLIP_AT, ["v2", 100]), deployment(FIRST_AT, ["v1", 100])];
 
 const DEPLOYED_A: FakeWorker = { deployments: HISTORY, versions: { v3: bound("A"), v2: bound("A"), v1: bound("B") } };
@@ -161,16 +173,7 @@ function cloudflare(worker: FakeWorker): { fetch: typeof globalThis.fetch; sent:
     sent.push({ method, path: `${url.pathname}${url.search}`, body });
     if (method === "GET" && url.pathname.endsWith("/deployments")) {
       const { deployments } = worker;
-      if (typeof deployments === "function") return deployments();
-      return envelope({
-        deployments: deployments.map((d, index) => ({
-          id: `d${index}`,
-          created_on: d.at,
-          source: "wrangler",
-          strategy: "percentage",
-          versions: d.versions.map(([version_id, percentage]) => ({ version_id, percentage })),
-        })),
-      });
+      return typeof deployments === "function" ? deployments() : listing(deployments);
     }
     const versionId = /\/versions\/([^/]+)$/.exec(url.pathname)?.[1];
     if (method === "GET" && versionId !== undefined) {
@@ -348,16 +351,7 @@ describe("forge cf secret rotate --env — the slot it writes", () => {
     let listings = 0;
     const flipped = deployment("2027-03-20T00:00:00Z", ["v4", 100]);
     const worker: FakeWorker = {
-      deployments: () =>
-        envelope({
-          deployments: [...(listings++ === 0 ? [] : [flipped]), ...HISTORY].map((d, index) => ({
-            id: `d${index}`,
-            created_on: d.at,
-            source: "wrangler",
-            strategy: "percentage",
-            versions: d.versions.map(([version_id, percentage]) => ({ version_id, percentage })),
-          })),
-        }),
+      deployments: () => listing([...(listings++ === 0 ? [] : [flipped]), ...HISTORY]),
       versions: { ...DEPLOYED_A.versions, v4: bound("B") },
     };
     const run = await rotateStaging(app, worker, SETTLED);
@@ -370,6 +364,31 @@ describe("forge cf secret rotate --env — the slot it writes", () => {
       before,
     ]);
   });
+
+  for (const { name, second } of [
+    { name: "a gradual deployment started", second: () => listing([deployment("2027-03-20T00:00:00Z", ["v3", 90], ["v4", 10]), ...HISTORY]) },
+    { name: "the listing failed", second: () => failure(10000, 403) },
+  ]) {
+    it(`refuses, writing nothing, when ${name} between its two reads`, async () => {
+      const app = freshApp();
+      const before = wranglerOf(app);
+      let listings = 0;
+      const worker: FakeWorker = {
+        deployments: () => (listings++ === 0 ? listing(HISTORY) : second()),
+        versions: { ...DEPLOYED_A.versions, v4: bound("B") },
+      };
+      const run = await rotateStaging(app, worker, SETTLED);
+      expect([listings, run.exits, run.err, patches(run.sent), wranglerOf(app)]).toEqual([
+        2,
+        [1],
+        [
+          "Error: app-staging's deployed APP_KEY_ACTIVE could not be read again before APP_KEY_B was written, so a deploy may have landed; nothing was written. Re-run the rotation",
+        ],
+        [],
+        before,
+      ]);
+    });
+  }
 
   it("stops reading the history once the flip is found", async () => {
     const longer: FakeWorker = {
@@ -426,6 +445,19 @@ describe("forge cf secret rotate --env — the secret is written before the conf
       patch: () => failure(10013, 502),
       expected:
         "Error: APP_KEY_B may have been written to app-staging; wrangler.jsonc is unchanged: writing the secrets failed: request failed — Cloudflare error 10013 — HTTP 502 (message withheld: it can echo the request body). Re-run the rotation: it writes APP_KEY_B afresh and flips the selector",
+    },
+    {
+      name: "a 500 during the write",
+      reported: "possibly written, naming the re-run",
+      patch: () => failure(10013, 500),
+      expected:
+        "Error: APP_KEY_B may have been written to app-staging; wrangler.jsonc is unchanged: writing the secrets failed: request failed — Cloudflare error 10013 — HTTP 500 (message withheld: it can echo the request body). Re-run the rotation: it writes APP_KEY_B afresh and flips the selector",
+    },
+    {
+      name: "a write refused with a 403",
+      reported: "not written",
+      patch: () => failure(10021, 403),
+      expected: `${NOT_WRITTEN}auth failed — CLOUDFLARE_API_TOKEN is rejected or lacks "Workers Scripts" (Read to report, Edit to change) · code 10021`,
     },
     {
       name: "a write Cloudflare answered with a refusal",

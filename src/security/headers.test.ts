@@ -84,6 +84,11 @@ describe("createSecurityHeaders — defaults", () => {
     expect(headers.get("x-content-type-options")).toBe("nosniff");
   });
 
+  it("sets x-frame-options to DENY", async () => {
+    const headers = await headersFor(createSecurityHeaders());
+    expect(headers.get("x-frame-options")).toBe("DENY");
+  });
+
   it("does not include any hashes or external origins by default", async () => {
     const headers = await headersFor(createSecurityHeaders());
     const csp = headers.get("content-security-policy") ?? "";
@@ -248,6 +253,15 @@ describe("createSecurityHeaders — directive validation", () => {
 
   it("rejects a scriptSrc source smuggling a second directive after a semicolon", () => {
     expect(() => createSecurityHeaders({ scriptSrc: ["'self'; script-src-elem 'unsafe-inline'"] })).toThrow(tokenMessage("scriptSrc"));
+  });
+
+  it("rejects a semicolon in a source that carries no whitespace", () => {
+    expect(() => createSecurityHeaders({ imgSrc: ["https://a.test;script-src"] })).toThrow(tokenMessage("imgSrc"));
+  });
+
+  it("rejects a symbol that is not one of forge's own placeholders", () => {
+    const foreign = Symbol("unsafeInline") as unknown as CspSourceValue;
+    expect(() => createSecurityHeaders({ scriptSrc: ["'self'", foreign] })).toThrow("Invalid CSP source: unknown placeholder symbol");
   });
 
   it("rejects a source carrying an internal space", () => {
@@ -551,6 +565,7 @@ describe("createSecurityHeaders — permissions-policy allowlist entries", () =>
     { entry: "https://a..example", shape: "an empty host label" },
     { entry: "https://a.example:0", shape: "port 0" },
     { entry: "https://a.example:99999", shape: "a port above 65535" },
+    { entry: "https://a.example:65536", shape: "the first port above the range" },
     { entry: "https://-", shape: "a hyphen-only host" },
     { entry: "https://-a.example", shape: "a label starting with a hyphen" },
     { entry: "https://a-.example", shape: "a label ending with a hyphen" },
@@ -565,6 +580,11 @@ describe("createSecurityHeaders — permissions-policy allowlist entries", () =>
       expect(() => createSecurityHeaders({ permissionsPolicy: { microphone: ["self", entry] } })).toThrow(entryMessage("microphone", entry));
     });
   }
+
+  it("accepts the lowest and the highest port", async () => {
+    const headers = await headersFor(createSecurityHeaders({ permissionsPolicy: { camera: ["https://a.example:1", "https://a.example:65535"] } }));
+    expect(headers.get("permissions-policy")).toContain('camera=("https://a.example:1" "https://a.example:65535")');
+  });
 
   it("names each feature the bad entry was configured under", () => {
     for (const feature of ["camera", "microphone", "geolocation", "payment"] as const) {

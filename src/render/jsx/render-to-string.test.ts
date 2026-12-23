@@ -114,6 +114,10 @@ describe("renderToString — HTML elements", () => {
     ]).toEqual(['<div hidden="until-found"></div>', "<div hidden></div>"]);
   });
 
+  it("omits a boolean attribute given 0", async () => {
+    expect(String(await renderToString(createElement("button", { disabled: 0 })))).toBe("<button></button>");
+  });
+
   it("emits boolean attributes only when truthy", async () => {
     expect(String(await renderToString(createElement("input", { type: "text", disabled: false, required: true })))).toBe(
       '<input type="text" required>',
@@ -439,6 +443,11 @@ describe("renderToString — URL attribute sanitization", () => {
     expect(String(await renderToString(node))).toBe('<button formaction="#">go</button>');
   });
 
+  it("neutralizes a javascript: URL under an attribute name in any casing", async () => {
+    expect(String(await renderToString(createElement("button", { formAction: "javascript:alert(1)" })))).toBe('<button formAction="#"></button>');
+    expect(String(await renderToString(createElement("a", { HREF: "javascript:alert(1)" })))).toBe('<a HREF="#"></a>');
+  });
+
   it("leaves a safe relative href unchanged", async () => {
     const node = createElement("a", { href: "/safe/path?a=1&b=2", children: "x" });
     expect(String(await renderToString(node))).toBe('<a href="/safe/path?a=1&amp;b=2">x</a>');
@@ -535,6 +544,10 @@ describe("renderToString — URL attribute sanitization", () => {
       const out = String(await renderToString(createElement("nav", { [name]: value, children: "x" })));
       expect([name, value, out]).toEqual([name, value, "<nav>x</nav>"]);
     }
+  });
+
+  it("drops an hx-config whose js: value stands in htmx's angle-bracket form", async () => {
+    expect(String(await renderToString(createElement("div", { "hx-config": "confirm:<js:alert(1)/>" })))).toBe("<div></div>");
   });
 
   it("keeps an hx-boost whose config carries no script", async () => {
@@ -829,6 +842,11 @@ describe("renderToString — SVG animation of a URL attribute", () => {
     }
   });
 
+  it("trims attributeName as the browser does, so padding cannot hide an href target", async () => {
+    const html = String(await renderToString(createElement("set", { attributeName: " href ", to: "javascript:alert(1)" })));
+    expect(html).toBe('<set attributeName=" href " to="#"></set>');
+  });
+
   it("sanitizes the values of an animation with no rendered attributeName", async () => {
     const node = createElement("set", { attributeName: null, to: "javascript:alert(1)" });
     expect(String(await renderToString(node))).toBe('<set to="#"></set>');
@@ -860,6 +878,11 @@ describe("renderPage", () => {
 });
 
 describe("renderToString — forged elements", () => {
+  it("escapes the string an object child answers from toString", async () => {
+    const child = { toString: () => "<img src=x onerror=alert(1)>" };
+    expect(String(await renderToString(createElement("p", { children: child as never })))).toBe("<p>&lt;img src=x onerror=alert(1)&gt;</p>");
+  });
+
   it("renders a forged element as escaped text, not markup", async () => {
     const forged = { type: "img src=x onerror=alert(1)", props: {}, $jsx: true };
     expect(String(await renderToString(forged))).toBe("[object Object]");
@@ -871,6 +894,10 @@ describe("renderToString — tag name validation", () => {
     await expect(renderToString(createElement("img src=x onerror=alert(1)", {}))).rejects.toThrow(
       'Invalid JSX tag name: "img src=x onerror=alert(1)"',
     );
+  });
+
+  it("closes no void element, whatever its casing", async () => {
+    expect(String(await renderToString(createElement("BR", null)))).toBe("<BR>");
   });
 
   it("renders a camelCase SVG filter primitive", async () => {

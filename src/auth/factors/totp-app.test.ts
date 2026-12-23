@@ -362,12 +362,6 @@ describe("createTotpAppFactor — enrollment", () => {
     expect(await build(spy).beginEnrollment(fixedUserId, AT, enroller)).toEqual({ ok: false, error: "already-enrolled" });
   });
 
-  it("still reports a store outage on that same write as `unavailable`", async () => {
-    const spy = createFakeFactors();
-    spy.store.enroll = () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.enroll")));
-    expect(await build(spy).beginEnrollment(fixedUserId, AT, enroller)).toEqual({ ok: false, error: "unavailable" });
-  });
-
   it("refuses to re-enroll over a confirmed factor, which would disable a working one", async () => {
     const spy = createFakeFactors();
     const secret = await enrolled(spy);
@@ -1035,20 +1029,6 @@ describe("createTotpAppFactor — the challenge and the enrollment list", () => 
     expect(listed.ok && listed.data.map((row) => row.kind)).toEqual(["totp-app"]);
   });
 
-  it("reports a store failure as `unavailable` rather than as a wrong code", async () => {
-    const failing = createFakeFactors();
-    const broken: FactorStore = { ...failing.store, find: () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.find"))) };
-    const service = createTotpAppFactor({
-      keys: ring,
-      factors: broken,
-      challenges: failing.challenges,
-      issuer: "Forge Demo",
-      account: () => "person@example.com",
-    });
-    expect(await service.verifyChallenge(fixedUserId, "000000", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
-    expect(await service.createChallenge(fixedUserId, AT, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
-  });
-
   it("reports `not-enrolled` for a user who has no row at all", async () => {
     const spy = createFakeFactors();
     expect(await build(spy).verifyChallenge(fixedUserId, "000000", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "not-enrolled" });
@@ -1309,15 +1289,10 @@ describe("createTotpAppFactor — showing a pending enrollment without changing 
     }).toEqual({ inside: secret, past: { ok: true, data: null }, rows: before, writes: NO_WRITES });
   });
 
-  it("refuses a confirmed enrollment as already enrolled, and an unreadable store as unavailable", async () => {
+  it("refuses a confirmed enrollment as already enrolled", async () => {
     const spy = createFakeFactors();
     await confirmed(spy);
-    const down = createFakeFactors();
-    down.store = { ...down.store, find: () => Promise.resolve(err(new AuthStoreError("unavailable", "factors.find"))) };
-    expect([await build(spy).peekEnrollment(fixedUserId, AT, enroller), await build(down).peekEnrollment(fixedUserId, AT, enroller)]).toEqual([
-      { ok: false, error: "already-enrolled" },
-      { ok: false, error: "unavailable" },
-    ]);
+    expect(await build(spy).peekEnrollment(fixedUserId, AT, enroller)).toEqual({ ok: false, error: "already-enrolled" });
   });
 });
 
@@ -1563,5 +1538,166 @@ describe("createTotpAppFactor — a pending enrollment belongs to the session th
       rows: [LAPSED],
       sessions: [bytesToHex(await sha256("a".repeat(43)))],
     });
+  });
+});
+
+describe("createTotpAppFactor — a store that cannot answer, or a write that does not land", () => {
+  const down = () => Promise.resolve(err(new AuthStoreError("unavailable", "store")));
+  const LAPSED_ROW_AT = AT - 16 * 60_000;
+
+  type Fail = (spy: StoreSpy) => void;
+  const find: Fail = (spy) => (spy.store.find = down);
+  const countAttempt: Fail = (spy) => (spy.store.countAttempt = down);
+  const recordVerification: Fail = (spy) => (spy.store.recordVerification = down);
+  const put: Fail = (spy) => (spy.challenges.put = down);
+  const take: Fail = (spy) => (spy.challenges.take = down);
+  const peek: Fail = (spy) => (spy.challenges.peek = down);
+  const findAfterSpentBudget: Fail = (spy) => {
+    const read = spy.store.find;
+    let reads = 0;
+    spy.store.countAttempt = () => Promise.resolve(ok({ factor: null, lockStarted: false }));
+    spy.store.find = (...args) => ((reads += 1) === 1 ? read(...args) : down());
+  };
+
+  type Step = (spy: StoreSpy, fail: () => void) => Promise<Result<unknown, unknown>>;
+  const begin: Step = (spy, fail) => (fail(), build(spy).beginEnrollment(fixedUserId, AT, enroller));
+  const resume: Step = async (spy, fail) => {
+    await enrolled(spy);
+    return begin(spy, fail);
+  };
+  const beginOverLapsed: Step = async (spy, fail) => {
+    await enrolled(spy, LAPSED_ROW_AT);
+    return begin(spy, fail);
+  };
+  const peekEnrollment: Step = async (spy, fail) => {
+    await enrolled(spy);
+    fail();
+    return build(spy).peekEnrollment(fixedUserId, AT, enroller);
+  };
+  const complete: Step = async (spy, fail) => {
+    const secret = await enrolled(spy);
+    fail();
+    return build(spy).completeEnrollment(fixedUserId, await hotpCode(secret, fixedCurrent), AT, enroller);
+  };
+  const challenge: Step = async (spy, fail) => {
+    await confirmed(spy);
+    fail();
+    return build(spy).createChallenge(fixedUserId, AT, enroller);
+  };
+  const verify: Step = async (spy, fail) => {
+    const secret = await confirmed(spy);
+    fail();
+    return build(spy).verifyChallenge(fixedUserId, await hotpCode(secret, fixedCurrent), AT, enroller);
+  };
+  const beginReplacement: Step = async (spy, fail) => {
+    await confirmed(spy);
+    fail();
+    return build(spy).beginReplacement(fixedUserId, AT, enroller);
+  };
+  const pendingReplacement = async (spy: StoreSpy): Promise<Uint8Array<ArrayBuffer>> => {
+    await confirmed(spy);
+    const begun = await build(spy).beginReplacement(fixedUserId, AT, enroller);
+    if (!begun.ok) throw new Error(`replacement refused: ${begun.error}`);
+    return base32Decode((begun.data.options as { secret: string }).secret);
+  };
+  const resumeReplacement: Step = async (spy, fail) => {
+    await pendingReplacement(spy);
+    fail();
+    return build(spy).beginReplacement(fixedUserId, AT, enroller);
+  };
+  const peekReplacement: Step = async (spy, fail) => {
+    await pendingReplacement(spy);
+    fail();
+    return build(spy).peekReplacement(fixedUserId, AT, enroller);
+  };
+  const completeReplacement: Step = async (spy, fail) => {
+    const secret = await pendingReplacement(spy);
+    fail();
+    return build(spy).completeReplacement(fixedUserId, await hotpCode(secret, fixedCurrent), AT, enroller);
+  };
+  const missReplacement: Step = async (spy, fail) => {
+    const secret = await pendingReplacement(spy);
+    fail();
+    return build(spy).completeReplacement(fixedUserId, await wrongCode(secret), AT, enroller);
+  };
+
+  const CALLS: { step: string; call: string; fail: Fail; run: Step }[] = [
+    { step: "beginEnrollment", call: "factors.find", fail: find, run: begin },
+    { step: "beginEnrollment", call: "factors.enroll", fail: (spy) => (spy.store.enroll = down), run: begin },
+    { step: "beginEnrollment", call: "challenges.put", fail: put, run: begin },
+    { step: "beginEnrollment over an unfinished row", call: "challenges.peek", fail: peek, run: resume },
+    { step: "beginEnrollment over a lapsed row", call: "factors.remove", fail: (spy) => (spy.store.remove = down), run: beginOverLapsed },
+    { step: "peekEnrollment", call: "factors.find", fail: find, run: peekEnrollment },
+    { step: "peekEnrollment", call: "challenges.peek", fail: peek, run: peekEnrollment },
+    { step: "completeEnrollment", call: "challenges.peek", fail: peek, run: complete },
+    { step: "completeEnrollment", call: "factors.find", fail: find, run: complete },
+    { step: "completeEnrollment", call: "factors.countAttempt", fail: countAttempt, run: complete },
+    { step: "completeEnrollment", call: "factors.recordVerification", fail: recordVerification, run: complete },
+    { step: "completeEnrollment", call: "factors.confirm", fail: (spy) => (spy.store.confirm = down), run: complete },
+    { step: "createChallenge", call: "factors.find", fail: find, run: challenge },
+    { step: "verifyChallenge", call: "factors.find", fail: find, run: verify },
+    { step: "verifyChallenge", call: "factors.countAttempt", fail: countAttempt, run: verify },
+    { step: "verifyChallenge", call: "the second factors.find, over a spent budget,", fail: findAfterSpentBudget, run: verify },
+    { step: "verifyChallenge", call: "factors.recordVerification", fail: recordVerification, run: verify },
+    { step: "beginReplacement", call: "factors.find", fail: find, run: beginReplacement },
+    { step: "beginReplacement", call: "challenges.take", fail: take, run: beginReplacement },
+    { step: "beginReplacement", call: "challenges.put", fail: put, run: beginReplacement },
+    { step: "beginReplacement over a pending one", call: "challenges.put", fail: put, run: resumeReplacement },
+    { step: "peekReplacement", call: "factors.find", fail: find, run: peekReplacement },
+    { step: "peekReplacement", call: "challenges.peek", fail: peek, run: peekReplacement },
+    { step: "completeReplacement", call: "challenges.take", fail: take, run: completeReplacement },
+    { step: "completeReplacement", call: "factors.find", fail: find, run: completeReplacement },
+    { step: "completeReplacement", call: "factors.replaceSecret", fail: (spy) => (spy.store.replaceSecret = down), run: completeReplacement },
+    { step: "completeReplacement with a wrong code", call: "challenges.put", fail: put, run: missReplacement },
+  ];
+
+  for (const { step, call, fail, run } of CALLS) {
+    it(`answers \`unavailable\` from ${step} when ${call} fails`, async () => {
+      const spy = createFakeFactors();
+      expect(await run(spy, () => fail(spy))).toEqual({ ok: false, error: "unavailable" });
+    });
+  }
+
+  for (const call of ["find", "replaceSecret"] as const) {
+    it(`keeps the pending replacement when factors.${call} fails, so the same code completes it afterwards`, async () => {
+      const spy = createFakeFactors();
+      const code = await hotpCode(await pendingReplacement(spy), fixedCurrent);
+      const working = { ...spy.store };
+      spy.store[call] = down;
+      const during = await build(spy).completeReplacement(fixedUserId, code, AT, enroller);
+      Object.assign(spy.store, working);
+      const after = await build(spy).completeReplacement(fixedUserId, code, AT, enroller);
+      expect({ during, after: after.ok }).toEqual({ during: { ok: false, error: "unavailable" }, after: true });
+    });
+  }
+
+  it("answers `expired` to a replacement whose pending secret no held key opens, leaving the live row as it was", async () => {
+    const spy = createFakeFactors();
+    const secret = await pendingReplacement(spy);
+    const before = { ...factor(spy) };
+    const foreign = await importAuthKeyRing([ROOT_NEW]);
+    const replaced = await build(spy, undefined, undefined, foreign).completeReplacement(
+      fixedUserId,
+      await hotpCode(secret, fixedCurrent),
+      AT,
+      enroller,
+    );
+    expect({ replaced, row: factor(spy) }).toEqual({ replaced: { ok: false, error: "expired" }, row: before });
+  });
+
+  it("answers the store's error from listEnrollments, never an empty list", async () => {
+    const spy = createFakeFactors();
+    find(spy);
+    expect(await build(spy).listEnrollments(fixedUserId)).toEqual({ ok: false, error: new AuthStoreError("unavailable", "store") });
+  });
+
+  it("answers `not-enrolled` when the confirming or the replacing write lands on no row", async () => {
+    const missed = () => Promise.resolve(ok(false));
+    const enrolling = createFakeFactors();
+    const replacing = createFakeFactors();
+    expect({
+      confirm: await complete(enrolling, () => (enrolling.store.confirm = missed)),
+      replaceSecret: await completeReplacement(replacing, () => (replacing.store.replaceSecret = missed)),
+    }).toEqual({ confirm: { ok: false, error: "not-enrolled" }, replaceSecret: { ok: false, error: "not-enrolled" } });
   });
 });

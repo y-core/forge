@@ -53,6 +53,17 @@ describe("syncLifecycle()", () => {
     expect(calls.map((call) => call.method)).toEqual(["GET"]);
   });
 
+  it("fails, rather than reporting the rule as written, when the PUT is refused", async () => {
+    const fetchFn = (async (_input: string | URL | Request, init?: RequestInit) =>
+      init?.method === "PUT"
+        ? Response.json({ success: false, errors: [{ code: 10000, message: "Authentication error" }], messages: [], result: null }, { status: 403 })
+        : Response.json({ success: true, errors: [], messages: [], result: { rules: [] } })) as typeof globalThis.fetch;
+    const client = createCfClient({ apiToken: "tok" }, fetchFn);
+    await expect(syncLifecycle(client, "acct", "app-backups", RETENTION, true)).rejects.toThrow(
+      "writing app-backups's lifecycle rules failed: Authentication error",
+    );
+  });
+
   it("writes nothing when forge's rule is already in place", async () => {
     const { client, calls } = fake([desiredLifecycleRule(RETENTION)]);
     expect((await syncLifecycle(client, "acct", "app-backups", RETENTION, true)).written).toBe(false);

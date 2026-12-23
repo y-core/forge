@@ -1,9 +1,10 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 
 import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/base64";
-import { ok } from "../../result/result";
+import { err, ok } from "../../result/result";
 import { generateUuidv7 } from "../../storage/db/uuid";
 import { AUTH_PASSKEY_ASSERTION_ID_MAX, AUTH_TOTP_MAX_ATTEMPTS } from "../config";
+import { AuthStoreError } from "../errors";
 import type { AuthAlgorithm, AuthChallenge, AuthCredential, AuthUser, ChallengeStore, CredentialStore, UserStore } from "../types";
 import { verifyPasskeyAuthentication } from "./authenticate";
 import { PASSKEY_FLAG, ceremonyCborEncode, createPasskeyKeyPair, createFakeClientData, createFakePasskeyAssertion } from "./passkey.fixture";
@@ -661,6 +662,17 @@ describe("verifyPasskeyAuthentication — resolving the user", () => {
     expect(credentials.uses).toEqual([]);
   });
 
+  it("refuses a handle that is not base64url, writing nothing", async () => {
+    const credentials = createFakeCredentials(credentialRow({ signCount: 1 }));
+    const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2, userHandle: "not*base64url" });
+    const outcome = await verifyPasskeyAuthentication(
+      verifyOptions(createFakeChallenges().store, credentials.store, createFakeUsers([userRow()])),
+      { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
+      AT,
+    );
+    expect({ outcome, uses: credentials.uses }).toEqual({ outcome: { ok: false, error: "unrecognized" }, uses: [] });
+  });
+
   it("refuses an unverified account, however its credential row came to exist", async () => {
     const credentials = createFakeCredentials(credentialRow({ signCount: 1 }));
     const assertion = await createFakePasskeyAssertion({ ...base(), key: keyFor(-7), signCount: 2 });
@@ -821,4 +833,40 @@ describe("verifyPasskeyAuthentication — the ceremony bindings", () => {
       ),
     ).toEqual({ ok: false, error: "challenge-not-found" });
   });
+});
+
+describe("verifyPasskeyAuthentication — a store that cannot answer", () => {
+  const outage = new AuthStoreError("unavailable", "store");
+  const down = () => Promise.resolve(err(outage));
+
+  const CALLS: { call: string; handle?: string; stores: { challenges?: object; credentials?: object; users?: object } }[] = [
+    { call: "challenges.take", stores: { challenges: { take: down } } },
+    { call: "credentials.findByCredentialId", stores: { credentials: { findByCredentialId: down } } },
+    { call: "users.findById", stores: { users: { findById: down } } },
+    { call: "users.findByWebAuthnId", handle: base64urlEncode(fixedHandle), stores: { users: { findByWebAuthnId: down } } },
+    { call: "credentials.recordUse", stores: { credentials: { recordUse: down } } },
+  ];
+
+  for (const { call, handle, stores } of CALLS) {
+    it(`answers the store's own error when ${call} fails, admitting nobody`, async () => {
+      const credentials = createFakeCredentials(credentialRow({ signCount: 1 }));
+      const assertion = await createFakePasskeyAssertion({
+        ...base(),
+        key: keyFor(-7),
+        signCount: 2,
+        ...(handle === undefined ? {} : { userHandle: handle }),
+      });
+      const outcome = await verifyPasskeyAuthentication(
+        verifyOptions(
+          { ...createFakeChallenges().store, ...stores.challenges },
+          { ...credentials.store, ...stores.credentials },
+          { ...createFakeUsers([userRow()]), ...stores.users },
+        ),
+        { sessionId: SESSION_ID, credential: assertion, origin: NO_ORIGIN },
+        AT,
+      );
+      expect(outcome.ok ? "admitted" : outcome.error).toBe(outage);
+      expect(credentials.uses).toEqual([]);
+    });
+  }
 });

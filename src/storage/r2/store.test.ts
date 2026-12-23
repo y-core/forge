@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { hexToBytes } from "../../crypto/primitives/bytes";
+import type { Result } from "../../result/types";
 import { createFakeR2 } from "../../testing/fakes";
 import { createR2Backend } from "./r2-backend";
 import { createObjectStore } from "./store";
@@ -8,6 +9,7 @@ import type {
   ListObjectsResult,
   ObjectBody,
   ObjectStorageBackend,
+  ObjectStore,
   StoredObject,
   StoreGetOptions,
   StoreListOptions,
@@ -155,55 +157,47 @@ describe("createObjectStore — prefix namespacing", () => {
 });
 
 describe("createObjectStore — key normalization (traversal prevention)", () => {
-  it("rejects get with a leading slash", async () => {
-    const store = createObjectStore(makeMemoryBackend());
-    const res = await store.get("/etc/passwd");
-    expect(res.ok).toBe(false);
-  });
+  function countingBackend(): { backend: ObjectStorageBackend; calls: string[] } {
+    const calls: string[] = [];
+    const inner = makeMemoryBackend();
+    const backend: ObjectStorageBackend = {
+      name: inner.name,
+      put: (...args) => (calls.push("put"), inner.put(...args)),
+      get: (...args) => (calls.push("get"), inner.get(...args)),
+      head: (...args) => (calls.push("head"), inner.head(...args)),
+      delete: (...args) => (calls.push("delete"), inner.delete(...args)),
+      list: (...args) => (calls.push("list"), inner.list(...args)),
+    };
+    return { backend, calls };
+  }
 
-  it("rejects get with a '..' segment", async () => {
-    const store = createObjectStore(makeMemoryBackend());
-    const res = await store.get("../secret");
-    expect(res.ok).toBe(false);
-  });
+  const KEYED: { op: string; run: (store: ObjectStore, key: string) => Promise<Result<unknown>> }[] = [
+    { op: "put", run: (store, key) => store.put(key, "x") },
+    { op: "get", run: (store, key) => store.get(key) },
+    { op: "head", run: (store, key) => store.head(key) },
+    { op: "delete", run: (store, key) => store.delete(key) },
+    { op: "delete of an array", run: (store, key) => store.delete(["valid.txt", key]) },
+    { op: "list", run: (store, key) => store.list({ prefix: key }) },
+    { op: "serveObject", run: (store, key) => store.serveObject(new Request("https://example.com/file"), key) },
+  ];
 
-  it("rejects get with a '.' segment", async () => {
-    const store = createObjectStore(makeMemoryBackend());
-    const res = await store.get("a/./b");
-    expect(res.ok).toBe(false);
-  });
-
-  it("rejects delete with a traversal key in array", async () => {
-    const store = createObjectStore(makeMemoryBackend());
-    const res = await store.delete(["valid.txt", "../x"]);
-    expect(res.ok).toBe(false);
-  });
-
-  it("rejects list with a traversal prefix", async () => {
-    const store = createObjectStore(makeMemoryBackend());
-    const res = await store.list({ prefix: "../x" });
-    expect(res.ok).toBe(false);
-  });
+  for (const { op, run } of KEYED) {
+    it(`${op} refuses a traversal or rooted key without calling the backend`, async () => {
+      for (const prefix of ["tenant-a", undefined]) {
+        const { backend, calls } = countingBackend();
+        const store = createObjectStore(backend, prefix ? { prefix } : undefined);
+        for (const key of ["../x", "a/../../x", "./x", "a/./b", "/x"]) {
+          expect({ key, ok: (await run(store, key)).ok, calls: [...calls] }).toEqual({ key, ok: false, calls: [] });
+        }
+      }
+    });
+  }
 
   it("allows a valid nested path", async () => {
     const backend = makeMemoryBackend();
     const store = createObjectStore(backend, { prefix: "tenant" });
     await store.put("a/b/c.txt", "data");
     expect(backend._store.has("tenant/a/b/c.txt")).toBe(true);
-  });
-
-  it("never hits the backend for a traversal get", async () => {
-    let backendCalled = false;
-    const spyBackend = {
-      ...makeMemoryBackend(),
-      get: async () => {
-        backendCalled = true;
-        return null;
-      },
-    } as unknown as ReturnType<typeof makeMemoryBackend>;
-    const store = createObjectStore(spyBackend);
-    await store.get("../secret");
-    expect(backendCalled).toBe(false);
   });
 });
 
@@ -344,6 +338,47 @@ describe("createObjectStore — listing and body identity", () => {
     await store.list({ delimiter: "/", limit: 10 });
     expect(backend.seen.options?.delimiter).toBe("/");
     expect(backend.seen.options?.limit).toBe(10);
+  });
+});
+
+describe("createObjectStore — a prefixed store beside another's keys, over createR2Backend(createFakeR2())", () => {
+  const SEEDED = { "tenant-a/1.txt": "a1", "tenant-a/2.txt": "a2", "tenant-a/sub/3.txt": "a3", "tenant-ab/1.txt": "ab1", "tenant-b/1.txt": "b1" };
+  const openTenant = () => {
+    const bucket = createFakeR2(SEEDED);
+    return { bucket, store: createObjectStore(createR2Backend(bucket), { prefix: "tenant-a" }) };
+  };
+
+  it("lists its own keys alone, with and without a caller's prefix", async () => {
+    const { store } = openTenant();
+    const all = await store.list();
+    expect(all.ok && all.data.objects.map((o) => o.key)).toEqual(["1.txt", "2.txt", "sub/3.txt"]);
+    const nested = await store.list({ prefix: "sub/" });
+    expect(nested.ok && nested.data.objects.map((o) => o.key)).toEqual(["sub/3.txt"]);
+  });
+
+  it("pages by the caller's limit and the cursor it answered", async () => {
+    const { store } = openTenant();
+    const first = await store.list({ limit: 2 });
+    if (!first.ok) throw first.error;
+    expect([first.data.objects.map((o) => o.key), first.data.truncated]).toEqual([["1.txt", "2.txt"], true]);
+    expect(first.data.cursor).toBeString();
+    const rest = await store.list({ limit: 2, cursor: first.data.cursor! });
+    expect(rest.ok && [rest.data.objects.map((o) => o.key), rest.data.truncated]).toEqual([["sub/3.txt"], false]);
+  });
+
+  it("answers the unprefixed key from put and head, and keeps the metadata", async () => {
+    const { bucket, store } = openTenant();
+    const put = await store.put("new.txt", "x", { metadata: { owner: "u1" } });
+    expect(put.ok && [put.data.key, put.data.metadata]).toEqual(["new.txt", { owner: "u1" }]);
+    expect((await bucket.head("tenant-a/new.txt"))?.customMetadata).toEqual({ owner: "u1" });
+    const head = await store.head("new.txt");
+    expect(head.ok && [head.data?.key, head.data?.metadata]).toEqual(["new.txt", { owner: "u1" }]);
+  });
+
+  it("deletes its own key and leaves another store's of the same name", async () => {
+    const { bucket, store } = openTenant();
+    expect((await store.delete("1.txt")).ok).toBe(true);
+    expect((await bucket.list()).objects.map((o) => o.key)).toEqual(["tenant-a/2.txt", "tenant-a/sub/3.txt", "tenant-ab/1.txt", "tenant-b/1.txt"]);
   });
 });
 

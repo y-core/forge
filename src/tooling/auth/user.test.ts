@@ -233,4 +233,54 @@ describe("addTestsUser()", () => {
       expect([refused?.[0], await d1.rows(USERS), await factorRows(), await codeRows()]).toEqual(["invalid-args", [], [], []]);
     });
   });
+
+  describe("fails, rather than reporting the account, when a write does not land", () => {
+    const CASES: { what: string; table: string; event: string; raise: string; failure: string }[] = [
+      {
+        what: "the account's insert is refused",
+        table: "auth_users",
+        event: "INSERT",
+        raise: "ABORT, 'refused'",
+        failure: "creating ada@example.test on app-db (tests) failed: ",
+      },
+      {
+        what: "the authenticator's insert is refused",
+        table: "auth_factors",
+        event: "INSERT",
+        raise: "ABORT, 'refused'",
+        failure: "enrolling ada@example.test's authenticator app on app-db (tests) failed: ",
+      },
+      {
+        what: "the recovery codes' insert is refused",
+        table: "auth_recovery_codes",
+        event: "INSERT",
+        raise: "ABORT, 'refused'",
+        failure: "staging ada@example.test's recovery codes on app-db (tests) failed: ",
+      },
+      {
+        what: "the recovery codes' confirmation is refused",
+        table: "auth_recovery_codes",
+        event: "UPDATE",
+        raise: "ABORT, 'refused'",
+        failure: "confirming ada@example.test's recovery codes on app-db (tests) failed: ",
+      },
+      {
+        what: "the recovery codes went before their confirmation",
+        table: "auth_recovery_codes",
+        event: "INSERT",
+        raise: "IGNORE",
+        failure: "confirming ada@example.test's recovery codes on app-db (tests) wrote nothing",
+      },
+    ];
+
+    for (const { what, table, event, raise, failure } of CASES) {
+      it(`where ${what}`, async () => {
+        const run = await runOn();
+        await d1.binding.prepare(`CREATE TRIGGER fail_write BEFORE ${event} ON ${table} BEGIN SELECT RAISE(${raise}); END`).run();
+        const refused = await refusalOf(addTestsUser(run, registration({ totpSecret: TOTP_BASE32 })));
+        expect(refused?.[0]).toBe("external");
+        expect(refused?.[1]).toStartWith(failure);
+      });
+    }
+  });
 });
