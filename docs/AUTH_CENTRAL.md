@@ -222,10 +222,12 @@ carries only an id and an instant, and every client is code the operator deploye
 `seq` at or below an app's cursor, and that app would never see the deletion.
 
 <!-- rule:forge-auth-deletion-gap-reported --> A cursor reported caught up would skip the deletions the purge took, and the app would keep those
-users' rows for good.
+users' rows for good. After a restore of the auth host the feed hands out the same `seq` values again, even to the same user, so the app's cursor
+also holds the instant of the deletion it stands on.
 
-**The recovery from a gap is a full reconcile against `userExists`, then `markAuthDeletionGapReconciled`.** An outage is never a `false`, so a user
-the app could not ask about keeps their rows. The kit moves the cursor only when the app's `reconcileGap` resolves `true`.
+**The recovery from a gap is a full reconcile against `userExists`, then `markAuthDeletionGapReconciled`**, which moves the cursor back after a
+restore. An outage is never a `false`, so a user the app could not ask about keeps their rows. The kit moves the cursor only when the app's
+`reconcileGap` resolves `true`.
 
 **A deleted account's session cached in an app resolves for at most `cacheMs` in each isolate**, because a pull evicts nothing from any cache.
 

@@ -36,7 +36,7 @@ export interface AuthBackChannelService<Bindings = Record<string, unknown>> {
   resolve(input: unknown, call: AuthBackChannelCall<Bindings>): Promise<AuthBackChannelResult<AuthBackChannelSession | null>>;
   /** Deletes the child the hash names when this client holds it, answering whether one went; with `scope: "parent"`, deletes its parent and every child of it, recording the security event. */
   revoke(input: unknown, call: AuthBackChannelCall<Bindings>): Promise<AuthBackChannelResult<AuthBackChannelRevoked>>;
-  /** The tombstones after `after`, oldest first, with the cursor to pull from next and the oldest `seq` still held. */
+  /** The tombstones after `after`, oldest first, with the cursor to pull from next, the oldest `seq` still held and whether the feed still continues the cursor. */
   deletions(input: unknown, call: AuthBackChannelCall<Bindings>): Promise<AuthBackChannelResult<AuthBackChannelDeletions>>;
   /** Whether the account the id names exists on the auth host. */
   userExists(input: unknown, call: AuthBackChannelCall<Bindings>): Promise<AuthBackChannelResult<AuthBackChannelUserExists>>;

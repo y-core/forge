@@ -165,7 +165,7 @@ describe("syncAuthDeletions", () => {
       asked: [0],
       handed: [],
       row: [],
-      logged: [{ operation: "syncAuthDeletions", failedAt: "gap", cursor: 0, oldest: 5 }],
+      logged: [{ operation: "syncAuthDeletions", failedAt: "gap", cursor: 0, oldest: 5, reset: false }],
     });
   });
 
@@ -199,6 +199,108 @@ describe("syncAuthDeletions", () => {
     ["a client slug in place of its UUID", { clientId: "notes" }, /`clientId` must be/],
   ])("throws on %s", async (_label, overrides, message) => {
     await expect(syncAuthDeletions(pullOptions(feed([]).binding, overrides))).rejects.toThrow(message);
+  });
+});
+
+describe("syncAuthDeletions — an auth host restored to an earlier point", () => {
+  async function pulledUpTo(count: number): Promise<void> {
+    const report = await syncAuthDeletions(pullOptions(feed(tombstones(count)).binding));
+    if (report.status !== "caught-up") throw new Error(`arranging pull ${report.status}`);
+  }
+
+  async function stored(): Promise<unknown> {
+    return (await d1.rows("SELECT last_seq, last_deleted_at FROM auth_deletion_cursor"))[0] ?? null;
+  }
+
+  async function pullOver(held: readonly AuthUserDeletion[]) {
+    const handed: string[] = [];
+    const { binding } = feed(held);
+    const report = await syncAuthDeletions(pullOptions(binding, { onDeletions: (page) => void handed.push(...page.map((one) => one.userId)) }));
+    return { report, handed, row: await stored() };
+  }
+
+  const HOUR = 3_600_000;
+  const reused = (from: number, to: number) =>
+    tombstones(to).map((one) => (one.seq < from ? one : { ...one, userId: `v${one.seq}`, deletedAt: one.deletedAt + HOUR }));
+  // The restore brought u9 back, and it was deleted again at its old seq behind another account.
+  const repeated = reused(8, 9).map((one) => (one.seq === 9 ? { ...one, userId: "u9" } : one));
+
+  it("stores when the last deletion happened beside its seq, and sends both on the next pull", async () => {
+    await pulledUpTo(3);
+    const { binding, calls } = feed(tombstones(3));
+    await syncAuthDeletions(pullOptions(binding));
+    expect([await stored(), calls.map((call) => call.input)]).toEqual([
+      { last_seq: 3, last_deleted_at: AT + 2 },
+      [{ clientId: CLIENT_ID, clientSecret: fixedClientSecret, after: 3, afterDeletedAt: AT + 2 }],
+    ]);
+  });
+
+  it.each([
+    ["ends below the cursor", tombstones(5), 1],
+    ["reused the cursor's seq for another user", reused(8, 12), 1],
+    ["deleted the same user again at the cursor's seq", repeated, 1],
+    ["is empty", [], 0],
+  ])("fails at gap, handing nothing over and moving no cursor, when the feed %s", async (_label, held, oldest) => {
+    await pulledUpTo(9);
+    expect(await pullOver(held)).toEqual({
+      report: { status: "failed", cursor: 9, pages: 0, deletions: 0, failedAt: "gap", oldest },
+      handed: [],
+      row: { last_seq: 9, last_deleted_at: AT + 8 },
+    });
+  });
+
+  it("notices a restore between two pages of one run", async () => {
+    const { binding, state } = feed(tombstones(60));
+    const report = await syncAuthDeletions(pullOptions(binding, { onDeletions: () => void (state.tombstones = reused(40, 60)) }));
+    expect(report).toEqual({ status: "failed", cursor: 50, pages: 1, deletions: 50, failedAt: "gap", oldest: 1 });
+  });
+
+  it("pages on when a purge took the cursor's own tombstone and nothing past it", async () => {
+    await pulledUpTo(4);
+    expect(await pullOver(tombstones(9).slice(4))).toEqual({
+      report: { status: "caught-up", cursor: 9, pages: 1, deletions: 5 },
+      handed: userIds(5, 9),
+      row: { last_seq: 9, last_deleted_at: AT + 8 },
+    });
+  });
+
+  it("holds a cursor stored before `last_deleted_at` existed to its seq alone, and dates it from its next page on", async () => {
+    const before = () => d1.binding.prepare("INSERT OR REPLACE INTO auth_deletion_cursor (id, last_seq, updated_at) VALUES (1, 9, 1)").run();
+    await before();
+    const above = await pullOver(tombstones(5));
+    await before();
+    const paged = await pullOver(tombstones(11));
+    expect([above.report.failedAt, paged]).toEqual([
+      "gap",
+      {
+        report: { status: "caught-up", cursor: 11, pages: 1, deletions: 2 },
+        handed: ["u10", "u11"],
+        row: { last_seq: 11, last_deleted_at: AT + 10 },
+      },
+    ]);
+  });
+
+  it.each([
+    [
+      "a feed that reused seqs",
+      reused(4, 12),
+      ["u1", "u2", "u3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12"],
+      { last_seq: 12, last_deleted_at: AT + 11 + 3_600_000 },
+    ],
+    ["an empty feed", [], [], { last_seq: 0, last_deleted_at: null }],
+  ])("ends caught up once %s is reconciled, handing every kept tombstone over again", async (_label, held, handed, row) => {
+    await pulledUpTo(9);
+    const gapped = await pullOver(held);
+    const marked = await markAuthDeletionGapReconciled(db, gapped.report.oldest ?? -1, AT);
+    const between = await stored();
+    const resumed = await pullOver(held);
+    expect([marked, between, resumed.report.status, resumed.handed, resumed.row]).toEqual([
+      ok(true),
+      { last_seq: 0, last_deleted_at: null },
+      "caught-up",
+      handed,
+      row,
+    ]);
   });
 });
 
@@ -258,7 +360,7 @@ describe("checkAuthUserExists", () => {
 });
 
 describe("markAuthDeletionGapReconciled", () => {
-  it("moves the cursor to oldest - 1 only forward, answering whether it moved", async () => {
+  it("moves the cursor to oldest - 1 in either direction, answering whether it moved", async () => {
     const steps: [number, number][] = [
       [10, AT],
       [10, AT + 1],
@@ -271,7 +373,7 @@ describe("markAuthDeletionGapReconciled", () => {
     expect(seen).toEqual([
       [ok(true), [{ id: 1, last_seq: 9, updated_at: AT }]],
       [ok(false), [{ id: 1, last_seq: 9, updated_at: AT }]],
-      [ok(false), [{ id: 1, last_seq: 9, updated_at: AT }]],
+      [ok(true), [{ id: 1, last_seq: 4, updated_at: AT + 2 }]],
       [ok(true), [{ id: 1, last_seq: 19, updated_at: AT + 3 }]],
     ]);
   });
@@ -284,7 +386,7 @@ describe("markAuthDeletionGapReconciled", () => {
     expect((row?.updated_at ?? 0) >= before && (row?.updated_at ?? 0) <= Date.now()).toBe(true);
   });
 
-  it.each([0, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 2])("refuses an oldest of %p as invalid, writing no row", async (oldest) => {
+  it.each([-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 2])("refuses an oldest of %p as invalid, writing no row", async (oldest) => {
     const marked = await markAuthDeletionGapReconciled(db, oldest, AT);
 
     expect([marked.ok ? marked : marked.error.code, await cursorRow()]).toEqual(["invalid", []]);

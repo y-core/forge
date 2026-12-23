@@ -743,6 +743,31 @@ describe("createAuthRelying — scheduled on a gap", () => {
     });
   });
 
+  it("moves the cursor back and hands the kept tombstones over again once a restored host's feed is reconciled", async () => {
+    await d1.binding.prepare("INSERT INTO auth_deletion_cursor (id, last_seq, updated_at, last_deleted_at) VALUES (1, 9, 1, 9)").run();
+    const { binding, afters } = feed(tombstones(3));
+    const gaps: number[] = [];
+    const { kit, handed } = scheduledKit(binding, { reconcileGap: async ({ oldest }) => (gaps.push(oldest), true) });
+    expect({ report: await kit.scheduled(ENV), afters: afters(), handed, gaps, row: await cursorRow() }).toEqual({
+      report: { status: "caught-up", cursor: 3, pages: 1, deletions: 3 },
+      afters: [9, 0],
+      handed: [["u1", "u2", "u3"]],
+      gaps: [1],
+      row: [{ id: 1, last_seq: 3, updated_at: AT }],
+    });
+  });
+
+  it("moves the cursor back to 0 once a restored host's empty feed is reconciled", async () => {
+    await d1.binding.prepare("INSERT INTO auth_deletion_cursor (id, last_seq, updated_at, last_deleted_at) VALUES (1, 9, 1, 9)").run();
+    const gaps: number[] = [];
+    const { kit } = scheduledKit(feed([]).binding, { reconcileGap: async ({ oldest }) => (gaps.push(oldest), true) });
+    expect({ report: await kit.scheduled(ENV), gaps, row: await cursorRow() }).toEqual({
+      report: { status: "caught-up", cursor: 0, pages: 1, deletions: 0 },
+      gaps: [0],
+      row: [{ id: 1, last_seq: 0, updated_at: AT }],
+    });
+  });
+
   it("asks userExists with the kit's credentials: false only when the host says gone, a failure for an outage", async () => {
     const { binding, state, existsAsked } = gapFeed();
     const thrownFor: string[][] = [];

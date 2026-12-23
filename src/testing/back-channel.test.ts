@@ -278,8 +278,8 @@ describe("createFakeAuthBackChannel — deletions", () => {
     const next = await fake.binding.deletions({ ...CREDENTIALS, after: 50 });
 
     expect({ first, next }).toEqual({
-      first: { ok: true, data: { deletions: tombstonesOf(seqs(50)), cursor: 50, more: true, oldest: 1 } },
-      next: { ok: true, data: { deletions: tombstonesOf([51]), cursor: 51, more: false, oldest: 1 } },
+      first: { ok: true, data: { deletions: tombstonesOf(seqs(50)), cursor: 50, more: true, oldest: 1, reset: false } },
+      next: { ok: true, data: { deletions: tombstonesOf([51]), cursor: 51, more: false, oldest: 1, reset: false } },
     });
   });
 
@@ -289,19 +289,19 @@ describe("createFakeAuthBackChannel — deletions", () => {
   ])("$label", async ({ seeded, limit, page }) => {
     const answer = await createFakeChannel({ tombstones: tombstonesOf(seqs(seeded)) }).binding.deletions({ ...CREDENTIALS, after: 0, limit });
 
-    expect(answer).toEqual({ ok: true, data: { deletions: tombstonesOf(seqs(page)), cursor: page, more: true, oldest: 1 } });
+    expect(answer).toEqual({ ok: true, data: { deletions: tombstonesOf(seqs(page)), cursor: page, more: true, oldest: 1, reset: false } });
   });
 
   it("lists an unsorted feed in seq order", async () => {
     const answer = await createFakeChannel({ tombstones: tombstonesOf([3, 1, 2]) }).binding.deletions({ ...CREDENTIALS, after: 0 });
 
-    expect(answer).toEqual({ ok: true, data: { deletions: tombstonesOf([1, 2, 3]), cursor: 3, more: false, oldest: 1 } });
+    expect(answer).toEqual({ ok: true, data: { deletions: tombstonesOf([1, 2, 3]), cursor: 3, more: false, oldest: 1, reset: false } });
   });
 
-  it("answers an empty feed with oldest 0 and the cursor it was given", async () => {
+  it("answers an empty feed with oldest 0, the cursor it was given and a reset", async () => {
     const answer = await createFakeChannel().binding.deletions({ ...CREDENTIALS, after: 9 });
 
-    expect(answer).toEqual({ ok: true, data: { deletions: [], cursor: 9, more: false, oldest: 0 } });
+    expect(answer).toEqual({ ok: true, data: { deletions: [], cursor: 9, more: false, oldest: 0, reset: true } });
   });
 
   it("answers oldest from the least seq the feed holds, raised when the first tombstones leave state", async () => {
@@ -311,6 +311,17 @@ describe("createFakeAuthBackChannel — deletions", () => {
     const after = await fake.binding.deletions({ ...CREDENTIALS, after: 7 });
 
     expect([before.ok && before.data.oldest, after.ok && after.data.oldest]).toEqual([5, 7]);
+  });
+
+  it.each([
+    ["the instant its tombstone carries", { after: 3, afterDeletedAt: tombstonesOf([3])[0]?.deletedAt }, false],
+    ["another instant than its tombstone carries", { after: 3, afterDeletedAt: 1 }, true],
+    ["no instant", { after: 3 }, false],
+    ["a seq past the newest", { after: 5 }, true],
+    ["a purged seq", { after: 1, afterDeletedAt: 1 }, false],
+  ])("answers reset as the host does for a cursor naming %s", async (_label, cursor, reset) => {
+    const answer = await createFakeChannel({ tombstones: tombstonesOf([2, 3, 4]) }).binding.deletions({ ...CREDENTIALS, ...cursor });
+    expect(answer.ok && answer.data.reset).toBe(reset);
   });
 });
 

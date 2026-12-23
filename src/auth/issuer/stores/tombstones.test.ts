@@ -42,24 +42,24 @@ describe("createAuthUserTombstoneStore — listAfter", () => {
   });
 });
 
-describe("createAuthUserTombstoneStore — oldestSeq", () => {
-  it("reads the lowest seq the log still holds", async () => {
-    const [client, db] = createFakeStoreClient(() => [{ oldest: 41 }]);
-    expect([await createAuthUserTombstoneStore(client).oldestSeq(), statementsOf(db)]).toEqual([
-      { ok: true, data: 41 },
-      ["SELECT MIN(seq) AS oldest FROM auth_user_tombstones LIMIT 1"],
+describe("createAuthUserTombstoneStore — locate", () => {
+  it("reads the log's lowest and highest seq and when the tombstone at the given seq was written", async () => {
+    const [client, db] = createFakeStoreClient(() => [{ oldest: 41, newest: 44, deleted_at: 1_000 }]);
+    expect([await createAuthUserTombstoneStore(client).locate(42), db.calls[0]?.params]).toEqual([
+      { ok: true, data: { oldest: 41, newest: 44, deletedAt: 1_000 } },
+      [42],
     ]);
   });
 
-  it("answers 0 for an empty log", async () => {
-    const [client] = createFakeStoreClient(() => [{ oldest: null }]);
-    expect(await createAuthUserTombstoneStore(client).oldestSeq()).toEqual({ ok: true, data: 0 });
+  it("answers 0 and no instant for an empty log", async () => {
+    const [client] = createFakeStoreClient(() => [{ oldest: null, newest: null, deleted_at: null }]);
+    expect(await createAuthUserTombstoneStore(client).locate(3)).toEqual({ ok: true, data: { oldest: 0, newest: 0, deletedAt: null } });
   });
 
   it("surfaces a D1 failure as one AuthStoreError naming the operation", async () => {
-    expect(storeFailureOf(await createAuthUserTombstoneStore(createFakeFailingStoreClient()).oldestSeq())).toEqual([
+    expect(storeFailureOf(await createAuthUserTombstoneStore(createFakeFailingStoreClient()).locate(3))).toEqual([
       "unavailable",
-      "tombstones.oldestSeq",
+      "tombstones.locate",
     ]);
   });
 });

@@ -146,19 +146,26 @@ describe("createAuthBackChannelClient — listDeletions", () => {
     cursor: 9,
     more: false,
     oldest: 1,
+    reset: false,
   };
 
   it("calls deletions with the cursor and reads the page after it", async () => {
     const { client, sent } = clientAnswering(() => ok(PAGE));
-    expect([await client.listDeletions(3), sent]).toEqual([
+    expect([await client.listDeletions(3, null), sent]).toEqual([
       { ok: true, data: PAGE },
       [{ method: "deletions", input: { ...CREDENTIALS, after: 3 } }],
     ]);
   });
 
+  it("sends when the cursor's deletion happened beside its seq", async () => {
+    const { client, sent } = clientAnswering(() => ok(PAGE));
+    await client.listDeletions(3, 9);
+    expect(sent).toEqual([{ method: "deletions", input: { ...CREDENTIALS, after: 3, afterDeletedAt: 9 } }]);
+  });
+
   it("reads an empty page whose cursor stays where it was", async () => {
-    const { client } = clientAnswering(() => ok({ deletions: [], cursor: 9, more: false, oldest: 1 }));
-    expect(await client.listDeletions(9)).toEqual({ ok: true, data: { deletions: [], cursor: 9, more: false, oldest: 1 } });
+    const { client } = clientAnswering(() => ok({ deletions: [], cursor: 9, more: false, oldest: 1, reset: false }));
+    expect(await client.listDeletions(9, null)).toEqual({ ok: true, data: { deletions: [], cursor: 9, more: false, oldest: 1, reset: false } });
   });
 
   it.each([
@@ -167,10 +174,11 @@ describe("createAuthBackChannelClient — listDeletions", () => {
     ["a cursor past the last tombstone", { ...PAGE, cursor: 12 }],
     ["a cursor behind the last tombstone", { ...PAGE, cursor: 4 }],
     ["no oldest seq", { ...PAGE, oldest: undefined }],
+    ["no reset, as a host older than the field answers", { ...PAGE, reset: undefined }],
     ["a seq that is not a whole number", { ...PAGE, deletions: [{ seq: 4.5, userId: "u4", deletedAt: 10 }], cursor: 4.5 }],
   ])("fails as malformed on %s", async (_label, page) => {
     const { client } = clientAnswering(() => ok(page));
-    expect(await client.listDeletions(3)).toEqual({ ok: false, error: { reason: "malformed" } });
+    expect(await client.listDeletions(3, null)).toEqual({ ok: false, error: { reason: "malformed" } });
   });
 });
 
@@ -273,7 +281,7 @@ describe("createAuthBackChannelClient — against the auth host's own back chann
     const { client, memory } = await connected();
     memory.tombstones.push({ seq: 3, userId: "u3", deletedAt: 30 }, { seq: 7, userId: "u7", deletedAt: 70 });
 
-    expect([await client.listDeletions(0), await client.listDeletions(7)]).toEqual([
+    expect([await client.listDeletions(0, null), await client.listDeletions(7, null)]).toEqual([
       {
         ok: true,
         data: {
@@ -284,9 +292,10 @@ describe("createAuthBackChannelClient — against the auth host's own back chann
           cursor: 7,
           more: false,
           oldest: 3,
+          reset: false,
         },
       },
-      { ok: true, data: { deletions: [], cursor: 7, more: false, oldest: 3 } },
+      { ok: true, data: { deletions: [], cursor: 7, more: false, oldest: 3, reset: false } },
     ]);
   });
 });

@@ -129,8 +129,9 @@ export function createAuthBackChannelClient(options: AuthBackChannelClientOption
       return revoked.ok ? ok(revoked.data.revoked) : revoked;
     },
 
-    async listDeletions(after) {
-      const page = await call(options, createDeletionsAnswerSchema(), () => binding.deletions({ clientId, clientSecret, after }));
+    async listDeletions(after, afterDeletedAt) {
+      const cursor = afterDeletedAt === null ? { after } : { after, afterDeletedAt };
+      const page = await call(options, createDeletionsAnswerSchema(), () => binding.deletions({ clientId, clientSecret, ...cursor }));
       // A page that steps back, or a cursor that skips a tombstone, would move the app's cursor past a deletion it never saw.
       if (page.ok && !followsCursor(page.data, after)) return err({ reason: "malformed" });
       return page;

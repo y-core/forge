@@ -111,8 +111,9 @@ export function createFakeBindingStores(clients: readonly AuthClient[]) {
       async listAfter(after, limit = 50) {
         return ok(tombstones.filter((tombstone) => tombstone.seq > after).slice(0, limit));
       },
-      async oldestSeq() {
-        return ok(tombstones[0]?.seq ?? 0);
+      async locate(seq) {
+        const deletedAt = tombstones.find((tombstone) => tombstone.seq === seq)?.deletedAt ?? null;
+        return ok({ oldest: tombstones[0]?.seq ?? 0, newest: tombstones.at(-1)?.seq ?? 0, deletedAt });
       },
     },
     users: {

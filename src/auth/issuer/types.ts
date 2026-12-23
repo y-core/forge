@@ -178,12 +178,19 @@ export interface AuthUserTombstone {
   readonly deletedAt: number;
 }
 
+/** Where one `seq` stands in the deletion feed. @public */
+export interface AuthUserTombstonePosition {
+  readonly oldest: number;
+  readonly newest: number;
+  readonly deletedAt: number | null;
+}
+
 /** The deletion feed, read forward from a cursor. @public */
 export interface AuthUserTombstoneStore {
   /** Tombstones with `seq` above `after`, oldest first, at most `limit` or a page. */
   listAfter(after: number, limit?: number): Promise<AuthStoreResult<readonly AuthUserTombstone[]>>;
-  /** The oldest tombstone's `seq` the log still holds, `0` while it holds none. */
-  oldestSeq(): Promise<AuthStoreResult<number>>;
+  /** The oldest and newest `seq` the log holds, `0` while it holds none, and when the tombstone at `seq` was written, `null` without one. */
+  locate(seq: number): Promise<AuthStoreResult<AuthUserTombstonePosition>>;
 }
 
 /** The fields a caller supplies when a child session is written under a parent. @public */

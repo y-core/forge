@@ -5,6 +5,7 @@ import {
   createSessionInputSchema,
   createTokenInputSchema,
   createUserExistsInputSchema,
+  isDeletionFeedReset,
 } from "../auth/clients/back-channel";
 import { CLIENT_SECRET_BYTES, hashClientSecret, verifyClientSecret } from "../auth/clients/secret";
 import type { AuthBackChannelResult, AuthBackChannelSession, ClientSecretSlots } from "../auth/clients/types";
@@ -131,7 +132,9 @@ export function createFakeAuthBackChannel(options: FakeAuthBackChannelOptions): 
         const feed = [...state.tombstones].sort((a, b) => a.seq - b.seq);
         const listed = feed.filter((tombstone) => tombstone.seq > after).slice(0, page);
         const oldest = feed[0]?.seq ?? 0;
-        return ok({ deletions: listed, cursor: listed.at(-1)?.seq ?? after, more: listed.length === page, oldest });
+        const deletedAt = feed.find((tombstone) => tombstone.seq === after)?.deletedAt ?? null;
+        const reset = isDeletionFeedReset({ after, afterDeletedAt: parsed.afterDeletedAt }, { newest: feed.at(-1)?.seq ?? 0, deletedAt });
+        return ok({ deletions: listed, cursor: listed.at(-1)?.seq ?? after, more: listed.length === page, oldest, reset });
       });
     },
     userExists(input) {

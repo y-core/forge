@@ -70,9 +70,13 @@ export function createUserExistsInputSchema() {
   return v.object({ userId: createBoundedTextSchema(USER_ID_MAX) });
 }
 
-/** The `deletions` input: the last `seq` the app read, `0` when absent, and an optional page size. @internal */
+/** The `deletions` input: the last `seq` the app read, `0` when absent, when that deletion happened, and an optional page size. @internal */
 export function createDeletionsInputSchema() {
-  return v.object({ after: v.optional(wholeNumberSchema(0), 0), limit: v.optional(wholeNumberSchema(0)) });
+  return v.object({
+    after: v.optional(wholeNumberSchema(0), 0),
+    afterDeletedAt: v.optional(wholeNumberSchema(0)),
+    limit: v.optional(wholeNumberSchema(0)),
+  });
 }
 
 function instantSchema() {
@@ -107,14 +111,26 @@ export function createUserExistsAnswerSchema(): v.GenericSchema<unknown, AuthBac
   return v.object({ exists: v.boolean() });
 }
 
-/** The `deletions` answer: the tombstones after the cursor, the cursor to pull from next, whether a full page came back and the oldest `seq` the feed still holds. @internal */
+/** The `deletions` answer: the tombstones after the cursor, the cursor to pull from next, whether a full page came back, the oldest `seq` the feed still holds and whether the feed no longer continues the cursor. @internal */
 export function createDeletionsAnswerSchema(): v.GenericSchema<unknown, AuthBackChannelDeletions> {
   return v.object({
     deletions: v.array(v.object({ seq: wholeNumberSchema(1), userId: v.string(), deletedAt: instantSchema() })),
     cursor: wholeNumberSchema(0),
     more: v.boolean(),
     oldest: wholeNumberSchema(0),
+    reset: v.boolean(),
   });
+}
+
+// The purge keeps the newest tombstone, so no cursor stands past it unless the database went back. A repeated deletion can reuse
+// both the `seq` and the user, so the instant tells them apart. A tombstone the purge took has none.
+/** Whether the feed no longer continues a cursor: it ends below `after`, or another deletion now stands at `after`. @internal */
+export function isDeletionFeedReset(
+  cursor: { after: number; afterDeletedAt?: number | undefined },
+  feed: { newest: number; deletedAt: number | null },
+): boolean {
+  if (cursor.after > feed.newest) return true;
+  return cursor.afterDeletedAt !== undefined && feed.deletedAt !== null && feed.deletedAt !== cursor.afterDeletedAt;
 }
 
 /** A call's result: `{ ok: true, data }` with `data` as `schema` reads it, or `{ ok: false, error }` with a code the back channel refuses with. @internal */

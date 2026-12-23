@@ -149,7 +149,8 @@ app.use("/billing/*", requireClientRole(["admin", "billing"]));
 ## Removing a deleted user's rows
 
 Pull the auth host's deletion feed from a cron, since nothing in your database sees an account go ([`AUTH_CENTRAL.md`][ac] §7). The kit's
-`scheduled(env)` does it. Pass `reconcileGap` to recover a cursor that fell behind the feed:
+`scheduled(env)` does it. Pass `reconcileGap` to recover a cursor that a purge or a restore
+of the auth host's database left without a matching feed:
 
 ```ts nocheck
 reconcileGap: async ({ env, userExists }) => {
@@ -165,7 +166,7 @@ reconcileGap: async ({ env, userExists }) => {
 Without the kit, call `syncAuthDeletions` with `binding`, `clientId`, `clientSecret`, `db` and `onDeletions`, and recover a `gap` with
 `checkAuthUserExists` and `markAuthDeletionGapReconciled(db, oldest)`.
 
-- **Make the removal idempotent.** A page is handed over at least once.
+- **Make the removal idempotent.** A page is handed over at least once, and again after a restore.
 - **Branch on the report's `status`**, and on `failedAt` for a failed run.
 - **Set `maxPages`** to bound one run; the next continues from the cursor.
 

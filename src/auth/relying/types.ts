@@ -92,8 +92,8 @@ export interface AuthBackChannelClient {
   redeemCode(redemption: AuthCodeRedemption): Promise<Result<AuthBackChannelSession, AuthBackChannelFailure>>;
   /** Deletes the child session `tokenHash` names, or with `scope: "parent"` its parent and every child of it, answering whether one went. */
   revokeSession(tokenHash: Uint8Array<ArrayBuffer>, scope?: AuthBackChannelRevokeScope): Promise<Result<boolean, AuthBackChannelFailure>>;
-  /** The page of tombstones after `after`, refused as malformed unless it runs oldest first and its cursor is its last `seq`. */
-  listDeletions(after: number): Promise<Result<AuthBackChannelDeletions, AuthBackChannelFailure>>;
+  /** The page of tombstones after `after`, whose own was written at `afterDeletedAt` where known; refused as malformed unless it runs oldest first and its cursor is its last `seq`. */
+  listDeletions(after: number, afterDeletedAt: number | null): Promise<Result<AuthBackChannelDeletions, AuthBackChannelFailure>>;
   /** Whether the auth host still holds an account under `userId`. */
   userExists(userId: string): Promise<Result<boolean, AuthBackChannelFailure>>;
 }
@@ -199,9 +199,9 @@ export interface AuthDeletionSyncReport {
   readonly cursor: number;
   readonly pages: number;
   readonly deletions: number;
-  /** Where a failed run stopped; the cursor never moves past a page whose `onDeletions` did not return. `gap` means tombstones past the cursor were purged before it read them (`AUTH_CENTRAL.md` §7). */
+  /** Where a failed run stopped; the cursor never moves past a page whose `onDeletions` did not return. `gap` means tombstones past the cursor were purged before it read them, or the auth host's database was restored (`AUTH_CENTRAL.md` §7). */
   readonly failedAt?: "cursor" | "feed" | "gap" | "handler" | "advance" | undefined;
-  /** On a `gap`, the oldest `seq` the feed still holds: once every local user is reconciled against `userExists`, the cursor resumes at `oldest - 1`. */
+  /** On a `gap`, the oldest `seq` the feed still holds, `0` for an empty feed: what `markAuthDeletionGapReconciled` takes once every local user is reconciled against `userExists`. */
   readonly oldest?: number | undefined;
 }
 
@@ -233,11 +233,11 @@ export interface AuthRelyingDeletionOptions<Bindings = Record<string, unknown>> 
   /** Removes the app's own rows for every user on one page; idempotent, as `syncAuthDeletions` hands a page over again after a throw. */
   readonly onDeletions: (deletions: readonly AuthUserDeletion[], env: Bindings) => void | Promise<void>;
   readonly logger?: ((env: Bindings) => Logger) | undefined;
-  /** Reconciles every local user after a `gap`; only a resolved `true` moves the cursor to `oldest - 1` and pulls again. */
+  /** Reconciles every local user after a `gap`; only a resolved `true` moves the cursor, as `markAuthDeletionGapReconciled` does, and pulls again. */
   readonly reconcileGap?: ((gap: AuthRelyingDeletionGap<Bindings>) => Promise<boolean>) | undefined;
 }
 
-/** A deletion feed gap handed to `reconcileGap`: the cron's `env`, the oldest `seq` the feed still holds, and the check each local user is reconciled with. @public */
+/** A deletion feed gap handed to `reconcileGap`: the cron's `env`, the oldest `seq` the feed still holds, `0` for an empty feed, and the check each local user is reconciled with. @public */
 export interface AuthRelyingDeletionGap<Bindings = Record<string, unknown>> {
   readonly env: Bindings;
   readonly oldest: number;

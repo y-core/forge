@@ -224,8 +224,11 @@ describe("deletions", () => {
     const second = await service.deletions({ ...credentials(notes), after: first.ok ? first.data.cursor : -1, limit: 2 }, CALL);
     const after = await service.deletions({ ...credentials(notes), after: 3 }, CALL);
     expect([first.ok && first.data.cursor, first.ok && first.data.more, first.ok && first.data.deletions.length]).toEqual([2, true, 2]);
-    expect(second).toEqual({ ok: true, data: { deletions: [{ seq: 3, userId: "user-3", deletedAt: 3 }], cursor: 3, more: false, oldest: 1 } });
-    expect(after).toEqual({ ok: true, data: { deletions: [], cursor: 3, more: false, oldest: 1 } });
+    expect(second).toEqual({
+      ok: true,
+      data: { deletions: [{ seq: 3, userId: "user-3", deletedAt: 3 }], cursor: 3, more: false, oldest: 1, reset: false },
+    });
+    expect(after).toEqual({ ok: true, data: { deletions: [], cursor: 3, more: false, oldest: 1, reset: false } });
   });
 
   it("answers the oldest seq still held, so a cursor below a purged range can tell", async () => {
@@ -237,7 +240,30 @@ describe("deletions", () => {
       behind.ok && behind.data.oldest,
       behind.ok && behind.data.cursor,
       await empty.service.deletions(credentials(empty.notes), CALL),
-    ]).toEqual([5, 6, { ok: true, data: { deletions: [], cursor: 0, more: false, oldest: 0 } }]);
+    ]).toEqual([5, 6, { ok: true, data: { deletions: [], cursor: 0, more: false, oldest: 0, reset: false } }]);
+  });
+
+  it.each([
+    ["the instant its tombstone carries", { after: 6, afterDeletedAt: 6 }, false],
+    ["another instant than its tombstone carries", { after: 6, afterDeletedAt: 9 }, true],
+    ["no instant, as an app that has not upgraded sends it", { after: 6 }, false],
+    ["the newest seq", { after: 7, afterDeletedAt: 7 }, false],
+    ["a seq past the newest", { after: 8 }, true],
+    ["the purged seq just below the oldest", { after: 4, afterDeletedAt: 4 }, false],
+  ])("answers whether the feed continues a cursor naming %s", async (_label, cursor, reset) => {
+    const { notes, memory, service } = await setup();
+    for (const seq of [5, 6, 7]) memory.tombstones.push({ seq, userId: `user-${seq}`, deletedAt: seq });
+    const answered = await service.deletions({ ...credentials(notes), ...cursor }, CALL);
+    expect(answered.ok && answered.data.reset).toBe(reset);
+  });
+
+  it("answers a cursor over an emptied feed as reset, and a first pull over an empty one as not", async () => {
+    const { notes, service } = await setup();
+    const answers = [await service.deletions({ ...credentials(notes), after: 3 }, CALL), await service.deletions(credentials(notes), CALL)];
+    expect(answers.map((answered) => answered.ok && [answered.data.reset, answered.data.oldest])).toEqual([
+      [true, 0],
+      [false, 0],
+    ]);
   });
 
   it("reads from the start when no cursor is given", async () => {

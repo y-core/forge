@@ -1,4 +1,5 @@
 import { err, ok } from "../../../result/result";
+import { isDeletionFeedReset } from "../../clients/back-channel";
 import { PKCE_METHOD, verifyPkceProof } from "../../clients/pkce";
 import type {
   AuthBackChannelDeletions,
@@ -88,18 +89,30 @@ export const revokeSession: AuthBackChannelEndpoint<RevokeInput, AuthBackChannel
 
 interface DeletionsInput {
   readonly after: number;
+  readonly afterDeletedAt?: number | undefined;
   readonly limit?: number | undefined;
 }
 
 /** Serves `AuthBackChannelService.deletions`. @internal */
-export const listDeletions: AuthBackChannelEndpoint<DeletionsInput, AuthBackChannelDeletions> = async ({ after, limit }, { stores }) => {
+export const listDeletions: AuthBackChannelEndpoint<DeletionsInput, AuthBackChannelDeletions> = async (
+  { after, afterDeletedAt, limit },
+  { stores },
+) => {
   const page = pageLimit(limit);
   const listed = await stores.tombstones.listAfter(after, page);
   if (!listed.ok) return listed;
-  const oldest = await stores.tombstones.oldestSeq();
-  if (!oldest.ok) return oldest;
+  const position = await stores.tombstones.locate(after);
+  if (!position.ok) return position;
   const deletions = listed.data;
-  return ok(ok({ deletions, cursor: deletions.at(-1)?.seq ?? after, more: deletions.length === page, oldest: oldest.data }));
+  return ok(
+    ok({
+      deletions,
+      cursor: deletions.at(-1)?.seq ?? after,
+      more: deletions.length === page,
+      oldest: position.data.oldest,
+      reset: isDeletionFeedReset({ after, afterDeletedAt }, position.data),
+    }),
+  );
 };
 
 interface UserExistsInput {

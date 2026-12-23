@@ -228,6 +228,6 @@ test.describe("deletions and userExists", () => {
       oldest > 1,
       behind.data.deletions.map((tombstone) => tombstone.userId),
     ]).toEqual([2, true, [users[2]]]);
-    expect(resumed).toEqual({ ok: true, data: { deletions: behind.data.deletions, cursor: oldest, more: false, oldest } });
+    expect(resumed).toEqual({ ok: true, data: { deletions: behind.data.deletions, cursor: oldest, more: false, oldest, reset: false } });
   });
 });

@@ -20,6 +20,7 @@ export type {
   AuthCodeGrant,
   AuthCodeStore,
   AuthUserTombstone,
+  AuthUserTombstonePosition,
   AuthUserTombstoneStore,
 } from "./types";
 export { createAuthClientSessionStore } from "./stores/client-sessions";

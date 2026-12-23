@@ -72,9 +72,10 @@ export interface AuthBackChannelRevokeInput extends AuthBackChannelSessionInput 
   readonly scope?: AuthBackChannelRevokeScope | undefined;
 }
 
-/** A `deletions` call: the last `seq` the app read, `0` before its first pull, and an optional page size. */
+/** A `deletions` call: the last `seq` the app read, `0` before its first pull, when that deletion happened, and an optional page size. */
 export interface AuthBackChannelDeletionsInput extends AuthBackChannelCredentials {
   readonly after: number;
+  readonly afterDeletedAt?: number | undefined;
   readonly limit?: number | undefined;
 }
 
@@ -110,6 +111,8 @@ export interface AuthBackChannelDeletions {
   readonly more: boolean;
   /** The oldest tombstone's `seq` once purging has run, `0` for an empty feed: a cursor below `oldest - 1` has missed purged tombstones. */
   readonly oldest: number;
+  /** `true` when the feed no longer continues the cursor, as after a restore of the auth host's database. */
+  readonly reset: boolean;
 }
 
 /** The back channel's answer to `userExists`. */

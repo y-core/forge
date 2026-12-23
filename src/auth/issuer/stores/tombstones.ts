@@ -22,9 +22,14 @@ export function createAuthUserTombstoneStore(db: D1Client): AuthUserTombstoneSto
         : err(storeError("tombstones.listAfter", outcome.error));
     },
 
-    async oldestSeq() {
-      const outcome = await db.queryOne<{ oldest: number | null }>(sql`SELECT MIN(seq) AS oldest FROM auth_user_tombstones`);
-      return outcome.ok ? ok(outcome.data?.oldest ?? 0) : err(storeError("tombstones.oldestSeq", outcome.error));
+    async locate(seq) {
+      const outcome = await db.queryOne<{ oldest: number | null; newest: number | null; deleted_at: number | null }>(
+        sql`SELECT (SELECT MIN(seq) FROM auth_user_tombstones) AS oldest, (SELECT MAX(seq) FROM auth_user_tombstones) AS newest,
+              (SELECT deleted_at FROM auth_user_tombstones WHERE seq = ${Math.trunc(seq)}) AS deleted_at`,
+      );
+      if (!outcome.ok) return err(storeError("tombstones.locate", outcome.error));
+      const row = outcome.data;
+      return ok({ oldest: row?.oldest ?? 0, newest: row?.newest ?? 0, deletedAt: row?.deleted_at ?? null });
     },
   };
 }

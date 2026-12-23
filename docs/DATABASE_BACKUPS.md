@@ -83,6 +83,11 @@ deletes it. A prune that overlaps a slower run therefore deletes the dump that r
    changes what every request reads, so no restore does it. `forge db promote` reads the restore's report from R2, so its judgment does not depend
    on the operator's scrollback. It keeps the old database as the fallback and leaves the deploy to the operator, since forge drives no deploy.
 
+**After a restore of the auth host's database, an app that had pulled past the restore point reconciles**
+([`AUTH_CENTRAL.md` §7](./AUTH_CENTRAL.md#7-deletions-are-pulled-from-a-tombstone-feed)). An account created after that point is gone from the
+host, so a `reconcileGap` that removes unknown users removes its rows too. To keep them, pause the app's deletion cron before the restore, and
+export or reassign those rows before resuming it. The first pull after the pause removes what is left.
+
 ### 4a. A restore never targets the live database
 
 <!-- rule:forge-db-restore-target-empty --> D1's import needs an empty target, and D1 cannot copy one database into another. A target that is not

@@ -862,14 +862,14 @@ test("a cursor below a purged tombstone fails the pull at gap, and resumes at ol
   const removed = [await admin.remove({ id: lost, adminId }), await admin.remove({ id: seen, adminId })];
   await issuerDb.prepare("DELETE FROM auth_user_tombstones WHERE seq < (SELECT MAX(seq) FROM auth_user_tombstones)").run();
   const before = await notesDb.prepare("SELECT last_seq FROM auth_deletion_cursor").first<{ last_seq: number }>();
-  const oldest = await createAuthUserTombstoneStore(createD1Client(issuerDb)).oldestSeq();
+  const oldest = await createAuthUserTombstoneStore(createD1Client(issuerDb)).locate(0);
   if (!oldest.ok) throw oldest.error;
 
   const gapped = await fleet.harness.getWorker(WORKER.notes).scheduled({ cron: "*/5 * * * *" });
   const held = await notesDb.prepare("SELECT body FROM notes WHERE body IN ('lost', 'seen') ORDER BY id").all<{ body: string }>();
   const stayed = await notesDb.prepare("SELECT last_seq FROM auth_deletion_cursor").first<{ last_seq: number }>();
   await notesDb.prepare("DELETE FROM notes WHERE user_id = ?").bind(lost).run();
-  const skipped = await markAuthDeletionGapReconciled(createD1Client(notesDb), oldest.data);
+  const skipped = await markAuthDeletionGapReconciled(createD1Client(notesDb), oldest.data.oldest);
   const resumed = await fleet.harness.getWorker(WORKER.notes).scheduled({ cron: "*/5 * * * *" });
   const left = await notesDb.prepare("SELECT body FROM notes WHERE body IN ('lost', 'seen')").all<{ body: string }>();
   const after = await notesDb.prepare("SELECT last_seq FROM auth_deletion_cursor").first<{ last_seq: number }>();
@@ -880,10 +880,44 @@ test("a cursor below a purged tombstone fails the pull at gap, and resumes at ol
   ]);
   expect([gapped.outcome, held.results.map((row) => row.body), stayed?.last_seq]).toEqual(["exception", ["lost", "seen"], before?.last_seq]);
   expect(skipped).toEqual({ ok: true, data: true });
-  expect([resumed.outcome, left.results, after?.last_seq]).toEqual(["ok", [], oldest.data]);
+  expect([resumed.outcome, left.results, after?.last_seq]).toEqual(["ok", [], oldest.data.oldest]);
 });
 
-test("markAuthDeletionGapReconciled moves an app's cursor to oldest - 1, never backwards, over the app's own D1", async () => {
+test("an auth host put back to an earlier point fails the pull at gap though its seqs were reused, and a reconcile ends caught up", async () => {
+  // Runs on the feed the previous case left. The rewind drops the newest tombstone, so SQLite hands its seq to the next deletion.
+  const [pulled, missed, later] = [await account({ notes: "member" }), await account({ notes: "member" }), await account({ notes: "member" })];
+  const admin = createAdminUserStore(createD1Client(issuerDb));
+  const adminId = await administrator();
+  const notes = fleet.harness.getWorker(WORKER.notes);
+  const position = () =>
+    notesDb.prepare("SELECT last_seq, last_deleted_at FROM auth_deletion_cursor").first<{ last_seq: number; last_deleted_at: number }>();
+  const newest = async () => (await issuerDb.prepare("SELECT MAX(seq) AS seq FROM auth_user_tombstones").first<{ seq: number }>())?.seq ?? 0;
+
+  await admin.remove({ id: pulled, adminId });
+  const caughtUp = await notes.scheduled({ cron: "*/5 * * * *" });
+  const before = await position();
+  await issuerDb.prepare("DELETE FROM auth_user_tombstones WHERE seq = (SELECT MAX(seq) FROM auth_user_tombstones)").run();
+  await notesDb.prepare("INSERT INTO notes (user_id, body) VALUES (?, 'missed')").bind(missed).run();
+  await admin.remove({ id: missed, adminId });
+  const reusedSeq = await newest();
+  await admin.remove({ id: later, adminId });
+
+  const gapped = await notes.scheduled({ cron: "*/5 * * * *" });
+  const stayed = await position();
+  const held = await notesDb.prepare("SELECT body FROM notes WHERE body = 'missed'").all<{ body: string }>();
+  const located = await createAuthUserTombstoneStore(createD1Client(issuerDb)).locate(0);
+  if (!located.ok) throw located.error;
+  const marked = await markAuthDeletionGapReconciled(createD1Client(notesDb), located.data.oldest);
+  const resumed = await notes.scheduled({ cron: "*/5 * * * *" });
+  const left = await notesDb.prepare("SELECT body FROM notes WHERE body = 'missed'").all<{ body: string }>();
+
+  expect([caughtUp.outcome, before]).toEqual(["ok", { last_seq: reusedSeq, last_deleted_at: expect.any(Number) }]);
+  expect([gapped.outcome, stayed, held.results]).toEqual(["exception", before, [{ body: "missed" }]]);
+  expect([marked, resumed.outcome, left.results]).toEqual([{ ok: true, data: true }, "ok", []]);
+  expect((await position())?.last_seq).toBe(await newest());
+});
+
+test("markAuthDeletionGapReconciled moves an app's cursor to oldest - 1, backwards too, over the app's own D1", async () => {
   const booksDb = (await fleet.harness.getWorker<{ DB: D1Database }>(WORKER.books).getEnv()).DB;
   const db = createD1Client(booksDb);
   const cursor = () => booksDb.prepare("SELECT last_seq, updated_at FROM auth_deletion_cursor").all<{ last_seq: number; updated_at: number }>();
@@ -902,7 +936,7 @@ test("markAuthDeletionGapReconciled moves an app's cursor to oldest - 1, never b
   expect(seen).toEqual([
     [{ ok: true, data: true }, [{ last_seq: 9, updated_at: 1000 }]],
     [{ ok: true, data: false }, [{ last_seq: 9, updated_at: 1000 }]],
-    [{ ok: true, data: false }, [{ last_seq: 9, updated_at: 1000 }]],
+    [{ ok: true, data: true }, [{ last_seq: 4, updated_at: 3000 }]],
     [{ ok: true, data: true }, [{ last_seq: 19, updated_at: 4000 }]],
   ]);
 });

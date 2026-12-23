@@ -33,6 +33,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **Confirming recovery codes answers `unavailable` for a caller with a `null` `sessionTokenHash`**, as the authenticator app does.
 - **A store of your own meets six more rules in `describeAuthStoreConformance`**: the acting administrator on account, client and grant writes,
   and the live session on registering a passkey, confirming, replacing or removing a factor, using a recovery code and revoking sessions.
+- **`auth_deletion_cursor` gains `last_deleted_at`, and the back channel's `deletions` answer gains `reset`.** Upgrade in this order: migrate
+  each app's cursor table, deploy the auth host, then deploy the apps. A new app against an old host fails its pull at `feed` and moves nothing.
+- **`markAuthDeletionGapReconciled` moves the cursor backwards too**, and accepts an `oldest` of `0`, which a `gap` now reports for an empty feed.
+- **`AuthUserTombstoneStore.locate(seq)` replaces `oldestSeq()`**, and answers an `AuthUserTombstonePosition`: the
+  oldest and newest `seq`, and when the tombstone at `seq` was written.
 - **`createFakeAuthD1` holds administrator writes to the same rule**, so seed the account your test passes as `adminId` with `isAdmin: true`.
 
 ### Security
@@ -44,6 +49,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Fixed
 
+- **An app notices that the auth host's database was restored.** The feed then reused `seq` values, so an app reported `caught-up` while it kept
+  deleted users' rows. The pull now fails at `gap`, and `reconcileGap` recovers it.
 - **A passkey enrollment that fails halfway leaves no credential behind**, so a retry with the same authenticator works instead of answering
   that it is already registered.
 

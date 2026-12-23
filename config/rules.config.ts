@@ -3287,7 +3287,8 @@ export const rules = defineRules([
   },
   {
     id: "forge-auth-deletion-gap-reported",
-    statement: "A deletion sync whose cursor fell behind the retained tombstones shall fail at `gap` without moving the cursor.",
+    statement:
+      "A deletion sync whose cursor the feed no longer continues, after a purge or a restore, shall fail at `gap` without moving the cursor.",
     detectors: [{ kind: "test", path: "src/auth/relying/deletions.test.ts" }],
   },
   {

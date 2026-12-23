@@ -2,7 +2,7 @@ import type { Logger } from "../../logging/types";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { sql } from "../../storage/db/sql";
-import type { D1Client, D1Outcome } from "../../storage/db/types";
+import type { D1Client, D1Outcome, SqlFragment } from "../../storage/db/types";
 import { AuthStoreError, summarizeAuthFailure } from "../errors";
 import { resolveAuthLimit } from "../limits";
 import {
@@ -27,31 +27,46 @@ export async function checkAuthUserExists(options: AuthUserExistsOptions, userId
   return createAuthBackChannelClient({ binding, clientId, clientSecret, timeoutMs }).userExists(userId);
 }
 
-async function readCursor(db: D1Client): Promise<number | null> {
-  const read = await db.queryOne<{ last_seq: number }>(sql`SELECT last_seq FROM auth_deletion_cursor WHERE id = 1`);
-  if (!read.ok) return null;
-  return read.data?.last_seq ?? 0;
+interface DeletionCursor {
+  readonly seq: number;
+  readonly deletedAt: number | null;
 }
 
-function advanceCursor(db: D1Client, seq: number, at: number): Promise<D1Outcome<{ rowsWritten: number; lastRowId?: number | null }>> {
-  // Never moved backwards: two overlapping runs each hand the same page over, and whichever writes
-  // last must not rewind the other's progress.
+async function readCursor(db: D1Client): Promise<DeletionCursor | null> {
+  const read = await db.queryOne<{ last_seq: number; last_deleted_at: number | null }>(
+    sql`SELECT last_seq, last_deleted_at FROM auth_deletion_cursor WHERE id = 1`,
+  );
+  if (!read.ok) return null;
+  return { seq: read.data?.last_seq ?? 0, deletedAt: read.data?.last_deleted_at ?? null };
+}
+
+function writeCursor(
+  db: D1Client,
+  { seq, deletedAt }: DeletionCursor,
+  at: number,
+  moves: SqlFragment,
+): Promise<D1Outcome<{ rowsWritten: number; lastRowId?: number | null }>> {
   return db.execute(
-    sql`INSERT INTO auth_deletion_cursor (id, last_seq, updated_at) VALUES (1, ${seq}, ${at})
-        ON CONFLICT (id) DO UPDATE SET last_seq = excluded.last_seq, updated_at = excluded.updated_at
-        WHERE excluded.last_seq > auth_deletion_cursor.last_seq`,
+    sql`INSERT INTO auth_deletion_cursor (id, last_seq, last_deleted_at, updated_at) VALUES (1, ${seq}, ${deletedAt}, ${at})
+        ON CONFLICT (id) DO UPDATE SET last_seq = excluded.last_seq, last_deleted_at = excluded.last_deleted_at, updated_at = excluded.updated_at
+        WHERE ${moves}`,
     { idempotent: true },
   );
 }
 
-/** Moves the deletion cursor forward to `oldest - 1` after a `gap`, once the app has reconciled every local user; `true` when it moved, `false` when it already stood there or further. @public */
+// Two overlapping runs each hand the same page over, and whichever writes last must not rewind the other's progress.
+const movesForward = sql`excluded.last_seq > auth_deletion_cursor.last_seq`;
+
+const movesEitherWay = sql`excluded.last_seq != auth_deletion_cursor.last_seq`;
+
+/** Moves the deletion cursor to `oldest - 1` after a `gap`, or to `0` for an empty feed, once the app has reconciled every local user; `true` when it moved, `false` when it already stood there. After a restore of the auth host it moves backwards, and the kept tombstones are handed over again. @public */
 export async function markAuthDeletionGapReconciled(
   db: D1Client,
   oldest: number,
   at: number = Date.now(),
 ): Promise<Result<boolean, AuthStoreError>> {
-  if (!Number.isSafeInteger(oldest) || oldest < 1) return err(new AuthStoreError("invalid", "relying.markAuthDeletionGapReconciled"));
-  const written = await advanceCursor(db, oldest - 1, at);
+  if (!Number.isSafeInteger(oldest) || oldest < 0) return err(new AuthStoreError("invalid", "relying.markAuthDeletionGapReconciled"));
+  const written = await writeCursor(db, { seq: Math.max(oldest - 1, 0), deletedAt: null }, at, movesEitherWay);
   if (!written.ok) return err(new AuthStoreError("unavailable", "relying.markAuthDeletionGapReconciled", { cause: written.error }));
   return ok(written.data.rowsWritten > 0);
 }
@@ -88,25 +103,28 @@ export async function syncAuthDeletions(options: AuthDeletionSyncOptions): Promi
 
   const start = await readCursor(db);
   if (start === null) return failed(log, { cursor: 0, pages: 0, deletions: 0, failedAt: "cursor" });
-  let cursor = start;
+  let { seq: cursor, deletedAt } = start;
   let pages = 0;
   let deletions = 0;
   while (pages < maxPages) {
-    const page = await client.listDeletions(cursor);
+    const page = await client.listDeletions(cursor, deletedAt);
     if (!page.ok) {
       logAuthBackChannelFailure(log, "deletions", page.error);
       return failed(log, { cursor, pages, deletions, failedAt: "feed" });
     }
-    const { deletions: listed, cursor: next, more, oldest } = page.data;
-    if (oldest > cursor + 1) return failed(log, { cursor, pages, deletions, failedAt: "gap", oldest }, { oldest });
-    if (listed.length > 0) {
+    const { deletions: listed, cursor: next, more, oldest, reset } = page.data;
+    if (reset || oldest > cursor + 1) return failed(log, { cursor, pages, deletions, failedAt: "gap", oldest }, { oldest, reset });
+    const last = listed.at(-1);
+    if (last !== undefined) {
       try {
         await options.onDeletions(listed);
       } catch (thrown) {
         return failed(log, { cursor, pages, deletions, failedAt: "handler" }, { thrown: summarizeAuthFailure(thrown) });
       }
-      if (!(await advanceCursor(db, next, now())).ok) return failed(log, { cursor, pages, deletions, failedAt: "advance" });
+      const advanced = await writeCursor(db, { seq: next, deletedAt: last.deletedAt }, now(), movesForward);
+      if (!advanced.ok) return failed(log, { cursor, pages, deletions, failedAt: "advance" });
       cursor = next;
+      deletedAt = last.deletedAt;
       deletions += listed.length;
     }
     pages += 1;
