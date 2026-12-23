@@ -369,6 +369,14 @@ describe("composeMigration()", () => {
     expect(io.files.has(`${MIGRATIONS}/0002_schema.sql`)).toBe(false);
   });
 
+  it("refuses a reserved prefix written in capitals, which SQLite matches the same", async () => {
+    const reserved: Shape = { name: "_FORGE_audit", columns: [["id", "INTEGER PRIMARY KEY"]] };
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [SCHEMA]: schemaText([USERS, reserved]) });
+
+    await expect(composeMigration(run, OPTIONS)).rejects.toThrow("schema.sql declares table `_FORGE_audit`");
+    expect(io.files.has(`${MIGRATIONS}/0002_schema.sql`)).toBe(false);
+  });
+
   it("writes the numbered migration, its compose header and the snapshot for a created table", async () => {
     const desiredText = schemaText([USERS, NOTES]);
     const { run, io, out } = context({ [`${MIGRATIONS}/0001_init.sql`]: INIT, [SCHEMA]: desiredText });

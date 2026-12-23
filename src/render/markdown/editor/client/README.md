@@ -94,6 +94,8 @@ navigation fires no `pagehide`.
 
 ## Gotchas
 
+- If `dialect.html` throws, `mountMarkdownViewport`, `setRendering` and `replace` throw the same error and change nothing. Catch it to tell the
+  reader, and call again to retry.
 - If the host is hidden, `setMode`, `setRendering` and `scrollTo` do not keep the reader's place. Your page keeps it.
 
 ## See also

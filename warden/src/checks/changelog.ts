@@ -19,7 +19,7 @@ export interface ChangelogCheckOptions {
   file?: string;
   /** Required first line. Defaults to `# Changelog`. */
   title?: string;
-  /** Section-digest manifest path relative to `root`. Defaults to `config/changelog-sections.json`; absent, the section check does not run. */
+  /** Section-digest manifest path relative to `root`; a named one that is missing fails. Unnamed, `config/changelog-sections.json` is read where it exists, and without it the section check does not run. */
   sectionsFile?: string;
   /** What the release command puts before a version to name its git tag. Defaults to `v`. */
   tagPrefix?: string;
@@ -205,7 +205,15 @@ function parseSectionDigests(text: string): Record<string, string> | undefined {
 function readSections(config: ChangelogCheckOptions): Result<Record<string, string> | undefined, Finding> {
   const sectionsFile = config.sectionsFile ?? "config/changelog-sections.json";
   const path = resolve(config.root, sectionsFile);
-  if (!existsSync(path)) return ok(undefined);
+  if (!existsSync(path)) {
+    if (config.sectionsFile === undefined) return ok(undefined);
+    return err(
+      createFailure(
+        "`sectionsFile` names a section-digest manifest that does not exist, so no released section is checked — restore it from git, or drop `sectionsFile` from the step if the project records none",
+        { file: sectionsFile },
+      ),
+    );
+  }
   const sections = parseSectionDigests(readFileSync(path, "utf-8"));
   return sections === undefined
     ? err(createFailure("not a section-digest manifest — expected a JSON object mapping each version to its digest string", { file: sectionsFile }))

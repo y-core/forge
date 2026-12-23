@@ -61,6 +61,7 @@ const TooltipTrigger: FC<TooltipTriggerProps> = ({
   children,
   "data-slot": inherited,
   "aria-describedby": ownDescribedBy,
+  type,
   ...rest
 }) => {
   if (kind === "label") assertUnnamedTrigger(rest, asChild ? children : null);
@@ -79,14 +80,19 @@ const TooltipTrigger: FC<TooltipTriggerProps> = ({
       slot,
       class: cn("cursor-default focus-ring", cls),
       props: attrs,
-      type: rest.type,
+      remove: inert ? ["disabled"] : undefined,
+      type,
       message:
         "Tooltip.Trigger with asChild requires exactly one JSX element child (e.g. <button> or <a>); received a string, number, fragment, array, or empty child instead.",
     }) as ReturnType<FC<TooltipTriggerProps>>;
   }
 
   return (
-    <button type='button' data-slot={slot} class={cn(buttonBox({ size: "sm", shape }), "border-transparent", "cursor-default", cls)} {...attrs}>
+    <button
+      type={type ?? "button"}
+      data-slot={slot}
+      class={cn(buttonBox({ size: "sm", shape }), "border-transparent", "cursor-default", cls)}
+      {...attrs}>
       {children}
     </button>
   );

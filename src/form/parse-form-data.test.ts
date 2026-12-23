@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { RequestContext } from "@remix-run/fetch-router";
 
 import { Forge } from "../app/forge-app";
+import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
 import { isFormCapConflict, parseFormData } from "./parse-form-data";
 import type { ReadonlyFormData } from "./types";
@@ -254,5 +255,55 @@ describe("parseFormData — byte limits", () => {
     });
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("Alice");
+  });
+});
+
+describe("parseFormData — a refused body in a handler that catches nothing", () => {
+  async function answerOf(body: BodyInit, contentType: string) {
+    const { logger, records } = captureLogs();
+    let onErrorCalls = 0;
+    const app = new Forge(logger);
+    app.setOnError(() => {
+      onErrorCalls += 1;
+      return new Response("app error", { status: 500 });
+    });
+    mapHandler(app, "POST", "/contact", async (c) => {
+      await parseFormData(c, { maxBytes: 64 });
+      return new Response("Thanks");
+    });
+    const res = await app.request("/contact", { method: "POST", headers: { "content-type": contentType }, body });
+    return { status: res.status, body: await res.text(), csp: res.headers.get("content-security-policy"), onErrorCalls, records };
+  }
+  const refused = (status: number, body: string) => ({ status, body, csp: "default-src 'none'", onErrorCalls: 0, records: [] });
+
+  it("answers 400 to multipart form data with no boundary, with no error record and no onError call", async () => {
+    expect(await answerOf("not a form", "multipart/form-data")).toEqual(refused(400, "Bad Request"));
+  });
+
+  it("answers 400 to a body that is no form", async () => {
+    expect(await answerOf("{}", "application/json")).toEqual(refused(400, "Bad Request"));
+  });
+
+  it("answers 413 to a body over the cap", async () => {
+    expect(await answerOf(`a=${"x".repeat(100)}`, "application/x-www-form-urlencoded")).toEqual(refused(413, "Payload Too Large"));
+  });
+
+  it("still answers a body something else has already read as the wiring error it is", async () => {
+    const app = new Forge(captureLogs().logger);
+    mapHandler(app, "POST", "/contact", async (c) => {
+      await c.request.text();
+      await parseFormData(c);
+      return new Response("Thanks");
+    });
+    const res = await app.request("/contact", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: "a=1" });
+    expect(res.status).toBe(500);
+  });
+
+  it("still answers another error's own `status` as a 500", async () => {
+    const app = new Forge(captureLogs().logger);
+    mapHandler(app, "POST", "/contact", () => {
+      throw Object.assign(new Error("upstream refused"), { status: 400 });
+    });
+    expect((await app.request("/contact", { method: "POST" })).status).toBe(500);
   });
 });

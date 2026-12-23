@@ -48,8 +48,15 @@ later run matches by id.
 DNS-shaped names. The project prefix is what later proves ownership (§1f).
 
 **`--commit` writes only what it can resolve without guessing.** It never writes D1 entries it would have to invent for an environment, checks or
-changes a jurisdiction, creates a preview database, or changes a Workers Builds deploy command. `BUN_VERSION`, from `packageManager`, is the one
+changes a D1 jurisdiction, creates a preview database, or changes a Workers Builds deploy command. `BUN_VERSION`, from `packageManager`, is the one
 remote value it overwrites.
+
+**An R2 bucket that declares a `jurisdiction` is refused, never created or read.** Cloudflare holds such buckets apart, and a request that names no
+jurisdiction reaches only the others, so forge would create a bucket of the same name in the wrong place. The lifecycle and backup verbs refuse it
+for the same reason.
+
+**A dry run reads `drift` wherever `--commit` would write the config**, a missing or stale id matched by name included, so `--check` never passes a
+config the next `--commit` changes.
 
 **`forge cf sync` provisions one remote environment: production, the top-level bindings of `wrangler.jsonc`.** No KV, D1, R2 or queue entry of an
 `env.<name>` block is provisioned, and forge provisions no second remote environment.
@@ -90,8 +97,9 @@ there, because a local value is throwaway.
 
 **`forge cf deploy`, `upload` and `preview` check the deployed Worker's secrets before they build**, `--check` included. An uploaded version can be
 promoted and a preview runs under the same secrets, so neither may skip the check deploy runs. **`forge cf secret status --check` fails only where a
-provided value is missing or invalid**. Sync with `--commit` settles every other row, so a pipeline runs status, sync and deploy in that order, and
-a first deploy passes. The pipeline is [`src/tooling/cf/README.md`](../src/tooling/cf/README.md#before-deploying-an-environment)'s.
+provided value is missing or invalid**. Sync with `--commit` settles every other row but a selector that is neither `A` nor `B` and a var that takes
+a secret's name, whose row names the hand edit. A pipeline therefore runs status, sync and deploy in that order, and a first deploy passes. The
+pipeline is [`src/tooling/cf/README.md`](../src/tooling/cf/README.md#before-deploying-an-environment)'s.
 
 ### 1f. Forge owns only its marked rules
 
@@ -193,7 +201,8 @@ An armed build is one built under the `forge-dev` condition with `__FORGE_DEV__`
 one.** A shell or an env file that carried it would bundle every development module into each deploy started from it.
 
 <!-- rule:forge-cf-armed-never-deployed --> **`validate-deploy-unarmed` refuses each way a deploy could ship an armed Worker**, on the `static`
-tier, with no option that removes it. `forge cf build --dev` writes only under `.forge/` and marks what it writes.
+tier, with no option that removes it. It reads the package scripts, the workflows and composite actions, and each shell script one of them names.
+`forge cf build --dev` writes only under `.forge/` and marks what it writes.
 
 <!-- rule:forge-cf-deploy-through-forge --> **Every committed deploy goes through forge, because only forge judges the bundle wrangler uploads.**
 Each deploy verb builds the Worker in a dry run and refuses any development module, armed file or armed banner before wrangler uploads anything.

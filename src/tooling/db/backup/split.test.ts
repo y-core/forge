@@ -44,6 +44,39 @@ describe("splitDumpStatements()", () => {
     expect(db.query("SELECT b FROM t").all()).toEqual([{ b: "pos" }]);
   });
 
+  describe("a trigger that uses end or begin as a bare column", () => {
+    const schema = "CREATE TABLE ev (id INTEGER PRIMARY KEY, start INTEGER, end INTEGER, begin INTEGER);";
+    const bodies = [
+      "UPDATE ev SET end = new.start WHERE id = new.id; UPDATE ev SET start = 7 WHERE id = new.id;",
+      "UPDATE ev SET start = new.end; UPDATE ev SET start = 7;",
+      "UPDATE ev SET start = 1, end = 2; UPDATE ev SET start = (end + 5);",
+      "UPDATE ev SET start = CASE WHEN end IS NULL THEN 7 ELSE end END; UPDATE ev SET begin = 1 WHERE NOT end;",
+      "UPDATE ev SET start = CASE new.id WHEN 1 THEN (SELECT 7 end FROM ev) END; UPDATE ev SET begin = begin;",
+      "UPDATE ev SET start = CASE WHEN 1 THEN 7 END, \"end\" = CASE WHEN 0 THEN 'x' ELSE NULL END; SELECT end FROM ev;",
+      "UPDATE ev SET begin = 1; UPDATE ev SET start = 7;",
+    ];
+    for (const body of bodies) {
+      it(`keeps it whole over ${body}`, () => {
+        const trigger = `CREATE TRIGGER ev_ai AFTER INSERT ON ev BEGIN ${body} END;`;
+        const statements = splitDumpStatements(`${schema}\n${trigger}\nINSERT INTO ev (id) VALUES (1);`);
+        expect(statements).toEqual([schema, trigger, "INSERT INTO ev (id) VALUES (1);"]);
+        const db = new Database(":memory:");
+        for (const statement of statements) db.exec(statement);
+        expect(db.query("SELECT count(*) AS n FROM ev").get()).toEqual({ n: 1 });
+      });
+    }
+
+    it("opens the body at the BEGIN after a header that names a begin column", () => {
+      const trigger = "CREATE TRIGGER t AFTER UPDATE OF begin, end ON ev WHEN new.begin IS NULL BEGIN SELECT 1; SELECT 2; END;";
+      expect(splitDumpStatements(`${trigger}SELECT 1;`)).toEqual([trigger, "SELECT 1;"]);
+    });
+
+    it("reads no keyword inside a name that holds a letter past ASCII", () => {
+      const trigger = "CREATE TRIGGER t AFTER INSERT ON ev BEGIN SELECT éend, endé FROM x; SELECT 1; END;";
+      expect(splitDumpStatements(`${trigger}SELECT 1;`)).toEqual([trigger, "SELECT 1;"]);
+    });
+  });
+
   it("ends a statement that only names BEGIN or END as an identifier or in text, outside a trigger", () => {
     expect(splitDumpStatements('INSERT INTO "t" ("a") VALUES(\'CASE BEGIN\');\nSELECT 1 AS "end";')).toEqual([
       'INSERT INTO "t" ("a") VALUES(\'CASE BEGIN\');',

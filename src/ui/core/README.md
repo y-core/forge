@@ -56,13 +56,13 @@ import { Button, Form, FormField, Input } from "@y-core/forge/ui/core";
 
 Pass one `name` to every `FormField` member and to the control's `field`, and pass the message as `field={{ name, error }}`. Add `scope` on every
 member when two fields share a `name`, and `description` when a `.Description` renders. A `CheckboxGroup` or `RadioGroup` takes the message as
-`error`. For a settings row with no form semantics, use `Field`.
+`error`. For a settings row with no form semantics, use `Field`, with a `scope` on each row when two rows hold a control of the same `name`.
 
 ## Choose tone, appearance and size
 
 Color is `tone` and emphasis is `appearance`; the values are `TONES` and `APPEARANCES` in [`ui/contracts`](../contracts/README.md). `Select`'s
-native row count is `rows`. For destructive text on a page, use `text-destructive-text`, not the fill. On a `loading` submit button, pass `disabled`
-too, or Enter submits again.
+native row count is `rows`, four when it is `multiple`. For destructive text on a page, use `text-destructive-text`, not the fill. On a `loading`
+submit button, pass `disabled` too, or Enter submits again.
 
 ## Set a shared prop on the root
 
@@ -201,7 +201,8 @@ import { Form, Turnstile } from "@y-core/forge/ui/core";
 Add `<link rel="preconnect" href="https://challenges.cloudflare.com" />` to your page head. Set `load='focus'` for a form incidental to its page,
 and `challenge='submit'` for a long form that submits through htmx; Cloudflare pairs it with `appearance='interaction-only'`. `action` and `cData`
 pair with `verifyTurnstile`'s `expectedAction` and `expectedCData`. A submit-mode hold that sends no request dispatches `TURNSTILE_ABANDONED_EVENT`
-from `ui/contracts` on the form.
+from `ui/contracts` on the form. A "Save draft" submit button with its own `hx-post` is held too, and its success keeps the fields when the form
+has an `hx-post` of its own.
 
 ## See also
 

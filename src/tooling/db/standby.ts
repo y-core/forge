@@ -1,7 +1,8 @@
 import { CliError } from "../cli/errors";
 import { clearLocalState } from "./home";
-import { runMigrate } from "./migrate/apply";
-import { readSeeds, runSeedApply } from "./seed/apply";
+import { migrateUnderLock } from "./migrate/apply";
+import { acquireApplyLock } from "./migrate/lock";
+import { readSeeds, seedUnderLock } from "./seed/apply";
 import type { DbRunContext, StandbyResetOptions, StandbyResetOutcome } from "./types";
 
 /** Refuses a reset aimed at a place other than a standby database, or one that would seed from no seed, before anything asks or runs. @internal */
@@ -21,16 +22,25 @@ export function refuseStandbyReset(run: DbRunContext, options: StandbyResetOptio
   }
 }
 
-/** Empties a standby database, applies every migration, then applies every seed. @public */
+/** Empties a standby database, applies every migration, then applies every seed, all under one hold of its apply lock. @public */
 export async function runStandbyReset(run: DbRunContext, options: StandbyResetOptions): Promise<StandbyResetOutcome> {
   refuseStandbyReset(run, options);
+  const release = acquireApplyLock(run.io, run.home, "standby reset");
+  try {
+    return await rebuildStandby(run, options);
+  } finally {
+    release();
+  }
+}
+
+async function rebuildStandby(run: DbRunContext, options: StandbyResetOptions): Promise<StandbyResetOutcome> {
   const seed = options.seed && options.empty !== true;
   await clearLocalState(run.io, run.home);
   if (options.empty === true) return { database: run.home.database, applied: [], seeded: [], excluded: [] };
 
-  const migrated = await runMigrate(run, { dryRun: false, bookmark: false, rehearse: false });
+  const migrated = await migrateUnderLock(run, { dryRun: false, bookmark: false, rehearse: false });
   if (!seed) return { database: run.home.database, applied: migrated.applied, seeded: [], excluded: [] };
 
-  const seeded = await runSeedApply(run, { ...(options.dir === undefined ? {} : { dir: options.dir }), rerun: false, bookmark: false });
+  const seeded = await seedUnderLock(run, { ...(options.dir === undefined ? {} : { dir: options.dir }), rerun: false, bookmark: false });
   return { database: run.home.database, applied: migrated.applied, seeded: seeded.applied, excluded: seeded.excluded };
 }

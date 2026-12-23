@@ -129,7 +129,7 @@ export function createSignedCookie(name: string, options: SignedCookieOptions): 
   return {
     name,
     rotating: Object.keys(ring.keys).length > 1,
-    maxAge: rest.maxAge,
+    maxAge: rest.maxAge === undefined ? undefined : Math.floor(rest.maxAge),
     read(header: string | null): Promise<SignedCookieReading | null> {
       return readAs("read", header);
     },

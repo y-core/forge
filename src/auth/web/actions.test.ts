@@ -16,6 +16,7 @@ import { sha256 } from "../../crypto/primitives/digest";
 import { hotpCode } from "../../crypto/primitives/hotp";
 import { createCsrfToken, createCsrfMintStage, csrfMinterCtx } from "../../form/csrf";
 import { csrfFieldCtx } from "../../form/csrf-context";
+import { lostFormRequest } from "../../form/lost-body.fixture";
 import { parseFormData } from "../../form/parse-form-data";
 import { TURNSTILE_TEST_KEYS } from "../../form/turnstile-keys.dev";
 import type { CsrfFailure, CsrfPolicyOptions } from "../../form/types";
@@ -26,7 +27,7 @@ import { createSecurityHeaders } from "../../security/headers";
 import { cfHeadersTrustedCtx } from "../../security/request-id";
 import { sessionCtx, createSessionMiddleware } from "../../session/session";
 import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
-import { createTestContext, nullLogger } from "../../testing/context";
+import { createFakeExecutionContext, createTestContext, nullLogger } from "../../testing/context";
 import { mapHandler } from "../../testing/route";
 import type { TestAction } from "../../testing/types";
 import { AUTH_OTP_MAX_ATTEMPTS, AUTH_SESSION_MAX_MS } from "../config";
@@ -5169,6 +5170,22 @@ describe("the Turnstile guard on the anonymous forms", () => {
       });
     });
 
+    it.each(["submit", "resend"] as const)(
+      "answers 499 to a client that leaves while %s reads its form, warning nobody and issuing no code",
+      async (action) => {
+        const calls: string[] = [];
+        const warnings: string[] = [];
+        const app = actionApp({ pendingEmail: "grace@example.com" });
+        app.use("*", (context, next) => {
+          requestLog.set(context, { ...nullLogger, warn: (message: string) => void warnings.push(message) });
+          return next();
+        });
+        mounted(app, "POST", "/auth/verify", createVerifyActions(guarded({ signin: recordingFlow(calls) }))[action]);
+        const res = await app.fetch(lostFormRequest("http://localhost/auth/verify", false), {}, createFakeExecutionContext());
+        expect([res.status, res.body, warnings, calls]).toEqual([499, null, [], []]);
+      },
+    );
+
     it("answers a resend body over the auth form cap at 413, issuing no code and asking siteverify nothing", async () => {
       const sent = createFakeAuthSiteverify(solvedFor("auth-resend"));
       const calls: string[] = [];
@@ -7140,7 +7157,7 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
       build: (calls, ahead) => {
         createFakeAuthSiteverify(solvedTurnstile("auth-email-change"));
         const emailChange = createFakeAuthEmailChangeFlow({
-          request: async (_userId, email) => (calls.push(`change:${email}`), err("unavailable" as const)),
+          request: async (_userId, email) => (calls.push(`change:${email}`), err("unrecognized" as const)),
         });
         const options = optionsWith({ users: createFakeAuthUserStore([signedIn]), emailChange });
         return mounted(
@@ -7740,6 +7757,44 @@ describe("each store call an action makes answers 503 when it fails, telling nob
       createPasskeyEnrollActions(optionsWith({ ...overrides, factors: owed })).begin,
     );
     expect(await answerOf(app, "/begin", jsonBody({}))).toEqual(CEREMONY_DOWN);
+  });
+
+  it("answers the passkey step-up finish with the ceremony's 503 when the assertion cannot be checked", async () => {
+    const passkey = { ...createFakeFactorService("passkey"), verifyChallenge: async () => err("unavailable" as const) } as AuthSecondFactorService;
+    const { overrides, sent } = offering([passkey], ["passkey"]);
+    const app = mounted(actionApp({ userId: "u9" }), "POST", "/finish", createPasskeyStepUpActions(optionsWith(overrides)).finish);
+    expect({ answer: await answerOf(app, "/finish", jsonBody({ credential: { id: "c1" } })), sent }).toEqual({ answer: CEREMONY_DOWN, sent: [] });
+  });
+
+  it("answers the passkey enrollment finish with the ceremony's 503 when the credential cannot be registered", async () => {
+    const passkey = {
+      ...createFakeFactorService("passkey"),
+      completeEnrollment: async () => err("unavailable" as const),
+    } as AuthSecondFactorService;
+    const { overrides, sent } = offering([passkey]);
+    const app = mounted(
+      actionApp({ fresh: true, userId: "u9" }),
+      "POST",
+      "/finish",
+      createPasskeyAccountEnrollActions(optionsWith(overrides)).finish,
+    );
+    expect({ answer: await answerOf(app, "/finish", jsonBody({ credential: { id: "c1" } })), sent }).toEqual({ answer: CEREMONY_DOWN, sent: [] });
+  });
+
+  it("answers an authenticator-app confirmation with 503 when the code cannot be checked", async () => {
+    const totp = { ...createFakeFactorService("totp-app"), completeEnrollment: async () => err("unavailable" as const) } as AuthSecondFactorService;
+    const { overrides, sent } = offering([totp]);
+    const app = mounted(actionApp({ fresh: true, userId: "u9" }), "POST", "/totp", createTotpManageActions(optionsWith(overrides)).totpEnroll);
+    expect({ answer: await answerOf(app, "/totp", formBody({ code: "123456" })), sent }).toEqual({ answer: PLAIN, sent: [] });
+  });
+
+  it("answers an email change with 503 when the request cannot be stored", async () => {
+    const options = optionsWith({
+      users: createFakeAuthUserStore([signedIn]),
+      emailChange: createFakeAuthEmailChangeFlow({ request: async () => err("unavailable" as const) }),
+    });
+    const app = mounted(actionApp({ fresh: true, userId: "u9" }), "POST", "/change", createEmailChangeActions(options).emailChangeSubmit);
+    expect(await answerOf(app, "/change", solvedBody("auth-email-change", { email: "new@example.com" }))).toEqual(PLAIN);
   });
 
   it("answers a passkey rename with 503 when the relabel fails", async () => {

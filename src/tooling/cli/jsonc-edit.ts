@@ -24,18 +24,19 @@ function indentAt(src: string, i: number): string {
   return /^[ \t]*$/.test(lead) ? lead : "";
 }
 
-function skipTrailingLineComment(src: string, i: number): number {
+function skipTrailingComments(src: string, i: number): number {
+  let end = i;
   let j = i;
-  while (j < src.length && (src[j] === " " || src[j] === "\t")) j++;
-  if (src[j] === "/" && src[j + 1] === "/") {
-    while (j < src.length && src[j] !== "\n") j++;
-    return j;
+  for (;;) {
+    while (src[j] === " " || src[j] === "\t") j++;
+    const lineComment = src.startsWith("//", j);
+    if (!lineComment && !src.startsWith("/*", j)) return end;
+    const close = src.indexOf(lineComment ? "\n" : "*/", j + 2);
+    if (close === -1) return end;
+    if (lineComment) return close;
+    end = close + 2;
+    j = end;
   }
-  if (src[j] === "/" && src[j + 1] === "*") {
-    const close = src.indexOf("*/", j + 2);
-    if (close !== -1 && !src.slice(j, close).includes("\n")) return close + 2;
-  }
-  return i;
 }
 
 function existingCommaAt(src: string, afterValue: number): number | undefined {
@@ -77,7 +78,7 @@ function spliceInsertMembers(src: string, obj: JsoncNode & { kind: "object" }, m
   if (last === undefined) return [];
   const comma = existingCommaAt(src, last.end);
   const afterComma = comma !== undefined ? comma + 1 : last.end;
-  const afterComment = skipTrailingLineComment(src, afterComma);
+  const afterComment = skipTrailingComments(src, afterComma);
 
   const nlIndex = src.indexOf("\n", afterComment);
   const singleLine = nlIndex === -1 || nlIndex >= obj.end;

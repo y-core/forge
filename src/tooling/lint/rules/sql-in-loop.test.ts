@@ -39,6 +39,16 @@ describe("sql-in-loop", () => {
     expect(runRule(sqlInLoop, loop("ForStatement", { init: awaited(d1Call("execute")), body: other("BlockStatement") }))).toEqual([]);
   });
 
+  it("reports a call in the header of a loop that a loop or a per-item callback repeats", () => {
+    const iterated = () => loop("ForOfStatement", { right: awaited(d1Call("query")), body: other("BlockStatement") });
+    const initialized = () => loop("ForStatement", { init: awaited(d1Call("execute")), body: other("BlockStatement") });
+    expect(runRule(sqlInLoop, loop("ForOfStatement", { body: other("BlockStatement", iterated()) }))).toEqual([message("query", "of a loop")]);
+    expect(runRule(sqlInLoop, loop("WhileStatement", { body: other("BlockStatement", initialized()) }))).toEqual([message("execute", "of a loop")]);
+    expect(runRule(sqlInLoop, callOn(member(identifier("ids"), "map"), arrow(other("BlockStatement", iterated()))))).toEqual([
+      message("query", "of a per-item callback"),
+    ]);
+  });
+
   it("reports a call made in a loop and gathered later, which is still one round trip per item", () => {
     const pushed = callOn(member(identifier("pending"), "push"), d1Call("execute"));
     expect(runRule(sqlInLoop, loop("ForOfStatement", { body: other("BlockStatement", pushed) }))).toEqual([message("execute", "of a loop")]);

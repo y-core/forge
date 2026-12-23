@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { stripJsonc } from "./jsonc";
+import { countComments, stripJsonc } from "./jsonc";
 import { applyJsoncEdits } from "./jsonc-edit";
 
 function apply(src: string, edits: Parameters<typeof applyJsoncEdits>[1]): string {
@@ -145,6 +145,28 @@ describe("applyJsoncEdits() — inserting a new member", () => {
       { path: ["kv", 1, "id"], value: "two" },
     ]);
     expect(out).toBe(`{\n  "kv": [\n    { "binding": "A", "id": "one" },\n    { "binding": "B", "id": "two" }\n  ]\n}`);
+  });
+});
+
+describe("applyJsoncEdits() — inserting past the comments after the last member", () => {
+  it.each([
+    ["with no comma", '{\n  "name": "a" /* why\n     two lines */\n}\n', '{\n  "name": "a", /* why\n     two lines */\n  "id": "NEW"\n}\n'],
+    ["after a comma", '{\n  "name": "a", /* why\n     two lines */\n}\n', '{\n  "name": "a", /* why\n     two lines */\n  "id": "NEW"\n}\n'],
+  ])("writes the member after a block comment that spans lines, %s", (_what, src, expected) => {
+    expect(apply(src, [{ path: ["id"], value: "NEW" }])).toBe(expected);
+  });
+
+  it("reads back as the edited value, no comment lost, whatever trivia surrounds the last member", () => {
+    const trivia = ["", " ", "\n  ", "\r\n  ", " // x\n", " /* x */", " /* x\n , } */", " /* x */ // y\n", "\n/* x\n*/\n", " /* x */ /* y\r\n */ "];
+    const tails = trivia.flatMap((before) => [before, ...trivia.map((after) => `${before},${after}`)]);
+    const wrong = tails
+      .flatMap((tail) => [`{"a": 1${tail}}`, `{\n  "z": 0,\n  "a": 1${tail}}`])
+      .filter((src) => {
+        const out = apply(src, [{ path: ["id"], value: "NEW" }]);
+        const expected = { ...(JSON.parse(stripJsonc(src)) as object), id: "NEW" };
+        return JSON.stringify(JSON.parse(stripJsonc(out))) !== JSON.stringify(expected) || countComments(out) !== countComments(src);
+      });
+    expect(wrong).toEqual([]);
   });
 });
 

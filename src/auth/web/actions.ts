@@ -4,7 +4,7 @@ import type { AppContext, RefuseHook, RequestHandler } from "../../context/types
 import { FORM_MAX_BYTES_DEFAULT } from "../../form/config";
 import { TURNSTILE_FIELD_DEFAULT } from "../../form/constants";
 import { csrfFieldCtx } from "../../form/csrf-context";
-import { isFormCapConflict, parseFormData } from "../../form/parse-form-data";
+import { isFormBodyLost, isFormCapConflict, parseFormData } from "../../form/parse-form-data";
 import { convertFormToObject } from "../../form/to-object";
 import type { ReadonlyFormData } from "../../form/types";
 import { createJsonResponse } from "../../http/response";
@@ -181,6 +181,10 @@ const CEREMONY_UNAVAILABLE = "The passkey service is unavailable.";
 
 const CEREMONY_TOO_LARGE = "That request was too large.";
 
+function ceremonyUnavailable(): Response {
+  return createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
+}
+
 interface AuthSubmissionRefusal {
   readonly cause: "challenge" | "submission" | "too-large";
   readonly status: 413 | 422;
@@ -206,7 +210,7 @@ export async function readAuthSubmission<schema extends v.GenericSchema, Binding
   try {
     form = await parseFormData(c, { maxBytes: AUTH_FORM_MAX_BYTES });
   } catch (error) {
-    if (isFormCapConflict(error)) throw error;
+    if (isFormCapConflict(error) || isFormBodyLost(error)) throw error;
     if (isTooLarge(error)) return err({ cause: "too-large", status: 413, field: "", message: TOO_LARGE_REFUSAL, values: {} });
     return err({ cause: "submission", status: 422, field: "", message: FIELD_REFUSAL_DEFAULT, values: {} });
   }
@@ -361,7 +365,7 @@ async function resendRefusal<Bindings>(c: AppContext<Bindings>, options: AuthWeb
   try {
     form = await parseFormData(c, { maxBytes: AUTH_FORM_MAX_BYTES });
   } catch (error) {
-    if (isFormCapConflict(error)) throw error;
+    if (isFormCapConflict(error) || isFormBodyLost(error)) throw error;
     if (isTooLarge(error)) return { error: TOO_LARGE_REFUSAL, status: 413 };
     requestLog.getOptional(c)?.warn("auth.resend.unreadable");
     return { error: FIELD_REFUSAL_DEFAULT, status: 422 };
@@ -601,7 +605,7 @@ export function createPasskeyStepUpActions<Bindings>(options: AuthWebOptions<Bin
       if (identity === null || service === undefined) return createJsonResponse({ error: CEREMONY_REFUSED }, 401);
 
       const challenge = await service.createChallenge(identity.userId, authNow(options), await authFactorCaller(session));
-      return challenge.ok ? createJsonResponse(challenge.data.options ?? {}) : createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
+      return challenge.ok ? createJsonResponse(challenge.data.options ?? {}) : ceremonyUnavailable();
     },
 
     finish: async (context) => {
@@ -619,11 +623,11 @@ export function createPasskeyStepUpActions<Bindings>(options: AuthWebOptions<Bin
       if (body?.credential === undefined || body.credential === null) return createJsonResponse({ error: CEREMONY_REFUSED }, 400);
 
       const verified = await service.verifyChallenge(identity.userId, JSON.stringify(body.credential), at, await authFactorCaller(session));
-      if (!verified.ok) return createJsonResponse({ error: CEREMONY_REFUSED }, 401);
+      if (!verified.ok) return verified.error === "unavailable" ? ceremonyUnavailable() : createJsonResponse({ error: CEREMONY_REFUSED }, 401);
       if (verified.data.guessed !== undefined) services.notices.send(identity.email, { type: "factor-guesses", ...verified.data.guessed, at });
 
       const marked = await markAuthStepUp(session, services.sessions, at, authNow(options), verified.data.kind);
-      if (!marked.ok) return createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
+      if (!marked.ok) return ceremonyUnavailable();
       return createJsonResponse({});
     },
   };
@@ -657,7 +661,7 @@ function passkeyEnrollCeremony<Bindings>(
         authNow(options),
         await authFactorCaller(sessionCtx.get(c, NO_SESSION)),
       );
-      return begun.ok ? createJsonResponse(begun.data.options ?? {}) : createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
+      return begun.ok ? createJsonResponse(begun.data.options ?? {}) : ceremonyUnavailable();
     },
 
     finish: async (context) => {
@@ -684,7 +688,7 @@ function passkeyEnrollCeremony<Bindings>(
       if (caller.sessionTokenHash === null) return createJsonResponse({ error: CEREMONY_REFUSED }, 401);
       const at = authNow(options);
       const completed = await held.service.completeEnrollment(held.identity.userId, envelope, at, caller);
-      if (!completed.ok) return createJsonResponse({ error: CEREMONY_REFUSED }, 400);
+      if (!completed.ok) return completed.error === "unavailable" ? ceremonyUnavailable() : createJsonResponse({ error: CEREMONY_REFUSED }, 400);
       services.notices.send(held.identity.email, { type: "factor-added", factorKind: "passkey", at });
       if (notice !== undefined) flashAuthNotice(c, notice);
       return createJsonResponse({});
@@ -700,8 +704,8 @@ export function createPasskeyEnrollActions<Bindings>(options: AuthWebOptions<Bin
   return passkeyEnrollCeremony(options, async (c, services, identity) => {
     const refusal = await authOnboardingRefusal(c, options, services, identity, "passkey");
     if (refusal === null) return null;
-    if (refusal === "unavailable") return createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
-    if (refusal === "signin" && !(await endStaleOnboarding(c, services)).ok) return createJsonResponse({ error: CEREMONY_UNAVAILABLE }, 503);
+    if (refusal === "unavailable") return ceremonyUnavailable();
+    if (refusal === "signin" && !(await endStaleOnboarding(c, services)).ok) return ceremonyUnavailable();
     return createJsonResponse({ error: refusal === "not-owed" ? CEREMONY_REFUSED : AUTH_STEP_UP_STALE }, 403);
   });
 }
@@ -796,7 +800,9 @@ async function confirmTotp<Bindings>(
   const caller = await authFactorCaller(sessionCtx.get(c, NO_SESSION));
   const at = authNow(options);
   const confirmed = await service.completeEnrollment(identity.userId, parsed.data.code, at, caller);
-  if (!confirmed.ok) return err(await reload(c, options, { fieldError: TOTP_ENROLL_REFUSAL, status: 422 }));
+  if (!confirmed.ok) {
+    return err(confirmed.error === "unavailable" ? unavailable() : await reload(c, options, { fieldError: TOTP_ENROLL_REFUSAL, status: 422 }));
+  }
   services.notices.send(identity.email, { type: "factor-added", factorKind: TOTP_KIND, at });
   return ok(identity);
 }
@@ -1085,6 +1091,7 @@ export function createEmailChangeActions<Bindings>(options: AuthWebOptions<Bindi
 
       const requested = await services.emailChange.request(identity.userId, parsed.data.email, authNow(options));
       if (!requested.ok) {
+        if (requested.error === "unavailable") return unavailable();
         const notice = requested.error === "too-soon" ? EMAIL_CHANGE_TOO_SOON_NOTICE : EMAIL_CHANGE_NOTICE;
         return loadEmailChange(c, options, { email: parsed.data.email, error: notice, status: 422 });
       }

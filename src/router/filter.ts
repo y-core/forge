@@ -18,9 +18,9 @@ function collectPaths(routeMap: RouteMap, filter: RouteFilter): string[] {
   return paths;
 }
 
-/** Collects the path strings of every {@link Route} in a route map, optionally filtered by attribute. @public */
+/** Lists each path the {@link Route}s of a route map hold once, in declaration order, optionally filtered by attribute. @public */
 export function listRoutePaths(routeMap: RouteMap, filter: RouteFilter = {}): string[] {
-  const paths = collectPaths(routeMap, filter);
+  const paths = [...new Set(collectPaths(routeMap, filter))];
   if (paths.length > 0 || filter.method === undefined) return paths;
   if (collectPaths(routeMap, {}).length === 0) return paths;
   throw new Error(`listRoutePaths: no route serves method "${filter.method}" — the filtered path list would be empty.`);

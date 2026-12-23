@@ -146,7 +146,11 @@ async function runLifecycle(
     },
   };
   try {
-    await execute(createSyncLifecycleCommand(), ["-c", config, "--bucket", "BACKUPS", "--expire-days", "90", ...argv], io);
+    await execute(
+      createSyncLifecycleCommand(),
+      ["-c", config, ...(argv.includes("--bucket") ? [] : ["--bucket", "BACKUPS"]), "--expire-days", "90", ...argv],
+      io,
+    );
   } catch (thrown) {
     if (!(thrown instanceof ExitSignal)) throw thrown;
   } finally {
@@ -178,6 +182,21 @@ describe("forge cf sync lifecycle — credentials from the environment alone", (
       [{ url: "https://api.cloudflare.com/client/v4/accounts/cfg-acct/r2/buckets/app-backups/lifecycle", authorization: "Bearer env-tok" }],
     ]);
   });
+
+  it.each(["BACKUPS", "eu-data"])(
+    "refuses %s, whose binding declares a jurisdiction, before any request, naming the wrangler command",
+    async (name) => {
+      const stated = { r2_buckets: [{ binding: "BACKUPS", bucket_name: "eu-data", jurisdiction: "eu" }] };
+      const { exits, err, requests } = await runLifecycle(["--bucket", name], CREDENTIALS, stated);
+      expect([exits, err, requests]).toEqual([
+        [1],
+        [
+          "Error: BACKUPS declares jurisdiction eu, and forge reaches only R2 buckets with none; set the rule with `wrangler r2 bucket lifecycle add eu-data --jurisdiction eu`",
+        ],
+        [],
+      ]);
+    },
+  );
 
   it("refuses before any request when CLOUDFLARE_API_TOKEN is unset, naming the R2 scope", async () => {
     const { exits, err, requests } = await runLifecycle([], {});

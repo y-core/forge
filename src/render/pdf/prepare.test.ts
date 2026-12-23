@@ -94,6 +94,37 @@ describe("every refusal a render answers with, in the order it meets them", () =
   });
 });
 
+describe("a page ceiling that is no page count is refused, never read as no ceiling", () => {
+  for (const maxPages of [Number.NaN, 0, -1]) {
+    test(`refuses maxPages ${maxPages}`, () => {
+      const prepared = preparePdfRender(documentOf(0), { maxPages });
+      expect(prepared.ok ? undefined : prepared.error).toEqual({
+        kind: "max-pages",
+        message: `maxPages is ${maxPages} — pass a page count of 1 or more, or leave it unset`,
+      });
+    });
+  }
+});
+
+describe("two fonts under one name are refused, since a run names its face by that name alone", () => {
+  const named = (name: string): PdfEmbeddedFont => ({
+    name,
+    postScriptName: "Body-Regular",
+    sfnt: new Uint8Array([0, 1, 0, 0]),
+    glyphs: new Map(Array.from({ length: 95 }, (_glyph, at) => [at + 32, at + 3] as const)),
+    metrics: { unitsPerEm: 1000, ascent: 800, descent: -200, bbox: [0, 0, 1000, 1000], advances: new Map() },
+  });
+
+  test("names the name both carry, and takes two fonts named apart", () => {
+    const prepared = preparePdfRender(documentOf(0), { fonts: [named("bold"), named("body"), named("body")] });
+    expect(prepared.ok ? undefined : prepared.error).toEqual({
+      kind: "font",
+      message: "`fonts` carries two faces named `body` — give each face a name of its own",
+    });
+    expect(preparePdfRender(documentOf(0), { fonts: [named("bold"), named("body")] }).ok).toBe(true);
+  });
+});
+
 describe("a page number is checked as the digits the file will carry, not the zeros it reserved", () => {
   const faceLacking = (characters: string): PdfEmbeddedFont => ({
     name: "body",
@@ -120,6 +151,27 @@ describe("a page number is checked as the digits the file will carry, not the ze
 
   test("takes a face lacking only a digit no page number on this document needs", () => {
     expect(preparePdfRender(numbered, options("9")).ok).toBe(true);
+  });
+});
+
+describe("a tagged document takes no link in its page furniture", () => {
+  const terms = Link({ to: { uri: "https://example.org/terms" }, children: [Text({ children: "Terms" })] });
+  const nested = Stack({ children: [Row({ children: [Text({ children: "Page" }), terms] })] });
+
+  for (const band of ["header", "footer"] as const) {
+    test(`refuses a link in a tagged ${band}, however deep, and takes it untagged`, () => {
+      const doc: PdfDocument = { title: "Declaration", content: [Text({ children: "Body" })], [band]: nested };
+      const prepared = preparePdfRender(doc, { tagged: true });
+      expect(prepared.ok ? undefined : prepared.error).toEqual({
+        kind: "link",
+        message: "a Link in the header or footer of a tagged document has no structure element — move it into content, or set tagged: false",
+      });
+      expect(preparePdfRender(doc, {}).ok).toBe(true);
+    });
+  }
+
+  test("takes a link in tagged content beside a header with none", () => {
+    expect(preparePdfRender({ title: "Declaration", header: Text({ children: "Body" }), content: nested }, { tagged: true }).ok).toBe(true);
   });
 });
 

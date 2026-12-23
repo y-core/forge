@@ -484,6 +484,71 @@ describe("mountTurnstile — challenge='submit' holds the form's own press only"
   });
 });
 
+describe("mountTurnstile — the press after a widget error", () => {
+  const erroredScene = (callback: string) => {
+    const scene = mountedScene({ "hx-post": "/contact" }, { [TURNSTILE_ATTRS.challenge]: TURNSTILE_CHALLENGE_ON_SUBMIT });
+    const callbacks = scene.calls.params as Record<string, (code?: unknown) => void>;
+    callbacks[callback]?.(300010);
+    return scene;
+  };
+
+  it("lets the first press through and holds the next, once the request has reset the widget", () => {
+    const scene = erroredScene("error-callback");
+
+    const first = configRequest(scene, scene.form);
+    finallyRequest(scene, scene.form, 422);
+
+    expect({ first, second: configRequest(scene, scene.form) }).toEqual({
+      first: { prevented: false, executes: 0 },
+      second: { prevented: true, executes: 1 },
+    });
+    scene.dispose();
+  });
+
+  it("holds no press at all in a browser Turnstile cannot run in, reset or not", () => {
+    const scene = erroredScene("unsupported-callback");
+    configRequest(scene, scene.form);
+    finallyRequest(scene, scene.form, 422);
+
+    expect(configRequest(scene, scene.form)).toEqual({ prevented: false, executes: 0 });
+  });
+});
+
+describe("mountTurnstile — a submit button with its own verb inside a form that has one", () => {
+  const draftScene = (challenge: Record<string, string> = {}) => {
+    const scene = mountedScene({ "hx-post": "/contact" }, challenge);
+    const draft = new FakeElement("BUTTON", { id: "draft", type: "submit", "hx-post": "/draft" });
+    const preview = new FakeElement("BUTTON", { id: "preview", type: "button", "hx-post": "/preview" });
+    scene.form.append(draft, preview);
+    return { scene, draft, preview };
+  };
+
+  it("holds the button's request and replays it as the button's own click", () => {
+    const { scene, draft } = draftScene({ [TURNSTILE_ATTRS.challenge]: TURNSTILE_CHALLENGE_ON_SUBMIT });
+    const clicks: string[] = [];
+    Object.assign(draft, { click: () => clicks.push(draft.id) });
+
+    const held = configRequest(scene, draft, draft);
+    completeChallenge(scene);
+    scene.win.advance(0);
+
+    expect({ held, clicks, replayed: scene.replayed }).toEqual({ held: { prevented: true, executes: 1 }, clicks: ["draft"], replayed: [] });
+  });
+
+  it("resets the token after a 200 answer to the button, keeping what the reader typed", () => {
+    const { scene, draft } = draftScene();
+    scene.field.value = "typed@example.com";
+
+    expect(finallyRequest(scene, draft, 200)).toEqual({ resets: 1, value: "typed@example.com" });
+  });
+
+  it("leaves a non-submit button's own request alone", () => {
+    const { scene, preview } = draftScene({ [TURNSTILE_ATTRS.challenge]: TURNSTILE_CHALLENGE_ON_SUBMIT });
+
+    expect([configRequest(scene, preview, preview).prevented, finallyRequest(scene, preview, 200).resets]).toEqual([false, 0]);
+  });
+});
+
 describe("mountTurnstile — after dispose", () => {
   it("neither resets the widget nor clears the form when the form's request finishes", () => {
     const scene = mountedScene({ "hx-post": "/contact" });
@@ -533,7 +598,7 @@ describe("mountTurnstile — explicit rendering", () => {
     error: script?.listeners.get("error")?.length ?? 0,
   });
 
-  it("leaves no load or error listener on the injected script once disposed, and a late load renders nothing", () => {
+  it("leaves only the listener that removes a failed script tag once disposed, and a late load renders nothing", () => {
     const { doc, head, form } = injectedScene();
     const renders: unknown[] = [];
 
@@ -547,8 +612,8 @@ describe("mountTurnstile — explicit rendering", () => {
     script?.dispatchEvent(new FakeEvent("load"));
 
     expect({ mounted, disposed: scriptListeners(script), renders }).toEqual({
-      mounted: { load: 1, error: 1 },
-      disposed: { load: 0, error: 0 },
+      mounted: { load: 1, error: 2 },
+      disposed: { load: 0, error: 1 },
       renders: [],
     });
   });

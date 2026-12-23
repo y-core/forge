@@ -60,10 +60,11 @@ const NumberFieldDecrement: FC<NumberFieldButtonProps> = ({
   class: cls,
   children,
   "data-slot": inherited,
+  type,
   ...rest
 }) => (
   <button
-    type='button'
+    type={type ?? "button"}
     data-slot={slotToken(NUMBER_FIELD_STEPPER_SLOTS.decrement, inherited)}
     aria-label={label}
     tabindex={-1}
@@ -79,10 +80,11 @@ const NumberFieldIncrement: FC<NumberFieldButtonProps> = ({
   class: cls,
   children,
   "data-slot": inherited,
+  type,
   ...rest
 }) => (
   <button
-    type='button'
+    type={type ?? "button"}
     data-slot={slotToken(NUMBER_FIELD_STEPPER_SLOTS.increment, inherited)}
     aria-label={label}
     tabindex={-1}

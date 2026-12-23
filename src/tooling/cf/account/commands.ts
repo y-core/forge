@@ -39,6 +39,8 @@ interface SectionSpec {
   withType?: boolean;
 }
 
+const PROVISIONED_TYPES: ReadonlySet<ResourceType> = new Set(syncKinds.filter((kind) => kind.sync.merge !== undefined).map((kind) => kind.key));
+
 const SECTIONS: SectionSpec[] = [
   {
     title: "Pushed by the Next Deploy",
@@ -56,7 +58,7 @@ const SECTIONS: SectionSpec[] = [
     title: "Provisioned by --commit",
     alias: "provision",
     note: (prefix) => `Bindings created as ${prefix ? `${prefix}_<BINDING>` : "<BINDING>"} with the id written back into wrangler.jsonc`,
-    types: syncKinds.filter((kind) => kind.sync.merge !== undefined).map((kind) => kind.key),
+    types: [...PROVISIONED_TYPES],
     withType: true,
   },
   {
@@ -243,7 +245,8 @@ export function filterPendingRows(results: SyncResult[]): SyncResult[] {
 
 function writesBackOnCommit(r: SyncResult): boolean {
   if (r.action !== "drift") return false;
-  return r.resourceType === "build_vars" || (r.resourceType === "d1_databases" && r.local === false && r.remoteId !== undefined);
+  if (r.resourceType === "build_vars") return true;
+  return PROVISIONED_TYPES.has(r.resourceType) && r.local === false && r.remoteId !== undefined;
 }
 
 /** Closes a status-only sync with what `--commit` would create, update, delete or adopt. @internal */

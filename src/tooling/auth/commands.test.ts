@@ -137,7 +137,7 @@ describe("forge auth client add", () => {
   for (const [what, uri, reason] of [
     ["an http redirect URI", "http://notes.devbox.test:8443/auth/callback", "is not https"],
     ["a localhost http redirect URI", "http://localhost:8787/auth/callback", "is not https"],
-    ["a redirect URI with a fragment", `${REDIRECT}#x`, "without a fragment"],
+    ["a redirect URI with a fragment", `${REDIRECT}#x`, "with no fragment"],
   ] as const) {
     it(`refuses ${what} before anything is written`, async () => {
       const io = authIo(d1);
@@ -746,12 +746,13 @@ describe("forge auth client update", () => {
     {
       name: "a redirect URI with a fragment",
       argv: ["notes", "--redirect-uri", `${MOVED}#x`],
-      reason: `--redirect-uri ${MOVED}#x is not an absolute URI without a fragment or userinfo`,
+      reason: `--redirect-uri ${MOVED}#x is not written as https://host/path with no fragment, userinfo, space or backslash`,
     },
     {
       name: "a post-logout URI with userinfo",
       argv: ["notes", "--redirect-uri", MOVED, "--post-logout-uri", "https://op@notes.localhost:8787/"],
-      reason: "--post-logout-uri https://op@notes.localhost:8787/ is not an absolute URI without a fragment or userinfo",
+      reason:
+        "--post-logout-uri https://op@notes.localhost:8787/ is not written as https://host/path with no fragment, userinfo, space or backslash",
     },
     {
       name: "a redirect URI named twice",

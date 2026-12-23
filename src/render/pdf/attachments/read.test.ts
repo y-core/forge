@@ -267,6 +267,20 @@ describe("readPdfAttachments refuses, as a failed Result and never a throw or a 
     expect(await refusalOf(readPdfAttachments(noteFile(SPEC, embedded(), "trailer\n<< /Root 1 0 R /Encrypt 9 0 R >>\n")))).toContain("encrypted");
   });
 
+  test("an encrypted file whose object stream does not inflate as read, in either trailer form", async () => {
+    const packed = { entries: "/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode", payload: latin1("ciphertext, not deflate") };
+    const classic = fileOf([[3, packed]], "trailer\n<< /Root 1 0 R /Encrypt 9 0 R >>\n");
+    const crossReference = { entries: "/Type /XRef /W [1 4 2] /Size 5 /Root 1 0 R /Encrypt 9 0 R", payload: latin1("rows") };
+    const compact = fileOf(
+      [
+        [3, packed],
+        [4, crossReference],
+      ],
+      "",
+    );
+    for (const file of [classic, compact]) expect(await refusalOf(readPdfAttachments(file))).toBe("the file is encrypted");
+  });
+
   for (const { fault, entries } of [
     { fault: "/ASCIIHexDecode", entries: `${PLAIN} /Filter /ASCIIHexDecode` },
     { fault: "a /FlateDecode chain with a second filter", entries: `${PLAIN} /Filter [/FlateDecode /ASCII85Decode]` },

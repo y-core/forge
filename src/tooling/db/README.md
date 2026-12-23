@@ -162,7 +162,8 @@ forge db backup push backups/<file>.sql           # upload it and its sidecar ba
 ```
 
 A deployed database is reached over the Cloudflare API ([Setting up credentials][cf-credentials]). A Worker lists and reads the same dumps through
-[`@y-core/forge/storage/backup`][backup-readme]. If a backup or restore fails, run it again: neither resumes.
+[`@y-core/forge/storage/backup`][backup-readme]. If a backup or restore fails, run it again: neither resumes. A `push` or `pull` run again
+completes a copy that lacks only its sidecar.
 
 ### Choosing where the dumps go
 
@@ -257,7 +258,8 @@ await withDbRun(flags, undefined, {}, (run) =>
 
 A caller that resolves a context with `resolveDbContext` owns that release; skip it and the process never exits. Of the destructive entry points
 only `runMigrate` asks first: `runStandbyReset` and `restoreTimeTravelBookmark` discard rows without a prompt, and between `prepareReset` and
-`executeReset` the confirmation is yours. `executeReset` takes the apply lock and refuses when the row count moved since `prepareReset` read it.
+`executeReset` the confirmation is yours. Both resets take the apply lock, and `executeReset` refuses when the row count moved since `prepareReset`
+read it.
 
 ## Gotchas
 

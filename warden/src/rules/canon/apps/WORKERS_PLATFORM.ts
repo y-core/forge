@@ -1,5 +1,10 @@
 import { defineRules } from "../../define";
 
+const FORGE_DEPLOY = String.raw`\bforge\s+cf\s+(?:deploy|upload|preview)\b(?![^"&|;]*\s--check\b)`;
+
+// `x || forge verify` skips the gate when `x` passes, so a gate opens the script or follows `&&` or `;`.
+const FULL_GATE = String.raw`(?:(?<=")|(?<=&&)|(?<=;))\s*(?:\w+=\S+\s+)*(?:(?:bunx|npx|bun(?:\s+run)?)\s+)?(?:forge\s+)?verify`;
+
 export const rules = defineRules([
   {
     id: "workers-platform-no-hardcoded-secret",
@@ -101,7 +106,7 @@ export const rules = defineRules([
       { kind: "lint", key: "typescript/no-floating-promises" },
       {
         kind: "rg",
-        pattern: String.raw`\bvoid\s+[^;]*\.(?:catch|then)\(`,
+        pattern: String.raw`\bvoid\s+[^;]*\.(?:catch|then)\(|(?:^\s*|[;{>]\s*)void\s+[\w$.?]+\(`,
         paths: ["src/"],
         include: ["*.ts", "*.tsx"],
         exclude: ["*.test.*"],
@@ -109,8 +114,14 @@ export const rules = defineRules([
         triage:
           "Browser code runs in no isolate that suspends, so it may detach a branch; a detached branch in Worker-executed code is the defect.",
         examples: {
-          hits: [["src/services/cache.ts", "    void purgeExpired(store).catch(() => undefined);"]],
-          passes: [["src/services/cache.ts", "    c.executionCtx.waitUntil(purgeExpired(store).catch(() => undefined));"]],
+          hits: [
+            ["src/services/cache.ts", "    void purgeExpired(store);"],
+            ["src/services/cache.ts", "    void purgeExpired(store).catch(() => undefined);"],
+          ],
+          passes: [
+            ["src/services/cache.ts", "  purge(store: Store): void {"],
+            ["src/services/cache.ts", "    c.executionCtx.waitUntil(purgeExpired(store).catch(() => undefined));"],
+          ],
         },
       },
     ],
@@ -127,13 +138,15 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\bwrangler(?:@\S+)?\s+(?:deploy\b|versions\s+upload\b|preview\b(?!\s+(?:delete|secret|base-config)\b))(?![^"\n]*--dry-run)|\bcloudflare/wrangler-action\b|\bforge\s+cf\s+(?:deploy|upload|preview)\b[^"\n]*\s--(?=[\s"]|$)`,
+        pattern: String.raw`\bwrangler(?:@\S+)?\s+(?:(?:(?:--(?:env|config|cwd|env-file)|-[ec])\s+\S+|(?!(?:--(?:env|config|cwd|env-file)|-[ec])\s)--?[\w-]+(?:=\S+)?)\s+)*(?:deploy\b|versions\s+upload\b|preview\b(?!\s+(?:delete|secret|base-config)\b))(?![^"\n]*--dry-run)|\bcloudflare/wrangler-action\b|\bforge\s+cf\s+(?:deploy|upload|preview)\b[^"\n]*\s--(?=[\s"]|$)`,
         pcre: true,
         paths: ["package.json", ".github/workflows/"],
         level: "fail",
         examples: {
           hits: [
             ["package.json", '    "deploy": "wrangler deploy",'],
+            ["package.json", '    "deploy": "wrangler --env production deploy",'],
+            ["package.json", '    "deploy": "wrangler -c w.jsonc deploy",'],
             ["package.json", '    "deploy": "forge verify && forge assets build && wrangler deploy",'],
             ["package.json", '    "upload:staging": "forge verify && bunx wrangler@4 versions upload --env staging",'],
             ["package.json", '    "deploy": "forge verify && forge assets build && forge cf deploy -- --keep-vars",'],
@@ -146,23 +159,28 @@ export const rules = defineRules([
             ["package.json", '    "preview": "forge verify && forge assets build && forge cf preview --preview-name pr-42",'],
             ["package.json", '    "check:bundle": "wrangler deploy --dry-run --outdir dist",'],
             ["package.json", '    "preview:clean": "wrangler preview delete --name pr-42",'],
+            ["package.json", '    "logs": "wrangler --env preview tail",'],
             ["package.json", '    "wrangler": "^4.164.0",'],
           ],
         },
       },
       {
         kind: "rg",
-        pattern: String.raw`"[^"]*(?:deploy|upload|preview)[^"]*"\s*:\s*"(?:(?![^"]*(?:\bverify\b|\s--check\b))[^"]*\bforge\s+cf\s+(?:deploy|upload|preview)\b|[^"]*--(?:force|no-verify)\b)`,
+        pattern: String.raw`"\s*:\s*"(?!(?:(?!${FORGE_DEPLOY})[^"])*?${FULL_GATE}\s*&&(?:[^"|;&]|&&|>&)*${FORGE_DEPLOY})[^"]*${FORGE_DEPLOY}|"\s*:\s*"(?=[^"]*${FORGE_DEPLOY})[^"]*--(?:force|no-verify)\b|"[^"]*(?:deploy|upload|preview)[^"]*"\s*:\s*"[^"]*--(?:force|no-verify)\b`,
         pcre: true,
         paths: ["package.json"],
         level: "warn",
         triage:
-          "A deploy script that Workers Builds runs after a build command that runs the gate (`forge verify`) may stand, as may a flag forcing something other than validation, named so in the script; a script anyone can run that deploys without the gate, or a flag skipping build or asset validation, is the defect.",
+          "A deploy script that Workers Builds runs after a build command that runs the gate (`forge verify`) may stand, as may a gate reached through a script of another name, and a flag forcing something other than validation, named so in the script; a script anyone can run that deploys without the whole gate passing first, or a flag skipping build or asset validation, is the defect.",
         examples: {
           hits: [
             ["package.json", '    "deploy": "forge assets build && forge cf deploy",'],
             ["package.json", '    "upload:staging": "forge assets build && forge cf upload --env staging --preview-alias staging",'],
             ["package.json", '    "deploy": "forge verify && forge assets build --force && forge cf deploy",'],
+            ["package.json", '    "deploy": "forge cf deploy && forge verify",'],
+            ["package.json", '    "deploy": "forge verify --only lint && forge cf deploy",'],
+            ["package.json", '    "deploy": "forge verify ; forge cf deploy",'],
+            ["package.json", '    "ship": "forge cf deploy",'],
             ["package.json", '    "predeploy": "git commit --no-verify -am release",'],
             ["package.json", '    "deploy": "wrangler deploy --force",'],
           ],

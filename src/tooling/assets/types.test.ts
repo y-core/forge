@@ -32,6 +32,37 @@ describe("AssetsConfigSchema — shape", () => {
     expect(parse({ paths }).output).toEqual({ paths });
   });
 
+  it.each(["/", "/assets", "/assets/", "/static/v1", "https://cdn.example.com", "https://cdn.example.com/", "https://cdn.example.com:8443"])(
+    "accepts the publicPrefix %p",
+    (publicPrefix) => {
+      expect(parse({ paths: { publicPrefix } }).output).toEqual({ paths: { publicPrefix } });
+    },
+  );
+
+  it.each([
+    "",
+    "assets",
+    "./assets",
+    "/assets//",
+    "//cdn.example.com",
+    "/a/./b",
+    "/a/../b",
+    "/..",
+    "/a b",
+    "/assets\n  X-Injected: 1",
+    "/a\u0000",
+    "http://cdn.example.com",
+    "https://cdn.example.com/a",
+    "https://user@cdn.example.com",
+    "https://cdn.example.com?x",
+    "https://",
+  ])("refuses the publicPrefix %j, naming both forms it takes", (publicPrefix) => {
+    const { issues } = parse({ paths: { publicPrefix } });
+    expect(issues?.map((issue) => issue.message)).toEqual([
+      `paths.publicPrefix ${JSON.stringify(publicPrefix)} is neither an absolute path such as "/assets", with no empty, "." or ".." segment and no whitespace or control character, nor an https:// origin such as "https://cdn.example.com", with no path`,
+    ]);
+  });
+
   it("rejects a non-string path field", () => {
     expect(parse({ paths: { sourceDir: 1 } }).success).toBe(false);
   });

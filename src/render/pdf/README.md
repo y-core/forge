@@ -103,7 +103,8 @@ createPdfRenderer({
 ```
 
 - **Paper**: a named size from `pdfPageSizes`, or `points: [width, height]` in portrait. `resolvePdfPage` settles a page spec into points.
-- **Page count**: a document longer than `maxPages` fails with kind `"max-pages"` and produces no bytes. The default is `DEFAULT_PDF_MAX_PAGES`.
+- **Page count**: a document longer than `maxPages` fails with kind `"max-pages"` and produces no bytes, and so does a `maxPages` that is `NaN` or
+  below 1. The default is `DEFAULT_PDF_MAX_PAGES`.
 - **Page breaks**: `orphans` and `widows` default to `DEFAULT_ORPHANS` and `DEFAULT_WIDOWS`. A word wider than its column overflows; pass
   `Text({ breakWord: true })` to let that run be cut. A title, intro or subtitle too long for its page continues on the next one.
 - **Compression**: on by default. `compress: false` writes a `%PDF-1.4` file that you can read in a text editor. In a test, assert what a stream
@@ -153,6 +154,9 @@ import { Link, Text } from "@y-core/forge/render/pdf";
   <Text>The full terms</Text>
 </Link>;
 ```
+
+A link works in a `header` or `footer` too, unless the document is tagged: `render` then fails with kind `"link"`, because page furniture has no
+place in the structure tree. Move the link into `content`, or set `tagged: false`.
 
 ## Setting colors with a palette
 
@@ -215,8 +219,10 @@ if (!mark.ok) throw new Error(mark.error.message);
 const letterhead = { name: "Meridian Attorneys", tagline: "Commercial practice", email, phone, mark: mark.data, markWidth: 250 };
 ```
 
-To convert an SVG outside the asset pipeline, call `convertSvgToMark` from `@y-core/forge/render/pdf/build`. It refuses SVG features that it cannot
-draw exactly, such as an arc or a transform, and names each one.
+To convert an SVG outside the asset pipeline, call `convertSvgToMark` from `@y-core/forge/render/pdf/build`. It reads `path`, `circle`, `ellipse`,
+`rect` and `polygon` shapes with an opaque hex `fill`, `stroke` and `stroke-width`, and moves them by the `viewBox` origin. It throws on any
+other element or attribute and names it, such as `rx`, `fill-rule`, `clipPath` or a transform, and on an arc in a path. Attributes that only label,
+such as `id`, `class` and `aria-*`, are allowed.
 
 ## Testing a layout without comparing bytes
 
@@ -275,8 +281,11 @@ const fonts = createPdfFontSet([pack.data]);
 const face = fonts.match({ family: "Oswald", weight: 700, style: "italic" });
 
 // Or every face in the pack, named as the document refers to it:
-const embedded = readPdfEmbeddedFonts(packJson, (path) => bytesOf(path), (one) => (one.weight >= 700 ? "bold" : "body"));
+const embedded = readPdfEmbeddedFonts(packJson, (path) => bytesOf(path), (one) => one.postScriptName);
 ```
+
+Give each face a name of its own. `readPdfEmbeddedFonts` and `render` refuse two faces under one name with kind `"font"`, because a run finds its
+face by that name.
 
 ### Making a tagged document conform
 
@@ -387,8 +396,8 @@ safe to log, because it names an attachment only by its position.
 - If you write an adapter for `PdfEmbeddedMetrics`, give `bbox`, `ascent` and `descent` in the face's own units. The engine scales them.
 - If a tagged render writes metadata, its XMP packet declares PDF/UA whether or not `auditPdf` passes. Gate the render on an empty audit.
 - If a reader must hear text, put it in `content`. `auditPdf` does not check `header` or `footer`.
-- If a PNG is interlaced or carries a `tRNS` chunk, or a JPEG is progressive, `createPdfImage` refuses it. Re-save an interlaced PNG as
-  non-interlaced, and a `tRNS` PNG as RGBA.
+- If a PNG is interlaced or carries a `tRNS` chunk, or a JPEG is progressive or ends before its image data, `createPdfImage` refuses it. Re-save an
+  interlaced PNG as non-interlaced, and a `tRNS` PNG as RGBA.
 - If two attachments read back share one embedded stream, they share one `bytes` array. Copy it before you write to it.
 - If a PDF has no `/EmbeddedFiles` tree, `readPdfAttachments` fails. A tree that lists no file reads as `ok([])`.
 - The engine takes no HTML and no CSS.

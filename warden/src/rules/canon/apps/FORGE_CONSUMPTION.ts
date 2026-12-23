@@ -91,17 +91,25 @@ export const rules = defineRules([
       { kind: "lint", key: "forge/color-token-only" },
       {
         kind: "rg",
-        pattern: String.raw`\b(?:rgba?|hsla?|oklch|oklab|color-mix)\(`,
+        pattern: String.raw`\b(?:rgba?|hsla?|oklch|oklab|color-mix)\(|\b(?:hwb|lab|lch)\(\s*(?:from\b|[\d.+-])|\bcolor\(\s*(?:from\b|srgb|display-p3|a98-rgb|prophoto-rgb|rec2020|xyz)|\b(?:color|background|fill|stroke|border|outline|shadow)[\w-]*["']?\s*[:=]\s*["'{]*\s*#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\b`,
         paths: ["src/"],
         include: ["*.tsx"],
         exclude: ["*.test.tsx"],
         level: "fail",
         examples: {
           hits: [
+            ["src/views/home.tsx", '<p style="color: #ff0000">'],
+            ["src/views/home.tsx", '<path fill="#0af" />'],
+            ["src/views/home.tsx", '<p style="color: lab(50% 1 1)">'],
+            ["src/views/home.tsx", '<p style="color: lch(50% 1 1)">'],
+            ["src/views/home.tsx", '<p style="color: hwb(1 2% 3%)">'],
+            ["src/views/home.tsx", '<p style="color: color(srgb 1 0 0)">'],
             ["src/views/home.tsx", '<div style="color: rgb(12, 34, 56)">'],
             ["src/views/banner.tsx", '<p style={{ background: "oklch(0.7 0.1 250)" }}>'],
           ],
           passes: [
+            ["src/views/home.tsx", '<a href="#add">'],
+            ["src/views/home.tsx", '<svg fill="url(#fade)">'],
             ["src/views/home.tsx", '<div class="bg-surface text-foreground">'],
             ["src/views/banner.tsx", '<p class="bg-amber-100 text-amber-900">'],
           ],

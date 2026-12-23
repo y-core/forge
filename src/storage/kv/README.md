@@ -44,7 +44,7 @@ const page = await cache.list({ limit: 100 }); // { keys, cursor?, complete }
 
 `prefix` lets one namespace host several stores; keys you read back are the keys you wrote. `defaultTtl`, in seconds,
 applies to a write that names neither `ttl` nor `expiration`. A write that names both is refused, and nothing is stored. `logger` takes the
-decode-error and cache-miss records.
+decode-error, cache-miss and write-error records.
 
 ## Storing something other than JSON in KV
 
@@ -74,6 +74,8 @@ Declare the binding `optional: true` in the env schema too. Which features may d
 - KV is eventually consistent. Keep data a reader needs the moment it is written in D1.
 - A `prefix` is a namespace, not a permission. Gate a sensitive read in the handler.
 - `getOrSet` is not a lock: two concurrent misses both run the factory.
+- `getOrSet` answers the factory's value even when the KV write fails, and logs `kv.write-error` at `warn`. A write that always fails, such as
+  a `ttl` under 60 seconds, shows only in that log and as a factory run on every call.
 - In a test, the store accepts `createFakeKV` from `@y-core/forge/testing`. Seed the fake under the stored key, `prefix||key`
   ([`src/testing/README.md`](../../testing/README.md#standing-in-for-a-workers-binding)).
 - A key or prefix containing `||` or starting with `|` is refused, and an empty `prefix` throws. Omit `prefix` for an unprefixed store.

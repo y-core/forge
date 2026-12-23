@@ -481,37 +481,38 @@ describe("resolveAuthIdentity", () => {
     });
   }
 
-  it("finds the row one millisecond before it expires, and refuses it at the instant it does, dropping the token", async () => {
+  it("finds the row one millisecond before it expires, and refuses it at the instant it does, leaving the session as it was", async () => {
     const { store } = recordingStore([fixedAda], {}, { idleTimeoutMs: null });
     const token = await signedInToken(store);
     const live = loaded({ [AUTH_SESSION_TOKEN_KEY]: token });
     const expired = loaded({ [AUTH_SESSION_TOKEN_KEY]: token });
     const before = await resolveAuthIdentity(live, store, NOW + AUTH_SESSION_MAX_MS - 1);
     const at = await resolveAuthIdentity(expired, store, NOW + AUTH_SESSION_MAX_MS);
-    expect({ before: before.ok ? before.data?.userId : "failed", at, token: expired.get(AUTH_SESSION_TOKEN_KEY) }).toEqual({
+    expect({ before: before.ok ? before.data?.userId : "failed", at, token: expired.get(AUTH_SESSION_TOKEN_KEY), dirty: expired.dirty }).toEqual({
       before: "u1",
       at: ok(null),
-      token: undefined,
+      token,
+      dirty: false,
     });
   });
 
-  it("refuses a row whose owner is deactivated, dropping the token", async () => {
+  it("refuses a row whose owner is deactivated, leaving the session as it was", async () => {
     const { store } = recordingStore([createFakeAuthUser({ id: "u1", deactivatedAt: 99 })]);
-    const session = loaded({ [AUTH_SESSION_TOKEN_KEY]: await signedInToken(store) });
+    const token = await signedInToken(store);
+    const session = loaded({ [AUTH_SESSION_TOKEN_KEY]: token });
     expect(await resolveAuthIdentity(session, store, NOW)).toEqual(ok(null));
-    expect(session.get(AUTH_SESSION_TOKEN_KEY)).toBeUndefined();
+    expect({ token: session.get(AUTH_SESSION_TOKEN_KEY), dirty: session.dirty }).toEqual({ token, dirty: false });
   });
 
-  it("refuses a token naming no row, dropping it without rotating the id", async () => {
+  it("refuses a token naming no row, leaving the session clean so a late answer replaces no newer cookie", async () => {
     const { store } = recordingStore();
     const scratch = createSession("scratch");
     await establishAuthSession(scratch, createFakeAuthSessionStore([fixedAda]), "u1", NOW, NOW, { kind: "email-otp" });
     const session = loaded({ [AUTH_SESSION_TOKEN_KEY]: scratch.get(AUTH_SESSION_TOKEN_KEY) });
     expect(await resolveAuthIdentity(session, store, NOW)).toEqual(ok(null));
-    expect({ token: session.get(AUTH_SESSION_TOKEN_KEY), id: session.id, deleteId: session.deleteId }).toEqual({
-      token: undefined,
-      id: "sid-1",
-      deleteId: undefined,
+    expect({ token: session.get(AUTH_SESSION_TOKEN_KEY), dirty: session.dirty }).toEqual({
+      token: scratch.get(AUTH_SESSION_TOKEN_KEY),
+      dirty: false,
     });
   });
 

@@ -56,7 +56,8 @@ function tightenedColumns(steps: readonly DataDependentStep[]): Set<string> {
 }
 
 function leftOutTables(baseline: SchemaModel, steps: readonly DataDependentStep[], renamed: RenameLookup): Set<string> {
-  const blocked = new Set(steps.filter((step) => step.kind !== "not-null" && step.kind !== "affinity").map((step) => sqlIdentifierKey(step.table)));
+  const seedable = new Set<DataDependentStep["kind"]>(["not-null", "affinity", "unique", "key-collation"]);
+  const blocked = new Set(steps.filter((step) => !seedable.has(step.kind)).map((step) => sqlIdentifierKey(step.table)));
   const tightened = tightenedColumns(steps);
   const present = new Set(baseline.tables.map((table) => sqlIdentifierKey(table.name)));
   // The seed cannot write a generated column, so nothing keeps its expression from giving the NULL a tightening refuses.

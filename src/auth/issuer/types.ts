@@ -49,7 +49,7 @@ export interface AuthClientWriteStamp {
   readonly adminId: string | null;
 }
 
-/** Registered clients, keyed by id and by slug; every write records a client event in its own batch where it changed a row. @public */
+/** Registered clients, keyed by id and by slug; every write records a client event in its own batch where it changed a row, and one asking for what the client already holds changes nothing, records nothing and answers as if it had. @public */
 export interface AuthClientStore {
   create(input: AuthClientInput, stamp: AuthClientWriteStamp): Promise<AuthStoreResult<AuthClient>>;
   findById(clientId: string): Promise<AuthStoreResult<AuthClient | null>>;

@@ -79,7 +79,6 @@ export function openPopoverAt(el: HTMLElement, x: number, y: number, options: Op
   };
 
   const show = () => {
-    pendingArms.delete(el);
     // An htmx swap between the arm and the release detaches the panel, and `showPopover()` on a
     // detached element throws.
     if (!el.isConnected) return;
@@ -106,12 +105,18 @@ export function openPopoverAt(el: HTMLElement, x: number, y: number, options: Op
   // Firefox and WebKit light-dismiss on the `pointerup` that ends the opening right-click, so a
   // capture listener on the document shows the panel after that pass, within the same event.
   const doc = readOwnerDocument(el);
-  doc.addEventListener("pointerup", show, { once: true, capture: true });
-
+  const arm = new AbortController();
   const cancel = () => {
-    doc.removeEventListener("pointerup", show, { capture: true });
+    arm.abort();
     if (pendingArms.get(el) === cancel) pendingArms.delete(el);
   };
+  const onRelease = () => {
+    cancel();
+    show();
+  };
+  doc.addEventListener("pointerup", onRelease, { capture: true, signal: arm.signal });
+  // A canceled pointer sends no `pointerup`, so the arm would fire on the next unrelated click.
+  doc.addEventListener("pointercancel", cancel, { capture: true, signal: arm.signal });
   pendingArms.set(el, cancel);
   return () => {
     cancel();

@@ -8,7 +8,7 @@ import { TOOLBAR_ITEM_ATTR, TOOLBAR_SCOPE } from "../contracts/toolbar-contract"
 import type { ContainerNaming, Orientation, Size } from "../contracts/types";
 import { resolveButtonClasses } from "./button";
 import type { ButtonProps } from "./types";
-import { cloneAsChild, INERT_ANCHOR_PROPS, isAnchorChild, slotToken } from "./utils/as-child";
+import { cloneAsChild, inertAnchorProps, isAnchorChild, isAriaDisabled, slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { fillPartProps } from "./utils/part-props";
 import { CONTROL_PADDING, FIELD_SIZE, ruleBox } from "./utils/recipes";
@@ -44,10 +44,14 @@ interface ToolbarLinkProps extends Omit<JSX.IntrinsicElements["a"], "children">,
 
 type ToolbarInputProps = Omit<JSX.IntrinsicElements["input"], "children" | "size"> & { size?: Size | undefined };
 
-interface ToolbarGroupProps extends Omit<JSX.IntrinsicElements["fieldset"], "children"> {
+interface ToolbarGroupOwnProps extends Omit<JSX.IntrinsicElements["fieldset"], "children" | "disabled"> {
   orientation?: Orientation | undefined;
   children?: JSXNode | undefined;
 }
+
+// `disabled` acts only on the `<fieldset>` a name makes of the group.
+type ToolbarGroupProps = ToolbarGroupOwnProps &
+  ({ disabled?: undefined } | ({ disabled?: boolean | undefined } & ({ "aria-label": string } | { "aria-labelledby": string })));
 
 interface ToolbarSeparatorProps extends Omit<JSX.IntrinsicElements["hr"], "children"> {
   orientation?: Orientation | undefined;
@@ -65,10 +69,6 @@ function itemAttrs(state: Record<string, string>, disabled = false): Record<stri
   // The roving-tab-stop marker is not derived from `state` and carries no default: several items may
   // be pressed, and `initialIndex` already falls back to the first enabled one when nothing is marked.
   return { [TOOLBAR_ITEM_ATTR]: "", ...state, ...(disabled ? { "aria-disabled": "true", ...createStateAttrs({ disabled: true }) } : {}) };
-}
-
-function ariaDisabled(value: unknown): boolean {
-  return value === true || value === "true";
 }
 
 function fillSeparatorAxis(children: JSXNode, orientation: Orientation): JSXNode {
@@ -122,10 +122,11 @@ const ToolbarButton: FC<ToolbarButtonProps> = ({
   children,
   "data-slot": inherited,
   "aria-disabled": inert,
+  type,
   ...rest
 }) => {
   const className = itemClass({ tone, appearance, size, shape }, pressed !== undefined && pressedCue, cls);
-  const attrs = { ...itemAttrs(pressedAttrs(pressed), ariaDisabled(inert)), ...rest };
+  const attrs = { ...itemAttrs(pressedAttrs(pressed), isAriaDisabled(inert)), ...rest };
   const slot = slotToken("toolbar-button", inherited);
 
   if (asChild) {
@@ -136,7 +137,7 @@ const ToolbarButton: FC<ToolbarButtonProps> = ({
       slot,
       class: className,
       props: attrs,
-      type: rest.type,
+      type,
       disabled: rest.disabled,
       message:
         "Toolbar.Button with asChild requires exactly one JSX element child (e.g. <a> or <button>); received a string, number, fragment, array, or empty child instead.",
@@ -144,7 +145,7 @@ const ToolbarButton: FC<ToolbarButtonProps> = ({
   }
 
   return (
-    <button type='button' data-slot={slot} class={className} {...attrs}>
+    <button type={type ?? "button"} data-slot={slot} class={className} {...attrs}>
       {children}
     </button>
   );
@@ -165,7 +166,7 @@ const ToolbarLink: FC<ToolbarLinkProps> = ({
   ...rest
 }) => {
   const className = itemClass({ tone, appearance, size, shape }, current !== undefined && currentCue, "underline-offset-4 hover:underline", cls);
-  const attrs = { ...itemAttrs(createCurrentAttrs(current ?? false, currentAs), ariaDisabled(inert)), ...rest };
+  const attrs = { ...itemAttrs(createCurrentAttrs(current ?? false, currentAs), isAriaDisabled(inert)), ...rest };
   const slot = slotToken("toolbar-link", inherited);
 
   if (asChild) {
@@ -179,7 +180,7 @@ const ToolbarLink: FC<ToolbarLinkProps> = ({
   }
 
   return (
-    <a data-slot={slot} class={className} {...attrs} {...(ariaDisabled(inert) ? INERT_ANCHOR_PROPS : {})}>
+    <a data-slot={slot} class={className} {...attrs} {...inertAnchorProps(inert)}>
       {children}
     </a>
   );
@@ -194,14 +195,21 @@ const ToolbarInput: FC<ToolbarInputProps> = ({ size = "sm", class: cls, "data-sl
   />
 );
 
-const ToolbarGroup: FC<ToolbarGroupProps> = ({ orientation = "horizontal", class: cls, children, "data-slot": inherited, ...rest }) => (
-  <fieldset
-    data-slot={slotToken("toolbar-group", inherited)}
-    class={cn("m-0 inline-flex items-center gap-1 border-0 p-0", orientation === "vertical" && "flex-col", cls)}
-    {...rest}>
-    {fillSeparatorAxis(children, orientation)}
-  </fieldset>
-);
+const isNamed = (props: { "aria-label"?: string | undefined; "aria-labelledby"?: string | undefined }): boolean =>
+  [props["aria-label"], props["aria-labelledby"]].some((name) => name !== undefined && name.trim() !== "");
+
+const ToolbarGroup: FC<ToolbarGroupProps> = ({ orientation = "horizontal", class: cls, children, "data-slot": inherited, ...rest }) => {
+  // An unnamed `<fieldset>` is announced as a group with nothing to say what it groups.
+  const Tag = (isNamed(rest) ? "fieldset" : "div") as "fieldset";
+  return (
+    <Tag
+      data-slot={slotToken("toolbar-group", inherited)}
+      class={cn("m-0 inline-flex items-center gap-1 border-0 p-0", orientation === "vertical" && "flex-col", cls)}
+      {...rest}>
+      {fillSeparatorAxis(children, orientation)}
+    </Tag>
+  );
+};
 
 const ToolbarSeparator: FC<ToolbarSeparatorProps> = ({ orientation = "vertical", class: cls, "data-slot": inherited, ...rest }) => (
   <hr

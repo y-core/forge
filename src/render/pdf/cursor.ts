@@ -181,7 +181,7 @@ export function createCursor(letterhead: PdfLetterhead | undefined, options: Pdf
       cursor.ink(closing(ink), "stroke");
     },
     newPage() {
-      if (ceiling !== undefined && pages.length >= ceiling) throw new PdfPageCeiling();
+      if (ceiling !== undefined && !(pages.length < ceiling)) throw new PdfPageCeiling();
       page = { nodes: [], links: [], y: content.top, letterheadNodes: 0 };
       pages.push(page);
       if (letterhead !== undefined) {

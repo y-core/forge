@@ -153,12 +153,18 @@ interface OobSwapProps {
   selector?: string;
 }
 
+function quoteTarget(selector: string): string {
+  if (!selector.includes('"')) return `"${selector}"`;
+  return selector.includes("'") ? `<${selector}/>` : `'${selector}'`;
+}
+
 /** Builds an `hx-swap-oob` attribute for an out-of-band swap, optionally scoped to a CSS selector. @public */
 export function createOobSwapAttrs(p: OobSwapProps): HxAttrs {
   let value = p.strategy ?? "true";
   if (p.selector) {
     if (value === "true") value = "outerHTML";
-    value = `${value}:${p.selector}`;
+    // htmx splits `style:selector` at the last colon before a space, so a value holding either takes its config form.
+    value = p.selector.includes(":") || /\s/.test(value) ? `${value} target:${quoteTarget(p.selector)}` : `${value}:${p.selector}`;
   }
   return { "hx-swap-oob": value };
 }

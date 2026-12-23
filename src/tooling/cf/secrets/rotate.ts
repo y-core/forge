@@ -25,7 +25,7 @@ import { loadWranglerConfig } from "../config/parse";
 import type { LoadedWranglerConfig, PreparedConfigWrite } from "../config/types";
 import { commitWranglerConfigWrite, prepareWranglerConfigWrite } from "../config/write";
 import type { WranglerConfig } from "../types";
-import { describeSecretsProblem, flipSelectorConfig, assessSecretsConfig, isSelectorValue } from "./config";
+import { describeSecretsProblem, describeSettlement, flipSelectorConfig, assessSecretsConfig, isSelectorValue } from "./config";
 import { describeLocalSecretsRefusal, localSecretPaths, rotateGeneratedSlot } from "./local";
 import { findDefinition, nameRootSlot } from "./names";
 import { generateSecret } from "./random";
@@ -349,6 +349,11 @@ function concernsRoot(problem: SecretsConfigProblem, root: string): boolean {
   }
 }
 
+function refuseProblems(problems: readonly SecretsConfigProblem[], config: WranglerConfig, definitions: SecretDefinitions): never {
+  const lines = problems.map((problem) => `${describeSecretsProblem(problem)}: ${describeSettlement(problem, config, definitions)}`);
+  return refuse(`${lines.join("; ")}; nothing was written`);
+}
+
 function refuseCommittedProblems(
   config: WranglerConfig,
   definitions: SecretDefinitions,
@@ -360,7 +365,7 @@ function refuseCommittedProblems(
     (problem) =>
       problem.prefix === target.prefix && roots.some((root) => concernsRoot(problem, root)) && !(keepSelectors && problem.kind === "bad-selector"),
   );
-  if (problems.length > 0) refuse(`${problems.map(describeSecretsProblem).join("; ")}; run \`forge cf sync --commit\``);
+  if (problems.length > 0) refuseProblems(problems, config, definitions);
 }
 
 function committedSelector(config: WranglerConfig, prefix: string, root: string): Slot | undefined {
@@ -493,8 +498,7 @@ async function runLocalRotate(name: string, flags: RotateFlags, deps: SecretComm
     );
   }
   const current =
-    committedSelector(loaded.config, prefix, name) ??
-    refuse(`${describeSecretsProblem({ kind: "bad-selector", prefix, selector })}; run \`forge cf sync --commit\``);
+    committedSelector(loaded.config, prefix, name) ?? refuseProblems([{ kind: "bad-selector", prefix, selector }], loaded.config, definitions);
   const to = other(current);
   const slot = nameRootSlot(name, to);
   const prepared = prepareOrRefuse(loaded, flipSelectorConfig(loaded.config, [prefix], selector, to));

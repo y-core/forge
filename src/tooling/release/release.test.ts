@@ -1846,7 +1846,7 @@ describe("forge release end to end in a real repository", () => {
     return result.stdout;
   }
 
-  function releaseRepo({ ignoresForge = true } = {}): { root: string; gateLog: string; scratch: string } {
+  function releaseRepo({ ignoresForge = true, sectionsFile = SECTIONS_FILE } = {}): { root: string; gateLog: string; scratch: string } {
     const scratch = mkdtempSync(join(tmpdir(), "forge-release-gate-"));
     const gateLog = join(scratch, "runs");
     writeFileSync(gateLog, "");
@@ -1854,7 +1854,7 @@ describe("forge release end to end in a real repository", () => {
       "package.json": MANIFEST_1_0_0,
       "CHANGELOG.md": CHANGELOG,
       [SECTIONS_FILE]: "{}\n",
-      "config/release.config.ts": `export const releaseConfig = { gateCommand: ["sh", "-c", "echo ran >> '${gateLog}'"] };\n`,
+      "config/release.config.ts": `export const releaseConfig = { sectionsFile: ${JSON.stringify(sectionsFile)}, gateCommand: ["sh", "-c", "echo ran >> '${gateLog}'"] };\n`,
       ...(ignoresForge ? { ".gitignore": ".forge/\n" } : {}),
       "src/a.ts": "export {};\n",
     });
@@ -1915,6 +1915,39 @@ describe("forge release end to end in a real repository", () => {
         record: true,
         forgeDir: false,
       });
+    } finally {
+      cleanup(fixture);
+    }
+  });
+
+  it("creates the directory of a sectionsFile the repository does not have yet, and tags the release", async () => {
+    const fixture = releaseRepo({ sectionsFile: "release/digests/sections.json" });
+    try {
+      await release(fixture.root);
+      expect([
+        Object.keys(JSON.parse(git(fixture.root, ["show", "v1.0.1:release/digests/sections.json"]))),
+        snapshot(fixture.root, fixture.gateLog).tagged,
+      ]).toEqual([["1.0.1", "1.0.0"], true]);
+    } finally {
+      cleanup(fixture);
+    }
+  });
+
+  it.each(["--skip-worktree", "--assume-unchanged"])("refuses an edit %s hides from git status, which the tag would not hold", async (flag) => {
+    const fixture = releaseRepo();
+    const { root, gateLog } = fixture;
+    try {
+      git(root, ["update-index", flag, "src/a.ts"]);
+      writeFileSync(join(root, "src/a.ts"), "export const hidden = 1;\n");
+
+      const thrown = await release(root).catch((error: unknown) => error);
+
+      expect({
+        porcelain: git(root, ["status", "--porcelain"]),
+        refusal: thrown instanceof ReleaseError ? [thrown.kind, thrown.message.includes("src/a.ts")] : String(thrown),
+        tagged: git(root, ["tag", "--list", "v1.0.1"]).trim(),
+        gateRuns: readFileSync(gateLog, "utf-8"),
+      }).toEqual({ porcelain: "", refusal: ["working-tree-dirty", true], tagged: "", gateRuns: "" });
     } finally {
       cleanup(fixture);
     }

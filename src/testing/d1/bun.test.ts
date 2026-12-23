@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import { createConsumerInstall, entrySource, TYPECHECK_TIMEOUT } from "../../tooling/assets/consumer.fixture";
 import { openBunD1 } from "./bun";
+import { answerD1Cases, d1CaseAnswers, D1_CASE_TABLE } from "./d1-cases.fixture";
 import type { TestD1 } from "./types";
 
 const USERS = "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, avatar BLOB);";
@@ -153,6 +154,38 @@ describe("openBunD1()", () => {
       users: await db.rows("SELECT id FROM users"),
       tables: await db.rows("SELECT name FROM sqlite_master WHERE type IN ('table', 'index') AND name NOT LIKE 'sqlite_%' ORDER BY name"),
     }).toEqual({ users: [], tables: [{ name: "posts" }, { name: "posts_user" }, { name: "users" }] });
+  });
+});
+
+describe("openBunD1() — statements and values as D1 takes them", () => {
+  let cases: TestD1;
+
+  beforeAll(async () => {
+    const home = mkdtempSync(join(tmpdir(), "forge-d1-bun-cases-"));
+    writeFileSync(join(home, "0001_t.sql"), D1_CASE_TABLE);
+    cases = await openBunD1({ migrations: home });
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  afterAll(() => cases.dispose());
+
+  it("answers every case as D1 does", async () => {
+    expect(await answerD1Cases(cases.binding)).toEqual(d1CaseAnswers);
+  });
+
+  it("refuses an empty batch and an empty exec, as D1 does", async () => {
+    await expect(cases.binding.batch([])).rejects.toThrow(new Error("D1_ERROR: No SQL statements detected."));
+    await expect(cases.binding.exec("")).rejects.toThrow("No SQL statements detected.");
+  });
+
+  it("counts the rows every statement of one text wrote", async () => {
+    const written = await cases.binding.prepare("INSERT INTO t (a) VALUES (1); INSERT INTO t (a) VALUES (2), (3)").run();
+    expect(written.meta.changes).toBe(3);
+  });
+
+  it("reads by the primary key through a bound number", async () => {
+    const plan = await cases.binding.prepare("EXPLAIN QUERY PLAN SELECT a FROM t WHERE id = ?").bind(1).all<{ detail: string }>();
+    expect(plan.results.map(({ detail }) => detail)).toEqual(["SEARCH t USING INTEGER PRIMARY KEY (rowid=?)"]);
   });
 });
 

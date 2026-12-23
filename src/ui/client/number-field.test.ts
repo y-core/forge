@@ -78,6 +78,48 @@ describe("mountNumberField", () => {
     expect(inc.disabled).toBe(true);
   });
 
+  it("leaves a stepper the caller rendered disabled as it was, and gives it no step", () => {
+    const { root, dec, inc, input } = field();
+    dec.disabled = true;
+    mountNumberField(root as never);
+
+    expect([dec.disabled, inc.disabled]).toEqual([true, false]);
+    expect(input.steps).toEqual([]);
+  });
+
+  it("enables again only the steppers it disabled, once the input is live", () => {
+    const { doc, root, dec, inc, input } = field({ disabled: "" });
+    doc.defaultView.observeMutations();
+    dec.disabled = true;
+    mountNumberField(root as never);
+    expect([dec.disabled, inc.disabled]).toEqual([true, true]);
+
+    input.disabled = false;
+    doc.defaultView.observers[0]?.deliver(input);
+
+    expect([dec.disabled, inc.disabled]).toEqual([true, false]);
+  });
+
+  it("disables a stepper again when a morph drops the attribute while the input is still disabled", () => {
+    const { doc, root, inc } = field({ disabled: "" });
+    doc.defaultView.observeMutations();
+    mountNumberField(root as never);
+
+    inc.disabled = false;
+    doc.defaultView.observers[0]?.deliver(inc);
+
+    expect({ inc: inc.disabled, watched: doc.defaultView.observers[0]?.targets }).toEqual({ inc: true, watched: [root] });
+  });
+
+  it("gives back the steppers it disabled on dispose, so a second mount does not take them for the caller's", () => {
+    const { root, dec, inc } = field({ disabled: "" });
+    dec.disabled = true;
+
+    mountNumberField(root as never)();
+
+    expect([dec.disabled, inc.disabled]).toEqual([true, false]);
+  });
+
   it("does not step a disabled input even if a click reaches the button anyway", () => {
     const { root, inc, input } = field({ disabled: "" });
     mountNumberField(root as never);

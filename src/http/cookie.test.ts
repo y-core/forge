@@ -100,6 +100,19 @@ describe("mergeAttributes", () => {
     expect(mergeAttributes({ maxAge: 60 }, { maxAge: 0 })).toEqual({ ...UNSET, maxAge: 0 });
   });
 
+  it("drops the default maxAge under a per-call expires, and the default expires under a per-call maxAge", () => {
+    const expires = new Date(1_790_000_060_000);
+    expect(mergeAttributes({ maxAge: 86_400 }, { expires })).toEqual({ ...UNSET, expires });
+    expect(mergeAttributes({ expires }, { maxAge: 60 })).toEqual({ ...UNSET, maxAge: 60 });
+    expect(mergeAttributes({ expires }, { maxAge: 0 })).toEqual({ ...UNSET, maxAge: 0 });
+  });
+
+  it("keeps both of the lifetimes one side names, and the default where the override names neither", () => {
+    const expires = new Date(1_790_000_060_000);
+    expect(mergeAttributes({ maxAge: 5 }, { expires, maxAge: 60 })).toEqual({ ...UNSET, expires, maxAge: 60 });
+    expect(mergeAttributes({ expires }, { path: "/" })).toEqual({ ...UNSET, expires, path: "/" });
+  });
+
   it("keeps an override of secure: false on an unpartitioned cookie", () => {
     expect(mergeAttributes({ secure: true }, { secure: false })).toEqual({ ...UNSET, secure: false });
   });
@@ -112,6 +125,10 @@ describe("mergeAttributes", () => {
 describe("setCookie", () => {
   it("emits no attribute the merge left undefined", () => {
     expect(setCookie("c", "v", UNSET)).toBe("c=v");
+  });
+
+  it("announces a fractional maxAge in whole seconds, since a browser drops a Max-Age that is not one", () => {
+    expect(setCookie("c", "v", { ...UNSET, maxAge: 90.5 })).toBe("c=v; Max-Age=90");
   });
 
   it("refuses a header past 4096 bytes, naming the cookie", () => {

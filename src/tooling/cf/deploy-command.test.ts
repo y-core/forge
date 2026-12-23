@@ -392,6 +392,44 @@ const cases: [string, string, PackageScripts, DeployCommandVerdict, DeployScope]
   ],
 ];
 
+const WRANGLER_SHIP: PackageScripts = { ship: "wrangler deploy" };
+const SHIPPED: DeployCommandVerdict = { kind: "wrangler", segment: "wrangler deploy", script: "ship" };
+
+const reached: [string, PackageScripts, DeployCommandVerdict, DeployScope][] = [
+  ['forge cf preview && sh -c "npm run ship"', WRANGLER_SHIP, SHIPPED, "preview"],
+  ["forge cf preview; CI=1 npm run ship", WRANGLER_SHIP, SHIPPED, "preview"],
+  ["forge cf deploy && npm --silent run ship", WRANGLER_SHIP, SHIPPED, "production"],
+  ["forge cf deploy && (npm run ship)", WRANGLER_SHIP, SHIPPED, "production"],
+  ['sh -c "forge cf preview; forge cf deploy"', {}, { kind: "wrong-verb", verb: "deploy" }, "preview"],
+  ["forge cf deploy && env CI=1 npm run ship", WRANGLER_SHIP, SHIPPED, "production"],
+  ["forge cf deploy && { npm run ship; }", WRANGLER_SHIP, SHIPPED, "production"],
+  ["forge cf deploy && npm run --silent ship", WRANGLER_SHIP, SHIPPED, "production"],
+  ["forge cf deploy && npm --prefix web run ship", WRANGLER_SHIP, SHIPPED, "production"],
+  ["forge cf deploy && CI=1 yarn --silent ship", WRANGLER_SHIP, SHIPPED, "production"],
+  ["forge cf deploy && ./node_modules/.bin/pnpm run ship", WRANGLER_SHIP, SHIPPED, "production"],
+  ["echo $(npm run ship) && forge cf deploy", WRANGLER_SHIP, SHIPPED, "production"],
+  ["echo `npm run ship` && forge cf deploy", WRANGLER_SHIP, SHIPPED, "production"],
+  [
+    'sh -c "forge cf deploy; forge cf deploy src/index.ts"',
+    {},
+    { kind: "wrong-arguments", verb: "deploy", arguments: ["src/index.ts"] },
+    "production",
+  ],
+  ["(forge cf deploy --env staging)", {}, { kind: "forge" }, "production"],
+  ["forge cf upload --preview-alias $(git rev-parse --short HEAD)", {}, { kind: "forge" }, "preview"],
+  ["npm run --if-present --silent deploy", { deploy: "forge cf deploy" }, { kind: "forge" }, "production"],
+  ["npm run --silent deploy", {}, { kind: "missing-script", script: "deploy" }, "production"],
+  ["CI=1 bun install --frozen-lockfile && forge cf deploy", WRANGLER_SHIP, { kind: "forge" }, "production"],
+];
+
+describe("assessDeployCommand — every command a segment runs", () => {
+  for (const [command, scripts, verdict, scope] of reached) {
+    it(`reads \`${command}\` as ${verdict.kind} in the ${scope} scope`, () => {
+      expect(assessDeployCommand(command, scripts, scope)).toEqual(verdict);
+    });
+  }
+});
+
 describe("assessDeployCommand", () => {
   for (const [name, command, scripts, verdict, scope] of cases) {
     it(`judges ${name} in the ${scope} scope`, () => {
@@ -488,6 +526,9 @@ const segmented: { command: string; expected: string[] }[] = [
   { command: "a & b", expected: ["a ", " b"] },
   { command: "a 2>&1 b", expected: ["a 2>&1 b"] },
   { command: "a &> b", expected: ["a &> b"] },
+  { command: "a (b; c)", expected: ["a ", "b", " c", ""] },
+  { command: "a $(b) `c`", expected: ["a $", "b", " ", "c", ""] },
+  { command: "a \\(b '(c)' \"(d)\"", expected: ["a \\(b '(c)' \"(d)\""] },
   { command: "a >& b", expected: ["a >& b"] },
 ];
 

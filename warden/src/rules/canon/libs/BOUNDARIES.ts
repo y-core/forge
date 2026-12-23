@@ -60,13 +60,20 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`required:\s*false\s*[,}]`,
+        pattern: String.raw`required:\s*false\s*(?:[,}]|$)`,
         paths: ["."],
         include: ["*.ts", "*.tsx"],
         exclude: ["*.test.*", "*.browser.*", "*.workerd.*"],
         level: "warn",
         triage:
           "A resolver for a non-security feature, such as a log store, takes it legitimately; one feeding CSRF, authentication, origin or signature verification is the defect.",
+        examples: {
+          hits: [
+            ["src/app/a.ts", "csrf({ secret, required: false }),"],
+            ["src/app/a.ts", "  required: false"],
+          ],
+          passes: [["src/app/a.ts", "csrf({ secret, required: true }),"]],
+        },
       },
     ],
   },

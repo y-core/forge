@@ -95,7 +95,7 @@ import {
   TOOLING_CROSSINGS,
 } from "./exemptions";
 import { MARKDOWN } from "./markdown";
-import { EDGE_MODULES, EDGES, LEAF, PRIMITIVES } from "./namespaces";
+import { EDGE_MODULES, EDGES, LEAF, OWNERLESS, PRIMITIVES } from "./namespaces";
 import { CLASS_GROUPS_OPTIONS, COMMENT_BUDGET_SOURCES, CSS_DIR, DESIGN_SCALE_OPTIONS, ICC_PROFILE_OPTIONS, repoRoot } from "./paths";
 import { RULES_CHECK } from "./rules-check";
 
@@ -146,7 +146,11 @@ const readmeFences = resolveSources(
 );
 
 // The binding types `forge cf gen env` writes bare, as `wrangler types` declares them, so a generated sample needs no import of forge's same-named type.
-const WORKERS_GLOBALS = [...new Set(bindingRegistry.map((binding) => binding.tsType).filter((type) => /^[A-Z]\w*$/.test(type)))];
+const WORKERS_GLOBALS = [
+  ...new Set(
+    bindingRegistry.map((binding) => binding.tsType).filter((type): type is string => typeof type === "string" && /^[A-Z]\w*$/.test(type)),
+  ),
+];
 
 const docFences = resolveSources(repoRoot, ["docs"], (name) => name.endsWith(".md"));
 
@@ -225,7 +229,14 @@ const TIERS: StepTiers = {
       sideEffectOnly: ["./render/jsx/register"],
       assetDirs: [{ dir: CSS_DIR, extension: ".css" }],
     }),
-    createNamespaceGraphStep({ root: repoRoot, packageName: pkg.name, exports: EXPORTS, graph: GRAPH, enumerationDoc: "docs/NAMESPACES.md" }),
+    createNamespaceGraphStep({
+      root: repoRoot,
+      packageName: pkg.name,
+      exports: EXPORTS,
+      graph: GRAPH,
+      ownerless: OWNERLESS,
+      enumerationDoc: "docs/NAMESPACES.md",
+    }),
     createBarrelDisciplineStep({ root: repoRoot, packageName: pkg.name, exports: EXPORTS, sources: ["src", "warden/src"] }),
     createJsxStep({ root: repoRoot }),
     createCrossEngineTagsStep({ root: repoRoot }),
@@ -370,7 +381,7 @@ const TIERS: StepTiers = {
         return createCheckResult([...passes.flatMap((pass) => pass.findings), ...misowned], passes.map((pass) => pass.summary).join(" "));
       },
     },
-    createChangelogStep({ root: repoRoot, packageVersion: pkg.version }),
+    createChangelogStep({ root: repoRoot, packageVersion: pkg.version, sectionsFile: "config/changelog-sections.json" }),
     createChangelogCoverageStep({ root: repoRoot, packageName: pkg.name }),
     createDocSymbolsStep({
       root: repoRoot,

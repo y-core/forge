@@ -1,3 +1,8 @@
+import { Database } from "bun:sqlite";
+
+import { assembleSchemaModel, schemaModelSelects } from "./introspect";
+import type { SchemaModel } from "./types";
+
 const USERS = "CREATE TABLE users (\n  id INTEGER PRIMARY KEY,\n  -- the address\n  email TEXT NOT NULL,\n  CHECK (length(email) < 254)\n) STRICT";
 const POSTS = "CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id) ON DELETE CASCADE, body TEXT)";
 
@@ -30,4 +35,35 @@ export function twoTableRows() {
     indexColumns: [{ idx: "posts_user", seqno: 0, col: "user_id" }],
     foreignKeys: [{ tbl: "posts", id: 0, seq: 0, parent: "users", from: "user_id", to: "id", on_update: "NO ACTION", on_delete: "CASCADE" }],
   };
+}
+
+/** The model of whatever `db` holds, through the same reads a D1 home answers. */
+export function modelOf(db: Database): SchemaModel {
+  const selects = schemaModelSelects();
+  const all = (sql: string) => db.query(sql).all() as Record<string, unknown>[];
+  return assembleSchemaModel({
+    inventory: all(selects.inventory),
+    columns: all(selects.columns),
+    indexList: all(selects.indexList),
+    indexColumns: all(selects.indexColumns),
+    foreignKeys: all(selects.foreignKeys),
+  });
+}
+
+/** An in-memory SQLite holding `sql`, with foreign keys enforced as D1 enforces them. */
+export function sqliteHolding(sql: string): Database {
+  const db = new Database(":memory:");
+  db.run("PRAGMA foreign_keys = ON");
+  if (sql !== "") db.exec(sql);
+  return db;
+}
+
+/** The model SQLite reads back from `sql`. */
+export function modelFromSql(sql: string): SchemaModel {
+  const db = sqliteHolding(sql);
+  try {
+    return modelOf(db);
+  } finally {
+    db.close();
+  }
 }

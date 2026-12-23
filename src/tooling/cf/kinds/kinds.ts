@@ -4,6 +4,25 @@ import type { GenKind, ResourceKind, SyncKey, SyncKind } from "./types";
 const K2_PRODUCER_TYPE =
   "{ send(records: | { content: ArrayBuffer; headers?: Record<string, string> }[] | { content: Uint8Array; headers?: Record<string, string> }[] ): Promise< | { success: true } | { success: false; error: { code: number; message: string; retryable: boolean } } >; }";
 
+const OTLP_BINDING_TYPE =
+  '{ ingest( payload: Uint8Array | ArrayBuffer | string | Record<string, unknown>, options?: { contentType?: "application/x-protobuf" | "application/json" } | null ): Promise<Response>; }';
+
+const FEDERATED_CREDENTIAL_TYPES: ReadonlyMap<unknown, string> = new Map([
+  ["aws", "AwsCredentialBinding"],
+  ["gcp", "GcpCredentialBinding"],
+  ["anthropic", "AnthropicCredentialBinding"],
+  ["openai", "OpenAiCredentialBinding"],
+]);
+
+function federatedCredentialType(entry: Readonly<Record<string, unknown>>): string {
+  const type = FEDERATED_CREDENTIAL_TYPES.get(entry.provider);
+  if (type !== undefined) return type;
+  const known = [...FEDERATED_CREDENTIAL_TYPES.keys()].map((provider) => JSON.stringify(provider)).join(", ");
+  throw new Error(
+    `federated_credentials ${JSON.stringify(entry.binding)}: provider must be one of ${known}, got ${JSON.stringify(entry.provider)}`,
+  );
+}
+
 /** Every Cloudflare resource kind forge knows, one row each: what `forge cf sync` reconciles, in sync order, and what `forge cf gen env` types. @internal */
 export const RESOURCE_KINDS = [
   {
@@ -61,13 +80,13 @@ export const RESOURCE_KINDS = [
   {
     key: "ratelimits",
     sync: {},
-    gen: { order: 15, nameField: "name", tsType: "RateLimit", shape: "list", label: "rate-limit", message: "must be a rate-limit binding" },
+    gen: { order: 16, nameField: "name", tsType: "RateLimit", shape: "list", label: "rate-limit", message: "must be a rate-limit binding" },
   },
   {
     key: "durable_objects",
     sync: {},
     gen: {
-      order: 31,
+      order: 35,
       path: "bindings",
       nameField: "name",
       tsType: "DurableObjectNamespace",
@@ -93,11 +112,11 @@ export const RESOURCE_KINDS = [
       message: "must be a Vectorize index binding",
     },
   },
-  { key: "ai", sync: {}, gen: { order: 24, nameField: "binding", tsType: "Ai", shape: "object", label: "AI", message: "must be an AI binding" } },
+  { key: "ai", sync: {}, gen: { order: 27, nameField: "binding", tsType: "Ai", shape: "object", label: "AI", message: "must be an AI binding" } },
   {
     key: "browser",
     sync: {},
-    gen: { order: 22, nameField: "binding", tsType: "BrowserRun", shape: "object", label: "browser", message: "must be a browser binding" },
+    gen: { order: 25, nameField: "binding", tsType: "BrowserRun", shape: "object", label: "browser", message: "must be a browser binding" },
   },
   {
     key: "analytics_engine_datasets",
@@ -114,7 +133,7 @@ export const RESOURCE_KINDS = [
   {
     key: "services",
     sync: {},
-    gen: { order: 32, nameField: "binding", tsType: "Fetcher", shape: "list", label: "service", message: "must be a service binding" },
+    gen: { order: 36, nameField: "binding", tsType: "Fetcher", shape: "list", label: "service", message: "must be a service binding" },
   },
   {
     key: "send_email",
@@ -148,13 +167,13 @@ export const RESOURCE_KINDS = [
   {
     key: "workflows",
     sync: {},
-    gen: { order: 33, nameField: "binding", tsType: "Workflow", shape: "list", label: "workflow", message: "must be a workflow binding" },
+    gen: { order: 37, nameField: "binding", tsType: "Workflow", shape: "list", label: "workflow", message: "must be a workflow binding" },
   },
   {
     key: "pipelines",
     sync: {},
     gen: {
-      order: 30,
+      order: 34,
       nameField: "binding",
       tsType: 'import("cloudflare:pipelines").Pipeline<import("cloudflare:pipelines").PipelineRecord>',
       shape: "list",
@@ -197,9 +216,20 @@ export const RESOURCE_KINDS = [
     gen: { order: 14, nameField: "binding", tsType: "Flagship", shape: "list", label: "flagship", message: "must be a flagship binding" },
   },
   {
+    key: "realtimekit",
+    gen: {
+      order: 15,
+      nameField: "binding",
+      tsType: "RealtimeKitBinding",
+      shape: "list",
+      label: "RealtimeKit",
+      message: "must be a RealtimeKit binding",
+    },
+  },
+  {
     key: "worker_loaders",
     gen: {
-      order: 16,
+      order: 17,
       nameField: "binding",
       tsType: "WorkerLoader",
       shape: "list",
@@ -209,16 +239,38 @@ export const RESOURCE_KINDS = [
   },
   {
     key: "vpc_services",
-    gen: { order: 17, nameField: "binding", tsType: "Fetcher", shape: "list", label: "VPC service", message: "must be a VPC-service binding" },
+    gen: { order: 18, nameField: "binding", tsType: "Fetcher", shape: "list", label: "VPC service", message: "must be a VPC-service binding" },
   },
   {
     key: "vpc_networks",
-    gen: { order: 18, nameField: "binding", tsType: "Fetcher", shape: "list", label: "VPC network", message: "must be a VPC-network binding" },
+    gen: { order: 19, nameField: "binding", tsType: "Fetcher", shape: "list", label: "VPC network", message: "must be a VPC-network binding" },
+  },
+  {
+    key: "oidc_tokens",
+    gen: {
+      order: 20,
+      nameField: "binding",
+      tsType: "OidcTokenBinding",
+      shape: "list",
+      label: "OIDC token",
+      message: "must be an OIDC token binding",
+    },
+  },
+  {
+    key: "federated_credentials",
+    gen: {
+      order: 21,
+      nameField: "binding",
+      tsType: federatedCredentialType,
+      shape: "list",
+      label: "federated credential",
+      message: "must be a federated credential binding",
+    },
   },
   {
     key: "ai_search_namespaces",
     gen: {
-      order: 19,
+      order: 22,
       nameField: "binding",
       tsType: "AiSearchNamespace",
       shape: "list",
@@ -229,7 +281,7 @@ export const RESOURCE_KINDS = [
   {
     key: "ai_search",
     gen: {
-      order: 20,
+      order: 23,
       nameField: "binding",
       tsType: "AiSearchInstance",
       shape: "list",
@@ -240,7 +292,7 @@ export const RESOURCE_KINDS = [
   {
     key: "agent_memory",
     gen: {
-      order: 21,
+      order: 24,
       nameField: "binding",
       tsType: "AgentMemoryNamespace",
       shape: "list",
@@ -251,7 +303,7 @@ export const RESOURCE_KINDS = [
   {
     key: "analytics",
     gen: {
-      order: 23,
+      order: 26,
       nameField: "binding",
       tsType: "AnalyticsSQLBinding",
       shape: "object",
@@ -261,20 +313,24 @@ export const RESOURCE_KINDS = [
   },
   {
     key: "images",
-    gen: { order: 25, nameField: "binding", tsType: "ImagesBinding", shape: "object", label: "Images", message: "must be an Images binding" },
+    gen: { order: 28, nameField: "binding", tsType: "ImagesBinding", shape: "object", label: "Images", message: "must be an Images binding" },
   },
   {
     key: "stream",
-    gen: { order: 26, nameField: "binding", tsType: "StreamBinding", shape: "object", label: "Stream", message: "must be a Stream binding" },
+    gen: { order: 29, nameField: "binding", tsType: "StreamBinding", shape: "object", label: "Stream", message: "must be a Stream binding" },
   },
   {
     key: "media",
-    gen: { order: 27, nameField: "binding", tsType: "MediaBinding", shape: "object", label: "Media", message: "must be a Media binding" },
+    gen: { order: 30, nameField: "binding", tsType: "MediaBinding", shape: "object", label: "Media", message: "must be a Media binding" },
+  },
+  {
+    key: "otlp",
+    gen: { order: 31, nameField: "binding", tsType: OTLP_BINDING_TYPE, shape: "object", label: "OTLP", message: "must be an OTLP binding" },
   },
   {
     key: "version_metadata",
     gen: {
-      order: 28,
+      order: 32,
       nameField: "binding",
       tsType: "WorkerVersionMetadata",
       shape: "object",
@@ -284,7 +340,7 @@ export const RESOURCE_KINDS = [
   },
   {
     key: "assets",
-    gen: { order: 29, nameField: "binding", tsType: "Fetcher", shape: "object", label: "assets", message: "must be a Fetcher binding" },
+    gen: { order: 33, nameField: "binding", tsType: "Fetcher", shape: "object", label: "assets", message: "must be a Fetcher binding" },
   },
 ] as const satisfies readonly ResourceKind[];
 

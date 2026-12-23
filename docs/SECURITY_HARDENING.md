@@ -128,7 +128,8 @@ request goes through `addFormActionOrigin`.
 checks first ([`ROUTING_AND_MIDDLEWARE.md`](./ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder) §3e).
 
 **Every response that depends on `Origin` carries `Vary: Origin`, refusals included**, or a shared cache could replay a refusal to an allowed
-origin. `origins: ["*"]` without credentials is exempt, because its answer never depends on `Origin`.
+origin. `origins: ["*"]` without credentials is exempt, because its answer never depends on `Origin`: a request with no `Origin` gets the same
+headers, so a cached copy serves a later cross-origin read.
 
 **Private Network Access is not offered.** Chrome 142 replaced its preflight with the Local Network Access permission, and a Worker is never the
 private-network target it was for.

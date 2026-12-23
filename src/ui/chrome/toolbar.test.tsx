@@ -25,6 +25,21 @@ describe("Toolbar — the rail is named from its config", () => {
   });
 });
 
+describe("Toolbar — a popover's compact option", () => {
+  it("drops the flyout's width floor when set, and keeps it otherwise", async () => {
+    const flyout = async (compact: boolean | undefined) => {
+      const config: ToolbarDefinition = {
+        label: "Scene tools",
+        groups: [{ items: [{ kind: "popover", icon: "layers", label: "Groups", content: <div />, compact }] }],
+      };
+      const html = await render(<Toolbar config={config} icon={icon} />);
+      return readClasses(html, 'data-slot="popover-content toolbar-flyout"').filter((name) => name.startsWith("min-w-"));
+    };
+
+    expect([await flyout(true), await flyout(false), await flyout(undefined)]).toEqual([["min-w-0"], ["min-w-52"], ["min-w-52"]]);
+  });
+});
+
 describe("Toolbar — popover title", () => {
   it("renders toolbar-flyout-title with the popover label", async () => {
     const config: ToolbarDefinition = {

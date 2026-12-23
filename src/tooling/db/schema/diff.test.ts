@@ -14,7 +14,7 @@ import {
   schemaDiffIsEmpty,
 } from "./diff";
 import { assembleSchemaModel } from "./introspect";
-import { twoTableRows } from "./introspect.fixture";
+import { modelFromSql, twoTableRows } from "./introspect.fixture";
 import type { SchemaColumn, SchemaDiff, SchemaModel, SchemaTable, TableChange } from "./types";
 
 const column = (name: string, definitionSource: string, over: Partial<SchemaColumn> = {}): SchemaColumn => ({
@@ -234,6 +234,90 @@ describe("diffSchemaModels()", () => {
         expect(steps(from, wanted)).toEqual(expected);
       });
     }
+  });
+
+  describe("names a new key, reference or cross-column CHECK the rows already there may break", () => {
+    const steps = (before: string, after: string) => diffSchemaModels(modelFromSql(before), modelFromSql(after)).dataDependent;
+    const t = (a: string, more = "") => `CREATE TABLE t (id INTEGER PRIMARY KEY, a ${a}${more});`;
+    const parent = "CREATE TABLE p (id INTEGER PRIMARY KEY, code TEXT UNIQUE);";
+    const unique = (constraint: string) => ({ kind: "unique", table: "t", column: null, constraint });
+    const reference = (parentName: string, from: string[], to: string[]) => ({
+      kind: "foreign-key",
+      table: "t",
+      column: null,
+      from,
+      parent: parentName,
+      to,
+    });
+
+    const cases: [string, string, string, unknown[]][] = [
+      ["a column made UNIQUE", t("TEXT"), t("TEXT UNIQUE"), [unique("UNIQUE (a)")]],
+      ["a UNIQUE table constraint", t("TEXT, b TEXT"), t("TEXT, b TEXT, UNIQUE (b, a)"), [unique("UNIQUE (b, a)")]],
+      ["a UNIQUE index", t("TEXT"), `${t("TEXT")}CREATE UNIQUE INDEX i ON t (lower(a));`, [unique("UNIQUE INDEX i")]],
+      ["another PRIMARY KEY", t("INTEGER"), "CREATE TABLE t (id INTEGER, a INTEGER PRIMARY KEY);", [unique("PRIMARY KEY (a)")]],
+      ["a UNIQUE column added with a DEFAULT", t("TEXT"), t("TEXT", ", b TEXT DEFAULT 'x' UNIQUE"), [unique("UNIQUE (b)")]],
+      ["a new REFERENCES", parent + t("INTEGER"), parent + t("INTEGER REFERENCES p"), [reference("p", ["a"], ["id"])]],
+      [
+        "a REFERENCES column added with a DEFAULT",
+        parent + t("TEXT"),
+        parent + t("TEXT", ", b INTEGER DEFAULT 1 REFERENCES p(id)"),
+        [reference("p", ["b"], ["id"])],
+      ],
+      [
+        "a coarser collation on a key",
+        t("TEXT UNIQUE"),
+        t("TEXT COLLATE NOCASE UNIQUE"),
+        [{ kind: "key-collation", table: "t", column: "a", from: "BINARY", to: "NOCASE" }],
+      ],
+      [
+        "a coarser collation under an unchanged UNIQUE index",
+        `${t("TEXT")}CREATE UNIQUE INDEX i ON t (a);`,
+        `${t("TEXT COLLATE RTRIM")}CREATE UNIQUE INDEX i ON t (a);`,
+        [{ kind: "key-collation", table: "t", column: "a", from: "BINARY", to: "RTRIM" }],
+      ],
+      [
+        "a finer collation on a referenced key",
+        `CREATE TABLE p (code TEXT COLLATE NOCASE UNIQUE);${t("TEXT REFERENCES p(code)")}`,
+        `CREATE TABLE p (code TEXT UNIQUE);${t("TEXT REFERENCES p(code)")}`,
+        [{ kind: "key-collation", table: "p", column: "code", from: "NOCASE", to: "BINARY" }],
+      ],
+      [
+        "an added column whose CHECK names another",
+        t("INTEGER"),
+        t("INTEGER", ", b TEXT CHECK (a > 0)"),
+        [{ kind: "added-check", table: "t", column: "b", check: "CHECK(A > 0)" }],
+      ],
+      ["nothing for a UNIQUE moved from the column to an index", t("TEXT UNIQUE"), `${t("TEXT")}CREATE UNIQUE INDEX i ON t (a);`, []],
+      ["nothing for a key wider than one that already held", t("TEXT UNIQUE, b TEXT"), t("TEXT, b TEXT, UNIQUE (a, b)"), []],
+      ["nothing for a key over an added column every row holds NULL in", t("TEXT"), t("TEXT", ", b TEXT UNIQUE"), []],
+      ["nothing for an added nullable REFERENCES column", parent + t("TEXT"), parent + t("TEXT", ", b INTEGER REFERENCES p(id)"), []],
+      ["nothing for REFERENCES p spelled REFERENCES p(id)", parent + t("INTEGER REFERENCES p"), parent + t("INTEGER REFERENCES P(id)"), []],
+      ["nothing for a collation no key covers", t("TEXT"), t("TEXT COLLATE NOCASE"), []],
+      ["nothing for a finer collation nothing references", t("TEXT COLLATE NOCASE UNIQUE"), t("TEXT UNIQUE"), []],
+      ["nothing for an added column whose CHECK names it alone", t("INTEGER"), t("INTEGER", ", b TEXT CHECK (length(b) > 0)"), []],
+      ["nothing for a UNIQUE index on a table the migration creates", "CREATE TABLE z (id);", `CREATE TABLE z (id);${t("TEXT UNIQUE")}`, []],
+    ];
+    for (const [name, before, after, expected] of cases) {
+      it(name, () => {
+        expect<unknown>(steps(before, after)).toEqual(expected);
+      });
+    }
+
+    it("prints each as the line compose warns with", () => {
+      const rehearse = "rehearse it on `standby` first";
+      const lines = [
+        ...steps(t("TEXT"), t("TEXT UNIQUE")),
+        ...steps(parent + t("INTEGER"), parent + t("INTEGER REFERENCES p")),
+        ...steps(t("TEXT UNIQUE"), t("TEXT COLLATE NOCASE UNIQUE")),
+        ...steps(t("INTEGER"), t("INTEGER", ", b TEXT CHECK (a > 0)")),
+      ].map(formatDataDependentStep);
+      expect(lines).toEqual([
+        `t gains UNIQUE (a) — two existing rows that hold the same key fail it; ${rehearse}`,
+        `t (a) now references p (id) — an existing value with no row there fails it; ${rehearse}`,
+        `t.a changes collation from BINARY to NOCASE under a key — existing values that satisfied the key may not under NOCASE; ${rehearse}`,
+        `t.b is added with CHECK(A > 0) — every existing row must already satisfy it; ${rehearse}`,
+      ]);
+    });
   });
 
   it("is empty when only a table's identifier case changed, which SQLite resolves as the same name", () => {

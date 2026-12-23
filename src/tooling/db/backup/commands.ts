@@ -165,15 +165,16 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
         const report = await restoreD1Backup({ bucket: ports.bucket, key: flags.from, into, transfer: ports.transfer }).catch((error: unknown) => {
           throw rerun(error, "restore");
         });
-        await ports.bucket.put(
-          restoreReportKey({ prefix: source.prefix, databaseId: source.databaseId, restoredId: report.databaseId }),
-          JSON.stringify(report),
-          { httpMetadata: { contentType: "application/json" } },
-        );
+        const reportKey = restoreReportKey({ prefix: source.prefix, databaseId: source.databaseId, restoredId: report.databaseId });
+        const failures = report.mismatches.length > 0 ? [`${report.name} differs from the dump's sidecar; the live database is untouched`] : [];
+        await ports.bucket.put(reportKey, JSON.stringify(report), { httpMetadata: { contentType: "application/json" } }).catch((error: unknown) => {
+          failures.push(
+            `the restore into ${report.name} (${report.databaseId}) finished, but its report could not be stored at ${reportKey}, so \`forge db promote --restored\` refuses this database: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        });
         if (run.json) run.print(JSON.stringify(report));
         else for (const line of describeRestore(report)) run.print(line);
-        if (report.mismatches.length > 0)
-          throw new CliError("external", `${report.name} differs from the dump's sidecar; the live database is untouched`);
+        if (failures.length > 0) throw new CliError("external", failures.join("\n"));
       });
     },
   });

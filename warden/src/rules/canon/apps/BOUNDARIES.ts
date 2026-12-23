@@ -101,13 +101,20 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`required:\s*false\s*[,}]`,
+        pattern: String.raw`required:\s*false\s*(?:[,}]|$)`,
         paths: ["."],
         include: ["*.ts", "*.tsx"],
         exclude: ["*.test.*", "*.browser.*", "*.workerd.*"],
         level: "warn",
         triage:
           "A resolver for a non-security feature, such as a log store, takes it legitimately; one feeding CSRF, authentication, origin or signature verification is the defect.",
+        examples: {
+          hits: [
+            ["src/app/a.ts", "csrf({ secret, required: false }),"],
+            ["src/app/a.ts", "  required: false"],
+          ],
+          passes: [["src/app/a.ts", "csrf({ secret, required: true }),"]],
+        },
       },
     ],
   },
@@ -117,12 +124,19 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\bpublic\s*,\s*(?:s-)?max-age|max-age=\d+\s*,\s*public|["']public["']`,
+        pattern: String.raw`\bpublic\s*,\s*(?:s-)?max-age|max-age=\d+\s*,\s*public|["']public["']|\bpublic:\s*true\b`,
         paths: ["src/"],
         ignoreCase: true,
         level: "warn",
         triage:
           "A response identical for every reader, such as an asset or a page that reads no session, is correctly `public`; one that reads the session, names the visitor or sets a cookie is the defect.",
+        examples: {
+          hits: [
+            ["src/controllers/a.ts", 'headers.set("cache-control", "public, max-age=60");'],
+            ["src/controllers/a.ts", "cacheControl({ public: true, maxAge: 60 })"],
+          ],
+          passes: [["src/controllers/a.ts", "cacheControl({ private: true, maxAge: 60 })"]],
+        },
       },
     ],
   },

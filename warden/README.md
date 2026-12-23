@@ -20,8 +20,9 @@ Run `warden sync --check` in CI to fail on drift without writing anything. `ward
 
 ## Choosing the tree
 
-warden reads `"warden": { "kind": "libs" }` in `package.json` to select the library trees. Anything else selects `apps`, so an application needs
-no configuration; `warden sync` says when it fell back to `apps`. `--kind=<libs|apps>` overrides it for `sync`, `rules` and `check`.
+warden reads `"warden": { "kind": "libs" }` in `package.json` to select the library trees. Without the key it selects `apps`, so an application
+needs no configuration, and `warden sync` says when it fell back; a value other than `libs` or `apps` is refused. `--kind=<libs|apps>` overrides
+it for `sync`, `rules` and `check`.
 
 ## Syncing a repository
 
@@ -50,7 +51,8 @@ Each hit prints with its rule, level, rationale and triage, and the `rg` command
 **To accept one warn hit, write `// warden-allow <rule-id> — <reason>`** on its line, or alone on the line above. A fail hit cannot be accepted.
 
 **To keep a fleet rule's detectors out of your own paths, list globs in `config/detector-excludes.config.ts`.** Its `rules` map scopes them
-per rule id, its `warn` list covers every warn-level detector, and its `all` list covers every detector. Give each entry a `reason`.
+per rule id, its `warn` list covers every warn-level detector, and its `all` list covers every detector. Give each entry a `reason`: `warden:check`
+fails one that states none.
 
 ## Wiring warden into the gate
 

@@ -248,3 +248,19 @@ describe("createOobAppendAttrs", () => {
     expect(createOobAppendAttrs("#flash")).toEqual({ "hx-swap-oob": "beforeend:#flash" });
   });
 });
+
+describe("an out-of-band selector htmx would split at its own colon", () => {
+  const oob = (selector: string, strategy = "beforeend") => createOobSwapAttrs({ strategy, selector })["hx-swap-oob"];
+
+  it("is quoted as htmx's target config, in the quote the selector does not hold", () => {
+    expect(createOobAppendAttrs("#rows>tr:last-child")).toEqual({ "hx-swap-oob": 'beforeend target:"#rows>tr:last-child"' });
+    expect(oob("#user\\:42")).toBe('beforeend target:"#user\\:42"');
+    expect(oob('[data-x="a:b"]')).toBe(`beforeend target:'[data-x="a:b"]'`);
+    expect(oob(`[data-x="a:b"][data-y='c']`)).toBe(`beforeend target:<[data-x="a:b"][data-y='c']/>`);
+    expect(createOobSwapAttrs({ selector: "#list:not(.x)" })).toEqual({ "hx-swap-oob": 'outerHTML target:"#list:not(.x)"' });
+  });
+
+  it("is quoted too when the strategy carries a modifier", () => {
+    expect(oob("#rows", "beforeend settle:1s")).toBe('beforeend settle:1s target:"#rows"');
+  });
+});

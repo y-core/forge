@@ -235,6 +235,39 @@ describe("validateCrossEngineTags", () => {
     expect(validateCrossEngineTags(FILE, source)).toEqual([createFailure(UNTAGGED, { file: FILE, line: 3, detail: [advice("layout box")] })]);
   });
 
+  const READ = 'await page.locator("x").boundingBox();';
+  const UNREAD = "a test call reads what the engine computes, in a form this check cannot read a tag from";
+  const unreadable: readonly [string, number, string[]][] = [
+    ["a const title", 1, ["test(TITLE, async ({ page }) => {", `  ${READ}`, "});"]],
+    ["a member title", 1, ["test.only(c.name, async ({ page }) => {", `  ${READ}`, "});"]],
+    ["a braceless for", 2, ["for (const c of cases)", `  test(c.name, async ({ page }) => { ${READ} });`]],
+    ["a one-line for", 1, [`for (const c of cases) { test("x", async ({ page }) => { ${READ} }); }`]],
+    ["a forEach", 2, ["cases.forEach((c) => {", `  test("x", async ({ page }) => { ${READ} });`, "});"]],
+    ["an anonymous describe", 1, ["test.describe(() => {", `  test("x", async ({ page }) => { ${READ} });`, "});"]],
+    ["an if block", 2, ["if (wide) {", `  test("x", async ({ page }) => { ${READ} });`, "}"]],
+    [
+      "an if inside a top-level for",
+      3,
+      ["for (const c of cases) {", "  if (c.wide) {", `    test("x", async ({ page }) => { ${READ} });`, "  }", "}"],
+    ],
+  ];
+
+  for (const [name, line, lines] of unreadable) {
+    it(`reports an engine read under ${name}, whose tag it cannot read`, () => {
+      expect(validateCrossEngineTags(FILE, spec(...lines)).map((finding) => [finding.message, finding.line])).toEqual([[UNREAD, line]]);
+      expect(validateCrossEngineTags(FILE, spec(...lines).replaceAll(READ, "await page.reload();"))).toEqual([]);
+    });
+  }
+
+  it("reports no unreadable call for a regex's `test(`, a test named in a string, an annotation or a helper", () => {
+    const source = spec(
+      'test.skip(({ browserName }) => browserName === "webkit", "getComputedStyle differs");',
+      "const wide = (page) => { if (/x/.test(page.url())) return page.boundingBox(); };",
+      'const note = "test(x, getComputedStyle)";',
+    );
+    expect(validateCrossEngineTags(FILE, source)).toEqual([]);
+  });
+
   it("names a reader reached through an imported name", () => {
     const source = spec('test("imported", async ({ page }) => {', "  await hue(page);", "});");
     expect(validateCrossEngineTags(FILE, source, new Set(["hue"]))).toEqual([

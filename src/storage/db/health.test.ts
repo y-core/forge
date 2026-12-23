@@ -378,6 +378,47 @@ describe("createSchemaHealthMemo()", () => {
     expect(fingerprintReads(database.reads)).toBe(1);
   });
 
+  it("starts one further read for every reader waiting on one that never settles, or that rejects", async () => {
+    for (const lose of [() => new Promise<never>(() => {}), () => Promise.reject(new Error("the request that started it is gone"))]) {
+      const healthy = db([{ fingerprint: USERS_FINGERPRINT }]);
+      let reads = 0;
+      const database = {
+        prepare(sql: string) {
+          if (sql !== RECORDED_FINGERPRINT_SELECT) return healthy.prepare(sql);
+          reads += 1;
+          return reads === 1 ? { all: lose } : healthy.prepare(sql);
+        },
+      } as unknown as D1DatabaseLike;
+      const memo = createSchemaHealthMemo(1_000, 5);
+      const env = {};
+      memo.read(database, env, 0, true).catch(() => {});
+      const readers = await Promise.all(Array.from({ length: 20 }, () => memo.read(database, env, 0, true)));
+      expect([readers.map(({ state }) => state), reads]).toEqual([Array.from({ length: 20 }, () => "match"), 2]);
+    }
+  });
+
+  it.each([
+    { how: "rejects", lose: () => Promise.reject(new Error("the request that started it is gone")) },
+    { how: "never settles", lose: () => new Promise<never>(() => {}) },
+  ])("answers every other reader when the read one of them restarted $how too, starting one more between them", async ({ lose }) => {
+    const healthy = db([{ fingerprint: USERS_FINGERPRINT }]);
+    let reads = 0;
+    const database = {
+      prepare(sql: string) {
+        if (sql !== RECORDED_FINGERPRINT_SELECT) return healthy.prepare(sql);
+        reads += 1;
+        return reads <= 2 ? { all: lose } : healthy.prepare(sql);
+      },
+    } as unknown as D1DatabaseLike;
+    const memo = createSchemaHealthMemo(1_000, 5);
+    const env = {};
+    memo.read(database, env, 0, true).catch(() => {});
+    // The first reader to lose the read restarts it, so its own answer is the second loss.
+    memo.read(database, env, 0, true).catch(() => {});
+    const readers = await Promise.all(Array.from({ length: 20 }, () => memo.read(database, env, 0, true)));
+    expect([readers.map(({ state }) => state), reads]).toEqual([Array.from({ length: 20 }, () => "match"), 3]);
+  });
+
   it("shares a reused read that settles before the settle deadline", async () => {
     const pending = heldOpen(db([{ fingerprint: USERS_FINGERPRINT }]));
     const memo = createSchemaHealthMemo(100, 1_000);

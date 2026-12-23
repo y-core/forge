@@ -95,6 +95,11 @@ describe("definePage", () => {
     expect(res.headers.get("cache-control")).toBe("private, max-age=3600");
   });
 
+  it("announces a fractional maxAge in whole seconds, the only form a cache reads", async () => {
+    const app = makeApp(definePage(pageRoute, { cache: { maxAge: 90.5 }, view: () => new Response("ok") }));
+    expect((await app.request("/test")).headers.get("cache-control")).toBe("private, max-age=90");
+  });
+
   it("sets a public cache header when the page asks for edge caching explicitly", async () => {
     const app = makeApp(definePage(pageRoute, { cache: { maxAge: 3600, scope: "public" }, view: () => new Response("ok") }));
 

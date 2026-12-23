@@ -786,7 +786,8 @@ describe("createAuthRequestServices address", () => {
   });
 
   it("answers a missing account's address as an unavailable store error named for the address lookup", async () => {
-    const { factors } = await createAuthRequestServices(servicesOver(adaD1([]), { secondFactors: { "totp-app": TOTP } }))(request());
+    const missing = createFakeAuthD1([], { rowsWritten: (sql) => (sql.includes("auth_factors") ? 1 : null) });
+    const { factors } = await createAuthRequestServices(servicesOver(missing, { secondFactors: { "totp-app": TOTP } }))(request());
 
     await expect(enrollIn(factors, "totp-app", STRANGER_ID)).rejects.toMatchObject({
       name: "AuthStoreError",

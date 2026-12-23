@@ -63,10 +63,21 @@ function readRecord(cwd: string): unknown {
   }
 }
 
-function isWithdrawn(value: unknown): value is { stamps: Readonly<Record<string, string>> } {
+interface RootStamps {
+  root: string;
+  stamps: Readonly<Record<string, string>>;
+}
+
+function isWithdrawn(value: unknown): value is RootStamps {
   if (typeof value !== "object" || value === null) return false;
-  const keys = Object.keys(value);
-  return keys.length === 1 && keys[0] === "stamps" && isStamps((value as Record<string, unknown>)["stamps"]);
+  const { root, stamps, ...rest } = value as Record<string, unknown>;
+  return typeof root === "string" && root !== "" && isStamps(stamps) && Object.keys(rest).length === 0;
+}
+
+function readRootStamps(cwd: string): RootStamps | undefined {
+  const parsed = readRecord(cwd);
+  if (!isReceipt(parsed) && !isWithdrawn(parsed)) return undefined;
+  return parsed.stamps === undefined ? undefined : { root: parsed.root, stamps: parsed.stamps };
 }
 
 /** Reads the receipt recorded in the git directory of the work tree at `cwd`, or `undefined` when there is no valid one or it was withdrawn. */
@@ -75,10 +86,10 @@ export function readReceipt(cwd: string): GateReceipt | undefined {
   return isReceipt(parsed) ? parsed : undefined;
 }
 
-/** Reads the stamps on record at `cwd`, from a receipt or from one a red run withdrew; `undefined` when neither holds any. */
-export function readStamps(cwd: string): Readonly<Record<string, string>> | undefined {
-  const parsed = readRecord(cwd);
-  return isReceipt(parsed) || isWithdrawn(parsed) ? parsed.stamps : undefined;
+/** Reads the stamps the gate root `root` has on record in the work tree at `cwd`, from a receipt or from one a red run withdrew; `undefined` when neither holds any, or another root recorded them. */
+export function readStamps(cwd: string, root: string): Readonly<Record<string, string>> | undefined {
+  const recorded = readRootStamps(cwd);
+  return recorded?.root === root ? recorded.stamps : undefined;
 }
 
 function writeRecord(path: string, record: object): boolean {
@@ -101,7 +112,7 @@ function mergeStamps(
   return Object.keys(stamps).length === 0 ? undefined : stamps;
 }
 
-/** Records `receipt` atomically, carrying forward the stamps on record, unless the standing receipt already covers it at a higher tier. */
+/** Records `receipt` atomically, carrying forward the stamps its gate root has on record, unless the standing receipt already covers it at a higher tier. */
 export function recordReceipt(cwd: string, receipt: GateReceipt): void {
   const path = worktreeGitPath(cwd, RECEIPT_FILE);
   if (path === undefined) return;
@@ -114,7 +125,7 @@ export function recordReceipt(cwd: string, receipt: GateReceipt): void {
   )
     return;
   const { tree, tier, root, table, forge, base, labels } = receipt;
-  const stamps = mergeStamps(readStamps(cwd), receipt.stamps);
+  const stamps = mergeStamps(readStamps(cwd, root), receipt.stamps);
   writeRecord(path, {
     tree,
     tier,
@@ -136,8 +147,8 @@ export function resolveReceiptPath(cwd: string): string | undefined {
 export function withdrawReceipt(cwd: string): boolean {
   const path = worktreeGitPath(cwd, RECEIPT_FILE);
   if (path === undefined) return true;
-  const stamps = readStamps(cwd);
-  if (stamps !== undefined && writeRecord(path, { stamps })) return true;
+  const recorded = readRootStamps(cwd);
+  if (recorded !== undefined && writeRecord(path, recorded)) return true;
   return removeQuietly(path);
 }
 

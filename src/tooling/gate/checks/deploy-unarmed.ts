@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 import { findForgeDeploy, listForgeVerbFlags, refusedForgeArguments, runsWranglerUpload, setsDryRun, shellSegments } from "../../cf/deploy-command";
@@ -8,8 +8,10 @@ import { configHazards, environmentHazards, UNARMED_DETAIL } from "../../cf/dev/
 import type { DeployHazard, ForgeDeployRun, WranglerConfig } from "../../cf/types";
 import { createCheckResult, createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import type { DeployUnarmedCheckOptions } from "./types";
+import { collectFiles, listFiles } from "./source-scan";
+import type { DeployUnarmedCheckOptions, ShellLine } from "./types";
 import { readWorkerConfig } from "./worker-config";
+import { parseWorkflowLines, readShellLines } from "./workflow-parse";
 
 const ARMED_RULE = "forge-cf-armed-never-deployed";
 const THROUGH_FORGE_RULE = "forge-cf-deploy-through-forge";
@@ -28,13 +30,13 @@ function toFinding(hazard: DeployHazard): Finding {
   });
 }
 
-const WRANGLER_ACTION = /^\s*(?:-\s*)?uses:\s*["']?cloudflare\/wrangler-action\b/;
-const COMMENT = /^\s*#/;
+const WRANGLER_ACTION = /^cloudflare\/wrangler-action\b/;
+const SHELL_FILE = /\.(?:ba|da|k|z)?sh$/;
+const SHELL_SHEBANG = /^#!.*\b(?:ba|da|k|z)?sh\b/;
 const ARMED_PATH = /(?:^|[^\w.-])\.forge\//;
 const DEV_ARGUMENT = /\.dev\.tsx?(?![\w.])/;
 const CONFIG_FLAG = /^(?:-c|--config)$/;
 const GLUED_CONFIG = /^(?:-c|--config)=(.+)$/;
-const FOLDED_BLOCK = /:\s*>[-+]?\d*\s*$/;
 
 const BARE_DETAIL =
   "`forge cf deploy`, `forge cf upload` and `forge cf preview` refuse an armed bundle before wrangler uploads it; run them in its place";
@@ -109,40 +111,6 @@ function namedConfigs(command: string): string[] {
   );
 }
 
-const indentOf = (line: string): number => line.length - line.trimStart().length;
-
-const YAML_KEY = /^\s*(?:-\s+)?[\w-]+:(?=\s|$)\s*(?:[|>][-+]?\d*(?=\s|$))?/;
-const YAML_DOUBLE_QUOTED = /^"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$/;
-const YAML_SINGLE_QUOTED = /^'((?:[^']|'')*)'\s*(?:#.*)?$/;
-const YAML_ESCAPES: Readonly<Record<string, string>> = { n: "\n", t: "\t" };
-
-function shellOf(line: string): string {
-  const value = line.replace(YAML_KEY, "").trim();
-  const double = YAML_DOUBLE_QUOTED.exec(value)?.[1];
-  if (double !== undefined) return double.replace(/\\(.)/g, (_, char: string) => YAML_ESCAPES[char] ?? char);
-  const single = YAML_SINGLE_QUOTED.exec(value)?.[1];
-  return single === undefined ? value : single.replaceAll("''", "'");
-}
-
-function commandUnits(text: string): { command: string; line: number }[] {
-  const lines = text.split("\n");
-  const units: { command: string; line: number }[] = [];
-  for (let at = 0; at < lines.length; at++) {
-    const line = at + 1;
-    let command = lines[at] ?? "";
-    if (FOLDED_BLOCK.test(command)) {
-      const indent = indentOf(command);
-      while (at + 1 < lines.length && (lines[at + 1] ?? "").trim() !== "" && indentOf(lines[at + 1] ?? "") > indent) {
-        command = `${command} ${(lines[++at] ?? "").trim()}`;
-      }
-    } else {
-      while (command.trimEnd().endsWith("\\") && at + 1 < lines.length) command = `${command.trimEnd().slice(0, -1)} ${(lines[++at] ?? "").trim()}`;
-    }
-    units.push({ command, line });
-  }
-  return units;
-}
-
 function readScripts(root: string): Record<string, unknown> {
   try {
     const manifest: unknown = JSON.parse(readFileSync(join(root, "package.json"), "utf-8"));
@@ -153,55 +121,103 @@ function readScripts(root: string): Record<string, unknown> {
 }
 
 function workflowFiles(root: string): string[] {
-  const dir = join(root, ".github", "workflows");
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((name) => /\.ya?ml$/.test(name))
-    .sort()
-    .map((name) => `.github/workflows/${name}`);
+  const actions = collectFiles(root, ".github/actions", (name) => /^action\.ya?ml$/.test(name));
+  return [
+    ...listFiles(join(root, ".github/workflows"), (name) => /\.ya?ml$/.test(name)).map((name) => `.github/workflows/${name}`),
+    ...actions,
+  ].sort();
+}
+
+function readShellFile(root: string, word: string): { file: string; lines: ShellLine[] } | undefined {
+  const file = relative(root, resolve(root, word));
+  if (file === "" || file.startsWith("..") || !existsSync(join(root, file)) || !statSync(join(root, file)).isFile()) return undefined;
+  const text = readFileSync(join(root, file), "utf-8");
+  return SHELL_FILE.test(file) || SHELL_SHEBANG.test(text) ? { file, lines: readShellLines(text) } : undefined;
+}
+
+function calledShellFiles(root: string, lines: readonly ShellLine[]): Map<string, ShellLine[]> {
+  const called = new Map<string, ShellLine[]>();
+  const queue = [...lines];
+  for (const { command } of queue) {
+    for (const word of shellSegments(command).flatMap((segment) => segment.split(/[\s"'`()]+/))) {
+      const read = word === "" ? undefined : readShellFile(root, word);
+      if (read === undefined || called.has(read.file)) continue;
+      called.set(read.file, read.lines);
+      queue.push(...read.lines);
+    }
+  }
+  return called;
 }
 
 const deployMessage = (what: string): string => `${what} deploys with a development setting or an armed artifact`;
 const bareMessage = (what: string): string => `${what} deploys with \`wrangler\` directly, around \`forge cf deploy\``;
 
-function bare(message: string, at: Pick<Finding, "file" | "line">, detail: readonly string[] = [BARE_DETAIL, UNARMED_DETAIL]): Finding {
+function bare(message: string, at: Pick<Finding, "file" | "line">, detail: readonly string[]): Finding {
   return createFailure(message, { ...at, rule: THROUGH_FORGE_RULE, detail });
 }
 
 const exportsDevCondition = (command: string): boolean => command.includes("WRANGLER_BUILD_CONDITIONS") && command.includes(DEV_CONDITION);
 
-function workflowFindings(root: string, file: string): { findings: Finding[]; configs: string[] } {
-  const units = commandUnits(readFileSync(join(root, file), "utf-8")).filter(({ command }) => !COMMENT.test(command));
-  const deploys = units.some(({ command }) => forgeDeploys(shellOf(command)).length > 0 || wranglerDeploys(shellOf(command)).length > 0);
-  const findings = units.flatMap(({ command: raw, line }): Finding[] => {
-    const command = shellOf(raw);
-    if (wranglerDeploys(command).length > 0) return [bare(bareMessage("a workflow step"), { file, line }, [WORKFLOW_DETAIL, UNARMED_DETAIL])];
-    if (WRANGLER_ACTION.test(raw)) {
-      const message = "a workflow step runs `cloudflare/wrangler-action`, which deploys with `wrangler` directly";
-      return [bare(message, { file, line }, [WORKFLOW_DETAIL, UNARMED_DETAIL])];
+interface CommandSource {
+  what: string;
+  file: string;
+  lines: readonly (ShellLine & { key?: string })[];
+  detail: string;
+  numbered: boolean;
+}
+
+const runsDeploy = ({ command }: ShellLine): boolean => forgeDeploys(command).length > 0 || wranglerDeploys(command).length > 0;
+
+function sourceFindings(root: string, source: CommandSource): Finding[] {
+  const { what, file, lines, detail, numbered } = source;
+  const deploys = lines.some(runsDeploy) || [...calledShellFiles(root, lines).values()].some((called) => called.some(runsDeploy));
+  return lines.flatMap(({ key, command, line }): Finding[] => {
+    const at = numbered ? { file, line } : { file };
+    if (key === "uses" && WRANGLER_ACTION.test(command)) {
+      return [bare(`${what} runs \`cloudflare/wrangler-action\`, which deploys with \`wrangler\` directly`, at, [detail, UNARMED_DETAIL])];
     }
-    const uncommented = shellSegments(raw).join(" ");
+    if (wranglerDeploys(command).length > 0) return [bare(bareMessage(what), at, [detail, UNARMED_DETAIL])];
+    const uncommented = `${key ?? ""} ${shellSegments(command).join(" ")}`;
     const arms = armsDeploy(root, command) || (deploys && exportsDevCondition(uncommented) && !setsDryRun(uncommented));
-    const armed = arms ? [refuse(deployMessage("a workflow step"), { file, line })] : [];
-    return [...armed, ...wrongArguments("a workflow step", command, { file, line })];
+    return [...(arms ? [refuse(deployMessage(what), at)] : []), ...wrongArguments(what, command, at)];
   });
-  return { findings, configs: units.flatMap(({ command }) => namedConfigs(shellOf(command))) };
+}
+
+function scriptSources(root: string): CommandSource[] {
+  return Object.entries(readScripts(root)).flatMap(([name, command]) =>
+    typeof command === "string"
+      ? [{ what: `script \`${name}\``, file: "package.json", lines: [{ command, line: 1 }], detail: BARE_DETAIL, numbered: false }]
+      : [],
+  );
+}
+
+function readWorkflowSources(root: string): { sources: CommandSource[]; findings: Finding[] } {
+  const sources: CommandSource[] = [];
+  const findings: Finding[] = [];
+  for (const file of workflowFiles(root)) {
+    try {
+      const lines = parseWorkflowLines(readFileSync(join(root, file), "utf-8"));
+      sources.push({ what: "a workflow step", file, lines, detail: WORKFLOW_DETAIL, numbered: true });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      findings.push(createFailure(`cannot be read as YAML, so no deploy it runs is judged — ${reason}`, { file, rule: THROUGH_FORGE_RULE }));
+    }
+  }
+  return { sources, findings };
 }
 
 function deployLineFindings(root: string): { findings: Finding[]; configs: string[] } {
-  const scripts = Object.entries(readScripts(root)).flatMap(([name, command]) => (typeof command === "string" ? [{ name, command }] : []));
-  const findings = scripts.flatMap(({ name, command }): Finding[] => {
-    if (wranglerDeploys(command).length > 0) return [bare(bareMessage(`script \`${name}\``), { file: "package.json" })];
-    const armed = armsDeploy(root, command) ? [refuse(deployMessage(`script \`${name}\``), { file: "package.json" })] : [];
-    return [...armed, ...wrongArguments(`script \`${name}\``, command, { file: "package.json" })];
-  });
-  const configs = scripts.flatMap(({ command }) => namedConfigs(command));
-  for (const file of workflowFiles(root)) {
-    const workflow = workflowFindings(root, file);
-    findings.push(...workflow.findings);
-    configs.push(...workflow.configs);
-  }
-  return { findings, configs };
+  const workflows = readWorkflowSources(root);
+  const sources = [...scriptSources(root), ...workflows.sources];
+  const called = calledShellFiles(
+    root,
+    sources.flatMap(({ lines }) => lines),
+  );
+  for (const [file, lines] of called) sources.push({ what: `shell script \`${file}\``, file, lines, detail: BARE_DETAIL, numbered: true });
+  return {
+    findings: [...workflows.findings, ...sources.flatMap((source) => sourceFindings(root, source))],
+    configs: sources.flatMap(({ lines }) => lines.flatMap(({ command }) => namedConfigs(command))),
+  };
 }
 
 function configFindings(root: string, file: string, config: WranglerConfig): Finding[] {
@@ -218,7 +234,7 @@ function otherConfigs(root: string, judged: string | null, named: readonly strin
   return [...paths.values()];
 }
 
-/** Fails a deploy that would read an armed artifact or carry a development setting: from the shell, a deploy command line or the worker config. @public */
+/** Fails a deploy that would read an armed artifact or carry a development setting: from the shell, a package script, a workflow or composite action, a shell script one of them names by its path from the root, or the worker config. @public */
 export function checkDeployUnarmed(config: DeployUnarmedCheckOptions): CheckResult {
   const { root } = config;
   const lines = deployLineFindings(root);

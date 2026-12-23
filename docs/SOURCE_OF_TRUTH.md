@@ -173,9 +173,9 @@ holds what it decides on. In the barrel row, `barrel-parse.ts` holds the matcher
 ### 3b. The namespace-graph rows
 
 **`config/namespaces.ts` is data, and it is authoritative over the prose**:
-[`NAMESPACES.md`](NAMESPACES.md#4-classifying-a-namespace-as-leaf-or-integration) §4 cites it and enumerates nothing. `namespace-graph.ts` owns the
-policy and the guard that the enumeration has not returned; `namespace-graph-parse.ts` owns how an import resolves to a namespace and how an edge's
-kind is decided.
+[`NAMESPACES.md`](NAMESPACES.md#4-classifying-a-namespace-as-leaf-or-integration) §4 cites it and enumerates nothing. `OWNERLESS`
+there lists every source file no namespace owns, and any other fails. `namespace-graph.ts` owns the policy and the guard that the enumeration has
+not returned; `namespace-graph-parse.ts` owns how an import resolves to a namespace and how an edge's kind is decided.
 
 ## 5. The rule register
 

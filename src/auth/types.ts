@@ -271,7 +271,7 @@ export interface AdminUserStore {
   remove(write: Omit<AdminUserWrite, "at">): Promise<AuthStoreResult<AdminUserOutcome>>;
   /** Deletes every factor, credential and recovery code the user holds, clears the email-code lock, revokes their bearer tokens, deletes their sessions and records which `adminId` did so, in one batch. */
   resetFactors(write: AdminUserWrite): Promise<AuthStoreResult<AdminUserOutcome>>;
-  /** Clears the guess count and the lock on each of the user's locked authenticator-app factors and on their locked emailed codes, recording `locks-cleared` by `adminId` in the same batch only where something was locked; `unchanged` is nothing locked. */
+  /** Clears the guess count and the lock on each of the user's locked authenticator-app factors and on their locked emailed codes, either one counting as locked from `AUTH_FACTOR_GUESS_CEILING` or `AUTH_OTP_GUESS_CEILING` guesses, recording `locks-cleared` by `adminId` in the same batch only where something was locked; `unchanged` is nothing locked. */
   clearLocks(write: AdminUserWrite): Promise<AuthStoreResult<AdminUserOutcome>>;
 }
 

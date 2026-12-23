@@ -190,7 +190,7 @@ export interface AuthGuardChainOptions<Bindings = Record<string, unknown>> {
 export interface ApprovalOptions<Bindings = Record<string, unknown>> {
   /** Where `registerApproval` maps the prompt page and where `requireApproval` sends a request to it. */
   readonly path: string;
-  /** Read per request, because a Worker holds no secret until a request carries its bindings; `undefined` or `""` answers 404 on every approved route. */
+  /** Read per request, because a Worker holds no secret until a request carries its bindings; `undefined` or `""` answers 404 on every approved route, and a code the prompt can never accept (over 512 characters, a line break, a space at either end) answers 500. */
   readonly code: (c: AppContext<Bindings>) => string | undefined;
   /** How long a presented code holds on the session, in milliseconds. Defaults to `APPROVAL_TTL_MS`. */
   readonly ttlMs?: number | undefined;

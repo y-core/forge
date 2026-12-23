@@ -42,6 +42,11 @@ wrangler d1 create MYAPP_DB --jurisdiction eu && forge cf sync --commit
 Restate each environment's `d1_databases` entries, since wrangler inherits none; `--commit` fixes their ids from `database_name`. Create a
 `<name>-preview` database yourself and set its id as `preview_database_id`.
 
+## Using an R2 bucket with a jurisdiction
+
+An R2 bucket that declares a `jurisdiction` stays yours: create it with `wrangler r2 bucket create NAME --jurisdiction eu`. `cf sync` and `cf apply`
+then refuse that row on every run, so sync the other resources with `--resources` and deploy with `forge cf deploy`.
+
 ## Keeping `secrets.required` in step with the declaration
 
 Every environment lists the secrets your app declares ([`src/config/README.md`][config-readme]) and sets each root's selector.
@@ -215,8 +220,7 @@ export const RATELIMITS = {
 
 ### Typing a binding `gen env` leaves out
 
-An `unsafe.bindings`, `logfwdr`, `realtimekit`, `otlp`, `oidc_tokens` or `federated_credentials` binding is on `env` but untyped, so add its type
-yourself:
+An `unsafe.bindings` or `logfwdr` binding is on `env` but untyped, so add its type yourself:
 
 ```ts
 import type { RateLimit } from "@y-core/forge/security";

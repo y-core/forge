@@ -59,8 +59,8 @@ export async function startAuthSignin<Bindings>(
 ): Promise<{ readonly state: string; readonly challenge: string }> {
   const state = base64urlEncode(randomBytes(STATE_BYTES));
   const verifier = generatePkceVerifier();
-  const wanted: AuthPendingSignin = { state, verifier, next: next.slice(0, NEXT_MAX) };
-  const fresh = fits([wanted]) ? wanted : { state, verifier, next: settledPath };
+  const wanted: AuthPendingSignin = { state, verifier, next };
+  const fresh = next.length <= NEXT_MAX && fits([wanted]) ? wanted : { state, verifier, next: settledPath };
   const pending = [fresh, ...(await readPendingSignins(c))].slice(0, PENDING_MAX_ENTRIES);
   while (!fits(pending)) pending.pop();
   await writeAuthSignins(c, pending);

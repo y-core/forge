@@ -8,6 +8,7 @@ import { createCheckResult, createFailure, createEmptyScanResult } from "../find
 import type { CheckResult, Finding } from "../types";
 import { findClosingBracket, maskSourceComments, blankSourceLiterals, endOfString, isTestSource, findLineAtIndex, listFiles } from "./source-scan";
 import { extendedConfigs } from "./tsconfig-extends";
+import { expandConfigDir } from "./tsconfig-paths";
 import type { ConfigFileCheckOptions, ExportedName } from "./types";
 
 const DEFINE_HELPER = /^define[A-Z]\w*$/;
@@ -299,7 +300,15 @@ function checkOxlint(root: string, base: JsonObject): Finding[] {
   const file = ".oxlintrc.json";
   const { config, findings } = localConfig(root, file);
   if (config === undefined) return findings;
-  if (!stringsOf(config["extends"]).includes(OXLINT_BASE)) findings.push(createFailure(`does not extend \`${OXLINT_BASE}\``, { file }));
+  const extended = stringsOf(config["extends"]);
+  if (!extended.includes(OXLINT_BASE)) findings.push(createFailure(`does not extend \`${OXLINT_BASE}\``, { file }));
+  for (const other of extended.filter((entry) => entry !== OXLINT_BASE)) {
+    findings.push(
+      createFailure(`extends \`${other}\` beside the base, which can turn the base's rules off — state its rules in this file and drop it`, {
+        file,
+      }),
+    );
+  }
   for (const key of Object.keys(config).filter((name) => !OXLINT_LOCAL_KEYS.has(name))) {
     findings.push(createFailure(`sets \`${key}\` — the base states it, and a local value replaces the base's`, { file }));
   }
@@ -427,7 +436,9 @@ function checkConfigProgramShape(config: JsonObject, file: string): Finding[] {
 
 function checkConfigProgramScope(root: string, config: JsonObject, file: string): Finding[] {
   const included = new Set(
-    stringsOf(config["include"]).flatMap((pattern) => includedFiles(root, pattern).map((path) => relative(root, path).split(sep).join("/"))),
+    stringsOf(config["include"]).flatMap((pattern) =>
+      includedFiles(root, expandConfigDir(root, pattern)).map((path) => relative(root, path).split(sep).join("/")),
+    ),
   );
   const left = buildTimeSources(root).filter((path) => !included.has(path));
   const reached = [...new Set([...included].map((path) => path.split("/")[0] ?? "").filter((top) => top === "src" || top === "tests"))].sort();
@@ -640,15 +651,18 @@ interface ProgramPatterns {
   files: string[];
 }
 
-function programPatterns(path: string, seen: Set<string> = new Set()): ProgramPatterns | undefined {
+/** The `include` and `files` a tsconfig states, or the last base it extends that states either, resolved against `dir`; a `${configDir}` in one is already the program's own directory. @internal */
+export function programPatterns(path: string, programDir: string = dirname(path), seen: Set<string> = new Set()): ProgramPatterns | undefined {
   if (seen.has(path) || !existsSync(path)) return undefined;
   seen.add(path);
   const config = readJson(path);
   if (typeof config === "string") return undefined;
-  if ("include" in config || "files" in config)
-    return { dir: dirname(path), include: stringsOf(config["include"]), files: stringsOf(config["files"]) };
+  if ("include" in config || "files" in config) {
+    const patternsOf = (key: string): string[] => stringsOf(config[key]).map((pattern) => expandConfigDir(programDir, pattern));
+    return { dir: dirname(path), include: patternsOf("include"), files: patternsOf("files") };
+  }
   for (const parent of extendedConfigs(dirname(path), config["extends"]).toReversed()) {
-    const inherited = programPatterns(parent, seen);
+    const inherited = programPatterns(parent, programDir, seen);
     if (inherited !== undefined) return inherited;
   }
   return undefined;

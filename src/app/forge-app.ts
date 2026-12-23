@@ -13,6 +13,7 @@ import { matchedRoutePattern } from "../context/route-pattern";
 import type { AppContext } from "../context/types";
 import { ConfigKey, EnvKey, ExecutionContextKey, getAppContext } from "../context/types";
 import { createCsrfFinalVerify } from "../form/csrf";
+import { formRefusalStatus } from "../form/parse-form-data";
 import { CacheControl, Vary } from "../http/headers";
 import { rebuildResponse } from "../http/rebuild";
 import { createLogger } from "../logging/logger";
@@ -22,6 +23,8 @@ import type { Logger } from "../logging/types";
 import { convertToError } from "../result/result";
 import { createRefusalAnswer } from "../security/refusal";
 import { requestIdCtx } from "../security/request-id";
+import { isClientGone } from "./client-gone";
+import { createErrorLog } from "./error-log";
 import { fallbackErrorDocument } from "./error-page";
 import { baselineHeadersFor, hardenedText, withBaselineHeaders } from "./hardened-response";
 import { shellCtx } from "./shell";
@@ -155,6 +158,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
   private readonly _matcher: MultiMatcher<MatchData>;
   private readonly _setup: ReturnType<typeof createRouter>;
   private readonly _requestState = new WeakMap<Request, RequestState<Bindings>>();
+  private readonly _sentErrorBodies = new WeakSet<ReadableStream>();
   private _router?: ReturnType<typeof createRouter>;
   private _onError?: (err: Error, c: AppContext<Bindings>) => Response | Promise<Response>;
   private _notFound?: (c: AppContext<Bindings>, config: unknown) => Response | Promise<Response>;
@@ -167,7 +171,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     this._setup = createRouter({ matcher: checkingRoutes(this._matcher) });
   }
 
-  /** Registers the answer to an error a request throws, in place of forge's `500` page; if it throws too, that page answers. */
+  /** Registers the answer to an error a request throws, in place of forge's `500` page; that page still answers when it throws, or returns anything but a `Response` whose body is unsent. */
   setOnError(fn: (err: Error, c: AppContext<Bindings>) => Response | Promise<Response>): void {
     this._onError = fn;
   }
@@ -364,15 +368,21 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
 
   /** Strips the body from a derived GET response, canceling the stream it abandons. */
   private async _toHeadResponse(res: Response): Promise<Response> {
-    await res.body?.cancel();
+    try {
+      await res.body?.cancel();
+    } catch {
+      // The GET never cancels this body, so a failure to cancel it says nothing about the route.
+    }
     return new Response(null, { status: res.status, headers: res.headers });
   }
 
   private async _handleError(err: Error, context: AppContext<Bindings>): Promise<Response> {
-    if (context.request.signal.aborted) return new Response(null, { status: 499 });
-    const log = requestLog.getOptional(context)?.child({ source: "app" }) ?? this._fallbackLogger(context.env);
+    if (isClientGone(context, err)) return new Response(null, { status: 499 });
+    const refused = formRefusalStatus(err);
+    if (refused !== null) return hardenedText(context, refused === 413 ? "Payload Too Large" : "Bad Request", refused);
+    const log = createErrorLog(() => requestLog.getOptional(context)?.child({ source: "app" }) ?? this._fallbackLogger(context.env));
     log.error("Unhandled error", { thrown: serializeError(err) });
-    const res = withBaselineHeaders(context, await this._renderError(err, context, log));
+    const res = await this._renderError(err, context, log);
     // Nothing else covers the core: `createRequestLogger`'s `finally` has already run on the guard-throw path,
     // and the fallback logger has no middleware to flush it at all.
     const flush = log.flush();
@@ -396,10 +406,25 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     }
   }
 
-  private async _renderError(err: Error, context: AppContext<Bindings>, log: Logger): Promise<Response> {
+  /** Why no response can be built from what `onError` answered, or `null`; a body it accepts counts as sent from then on. */
+  private _unusableAnswer(answer: unknown): string | null {
+    if (!(answer instanceof Response)) return "it returned no Response";
+    if (answer.type === "error") return "it returned Response.error(), which has no status to send";
+    if (answer.body === null) return null;
+    if (answer.bodyUsed || answer.body.locked || this._sentErrorBodies.has(answer.body)) {
+      return "its body was already sent or read — return a new Response on every call";
+    }
+    this._sentErrorBodies.add(answer.body);
+    return null;
+  }
+
+  private async _renderError(err: Error, context: AppContext<Bindings>, log: Pick<Logger, "error">): Promise<Response> {
     if (this._onError) {
       try {
-        return await this._onError(err, context);
+        const answer: unknown = await this._onError(err, context);
+        const unusable = this._unusableAnswer(answer);
+        if (unusable === null) return withBaselineHeaders(context, answer as Response);
+        log.error("onError override answered no usable Response", { reason: unusable, original: serializeError(err) });
       } catch (overrideErr) {
         log.error("onError override threw", { thrown: serializeError(overrideErr), original: serializeError(err) });
       }

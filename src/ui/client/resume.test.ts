@@ -238,6 +238,58 @@ describe("sweepStaleScopes", () => {
   });
 });
 
+describe("disposeScopesIn — an active root whose data-scope a morph removed", () => {
+  const asRoot = (node: FakeElement) => node as unknown as HTMLElement;
+
+  function resumed(name: string, place: (root: FakeElement, el: ReturnType<typeof createFakeTree>["el"]) => FakeElement) {
+    let runs = 0;
+    registerScope(name, { setup: () => () => (runs += 1) });
+    const { doc, el } = createFakeTree();
+    const root = el("DIV", { "data-scope": name });
+    const container = place(root, el);
+    doc.body.append(container);
+    resumeScope(asRoot(root));
+    return { root, container, runs: () => runs };
+  }
+
+  it("runs the root's disposer once when its container is disposed", () => {
+    const { root, container, runs } = resumed("lost-light", (inner, el) => el().append(inner));
+    root.removeAttribute("data-scope");
+
+    disposeScopesIn(asRoot(container));
+    disposeScopesIn(asRoot(container));
+
+    expect(runs()).toBe(1);
+  });
+
+  it("reaches one inside an open shadow root below the container", () => {
+    const { root, container, runs } = resumed("lost-shadow", (inner, el) => {
+      const host = el();
+      const shadow = el();
+      Object.defineProperty(shadow, "nodeType", { value: 11 });
+      shadow.append(inner);
+      host.shadowRoot = shadow;
+      inner.getRootNode = () => shadow;
+      return el().append(host);
+    });
+    root.removeAttribute("data-scope");
+
+    disposeScopesIn(asRoot(container));
+
+    expect(runs()).toBe(1);
+  });
+
+  it("leaves one outside the container active", () => {
+    const { root, container, runs } = resumed("lost-outside", (inner, el) => el().append(inner, el("DIV", { id: "beside" })));
+    root.removeAttribute("data-scope");
+
+    disposeScopesIn(asRoot(container.querySelector("#beside") as FakeElement));
+    expect(runs()).toBe(0);
+
+    disposeScopesIn(asRoot(root));
+  });
+});
+
 describe("the setup signal", () => {
   const asRoot = (node: FakeElement) => node as unknown as HTMLElement;
 

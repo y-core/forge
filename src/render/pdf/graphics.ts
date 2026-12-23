@@ -3,11 +3,13 @@ import { roundedBoxCommands, transformCommands } from "./path";
 import { convertToPdfElements, openPdfElement, sealPdfElement } from "./tree";
 import type { ImageProps, Ink, PanelProps, PathProps, PdfCursor, PdfElement, PdfPathCommand, PdfPathPaint, PdfShading } from "./types";
 
+type PdfDrawnPaint = Pick<PathProps, "fill" | "stroke" | "weight" | "alpha">;
+
 function isShading(fill: Ink | PdfShading): fill is PdfShading {
   return !Array.isArray(fill);
 }
 
-function paintFor(props: { fill?: Ink | PdfShading | undefined; stroke?: Ink | undefined }): PdfPathPaint["paint"] {
+function paintFor(props: PdfDrawnPaint): PdfPathPaint["paint"] {
   if (props.stroke === undefined) return "fill";
   return props.fill === undefined ? "stroke" : "fill-stroke";
 }
@@ -23,14 +25,15 @@ function placeShading(shading: PdfShading, x: number, y: number): PdfShading {
   };
 }
 
-function draw(
-  cursor: PdfCursor,
-  origin: { x: number; y: number },
-  commands: readonly PdfPathCommand[],
-  props: { fill?: Ink | PdfShading | undefined; stroke?: Ink | undefined; weight?: number | undefined; alpha?: number | undefined },
-): void {
+function draw(cursor: PdfCursor, origin: { x: number; y: number }, commands: readonly PdfPathCommand[], props: PdfDrawnPaint): void {
   const shading = props.fill !== undefined && isShading(props.fill) ? placeShading(props.fill, origin.x, origin.y) : undefined;
   const solid = props.fill !== undefined && !isShading(props.fill) ? props.fill : undefined;
+  // One operator painting both would put the fill under the stroke's graphics state, or the stroke under the fill's.
+  if (props.alpha === undefined && props.fill !== undefined && props.stroke !== undefined && solid?.[3] !== props.stroke[3]) {
+    draw(cursor, origin, commands, { ...props, stroke: undefined });
+    draw(cursor, origin, commands, { ...props, fill: undefined });
+    return;
+  }
   const paint: PdfPathPaint = {
     paint: paintFor(props),
     ...(props.weight === undefined ? {} : { weight: props.weight }),

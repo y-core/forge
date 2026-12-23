@@ -183,3 +183,57 @@ describe("mountRovingFocus — the typeahead buffer timer", () => {
     expect(win.timers.size).toBe(0);
   });
 });
+
+describe("mountRovingFocus — a typeahead of more than one character", () => {
+  function menu(...labels: string[]) {
+    const { doc, el } = createFakeTree();
+    const root = el("DIV", { role: "menu" });
+    for (const label of labels) {
+      const row = el("BUTTON", { role: "menuitem" });
+      row.textContent = label;
+      root.append(row);
+    }
+    doc.root.append(root);
+    mountRovingFocus(root as never, { items: "[role='menuitem']", typeahead: true });
+    root.children[0]?.focus();
+    const type = (text: string) =>
+      [...text].map((key) => {
+        const on = doc.activeElement as FakeElement;
+        const event = new FakeEvent("keydown", { key });
+        on.dispatchEvent(event);
+        return { at: doc.activeElement?.textContent, prevented: event.defaultPrevented };
+      });
+    return { win: doc.defaultView, type };
+  }
+
+  it("stays on the current item while the longer prefix still matches it", () => {
+    const { type } = menu("Paste", "Save", "Save as");
+
+    expect(type("save").map(({ at }) => at)).toEqual(["Save", "Save", "Save", "Save"]);
+  });
+
+  it("takes a space as a character of the search while one is pending", () => {
+    const { type } = menu("Paste", "Save", "Save as");
+
+    expect(type("save a").slice(-2)).toEqual([
+      { at: "Save as", prevented: true },
+      { at: "Save as", prevented: true },
+    ]);
+  });
+
+  it("leaves a space to the focused item when no search is pending", () => {
+    const { win, type } = menu("Paste", "Save");
+    type("s");
+    win.advance(500);
+
+    expect(type(" ")).toEqual([{ at: "Save", prevented: false }]);
+  });
+
+  it("still moves on to the next match for a first character", () => {
+    const { win, type } = menu("Save", "Send");
+    expect(type("s")).toEqual([{ at: "Send", prevented: true }]);
+    win.advance(500);
+
+    expect(type("s")).toEqual([{ at: "Save", prevented: true }]);
+  });
+});

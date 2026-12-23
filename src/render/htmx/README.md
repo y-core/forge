@@ -65,7 +65,8 @@ link and form inside it ([`HTMX.md`][h-9] §9). For any other inherited attribut
 
 ## Updating a region the request did not target
 
-`createOobSwapAttrs` marks a fragment element that updates another place on the page, and `createOobAppendAttrs(selector)` appends instead.
+`createOobSwapAttrs` marks a fragment element that updates another place on the page, and `createOobAppendAttrs(selector)` appends instead. Both
+take a selector that holds a colon, such as `#rows > tr:last-child`, which a hand-written `beforeend:<selector>` can split in the wrong place.
 
 ```tsx
 import { createOobAppendAttrs, createOobSwapAttrs } from "@y-core/forge/render/htmx";
@@ -127,6 +128,8 @@ export const handler = (c) => (isPartial(c) ? createFragmentResponse(fragment) :
 
 - If a selector, trigger, `sync` expression, URL or `values` JSON comes from request data, htmx acts on it as written. Build them from routes and
   static configuration ([`HTMX.md`][h-7] §7).
+- If a `trigger` holds a `[`, `createHxAttrs` omits it, whether the bracket is a filter or an attribute selector such as `from:[name=q]`. Scope the
+  trigger by id or class instead, as in `from:#query`.
 - If a value is `""`, `createHxAttrs` and `createHxHeaders` omit it, as they do `undefined`.
 - If a request header is absent, its accessor returns `""`, not `undefined`. Test it with a truthiness check, not `??`.
 - If you spread `createAsyncDialogTriggerAttrs` on an `<a>` or a typeless button in a form, the dialog never opens. Use

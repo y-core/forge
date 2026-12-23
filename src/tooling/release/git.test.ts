@@ -306,6 +306,7 @@ describe("readFileAtRef()", () => {
   it("returns null when the path did not exist at a resolvable ref", () => {
     mockSpawnSync.mockImplementation((_cmd, args) => {
       if (args[0] === "show") return failed(128, "fatal: path 'src/new/mod.ts' does not exist in 'v1.0.0'");
+      if (args.at(-1) === "v1.0.0:src/new/mod.ts") return failed(1, "");
       return answered("0f1e2d3");
     });
     expect(readFileAtRef("/cwd", "v1.0.0", "src/new/mod.ts")).toBeNull();
@@ -315,6 +316,7 @@ describe("readFileAtRef()", () => {
   it("verifies the ref itself before reading an absent path as data", () => {
     mockSpawnSync.mockImplementation((_cmd, args) => {
       if (args[0] === "show") return failed(128, "fatal: path does not exist");
+      if (args.at(-1) === "v1.0.0:src/new/mod.ts") return failed(1, "");
       return answered("0f1e2d3");
     });
     mockSpawnSync.mockClear();
@@ -323,10 +325,34 @@ describe("readFileAtRef()", () => {
     mockSpawnSync.mockReturnValue(answered(""));
   });
 
+  it("throws when git show was stopped before it answered, rather than reading the file as absent", () => {
+    mockSpawnSync.mockImplementation((_cmd, args) =>
+      args[0] === "show" ? { status: null, stdout: "partial", stderr: "", error: new Error("spawnSync git ENOBUFS") } : answered("0f1e2d3"),
+    );
+    expect(() => readFileAtRef("/cwd", "HEAD", "CHANGELOG.md")).toThrow("git show HEAD:CHANGELOG.md failed: spawnSync git ENOBUFS");
+    mockSpawnSync.mockReturnValue(answered(""));
+  });
+
+  it("throws when git show fails for a path the ref does hold", () => {
+    mockSpawnSync.mockImplementation((_cmd, args) => (args[0] === "show" ? failed(128, "fatal: unable to read 0f1e2d3") : answered("0f1e2d3")));
+    expect(() => readFileAtRef("/cwd", "HEAD", "CHANGELOG.md")).toThrow("git show HEAD:CHANGELOG.md failed: fatal: unable to read 0f1e2d3");
+    mockSpawnSync.mockReturnValue(answered(""));
+  });
+
+  it("returns a file over 1 MiB whole, and null for a path HEAD does not hold, in a real repository", () => {
+    const large = "a released line\n".repeat(100_000);
+    const root = worktreeFixture({ "CHANGELOG.md": large });
+    try {
+      expect([git.readFileAtRef(root, "HEAD", "./CHANGELOG.md") === large, git.readFileAtRef(root, "HEAD", "./nope.md")]).toEqual([true, null]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("throws instead of returning null when git cannot resolve the ref", () => {
     mockSpawnSync.mockReturnValue(failed(128, "fatal: invalid object name 'v99.99.99'"));
     expect(() => readFileAtRef("/cwd", "v99.99.99", "package.json")).toThrow(
-      "git could not resolve v99.99.99: git show failed: fatal: invalid object name 'v99.99.99'",
+      "git could not resolve v99.99.99: git show v99.99.99:package.json failed: fatal: invalid object name 'v99.99.99'",
     );
     mockSpawnSync.mockReturnValue(answered(""));
   });

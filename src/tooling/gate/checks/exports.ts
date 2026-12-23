@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findPublicSymbols, parseBarrelExportNames, parseBarrelExports } from "./barrel-parse";
-import { maskSourceComments, collectFiles, isTestSource, listDirectories, listFiles } from "./source-scan";
+import { maskSourceComments, collectFiles, isTestSource, listDirectories, listFiles, unresolvedSourceEntries } from "./source-scan";
 import type { ExportsCheckOptions, ExportsMap } from "./types";
 
 // Bun resolves against the module passed second, which `lib.dom` leaves out of `ImportMeta.resolve`'s type.
@@ -21,6 +21,14 @@ interface PatternEntry {
 
 function targetOf(entry: ExportsMap[string]): string | undefined {
   return typeof entry === "string" ? entry : (entry.import ?? entry.types);
+}
+
+function conditionTargets(entry: unknown, condition = ""): { condition: string; target: string }[] {
+  if (typeof entry === "string") return [{ condition, target: entry }];
+  if (typeof entry !== "object" || entry === null) return [];
+  return Object.entries(entry).flatMap(([name, nested]) =>
+    conditionTargets(nested, Array.isArray(entry) ? condition : [condition, name].filter((part) => part !== "").join(".")),
+  );
 }
 
 function bare(path: string): string {
@@ -120,6 +128,23 @@ function reExportedFiles(barrelSource: string, barrelDir: string): Set<string> {
   return files;
 }
 
+function validateConditionTargets(root: string, specifier: string, entry: ExportsMap[string], files: readonly string[]): Finding[] {
+  const judged = targetOf(entry);
+  return conditionTargets(entry)
+    .filter(({ target }) => target !== judged)
+    .flatMap(({ condition, target }): Finding[] => {
+      const what = `${specifier}: the \`${condition}\` target ${target}`;
+      const [targetPrefix = "", targetSuffix] = target.split("*");
+      const members =
+        targetSuffix === undefined
+          ? [target].filter((file) => existsSync(resolve(root, file)))
+          : expandPattern(root, { specifier, keyPrefix: "", keySuffix: "", targetPrefix, targetSuffix });
+      if (members.length === 0) return [createFailure(`${what} ${targetSuffix === undefined ? "does not exist" : "matches no file"} on disk`)];
+      const unpublished = members.filter((file) => !isPublished(file, files));
+      return unpublished.length === 0 ? [] : [createFailure(`${what} is not covered by package.json files — ${unpublished.map(bare).join(", ")}`)];
+    });
+}
+
 /** Verifies the `exports` map against the source tree. @public */
 export async function checkExports(config: ExportsCheckOptions): Promise<CheckResult> {
   const { root, packageName, exports: map, files } = config;
@@ -130,7 +155,11 @@ export async function checkExports(config: ExportsCheckOptions): Promise<CheckRe
   const sealedInternal = new Set(config.sealedInternal ?? []);
   const isBrowserOnly = (specifier: string): boolean => isBrowserSubpath(specifier) || configuredBrowserOnly.includes(specifier);
 
+  const unresolved = unresolvedSourceEntries(root, [sourceDir], "directory", "sourceDir");
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
+
   const { patterns, findings } = parseSubpathPatterns(map);
+  for (const [specifier, entry] of Object.entries(map)) findings.push(...validateConditionTargets(root, specifier, entry, files));
 
   for (const specifier of configuredBrowserOnly) {
     if (isBrowserSubpath(specifier)) {

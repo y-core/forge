@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { inflatedDuring } from "./attachments/inflate.fixture";
 import { collectPdfImages, createPdfImage, imageObject, unwrittenImageField } from "./image";
-import { ADOBE_APP14, jpegBytes, pngBytes, pngDeclaringLength, pngRawIdat } from "./image.fixture";
+import { ADOBE_APP14, JPEG_SCAN, jpegBytes, pngBytes, pngDeclaringLength, pngRawIdat } from "./image.fixture";
 import { MAX_PDF_IMAGE_PIXELS } from "./limits";
 import type { PdfImage, PdfPage, PdfResult } from "./types";
 import { deflate } from "./writer/deflate";
@@ -48,6 +48,11 @@ describe("a JPEG goes in as it stands", () => {
     );
     expect(await head(jpegBytes(8, 8, 4))).not.toContain("/Decode ");
     expect(await head(jpegBytes(8, 8, 3, 0xc0, ADOBE_APP14))).not.toContain("/Decode ");
+  });
+
+  test("reads past the 0xFF bytes an encoder pads a marker with, before the frame, a segment and the scan", async () => {
+    const file = jpegBytes(8, 6, 4, 0xc0, [0xff, 0xff, ...ADOBE_APP14, 0xff], 8, [0xff, 0xff, ...JPEG_SCAN]);
+    expect(embedded(await createPdfImage(file))).toMatchObject({ width: 8, height: 6, bytes: file, decode: "[1 0 1 0 1 0 1 0]" });
   });
 
   test("declines a progressive frame by name rather than writing a stream a reader may not open", async () => {
@@ -448,6 +453,16 @@ describe("an image that could not be drawn is refused at the boundary", () => {
     ] as const) {
       expect(refusal(await createPdfImage(jpegBytes(width, height, 3)))).toContain("at least one pixel");
     }
+  });
+
+  test("a JPEG cut off before the data of its scan is refused", async () => {
+    const scans = [[], [0xff, 0xd9], JPEG_SCAN.slice(0, 6), JPEG_SCAN.slice(0, 10)];
+    for (const scan of scans) {
+      expect(refusal(await createPdfImage(jpegBytes(8, 8, 3, 0xc0, [], 8, scan)))).toBe(
+        "jpeg: the file ends before its image data — it was cut off, so load the whole file",
+      );
+    }
+    expect(refusal(await createPdfImage(new Uint8Array([0xff, 0xd8, ...JPEG_SCAN])))).toContain("no frame header");
   });
 
   test("a PNG depth its color type does not allow is refused, on the passthrough as well as the alpha path", async () => {

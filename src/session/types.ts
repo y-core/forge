@@ -71,7 +71,7 @@ export interface SignedCookie {
   serialize(value: string, attributes?: SignedCookieAttributes): Promise<string>;
   /** True when the ring holds more than one key. */
   readonly rotating: boolean;
-  /** The construction-time `maxAge` in seconds, or `undefined` where none was given. */
+  /** The construction-time `maxAge` in whole seconds, or `undefined` where none was given. */
   readonly maxAge: number | undefined;
   /** Reads this cookie off a `Cookie` header, answering `null` where it is absent — which `parse` cannot tell apart from a value that failed to verify. */
   read(header: string | null): Promise<SignedCookieReading | null>;

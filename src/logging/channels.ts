@@ -1,4 +1,4 @@
-import { urlNarrowing } from "./log-value";
+import { logReplacer } from "./log-value";
 import type { LogChannel, LogLevel, LogRecord } from "./types";
 import { isLevelAtLeast } from "./types";
 
@@ -7,7 +7,7 @@ export function createConsoleChannel(): LogChannel {
   return {
     write(record: LogRecord): void {
       const { data, ...rest } = record;
-      console.log(JSON.stringify({ ...data, ...rest }, urlNarrowing));
+      console.log(JSON.stringify({ ...data, ...rest }, logReplacer));
     },
   };
 }

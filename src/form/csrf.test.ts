@@ -18,7 +18,7 @@ import { utf8Decode, utf8Encode } from "../crypto/primitives/bytes";
 import { hmacSign, hmacVerify } from "../crypto/primitives/hmac";
 import { requestLog } from "../logging/request-logger";
 import { createRequestIdMiddleware } from "../security/request-id";
-import { createTestContext, nullLogger } from "../testing/context";
+import { collectExecutionContext, createFakeExecutionContext, createTestContext, nullLogger } from "../testing/context";
 import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
 import {
@@ -28,9 +28,11 @@ import {
   createCsrfMintStage,
   csrfVerifyStage,
   issueCsrfToken,
+  parseCsrfToken,
   verifyCsrfToken,
 } from "./csrf";
 import { csrfFieldCtx, csrfHeaderCtx } from "./csrf-context";
+import { lostFormRequest } from "./lost-body.fixture";
 import { parseFormData } from "./parse-form-data";
 import type { CsrfFailure, CsrfPolicyOptions } from "./types";
 
@@ -106,6 +108,27 @@ describe("issueCsrfToken()", () => {
 
     expect({ status: res.status, body: await res.json() }).toEqual({ status: 403, body: { guard: "csrf", status: 403, reason: "path-mismatch" } });
   });
+
+  it.each(["/o/a|b", "/o/a%7Cb", "//", "//o/a", "/o/a:80"])(
+    "mints for the request's own path %s, and the form posted back to it passes",
+    async (path) => {
+      const app = new Forge();
+      app.use(
+        "*",
+        createCsrfMintStage({ ring: () => ring, subject: () => "s1" }, (target) => target.pathname !== path),
+      );
+      const page: Middleware = async (c) => new Response(c.method === "POST" ? "saved" : await issueCsrfToken(c, c.url.pathname));
+      app.map(new Route("ANY", "/*rest"), page as never);
+
+      const rendered = await app.fetch(new Request(`http://localhost${path}`), {}, createFakeExecutionContext());
+      expect(rendered.status).toBe(200);
+      const token = await rendered.text();
+      expect(parseCsrfToken(token)).toMatchObject({ path, subject: "s1" });
+      const post = new Request(`http://localhost${path}`, { method: "POST", body: new URLSearchParams({ _csrf: token }) });
+      const res = await app.fetch(post, {}, createFakeExecutionContext());
+      expect([res.status, await res.text()]).toEqual([200, "saved"]);
+    },
+  );
 
   it("throws when path given but no minter on context", async () => {
     const app = new Forge();
@@ -828,8 +851,12 @@ describe("CSRF token", () => {
     expect(result).toEqual({ ok: false, error: "invalid-signature" });
   });
 
-  it("rejects a path containing pipe character", async () => {
-    await expect(createCsrfToken(ring, "/a|b")).rejects.toThrow("CSRF path must not contain '|'");
+  it("round-trips a path holding `|`, bound to that path and that subject alone", async () => {
+    const token = await createCsrfToken(ring, "/o/a|b||c", { subject: "s1" });
+    expect(await verifyCsrfToken(ring, token, "/o/a|b||c", { subject: "s1" })).toEqual({ ok: true });
+    expect(await verifyCsrfToken(ring, token, "/o/a", { subject: "b" })).toEqual({ ok: false, error: "path-mismatch" });
+    expect(await verifyCsrfToken(ring, token, "/o/a|b||c", { subject: "c" })).toEqual({ ok: false, error: "subject-mismatch" });
+    expect(parseCsrfToken(token)).toMatchObject({ kid: ring.activeKeyId, path: "/o/a|b||c", subject: "s1" });
   });
 
   it("rejects non-base64url signature as invalid-format", async () => {
@@ -2054,5 +2081,39 @@ describe("createCsrfMintStage — the CORS preflight exemption", () => {
 
     const res = await app.request("/any", { method: "OPTIONS", headers: PREFLIGHT });
     expect({ status: res.status, body: await res.text() }).toEqual({ status: 200, body: "true" });
+  });
+});
+
+describe("createCsrfMintStage — a client that leaves while its form is read", () => {
+  async function abandonedPost(abortsSignal: boolean) {
+    const ring = await importKeyRing([HEX_SECRET]);
+    const { channel, records } = captureLogs();
+    const refused: Refusal[] = [];
+    const app = new Forge();
+    applyMiddlewareChain(app, {
+      logging: { channels: () => [channel] },
+      securityHeaders: {},
+      csrf: { ring: () => ring, subject: false },
+      onRefuse: (_c, refusal) => {
+        refused.push(refusal);
+        return undefined;
+      },
+    });
+    mapHandler(app, "POST", "/test", () => new Response("ok"));
+
+    const { executionCtx, drain } = collectExecutionContext();
+    const res = await app.fetch(lostFormRequest("http://localhost/test", abortsSignal), {}, executionCtx);
+    await drain();
+    return { status: res.status, body: res.body, refused, records };
+  }
+
+  it("answers 499 with no record and no onRefuse call", async () => {
+    expect(await abandonedPost(true)).toEqual({ status: 499, body: null, refused: [], records: [] });
+  });
+
+  it("answers 499 with only its request record where the runtime leaves the signal unaborted", async () => {
+    const { records, ...answer } = await abandonedPost(false);
+    expect(answer).toEqual({ status: 499, body: null, refused: [] });
+    expect(records.map(({ message, data }) => [message, data?.status])).toEqual([["request.completed", 499]]);
   });
 });

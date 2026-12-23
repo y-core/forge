@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { createFakeTree } from "./dom.fixture";
+import { FakeEvent, createFakeTree } from "./dom.fixture";
 import { resolveAxisOffset, clamp, openPopoverAt } from "./popover-anchor";
 
 describe("clamp", () => {
@@ -69,6 +69,15 @@ describe("openPopoverAt — the deferred arm, its one listener outside the eleme
     openPopoverAt(popup as never, 10, 20, { afterPointerUp: true })();
 
     expect(armed(doc)).toBe(0);
+  });
+
+  it("drops the pending show on pointercancel, so the next unrelated release opens nothing", () => {
+    const { doc, popup } = panel();
+    openPopoverAt(popup as never, 10, 20, { afterPointerUp: true });
+
+    doc.dispatchEvent(new FakeEvent("pointercancel"));
+
+    expect({ up: armed(doc), cancel: doc.listeners.get("pointercancel")?.length ?? 0 }).toEqual({ up: 0, cancel: 0 });
   });
 
   it("supersedes an earlier arm rather than stacking a second one on the document", () => {

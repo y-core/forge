@@ -36,18 +36,39 @@ export async function listDumps(run: DbRunContext, source: DumpSource): Promise<
   return listD1Backups(await openDumpBucket(run, source), { databaseId: source.databaseId, prefix: source.prefix });
 }
 
-/** Streams the dump at `key` into `out`, hashing it as it lands, and writes its sidecar beside it once the bytes match. @internal */
+async function measureBody(body: ReadableStream<Uint8Array>): Promise<{ sha256: string; size: number }> {
+  const passing = measured(body);
+  await passing.body.pipeTo(new WritableStream());
+  return passing.measure();
+}
+
+/** Streams the dump at `key` into `out`, hashing it as it lands, and writes its sidecar beside it once the bytes match, completing a copy that lacks only its sidecar. @internal */
 export async function pullDump(run: DbRunContext, source: DumpSource, key: string, out: string): Promise<DumpCopy> {
   const bucket = await openDumpBucket(run, source);
   const dir = resolve(out);
   const path = join(dir, basename(key));
   const sidecarPath = join(dir, basename(deriveSidecarKey(key)));
-  for (const target of [path, sidecarPath]) if (run.io.exists(target)) throw new CliError("invalid-args", `${target} already exists`);
+  const copied = run.io.exists(path);
+  if (run.io.exists(sidecarPath)) throw new CliError("invalid-args", `${copied ? path : sidecarPath} already exists`);
 
   const sidecarObject = await bucket.get(deriveSidecarKey(key));
   if (sidecarObject === null) throw new CliError("invalid-args", `${key} has no sidecar in ${source.binding}, so its backup never finished`);
   const sidecarText = await sidecarObject.text();
   const sidecar = parseSidecar(sidecarText, key);
+  const writeSidecarFile = (): DumpCopy => {
+    try {
+      run.io.writeText(sidecarPath, sidecarText);
+    } catch (error) {
+      run.io.remove(sidecarPath);
+      throw error;
+    }
+    return { key, path, sidecar: sidecarPath, size: sidecar.size, sha256: sidecar.sha256 };
+  };
+  if (copied) {
+    const differs = mismatch(sidecar, await measureBody(run.io.readStream(path)));
+    if (differs !== null) throw new CliError("invalid-args", `${path} already exists and is ${differs} — pull never replaces a file`);
+    return writeSidecarFile();
+  }
   const object = await bucket.get(key);
   if (object === null) throw new CliError("invalid-args", `${key} is gone from ${source.binding}, though its sidecar is there`);
 
@@ -64,8 +85,7 @@ export async function pullDump(run: DbRunContext, source: DumpSource, key: strin
     run.io.remove(path);
     throw new CliError("external", `${key} arrived as ${differs} — nothing was kept`);
   }
-  run.io.writeText(sidecarPath, sidecarText);
-  return { key, path, sidecar: sidecarPath, size: sidecar.size, sha256: sidecar.sha256 };
+  return writeSidecarFile();
 }
 
 function readSidecarBeside(run: DbRunContext, path: string): { sidecar: D1BackupSidecar; text: string; path: string } {
@@ -104,7 +124,7 @@ function assertDumpBelongs(source: DumpSource, sidecar: D1BackupSidecar, sidecar
   }
 }
 
-/** Uploads a dump file under the key its sidecar records, reading it once, and writes the sidecar only once the bytes match it. @internal */
+/** Uploads a dump file under the key its sidecar records, reading it once, and writes the sidecar only once the bytes match it, sending the sidecar alone when the bucket already holds those bytes. @internal */
 export async function pushDump(run: DbRunContext, source: DumpSource, file: string): Promise<DumpCopy> {
   const path = resolve(file);
   const beside = readSidecarBeside(run, path);
@@ -112,14 +132,20 @@ export async function pushDump(run: DbRunContext, source: DumpSource, file: stri
   assertDumpBelongs(source, sidecar, beside.path);
 
   const bucket = await openDumpBucket(run, source);
-  for (const key of [sidecar.key, deriveSidecarKey(sidecar.key)]) {
-    const held = await bucket.get(key);
-    if (held === null) continue;
-    await held.body.cancel();
-    throw new CliError("invalid-args", `${source.binding} already holds ${key} — push never replaces an object`);
+  const sidecarKey = deriveSidecarKey(sidecar.key);
+  const complete = await bucket.get(sidecarKey);
+  if (complete !== null) {
+    await complete.body.cancel();
+    throw new CliError("invalid-args", `${source.binding} already holds ${sidecarKey} — push never replaces an object`);
   }
 
-  if (run.home.persistTo !== null) {
+  const held = await bucket.get(sidecar.key);
+  if (held !== null) {
+    const differs = mismatch(sidecar, await measureBody(held.body));
+    if (differs !== null) {
+      throw new CliError("invalid-args", `${source.binding} already holds ${sidecar.key}, which is ${differs} — push never replaces an object`);
+    }
+  } else if (run.home.persistTo !== null) {
     const bytes = await new Response(run.io.readStream(path)).bytes();
     const differs = mismatch(sidecar, { sha256: sha256(bytes), size: bytes.byteLength });
     if (differs !== null) throw new CliError("invalid-args", `${path} is ${differs} — nothing was uploaded`);
@@ -133,6 +159,6 @@ export async function pushDump(run: DbRunContext, source: DumpSource, file: stri
       throw new CliError("invalid-args", `${path} is ${differs} — nothing was kept`);
     }
   }
-  await bucket.put(deriveSidecarKey(sidecar.key), beside.text, { httpMetadata: { contentType: "application/json" } });
+  await bucket.put(sidecarKey, beside.text, { httpMetadata: { contentType: "application/json" } });
   return { key: sidecar.key, path, sidecar: beside.path, size: sidecar.size, sha256: sidecar.sha256 };
 }

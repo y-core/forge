@@ -85,6 +85,8 @@ export interface ProvisionSpec<TLocal extends { binding: string }> {
   /** Absent when a config name never overrides the computed one — a KV title is always recomputed. */
   localName?(entry: TLocal): string | undefined;
   writeback(entry: TLocal, remote: RemoteResource, name: string): TLocal;
+  /** Why this entry is neither looked up nor created, for one the forge API calls cannot reach; undefined for one they can. */
+  refuse?(entry: TLocal, name: string): string | undefined;
   hasWritableId: boolean;
   destroysData: boolean;
   nameHead(prefix: ResolvedPrefix): string;

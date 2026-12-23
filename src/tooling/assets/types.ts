@@ -189,7 +189,27 @@ const FontEmitSchema = v.object({
 
 const MarkBuildSchema = v.object({ from: v.string(), to: v.string() });
 
-const PathsConfigSchema = v.object({ sourceDir: v.optional(v.string()), publicDir: v.optional(v.string()), publicPrefix: v.optional(v.string()) });
+const ABSOLUTE_PATH = /^\/(?:$|(?:(?!\.{1,2}(?:\/|$))[^/\s\p{Cc}]+(?:\/|$))+$)/u;
+
+function isHttpsOrigin(value: string): boolean {
+  return value.startsWith("https://") && URL.canParse(value) && new URL(value).origin === value.replace(/\/$/, "");
+}
+
+const PublicPrefixSchema = v.pipe(
+  v.string(),
+  v.check(
+    (prefix) => ABSOLUTE_PATH.test(prefix) || isHttpsOrigin(prefix),
+    (issue) =>
+      `paths.publicPrefix ${JSON.stringify(issue.input)} is neither an absolute path such as "/assets", with no empty, "." or ".." segment and no whitespace or control character, nor an https:// origin such as "https://cdn.example.com", with no path`,
+  ),
+);
+
+const PathsConfigSchema = v.object({
+  sourceDir: v.optional(v.string()),
+  publicDir: v.optional(v.string()),
+  /** The URL prefix of every asset: an absolute path of this deploy, or the `https://` origin of a CDN, for which the build writes no asset `_headers` rule. */
+  publicPrefix: v.optional(PublicPrefixSchema),
+});
 
 const SiteBuildConfigSchema = v.object({ outDir: v.string(), config: SiteConfigSchema });
 

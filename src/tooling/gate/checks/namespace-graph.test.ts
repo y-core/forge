@@ -339,6 +339,35 @@ describe("checkNamespaceGraph() — a declared primitive whose directory holds n
   });
 });
 
+describe("checkNamespaceGraph() — what no namespace owns", () => {
+  const tree = {
+    "src/alpha/mod.ts": 'import "../shared/s";\n',
+    "src/shared/s.ts": 'import "../beta/mod";\n',
+    "src/beta/mod.ts": "export const b = 1;\n",
+  };
+  const UNOWNED = "no namespace owns this file, so an edge through it is unseen — move it into a namespace, or list it in `ownerless`";
+  const judge = (ownerless?: readonly string[], graph: DeclaredGraph = EMPTY_GRAPH) =>
+    checkNamespaceGraph({ root: fixtureRoot(tree), exports: EXPORTS, graph, ...(ownerless === undefined ? {} : { ownerless }) }).findings;
+
+  it("fails a module two namespaces reach each other through, until `ownerless` lists it", () => {
+    expect(judge()).toEqual([createFailure(UNOWNED, { file: "src/shared/s.ts" })]);
+    expect(judge(["src/shared/s.ts"])).toEqual([]);
+  });
+
+  it("fails an `ownerless` entry a namespace owns, and one that names no file", () => {
+    expect(judge(["src/shared/s.ts", "src/beta/mod.ts", "src/gone.ts"])).toEqual([
+      createFailure("`ownerless` lists `src/beta/mod.ts`, which is no source file without a namespace — delete the entry"),
+      createFailure("`ownerless` lists `src/gone.ts`, which is no source file without a namespace — delete the entry"),
+    ]);
+  });
+
+  it("fails a declared leaf that names no namespace", () => {
+    expect(judge(["src/shared/s.ts"], { primitives: [], leaf: ["alpha", "nope"], edges: {} }).map((finding) => finding.message)).toEqual([
+      "`LEAF` declares `nope`, which owns no `mod.ts` export subpath — remove it, or give `nope` a subpath in `package.json` `exports`",
+    ]);
+  });
+});
+
 describe("checkNamespaceGraph() — a declared edge no source makes", () => {
   const BARRELS = {
     "src/alpha/mod.ts": "export const a = 1;\n",

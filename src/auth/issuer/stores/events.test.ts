@@ -107,6 +107,7 @@ describe("client and grant writes by an administrator who no longer is one, agai
     ] as const)
       await clients.create({ ...input, id, slug, name: slug }, system);
     await clients.rotateSecret(rotated, hashOf(2), system);
+    await clients.setDisabled(rotated, true, system);
     await createAuthClientGrantStore(sqlite.client).put({ userId: ids.member, clientId: fresh }, "reader", system);
     const parent = convertUuidToBytes(generateUuidv7());
     await sqlite.d1.binding
@@ -146,7 +147,7 @@ describe("client and grant writes by an administrator who no longer is one, agai
       run: (ids, stamp) => clientsOf().retirePreviousSecret(ids.rotated, stamp),
     },
     { name: "setDisabled(true)", operation: "clients.setDisabled", run: (ids, stamp) => clientsOf().setDisabled(ids.fresh, true, stamp) },
-    { name: "setDisabled(false)", operation: "clients.setDisabled", run: (ids, stamp) => clientsOf().setDisabled(ids.fresh, false, stamp) },
+    { name: "setDisabled(false)", operation: "clients.setDisabled", run: (ids, stamp) => clientsOf().setDisabled(ids.rotated, false, stamp) },
     {
       name: "setAccess",
       operation: "clients.setAccess",

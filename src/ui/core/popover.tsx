@@ -37,9 +37,9 @@ const PopoverRoot: FC<PopoverProps> = ({ class: cls, children, "data-slot": inhe
   </div>
 );
 
-const PopoverTrigger: FC<PopoverTriggerProps> = ({ for: target, shape, class: cls, children, "data-slot": inherited, ...props }) => (
+const PopoverTrigger: FC<PopoverTriggerProps> = ({ for: target, shape, class: cls, children, "data-slot": inherited, type, ...props }) => (
   <button
-    type='button'
+    type={type ?? "button"}
     data-slot={slotToken("popover-trigger", inherited)}
     command='toggle-popover'
     commandfor={target}

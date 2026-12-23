@@ -5,9 +5,11 @@ import { createCursor } from "./cursor";
 import { place } from "./elements";
 import { MARGIN, PAGE_WIDTH } from "./geometry";
 import { Image, Panel, Path } from "./graphics";
+import { paginateWithin } from "./paginate";
 import { createPdfPen } from "./path";
+import { structureElements } from "./structure";
 import { openPdfElement } from "./tree";
-import type { PdfBox, PdfElement, PdfImage, PdfNode, PdfShadingStops } from "./types";
+import type { Ink, PdfBox, PdfElement, PdfImage, PdfNode, PdfShading, PdfShadingStops } from "./types";
 
 const MEASURE: PdfBox = { x: MARGIN, width: PAGE_WIDTH - MARGIN * 2, height: 700 };
 
@@ -81,6 +83,53 @@ describe("Path", () => {
     const [untold] = nodesOf(Path({ commands: chevron, height: 12 }));
     const [told] = nodesOf(Path({ commands: chevron, height: 12, tag: "rule" }));
     expect([untold?.tag, told?.tag]).toEqual(["artwork", "rule"]);
+  });
+});
+
+describe("a fill and a stroke of different alpha", () => {
+  const opaque: Ink = [0, 0, 0];
+  const faint: Ink = [1, 0, 0, 0.2];
+  const gradient: PdfShading = { kind: "axial", from: [0, 0], to: [0, 12], stops: STOPS };
+  const drawn = {
+    Path: (paint: { fill: Ink | PdfShading; stroke: Ink; alpha?: number }) => Path({ commands: chevron, height: 12, weight: 2, ...paint }),
+    Panel: (paint: { fill: Ink | PdfShading; stroke: Ink; alpha?: number }) => Panel({ children: [], weight: 2, ...paint }),
+  };
+  const painted = (element: PdfElement) => {
+    let inks: Partial<Record<"fill" | "stroke", number | undefined>> = {};
+    return nodesOf(element).flatMap((node) => {
+      if (node.kind === "ink") inks = { ...inks, [node.channel]: node.ink[3] };
+      return node.kind === "path" ? [[node.paint, inks.fill ?? 1, inks.stroke ?? 1]] : [];
+    });
+  };
+
+  for (const [name, draw] of Object.entries(drawn)) {
+    test(`a ${name} draws the fill, then the stroke, each under its own alpha alone`, () => {
+      expect(painted(draw({ fill: faint, stroke: opaque }))).toEqual([
+        ["fill", 0.2, 1],
+        ["stroke", 1, 1],
+      ]);
+      expect(painted(draw({ fill: opaque, stroke: faint }))).toEqual([
+        ["fill", 1, 1],
+        ["stroke", 1, 0.2],
+      ]);
+      expect(painted(draw({ fill: gradient, stroke: faint }))).toEqual([
+        ["fill", 1, 1],
+        ["stroke", 1, 0.2],
+      ]);
+    });
+
+    test(`a ${name} whose inks share an alpha, or whose alpha prop covers both, stays one path`, () => {
+      expect(painted(draw({ fill: faint, stroke: faint }))).toHaveLength(1);
+      expect(painted(draw({ fill: faint, stroke: opaque, alpha: 0.5 }))).toHaveLength(1);
+    });
+  }
+
+  test("stays one structure element, so a reader announces the drawing once", () => {
+    const [page] = paginateWithin({
+      title: "D",
+      content: [Path({ commands: chevron, height: 12, alt: "Mark", fill: faint, stroke: opaque })],
+    }).pages;
+    expect(structureElements(page === undefined ? [] : [page]).filter((element) => element.type === "Figure")).toHaveLength(1);
   });
 });
 

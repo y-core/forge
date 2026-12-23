@@ -10,9 +10,10 @@ export function excludeNamePrefixes(column: string, prefixes: readonly string[])
   return prefixes.map((prefix) => `${column} NOT LIKE '${prefix.replaceAll("_", "\\_")}%' ESCAPE '\\'`).join(" AND ");
 }
 
-/** Whether an object belongs to forge, to SQLite, or to the platform rather than to the app. @internal */
+/** Whether an object belongs to forge, to SQLite, or to the platform rather than to the app, in any case, as SQLite matches a name. @internal */
 export function isManagedObject(name: string): boolean {
-  return MANAGED_TABLE_PREFIXES.some((prefix) => name.startsWith(prefix));
+  const folded = name.toLowerCase();
+  return MANAGED_TABLE_PREFIXES.some((prefix) => folded.startsWith(prefix));
 }
 
 /** Orders two strings by code point — UTF-8 byte order, which is what SQLite's BINARY collation compares — rather than by UTF-16 code unit. @public */

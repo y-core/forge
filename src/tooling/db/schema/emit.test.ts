@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test";
 
 import { diffSchemaModels, parseSchemaRename } from "./diff";
 import { emitMigrationSql, orderTablesByForeignKeys, rebuildClosure } from "./emit";
-import { assembleSchemaModel } from "./introspect";
-import { twoTableRows } from "./introspect.fixture";
+import { assembleSchemaModel, describeSchemaDifference } from "./introspect";
+import { modelFromSql, modelOf, sqliteHolding, twoTableRows } from "./introspect.fixture";
 import { splitCreateTableBody } from "./normalize";
 import type { SchemaModel, SchemaTable } from "./types";
 
@@ -53,7 +53,7 @@ describe("emitMigrationSql()", () => {
     expect(emitMigrationSql(diffSchemaModels(baseline, baseline), baseline, baseline)).toBe("");
   });
 
-  it("creates tables parents first from the desired DDL, then their indexes and triggers", () => {
+  it("creates tables parents first from the desired DDL, then their indexes, views and triggers", () => {
     const empty: SchemaModel = { tables: [], indexes: [], triggers: [], views: [] };
     const sql = emitMigrationSql(diffSchemaModels(empty, baseline), empty, baseline);
     expect(sql).toBe(
@@ -62,8 +62,8 @@ describe("emitMigrationSql()", () => {
         `${users.sql};`,
         `${posts.sql};`,
         "CREATE INDEX posts_user ON posts (user_id);",
-        "CREATE TRIGGER trg AFTER INSERT ON posts BEGIN UPDATE posts SET body = '' WHERE id = NEW.id; END;",
         "CREATE VIEW v AS SELECT id FROM users;",
+        "CREATE TRIGGER trg AFTER INSERT ON posts BEGIN UPDATE posts SET body = '' WHERE id = NEW.id; END;",
         "PRAGMA optimize;",
       ].join("\n\n") + "\n",
     );
@@ -130,16 +130,16 @@ describe("emitMigrationSql()", () => {
         'DROP VIEW IF EXISTS "v";',
         'DROP TRIGGER IF EXISTS "trg";',
         `CREATE TABLE "_forge_new_users" ${users.sql.slice(users.sql.indexOf("(")).replace(" STRICT", "")};`,
-        'INSERT INTO "_forge_new_users" ("id", "email") SELECT "id", "email" FROM "users";',
         'CREATE TABLE "_forge_new_posts" (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES "_forge_new_users"(id) ON DELETE CASCADE, body TEXT);',
+        'INSERT INTO "_forge_new_users" ("id", "email") SELECT "id", "email" FROM "users";',
         'INSERT INTO "_forge_new_posts" ("id", "user_id", "body") SELECT "id", "user_id", "body" FROM "posts";',
         'DROP TABLE "posts";',
         'DROP TABLE "users";',
         'ALTER TABLE "_forge_new_users" RENAME TO "users";',
         'ALTER TABLE "_forge_new_posts" RENAME TO "posts";',
         "CREATE INDEX posts_user ON posts (user_id);",
-        "CREATE TRIGGER trg AFTER INSERT ON posts BEGIN UPDATE posts SET body = '' WHERE id = NEW.id; END;",
         "CREATE VIEW v AS SELECT id FROM users;",
+        "CREATE TRIGGER trg AFTER INSERT ON posts BEGIN UPDATE posts SET body = '' WHERE id = NEW.id; END;",
         "PRAGMA optimize;",
       ].join("\n\n") + "\n",
     );
@@ -270,5 +270,82 @@ describe("emitMigrationSql()", () => {
         "CREATE VIEW v AS SELECT id, email FROM users;",
       ].join("\n\n") + "\n",
     );
+  });
+});
+
+describe("a migration SQLite runs", () => {
+  const migrated = (before: string, rows: string, after: string, query: string) => {
+    const db = sqliteHolding(before);
+    try {
+      if (rows !== "") db.exec(rows);
+      const [from, to] = [modelOf(db), modelFromSql(after)];
+      const sql = emitMigrationSql(diffSchemaModels(from, to), from, to);
+      db.exec(`BEGIN;\n${sql}\nCOMMIT;`);
+      return {
+        difference: describeSchemaDifference(modelOf(db), to, { left: "migrated", right: "declared" }),
+        rows: query === "" ? [] : db.query(query).all(),
+      };
+    } finally {
+      db.close();
+    }
+  };
+
+  for (const action of ["CASCADE", "NO ACTION", "SET NULL"]) {
+    it(`rebuilds two tables that reference each other ON DELETE ${action}, keeping a row in each`, () => {
+      const cycle = (n: string) =>
+        [
+          `CREATE TABLE a (id INTEGER PRIMARY KEY, n ${n}, b_id INTEGER REFERENCES b(id) ON DELETE ${action});`,
+          `CREATE TABLE b (id INTEGER PRIMARY KEY, a_id INTEGER REFERENCES a(id) ON DELETE ${action});`,
+        ].join("\n");
+      const seeded = "BEGIN; PRAGMA defer_foreign_keys = true; INSERT INTO a VALUES (1, '7', 2); INSERT INTO b VALUES (2, 1); COMMIT;";
+      expect(migrated(cycle("TEXT"), seeded, cycle("TEXT NOT NULL"), "SELECT a.id, a.n, a.b_id, b.a_id FROM a JOIN b ON b.id = a.b_id")).toEqual({
+        difference: [],
+        rows: [{ id: 1, n: "7", b_id: 2, a_id: 1 }],
+      });
+    });
+  }
+
+  describe("with an INSTEAD OF trigger", () => {
+    const O = "CREATE TABLE o (id INTEGER PRIMARY KEY, a TEXT);";
+    const U = "CREATE TABLE u (id INTEGER PRIMARY KEY, x TEXT);";
+    const V = "CREATE VIEW v AS SELECT id, a FROM o;";
+    const T = "CREATE TRIGGER t INSTEAD OF INSERT ON v BEGIN INSERT INTO o (id, a) VALUES (NEW.id, NEW.a); END;";
+    const cases = [
+      { name: "composes it from nothing", before: "", after: O + V + T },
+      { name: "emits it again when only its view changed", before: O + V + T, after: `${O}CREATE VIEW v AS SELECT id, a, 1 AS one FROM o;${T}` },
+      {
+        name: "emits it again after an unrelated table is rebuilt",
+        before: O + U + V + T,
+        after: O + U.replace("x TEXT", "x TEXT NOT NULL") + V + T,
+      },
+    ];
+    for (const { name, before, after } of cases) {
+      it(name, () => {
+        expect(migrated(before, "", after, "").difference).toEqual([]);
+      });
+    }
+  });
+
+  describe("a rebuild of a table whose own body qualifies a column with its name", () => {
+    const table = (body: string, a = "a INTEGER") => `CREATE TABLE o (id INTEGER PRIMARY KEY, ${a}, ${body});`;
+    const rebuild = (body: string) => () => migrated(table(body), "INSERT INTO o (id, a) VALUES (1, 5);", table(body, "a INTEGER NOT NULL"), "");
+    const refused: [string, string][] = [
+      ["CHECK (o.a > 0)", "CHECK (o.a > 0)"],
+      ['CONSTRAINT positive CHECK ("O" . "a" > 0)', 'CHECK ("O" . "a" > 0)'],
+      ["CHECK ([o].a > 0)", "CHECK ([o].a > 0)"],
+      ["b INTEGER DEFAULT 1 CHECK (b < 9 AND O.b > 0)", "CHECK (b < 9 AND O.b > 0)"],
+    ];
+    for (const [body, named] of refused) {
+      it(`refuses ${body}, naming it`, () => {
+        expect(rebuild(body)).toThrow(
+          `o has to be rebuilt, and ${named} names the table itself, which SQLite cannot resolve while the copy has another name — write the column without the \`o.\` in the declared schema; nothing was written`,
+        );
+      });
+    }
+
+    it("rebuilds one whose CHECK only holds the name in text, or names a column spelled like the table", () => {
+      expect(rebuild("CHECK (a <> 'o.a')")().difference).toEqual([]);
+      expect(rebuild("o INTEGER DEFAULT 1 CHECK (o > 0)")().difference).toEqual([]);
+    });
   });
 });

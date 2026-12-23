@@ -187,6 +187,22 @@ describe("openBackupPorts()", () => {
     expect(io.restCalls).toEqual([]);
   });
 
+  it("refuses a deployed bucket whose binding declares a jurisdiction before any request, and opens the dev session's own", async () => {
+    const outcomes = [];
+    for (const place of ["remote", "local"] as const) {
+      const { run, io } = ported(place);
+      Object.assign(run.config.config, { r2_buckets: [{ binding: "BACKUPS", bucket_name: "eu-data", jurisdiction: "eu" }] });
+      io.buckets.set("BACKUPS", createFakeBackupBucket());
+      io.databases.set("DB", createFakeDatabase());
+      const opened = openBackupPorts(run, resolveDumpSource(run, {}));
+      outcomes.push([await opened.then(() => "opened").catch((error: Error) => error.message), io.restCalls.length]);
+    }
+    expect(outcomes).toEqual([
+      ["BACKUPS declares jurisdiction eu, and forge reaches only R2 buckets with none; name a bucket with no jurisdiction with --bucket", 0],
+      ["opened", 0],
+    ]);
+  });
+
   it("refuses a remote target with no D1 id to address, before any request", async () => {
     const { run, io, reachedLocally } = ported("remote", null);
     const error = await openBackupPorts(run, resolveDumpSource(run, {})).catch((thrown: unknown) => thrown);

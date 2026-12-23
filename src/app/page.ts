@@ -14,6 +14,7 @@ import { convertToError } from "../result/result";
 import type { RouteParams } from "../router/types";
 import { describeValidationIssue } from "../validation/format-issues";
 import { v } from "../validation/validation";
+import { isClientGone } from "./client-gone";
 import { hardenedText } from "./hardened-response";
 import { createSubmissionPipeline, PIPELINE_ONLY_KEYS } from "./pipeline";
 import type { CacheDirective, PageDefinition, RouteHandler } from "./types";
@@ -34,7 +35,7 @@ function buildCacheHeader(cache: "no-store" | CacheDirective | undefined): strin
     // `private` by default: the field spans personalized and shared pages alike, and marking a
     // dashboard shared-cacheable lets an edge serve one reader's HTML to another.
     const scope = cache.scope ?? "private";
-    return new CacheControl({ [scope]: true, maxAge: cache.maxAge }).toString();
+    return new CacheControl({ [scope]: true, maxAge: Math.floor(cache.maxAge) }).toString();
   }
   return undefined;
 }
@@ -156,7 +157,7 @@ export function definePage<
     } catch (err) {
       const error = convertToError(err);
       // A gone client gets no page and no record — the boundary answers 499 (`FORGE_ERRORS.md` §5b).
-      if (c.request.signal.aborted) throw error;
+      if (isClientGone(c, error)) throw error;
       if (def.onError) {
         const logger = loggerFor(c, "page", fallbackLogger);
         try {

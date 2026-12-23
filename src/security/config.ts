@@ -1,23 +1,23 @@
 import { base64DecodeOrNull } from "../crypto/primitives/base64";
-import { SECRET_MIN_BYTES } from "../crypto/primitives/strength";
+import { hasSecretVariety, SECRET_MIN_BYTES } from "../crypto/primitives/strength";
 import { createVouchedCheck, v } from "../validation/mod";
 
 /** The prefix every Standard Webhooks secret carries before its base64 payload. @internal */
 export const WEBHOOK_SECRET_PREFIX = "whsec_";
 
-function isLongEnoughWebhookSecret(entry: string): boolean {
+function isWebhookSecret(entry: string): boolean {
   if (!entry.startsWith(WEBHOOK_SECRET_PREFIX)) return false;
   const raw = base64DecodeOrNull(entry.slice(WEBHOOK_SECRET_PREFIX.length));
-  return raw !== null && raw.byteLength >= SECRET_MIN_BYTES;
+  return raw !== null && raw.byteLength >= SECRET_MIN_BYTES && hasSecretVariety(raw);
 }
 
-/** Valibot schema validating a webhook-secret variable: comma-separated `whsec_` secrets, each base64 of at least 32 bytes. @public */
+/** Valibot schema validating a webhook-secret variable: comma-separated `whsec_` secrets, each base64 of at least 32 random bytes. @public */
 export const WebhookSecretSchema = v.pipe(
   v.string(),
   v.trim(),
   createVouchedCheck(
-    (value: string) => value.split(",").every((entry) => isLongEnoughWebhookSecret(entry.trim())),
-    `must be comma-separated secrets, each whsec_ followed by base64 of at least ${SECRET_MIN_BYTES} bytes`,
+    (value: string) => value.split(",").every((entry) => isWebhookSecret(entry.trim())),
+    `must be comma-separated secrets, each whsec_ followed by base64 of at least ${SECRET_MIN_BYTES} random bytes`,
   ),
 );
 

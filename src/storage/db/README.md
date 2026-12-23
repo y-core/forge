@@ -164,6 +164,8 @@ const outcome = await db.batch([
 ]);
 ```
 
+An empty batch answers `unavailable`, because D1 refuses one. Skip the call where a mapped list holds nothing.
+
 A Queue send, an R2 put or an email is outside the batch. To make one follow it, write an outbox row in the same batch and drain it from a scheduled
 handler.
 

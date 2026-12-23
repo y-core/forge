@@ -172,6 +172,11 @@ describe("a ceiling stops pages being built rather than counting them afterwards
     expect(within.pages).toHaveLength(1);
   });
 
+  test("a NaN ceiling opens no page, rather than every page", () => {
+    const within = paginateWithin(runaway(), undefined, undefined, undefined, undefined, Number.NaN);
+    expect([within.over, within.pages.length]).toEqual([true, 0]);
+  });
+
   test("a cursor naming no ceiling opens as many pages as the document asks for", () => {
     expect(paginateWithin(runaway()).pages.length).toBeGreaterThan(3);
   });

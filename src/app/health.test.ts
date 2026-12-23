@@ -474,6 +474,39 @@ describe("createHealthCheck — the 30-second hold", () => {
     expect([res.status, await res.json(), calls]).toEqual([200, { ok: true, checks: { db: true } }, 2]);
   });
 
+  it("starts one further run for every request waiting on a held run that never settles, and holds its result from then", async () => {
+    let calls = 0;
+    const db = () => {
+      calls += 1;
+      return calls === 1 ? new Promise<boolean>(() => {}) : true;
+    };
+    const app = new Forge();
+    mapHandler(app, "GET", "/health", createHealthCheck({ db }, { access: "allow-unauthenticated", timeoutMs: 20 }));
+    const env = {};
+    const canceled = spyOn(globalThis, "setTimeout").mockImplementation((() => {
+      canceled.mockRestore();
+      return 0;
+    }) as never);
+    void app.request("/health", {}, env);
+    await Promise.resolve();
+    const answers = await Promise.all(Array.from({ length: 20 }, () => app.request("/health", {}, env)));
+    expect([answers.map((res) => res.status), calls]).toEqual([Array.from({ length: 20 }, () => 200), 2]);
+  });
+
+  it("starts one further run for every request waiting on a held run that rejects", async () => {
+    const db = counted();
+    const app = new Forge();
+    mapHandler(app, "GET", "/health", createHealthCheck({ db: db.check }, { access: "allow-unauthenticated" }));
+    const env = {};
+    const refused = spyOn(Promise, "allSettled").mockImplementation(() => {
+      refused.mockRestore();
+      return Promise.reject(new Error("cross-request promise"));
+    });
+    const starter = app.request("/health", {}, env);
+    const answers = await Promise.all([starter, ...Array.from({ length: 20 }, () => app.request("/health", {}, env))]);
+    expect([answers.map((res) => res.status), db.runs()]).toEqual([[500, ...Array.from({ length: 20 }, () => 200)], 2]);
+  });
+
   it("holds createHealthChecks' handler result as createHealthCheck does", async () => {
     const db = counted();
     const app = new Forge();

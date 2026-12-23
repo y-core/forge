@@ -151,9 +151,10 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
       buffer = "";
     }, typeaheadTimeout);
 
-    const current = tabStopIndex(items);
-    for (let offset = 1; offset <= items.length; offset += 1) {
-      const index = (Math.max(current, 0) + offset) % items.length;
+    // A first character moves on from the current item; a longer prefix keeps it for as long as it still matches.
+    const start = Math.max(tabStopIndex(items), 0) + (buffer.length > 1 ? 0 : 1);
+    for (let offset = 0; offset < items.length; offset += 1) {
+      const index = (start + offset) % items.length;
       const item = items[index];
       if (!item || !canTakeFocus(item)) continue;
       if ((item.textContent ?? "").trim().toLowerCase().startsWith(buffer)) {
@@ -172,7 +173,7 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
     const { key } = keyEvent;
     const modified = keyEvent.ctrlKey || keyEvent.metaKey || keyEvent.altKey;
 
-    if (typeahead && key.length === 1 && key !== " " && !modified) {
+    if (typeahead && key.length === 1 && (key !== " " || buffer !== "") && !modified) {
       if (consumesText(readEventTarget(keyEvent))) return;
       const typeaheadItems = listItems();
       if (typeaheadItems.length === 0) return;
@@ -280,7 +281,12 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
 
   function touchesRing(records: MutationRecord[]): boolean {
     for (const record of records) {
-      if (record.type === "attributes") return true;
+      if (record.type === "attributes") {
+        // A ring write always leaves a `tabindex`, so only a removal, as a morph makes one, asks for the ring back.
+        const target = record.target as Element;
+        if (record.attributeName !== "tabindex" || (!target.hasAttribute("tabindex") && target.matches(selector))) return true;
+        continue;
+      }
       for (const node of record.addedNodes) if (holdsItem(node)) return true;
       for (const node of record.removedNodes) if (holdsItem(node)) return true;
     }
@@ -365,7 +371,7 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
   doc.addEventListener("focusin", onFocusAnywhere, { capture: true });
   // `hidden` as well as `childList`: revealing an item admits it to the ring exactly as inserting one
   // does, and a root hidden at mount had no items to write a stop over until it is shown.
-  observer?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "disabled"] });
+  observer?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "disabled", "tabindex"] });
 
   const dispose = () => {
     mountedComposites.delete(root);

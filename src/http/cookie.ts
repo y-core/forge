@@ -55,11 +55,13 @@ export function readWire(header: string | null, name: string): string | null {
 export function mergeAttributes(defaults: CookieAttributes, override: CookieAttributes | undefined): ResolvedAttributes {
   // `??` per field, never `||`: `maxAge: 0` is the flash-clear path and must survive the merge.
   const partitioned = override?.partitioned ?? defaults.partitioned;
+  // The two name one lifetime and a browser obeys `Max-Age` first, so an override naming either replaces both.
+  const lifetime = override?.expires === undefined && override?.maxAge === undefined ? defaults : override;
   return {
     domain: override?.domain ?? defaults.domain,
-    expires: override?.expires ?? defaults.expires,
+    expires: lifetime.expires,
     httpOnly: override?.httpOnly ?? defaults.httpOnly,
-    maxAge: override?.maxAge ?? defaults.maxAge,
+    maxAge: lifetime.maxAge,
     partitioned,
     path: override?.path ?? defaults.path,
     sameSite: override?.sameSite ?? defaults.sameSite,
@@ -96,6 +98,8 @@ export function setCookie(name: string, wire: string, attributes: ResolvedAttrib
   for (const [field, value] of Object.entries(attributes)) {
     if (value !== undefined) init[field] = value;
   }
+  // RFC 6265 takes digits only: a browser drops `Max-Age=90.5` and keeps the cookie until it closes.
+  if (attributes.maxAge !== undefined) init.maxAge = Math.floor(attributes.maxAge);
   const header = new SetCookie(init as SetCookieInit).toString();
   const bytes = utf8Encode(header).length;
   // Throwing here puts the failure at the write. Silently emitting it surfaces as a 403 from

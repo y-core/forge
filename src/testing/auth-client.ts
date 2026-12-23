@@ -21,7 +21,7 @@ function describeUrisRefusal(field: string, uris: readonly string[], refusal: Cl
     "too-many": `${field} names ${uris.length} URIs; name at most ${CLIENT_URIS_MAX}`,
     "too-long": `${field} URI ${uri} is longer than ${CLIENT_URI_MAX} characters`,
     "not-https": `${field} URI ${uri} is not https`,
-    malformed: `${field} URI ${uri} is not an absolute URI without a fragment or userinfo, or its host holds a character such as * or ;`,
+    malformed: `${field} URI ${uri} is not written as https://host/path with no fragment, userinfo, space or backslash, or its host holds a character such as * or ;`,
     repeated: `${field} URI ${uri} is named twice`,
   };
   return refusals[refusal.reason];

@@ -34,6 +34,8 @@ const NEUTRAL_CHROME: Partial<Record<Appearance, string>> = {
   ghost: "text-foreground hover:bg-accent hover:text-accent-foreground",
 };
 
+const INVOKER_PROPS = ["command", "commandfor"] as const;
+
 /** Resolves the shared button box, paint, size and shape classes for every button-shaped component. @public */
 export function resolveButtonClasses(
   props: {
@@ -73,7 +75,6 @@ export const Button: FC<ButtonProps> = ({
   const className = resolveButtonClasses({ tone, appearance, size, shape, class: cls });
   // `aria-disabled` beside `aria-busy`: a reader told only "busy" is not told the control is unavailable.
   const busy = loading ? { "aria-busy": "true", "aria-disabled": "true", ...createStateAttrs({ busy: true, disabled: true }) } : {};
-  const invoker = loading ? { command: undefined, commandfor: undefined } : {};
   // warden-allow forge-ui-state-spinner-label — the button's own label names the wait
   const spinner = loading && loadingIcon ? <Spinner icon={loadingIcon} size={size ?? "md"} /> : null;
   const content = spinner ? (
@@ -91,7 +92,8 @@ export const Button: FC<ButtonProps> = ({
     return cloneAsChild(children, {
       slot,
       class: className,
-      props: { ...busy, ...rest, ...invoker },
+      props: { ...busy, ...rest },
+      remove: loading ? INVOKER_PROPS : undefined,
       type,
       disabled,
       ...(spinner ? { prefix: spinner } : {}),
@@ -101,7 +103,14 @@ export const Button: FC<ButtonProps> = ({
   }
 
   return (
-    <button type={type ?? "button"} data-slot={slot} class={className} disabled={disabled} {...busy} {...rest} {...invoker}>
+    <button
+      type={type ?? "button"}
+      data-slot={slot}
+      class={className}
+      disabled={disabled}
+      {...busy}
+      {...rest}
+      {...(loading ? { command: undefined, commandfor: undefined } : {})}>
       {content}
     </button>
   );

@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 
@@ -22,10 +22,11 @@ export function worktreeGitEnv(): Record<string, string | undefined> {
   return env;
 }
 
-const GIT_LISTING_MAX_BYTES = 256 * 1024 * 1024;
+/** The most output one git command may print before its read is refused: git prints a whole listing or file, past the 1 MiB a spawn allows. @internal */
+export const GIT_OUTPUT_MAX_BYTES = 256 * 1024 * 1024;
 
 function git(cwd: string, args: string[], env?: Record<string, string | undefined>): { ok: boolean; out: string } {
-  const result = captureStreams("git", args, { cwd, env: env ?? worktreeGitEnv(), maxBuffer: GIT_LISTING_MAX_BYTES });
+  const result = captureStreams("git", args, { cwd, env: env ?? worktreeGitEnv(), maxBuffer: GIT_OUTPUT_MAX_BYTES });
   return { ok: result.code === 0, out: result.stdout };
 }
 
@@ -39,28 +40,33 @@ export function worktreeGitPath(cwd: string, name: string): string | undefined {
 const READ_EVERY_FILE = ["-c", "core.ignoreStat=false"];
 
 function fillIndex(cwd: string, env: Record<string, string | undefined>): boolean {
-  const options = { cwd, maxBuffer: GIT_LISTING_MAX_BYTES };
+  const options = { cwd, maxBuffer: GIT_OUTPUT_MAX_BYTES };
   const entries = captureBytes("git", ["ls-files", "-s", "-z", "--full-name", ":/"], { ...options, env: worktreeGitEnv() });
   if (entries.code !== 0) return false;
   // No stat data or flags reach the index, so `git add -A` reads every file: a copied index vouches for a same-second edit and for bytes a filter normalized.
   return captureBytes("git", [...READ_EVERY_FILE, "update-index", "-z", "--index-info"], { ...options, env, input: entries.stdout }).code === 0;
 }
 
-/** Hashes the working tree at `cwd` byte for byte, as `git write-tree` would after `git add -A` with no attributes, leaving the real index untouched. */
-export function worktreeHash(cwd: string): string | undefined {
+function withPrivateIndex<T>(cwd: string, read: (env: Record<string, string | undefined>) => T | undefined): T | undefined {
   const dir = mkdtempSync(join(tmpdir(), "forge-receipt-"));
   try {
     const env = { ...worktreeGitEnv(), GIT_INDEX_FILE: join(dir, "index") };
-    if (!fillIndex(cwd, env)) return undefined;
+    return fillIndex(cwd, env) ? read(env) : undefined;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Hashes the working tree at `cwd` byte for byte, as `git write-tree` would after `git add -A` with no attributes, leaving the real index untouched. */
+export function worktreeHash(cwd: string): string | undefined {
+  return withPrivateIndex(cwd, (env) => {
     const emptyTree = git(cwd, ["hash-object", "-t", "tree", "/dev/null"], env);
     if (!emptyTree.ok) return undefined;
     const verbatim = [...READ_EVERY_FILE, `--attr-source=${emptyTree.out.trim()}`, "-c", "core.autocrlf=false", "-c", "core.safecrlf=false"];
     if (!git(cwd, [...verbatim, "add", "-A"], env).ok) return undefined;
     const written = git(cwd, ["write-tree"], env);
     return written.ok ? written.out.trim() : undefined;
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  });
 }
 
 /** The commit `HEAD` names in the work tree at `cwd`, or `undefined` outside one or before its first commit. */
@@ -97,7 +103,7 @@ export function worktreeSourcesAt(cwd: string, files: readonly string[], ref = "
   if (files.length === 0) return new Map();
   const input = files.map((path) => `${ref}:./${path}\n`).join("");
   // Bytes, not text: git counts each object's size in bytes, and a tree or binary blob does not survive a UTF-8 round trip.
-  const result = captureBytes("git", ["cat-file", "--batch"], { cwd, env: worktreeGitEnv(), maxBuffer: GIT_LISTING_MAX_BYTES, input });
+  const result = captureBytes("git", ["cat-file", "--batch"], { cwd, env: worktreeGitEnv(), maxBuffer: GIT_OUTPUT_MAX_BYTES, input });
   if (result.code !== 0) return undefined;
   const contents = parseCatFileBatch(result.stdout, files.length);
   return contents === undefined ? undefined : new Map(files.map((path, index) => [path, contents[index] ?? null]));
@@ -127,7 +133,31 @@ export function worktreeFiles(cwd: string): readonly string[] | undefined {
   return [...new Set(paths(listing.out))].filter((path) => !absent.has(path)).sort();
 }
 
-/** Lists every path the working tree at `cwd` changes against `HEAD`, untracked files in and ignored ones out, relative to `cwd`. */
+function hiddenPaths(root: string, listing: string): string[] {
+  return paths(listing).flatMap((entry) => {
+    const [tag, path] = [entry.slice(0, 1), entry.slice(2)];
+    const skipped = tag.toUpperCase() === "S";
+    const assumed = tag !== tag.toUpperCase();
+    if (!skipped && !assumed) return [];
+    // A sparse checkout marks each path it leaves out skip-worktree, so an absent one is no change.
+    return skipped && lstatSync(join(root, path), { throwIfNoEntry: false }) === undefined ? [] : [path];
+  });
+}
+
+function hiddenChanges(cwd: string): string[] | undefined {
+  const listed = git(cwd, ["ls-files", "-v", "-z", "--full-name", ":/"]);
+  const top = git(cwd, ["rev-parse", "--show-toplevel"]);
+  if (!listed.ok || !top.ok) return undefined;
+  const hidden = new Set(hiddenPaths(top.out.replace(/\n$/, ""), listed.out));
+  if (hidden.size === 0) return [];
+  // Over the real index git leaves a marked path out of every diff, so these are read through an index without the marks.
+  return withPrivateIndex(cwd, (env) => {
+    const changed = git(cwd, [...READ_EVERY_FILE, "-c", "diff.autoRefreshIndex=true", "diff", "--name-only", "--no-renames", "-z", "HEAD"], env);
+    return changed.ok ? paths(changed.out).filter((path) => hidden.has(path)) : undefined;
+  });
+}
+
+/** Lists every path the working tree at `cwd` changes against `HEAD`, untracked files and ones marked skip-worktree or assume-unchanged in and ignored ones out, relative to `cwd`. */
 export function worktreeChanges(cwd: string): readonly string[] | undefined {
   const prefix = git(cwd, ["rev-parse", "--show-prefix"]);
   if (!prefix.ok) return undefined;
@@ -138,9 +168,10 @@ export function worktreeChanges(cwd: string): readonly string[] | undefined {
         git(cwd, ["diff", "--name-only", "--no-renames", "-z", "HEAD"]),
         git(cwd, ["ls-files", "-z", "--others", "--exclude-standard", "--full-name", ":/"]),
       ];
-  if (listings.some((listing) => !listing.ok)) return undefined;
+  const hidden = headless ? [] : hiddenChanges(cwd);
+  if (hidden === undefined || listings.some((listing) => !listing.ok)) return undefined;
   const base = "/" + prefix.out.trim();
-  const relative = listings.flatMap((listing) => paths(listing.out)).map((path) => posix.relative(base, "/" + path));
+  const relative = [...listings.flatMap((listing) => paths(listing.out)), ...hidden].map((path) => posix.relative(base, "/" + path));
   return [...new Set(relative)].sort();
 }
 

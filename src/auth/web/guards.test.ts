@@ -333,12 +333,11 @@ describe("requireAuth", () => {
     expect(await (await app.request("/account/passkeys")).text()).toBe("passkeys");
   });
 
-  it("denies a deactivated user and sends back a session cookie carrying no identity", async () => {
+  it("denies a deactivated user, leaving the session token as it was", async () => {
     const app = guardedApp([requireAuth(guardOptions(createFakeSessions([createFakeAuthUser({ deactivatedAt: 99 })])))], { userId: "u1" });
     const res = await app.request("/account/passkeys");
 
-    expect(res.status).toBe(302);
-    expect(await sessionOf(res)).toEqual({});
+    expect([res.status, Object.keys(await sessionOf(res))]).toEqual([302, [AUTH_SESSION_TOKEN_KEY]]);
   });
 
   it("answers 503 when the session store is unavailable, keeping the session token so a transient outage signs nobody out", async () => {
@@ -1654,6 +1653,9 @@ describe("requireFreshStepUp", () => {
   });
 });
 
+const UNENTERABLE_CODE =
+  "defineApproval: `code` answered a value the prompt can never accept — configure 1 to 512 characters with no line break and no space at either end; a secret read from a file often ends in a newline.";
+
 describe("approvalCode", () => {
   it("answers the configured code, and nothing for an absent or empty one", async () => {
     const seen: (string | undefined)[] = [];
@@ -1666,6 +1668,27 @@ describe("approvalCode", () => {
       await guardedApp([capture]).request("/admin/users");
     }
     expect(seen).toEqual([undefined, undefined, "code"]);
+  });
+
+  it.each([
+    ["a trailing newline", "code\n"],
+    ["a leading space", " code"],
+    ["only spaces", "   "],
+    ["a line break inside it", "co\nde"],
+    ["513 characters", "c".repeat(513)],
+  ])("fails the approved route with an error naming `code` for a configured code of %s, which no one could enter", async (_label, code) => {
+    const app = guardedApp([requireApproval(createFakeApproval({ code: () => code }))]);
+    app.setOnError((error) => new Response(error instanceof Error ? error.message : "", { status: 500 }));
+    expect(await bodyOf(await app.request("/admin/users"))).toEqual({ status: 500, body: UNENTERABLE_CODE });
+  });
+
+  it("admits a code of 512 characters, one holding an inner space, and one holding a non-ASCII letter", async () => {
+    const codes = ["c".repeat(512), "two words", "clé"];
+    const statuses = [];
+    for (const code of codes) {
+      statuses.push((await guardedApp([requireApproval(createFakeApproval({ code: () => code }))]).request("/admin/users")).status);
+    }
+    expect(statuses).toEqual([302, 302, 302]);
   });
 });
 

@@ -94,7 +94,10 @@ shared parse rather than a re-read.
 <!-- rule:forge-csrf-cap-matches-action --> The CSRF policy parses first under its app-wide cap (§3a). A route cap above it is a strict-first,
 generous-second ordering, and the stream is already gone when the generous caller asks. `parseFormData` therefore throws a wiring error naming both
 caps, which `isFormCapConflict` identifies, rather than a `413` that blames the uploader. The CSRF policy, the submission pipeline and
-`readAuthSubmission` rethrow it to the error boundary.
+`readAuthSubmission` rethrow it to the error boundary, and a body that stops arriving because the client left with it.
+
+**An uncaught refusal is the submission's fault, not the app's.** The boundary answers it a plain `400`, or `413` over the cap
+([`FORGE_ERRORS.md`](./FORGE_ERRORS.md) §5b).
 
 ## 3. CSRF protection — the policy, keys, token minting
 

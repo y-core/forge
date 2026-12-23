@@ -35,12 +35,25 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\b(?:it|test|describe)\.skip\(|#\[ignore\]`,
+        pattern: String.raw`\b(?:it|test|describe)(?:\.\w+)*\.(?:skip|skipIf|fixme)\(|\bx(?:it|test|describe)\(|#\[ignore\]`,
         paths: ["."],
-        include: ["*.test.ts", "*.test.tsx", "*.spec.ts", "*.rs"],
+        include: ["*.test.ts", "*.test.tsx", "*.browser.ts", "*.browser.tsx", "*.spec.ts", "*.rs"],
         level: "warn",
         triage:
           "A skip on one browser engine, written as the case's first line and naming its task, is the sanctioned form; an unconditional skip drops the test from every run.",
+        examples: {
+          hits: [
+            ["tests/a.test.ts", 'it.skip("x", () => {});'],
+            ["tests/a.test.ts", 'it.skipIf(true)("x", () => {});'],
+            ["tests/a.test.ts", 'xit("x", () => {});'],
+            ["tests/browser/a.browser.ts", 'test.skip("x", async () => {});'],
+            ["tests/browser/a.browser.ts", 'test.describe.skip("x", () => {});'],
+          ],
+          passes: [
+            ["tests/a.test.ts", 'it("x", () => {});'],
+            ["tests/a.test.ts", "process.exit(1);"],
+          ],
+        },
       },
     ],
   },
@@ -86,10 +99,23 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\bport:\s*\d+`,
-        paths: ["playwright.config.ts"],
+        pattern: String.raw`\bport\s*[:=]\s*[1-9]|\.listen\(\s*[1-9]`,
+        paths: ["playwright.config.ts", "tests/"],
+        ignoreCase: true,
         level: "warn",
         triage: "A fixed port on a server a human starts or attaches to is legitimate; one on a server the run starts is the defect.",
+        examples: {
+          hits: [
+            ["playwright.config.ts", "  use: { port: 8788 },"],
+            ["playwright.config.ts", "const PORT = 8788;"],
+            ["tests/browser/a.browser.ts", "server.listen({ port: 8788 });"],
+            ["tests/browser/a.browser.ts", "server.listen(8788);"],
+          ],
+          passes: [
+            ["playwright.config.ts", "  use: { port: 0 },"],
+            ["tests/browser/a.browser.ts", "server.listen({ port: 0 });"],
+          ],
+        },
       },
     ],
   },

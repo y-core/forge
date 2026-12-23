@@ -166,6 +166,73 @@ describe("checkDeployUnarmed — `forge-cf-deploy-through-forge`, a deploy that 
     ]);
   });
 
+  const spellings: readonly [string, Record<string, string>, [string, number]][] = [
+    [
+      "a plain scalar broken over lines",
+      { ".github/workflows/d.yml": "steps:\n  - run: npx wrangler\n      deploy\n" },
+      [".github/workflows/d.yml", 2],
+    ],
+    [
+      "a folded block under a commented header",
+      { ".github/workflows/d.yml": "steps:\n  - run: > # ship\n      npx wrangler\n      deploy\n" },
+      [".github/workflows/d.yml", 2],
+    ],
+    [
+      "a folded block that opens with a blank line",
+      { ".github/workflows/d.yml": "steps:\n  - run: >\n\n      npx wrangler\n      deploy\n" },
+      [".github/workflows/d.yml", 2],
+    ],
+    ["a flow mapping", { ".github/workflows/d.yml": "steps:\n  - {run: npx wrangler deploy}\n" }, [".github/workflows/d.yml", 2]],
+    [
+      "a composite action",
+      { ".github/actions/ci/ship/action.yml": "runs:\n  using: composite\n  steps:\n    - run: npx wrangler deploy\n      shell: bash\n" },
+      [".github/actions/ci/ship/action.yml", 4],
+    ],
+    [
+      "a shell script a package script runs",
+      { ...scripts({ ship: "bash scripts/ship.sh" }), "scripts/ship.sh": "set -e\nnpx wrangler deploy\n" },
+      ["scripts/ship.sh", 2],
+    ],
+    [
+      "a shell script another shell script runs from a workflow, without an extension",
+      {
+        ".github/workflows/d.yml": 'steps:\n  - run: bash -c "./a.sh && true"\n',
+        "a.sh": "exec ./bin/ship\n",
+        "bin/ship": "#!/usr/bin/env bash\nnpx wrangler deploy\n",
+      },
+      ["bin/ship", 2],
+    ],
+  ];
+
+  for (const [name, files, [file, line]] of spellings) {
+    it(`fails a wrangler deploy in ${name}, naming its line`, () => {
+      const { findings } = judge({ ...wrangler({}), ...files });
+      expect(findings.map((finding) => [finding.file, finding.line, finding.rule])).toEqual([[file, line, "forge-cf-deploy-through-forge"]]);
+    });
+  }
+
+  it("fails a `cloudflare/wrangler-action` step written as a flow mapping, naming its line", () => {
+    const { findings } = judge({ ...wrangler({}), ".github/workflows/d.yml": "steps:\n  - {uses: cloudflare/wrangler-action@v3}\n" });
+    expect(findings.map((finding) => [finding.line, finding.message])).toEqual([
+      [2, "a workflow step runs `cloudflare/wrangler-action`, which deploys with `wrangler` directly"],
+    ]);
+  });
+
+  it("fails a workflow it cannot read as YAML, naming the file", () => {
+    const { findings } = judge({ ...wrangler({}), ".github/workflows/d.yml": "steps: [\n" });
+    expect(findings.map((finding) => [finding.file, finding.message.split(" — ")[0]])).toEqual([
+      [".github/workflows/d.yml", "cannot be read as YAML, so no deploy it runs is judged"],
+    ]);
+  });
+
+  it("passes a command naming a shell script that deploys nothing, a missing one, one outside the root and a directory", () => {
+    const files = {
+      ...scripts({ a: "bash scripts/a.sh scripts/gone.sh ../x.sh scripts src/index.ts" }),
+      "scripts/a.sh": "# wrangler deploy\necho a\n",
+    };
+    expect(judge({ ...wrangler({}), ...files }).findings).toEqual([]);
+  });
+
   it("passes a dry run, a preview command that deploys nothing, a dev server on the preview env, a comment, and the forge deploy commands", () => {
     const files = {
       ...wrangler({}),
@@ -296,6 +363,12 @@ describe("checkDeployUnarmed — `forge-cf-armed-never-deployed`, a forge deploy
   it("fails a workflow that exports `forge-dev` to a later deploy step", () => {
     const workflow = "env:\n  WRANGLER_BUILD_CONDITIONS: workerd,forge-dev\nsteps:\n  - run: bunx forge cf deploy\n";
     const result = judge({ ...wrangler({}), ".github/workflows/deploy.yml": workflow });
+    expect(result.findings.map((finding) => [finding.file, finding.line])).toEqual([[".github/workflows/deploy.yml", 2]]);
+  });
+
+  it("fails a workflow that exports `forge-dev` to a shell script that deploys", () => {
+    const workflow = "env:\n  WRANGLER_BUILD_CONDITIONS: workerd,forge-dev\nsteps:\n  - run: ./ship.sh\n";
+    const result = judge({ ...wrangler({}), ".github/workflows/deploy.yml": workflow, "ship.sh": "forge cf deploy\n" });
     expect(result.findings.map((finding) => [finding.file, finding.line])).toEqual([[".github/workflows/deploy.yml", 2]]);
   });
 

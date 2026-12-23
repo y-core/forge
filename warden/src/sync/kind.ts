@@ -4,10 +4,14 @@ import { resolve } from "node:path";
 import { CliError } from "../../../src/tooling/cli/errors";
 import type { Kind } from "../types";
 
-/** Reads the declared tree from a parsed manifest's `warden.kind`. @public */
+/** Reads the declared tree from a parsed manifest's `warden.kind`, refusing a declared value that is neither tree. @public */
 export function readKind(manifest: unknown): Kind | undefined {
   const declared = (manifest as { warden?: { kind?: unknown } } | null)?.warden?.kind;
-  return declared === "libs" || declared === "apps" ? declared : undefined;
+  if (declared === undefined || declared === "libs" || declared === "apps") return declared;
+  throw new CliError(
+    "invalid-args",
+    `package.json's \`warden.kind\` is ${JSON.stringify(declared)} — declare "libs" or "apps", or delete the key to take "apps"`,
+  );
 }
 
 function parseManifest(file: string): unknown {

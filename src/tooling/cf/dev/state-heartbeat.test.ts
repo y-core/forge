@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Worker } from "node:worker_threads";
 
 import { startStateHeartbeat } from "./state-heartbeat";
 
@@ -75,4 +76,33 @@ describe("startStateHeartbeat", () => {
     const child = spawnSync(process.execPath, ["-e", script], { encoding: "utf-8", timeout: 10_000 });
     expect([child.status, child.stdout]).toEqual([0, "ok\n"]);
   });
+});
+
+describe("the tooling/cf barrel loaded in a worker thread", () => {
+  it.each([
+    ["no workerData", undefined],
+    ["workerData of the importer's own", { path: "/tmp/not-a-lock", other: 1 }],
+  ])(
+    "loads and lets the worker exit, given %s",
+    async (_what, workerData) => {
+      const root = mkdtempSync(join(tmpdir(), "forge-state-heartbeat-"));
+      roots.push(root);
+      const entry = join(root, "entry.ts");
+      writeFileSync(entry, `await import(${JSON.stringify(join(import.meta.dir, "../mod.ts"))});\n`);
+      const worker = new Worker(entry, { workerData }) as Worker & { on(event: string, listener: (value: unknown) => void): void };
+      const alive = Promise.withResolvers<string>();
+      const deadline = setTimeout(() => alive.resolve("still running"), 4_000);
+      const outcome = await Promise.race([
+        new Promise<string>((resolve) => {
+          worker.on("error", (error) => resolve(`failed: ${String(error)}`));
+          worker.on("exit", (code) => resolve(`exit ${code}`));
+        }),
+        alive.promise,
+      ]);
+      clearTimeout(deadline);
+      await worker.terminate();
+      expect(outcome).toBe("exit 0");
+    },
+    10_000,
+  );
 });

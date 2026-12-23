@@ -245,6 +245,7 @@ export function PageBreak(): PdfElement {
       {
         reserve: 0,
         advance: 0,
+        opensPage: true,
         paint(cursor) {
           if (!cursor.empty) cursor.newPage();
         },

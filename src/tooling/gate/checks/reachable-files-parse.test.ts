@@ -125,6 +125,16 @@ describe("findTsconfigEntries() — the modules a tsconfig program holds", () =>
     expect(entryFiles(findTsconfigEntries("app/tsconfig.json", { include: ["types"] }, files))).toEqual(["app/types/global.d.ts"]);
   });
 
+  it("reads a `${configDir}` include and files entry as the config's own directory", () => {
+    const tsconfig = { files: ["${configDir}/src/worker.ts"], include: ["${configDir}/types/**/*.d.ts", "${configDir}/types/helper.ts"] };
+    expect(entryFiles(findTsconfigEntries("app/tsconfig.json", tsconfig, files))).toEqual([
+      "app/src/worker.ts",
+      "app/types/global.d.ts",
+      "app/types/helper.ts",
+    ]);
+    expect(entryFiles(findTsconfigEntries("tsconfig.json", { include: ["${configDir}/src/**/*.ts"] }, files))).toEqual(["src/a.d.ts"]);
+  });
+
   it("reads a glob that climbs out of the config's directory", () => {
     expect(entryFiles(findTsconfigEntries("tests/tsconfig.json", { include: ["../src/**/*.d.ts"] }, files))).toEqual(["src/a.d.ts"]);
   });

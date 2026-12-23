@@ -13,6 +13,7 @@ export const CN_FIXTURE_SPECS: readonly string[] = [
 export const TOOLING_CROSSINGS: ReadonlyMap<string, string> = new Map([
   ["src/testing/d1/bun.ts", "loads the host config and splits migrations as `forge db` does"],
   ["src/testing/d1/migrations.ts", "loads the host config and splits migrations as `forge db` does"],
+  ["src/testing/d1/statements.ts", "splits and scans SQL as `forge db` does"],
   ["src/testing/harness.ts", "arms a build as `forge cf dev` does and loads the app's secret fixtures"],
   ["src/testing/harness-config.ts", "derives the harness's wrangler config and secrets as `forge cf dev` does"],
 ]);

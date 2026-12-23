@@ -77,6 +77,13 @@ describe("checkStubGlobals", () => {
     ]);
   });
 
+  it("refuses to report green when its stubs declare no global, as one that became a module does", () => {
+    const root = fixtureRoot({ ".types/a.d.ts": "interface Foo {}\nexport {};\n", "src/a.ts": "export let x: Foo;" });
+    expect(checkStubGlobals({ ...config(root), shared: [] }).findings.map((finding) => finding.message)).toEqual([
+      "`.types` declares no global — refusing to report a green stub-globals gate that judged nothing",
+    ]);
+  });
+
   it("refuses to report green when no declaration file was found", () => {
     const root = fixtureRoot({ "src/a.ts": "export const a = 1;" });
     expect(checkStubGlobals(config(root)).findings[0]?.message).toBe(

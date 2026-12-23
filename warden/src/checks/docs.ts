@@ -170,8 +170,7 @@ const REFERENCE_USE = /\]\[([^\]]+)\]/g;
 const INLINE_HREF = /\]\(([^)\s]+)\)/g;
 const ABSOLUTE_HREF = /^(?:[A-Za-z][A-Za-z0-9+.-]*:|\/\/)/;
 const ATX_HEADING = /^#{1,6}[ \t]+(.+?)[ \t]*$/;
-const FENCE_DELIMITER = /^\s*```/;
-const FENCE_INFO = /^\s*```\s*(.*)$/;
+const FENCE_DELIMITER = /^\s*(`{3,}|~{3,})(.*)$/;
 
 /** Every `[id]: destination` a document defines, keyed by the id a reference use writes. @public */
 export function readLinkDefinitions(lines: readonly string[]): Map<string, { destination: string; line: number }> {
@@ -183,20 +182,36 @@ export function readLinkDefinitions(lines: readonly string[]): Map<string, { des
   return out;
 }
 
+type FenceLine = { kind: "open"; info: string } | { kind: "body" | "close" | "outside" };
+
+/** Reads a document's lines in order: a fence closes at a bare run of its own character, at least as long as the one that opened it. @internal */
+export function createFenceReader(): (line: string) => FenceLine {
+  let open: string | undefined;
+  return (line) => {
+    const [, marker = "", rest = ""] = FENCE_DELIMITER.exec(line) ?? [];
+    if (open !== undefined) {
+      if (marker === "" || !marker.startsWith(open) || rest.trim() !== "") return { kind: "body" };
+      open = undefined;
+      return { kind: "close" };
+    }
+    if (marker === "" || (marker.startsWith("`") && rest.includes("`"))) return { kind: "outside" };
+    open = marker;
+    return { kind: "open", info: rest.trim() };
+  };
+}
+
 /** Strip fenced and indented code blocks, leaving the line count intact so reported line numbers stay true. @public */
 export function stripFences(source: string): string[] {
-  let inFence = false;
+  const readFence = createFenceReader();
   let afterBlank = true;
   let inList = false;
   let inCode = false;
 
   return source.split("\n").map((line) => {
-    if (FENCE_DELIMITER.test(line)) {
-      inFence = !inFence;
+    if (readFence(line).kind !== "outside") {
       afterBlank = false;
       return "";
     }
-    if (inFence) return "";
 
     const blank = line.trim() === "";
     const indented = /^ {4,}\S/.test(line);
@@ -224,22 +239,22 @@ interface CodeFence {
   body: string;
 }
 
-/** Every fenced block, toggled on the same lines `stripFences` blanks. @internal */
+/** Every closed fenced block, on the lines `stripFences` blanks. @internal */
 export function findCodeFences(source: string): CodeFence[] {
   const fences: CodeFence[] = [];
+  const readFence = createFenceReader();
   let open: { lang: string; flags: string[]; line: number; lines: string[] } | undefined;
   source.split("\n").forEach((text, index) => {
-    if (!FENCE_DELIMITER.test(text)) {
-      open?.lines.push(text);
-      return;
-    }
-    if (open === undefined) {
-      const [lang = "", ...flags] = (FENCE_INFO.exec(text)?.[1] ?? "").split(/\s+/).filter((word) => word !== "");
+    const fence = readFence(text);
+    if (fence.kind === "open") {
+      const [lang = "", ...flags] = fence.info.split(/\s+/).filter((word) => word !== "");
       open = { lang, flags, line: index + 2, lines: [] };
-      return;
+    } else if (fence.kind === "body") {
+      open?.lines.push(text);
+    } else if (fence.kind === "close" && open !== undefined) {
+      fences.push({ lang: open.lang, flags: open.flags, line: open.line, body: open.lines.join("\n") });
+      open = undefined;
     }
-    fences.push({ lang: open.lang, flags: open.flags, line: open.line, body: open.lines.join("\n") });
-    open = undefined;
   });
   return fences;
 }

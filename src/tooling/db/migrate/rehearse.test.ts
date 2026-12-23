@@ -13,6 +13,7 @@ import { sha256 } from "../digest";
 import { appHome } from "../home";
 import type { DbConfig, DbRunContext, Migration, Place } from "../types";
 import { recordMigrationSql } from "./checksum";
+import { acquireApplyLock, applyLockPath } from "./lock";
 import { rehearseMigrations } from "./rehearse";
 
 const fixedNow = new Date("2026-09-11T10:00:00Z");
@@ -171,6 +172,21 @@ describe("rehearseMigrations()", () => {
     const message = await capture(() => rehearseMigrations(run, PENDING, {}, APPLIED));
     expect(message).toContain(`the rehearsal failed on 0002_email_not_null — these migrations do not apply to the 219 row(s) ${fixedKey} holds`);
     expect(message).toContain("NOT NULL constraint failed: users.email");
+  });
+
+  it("refuses while another rehearsal holds the scratch, clearing nothing, and gives its own lock back however it ends", async () => {
+    const home = { dir: `${ROOT}/.forge/scratch/rehearse` };
+    const { run, io } = await context([await sidecar()]);
+    const release = acquireApplyLock(io, home);
+    expect(await capture(() => rehearseMigrations(run, PENDING, {}, APPLIED))).toContain(`Another rehearsal holds ${applyLockPath(home)}`);
+    expect([io.closed, scratch(io)]).toEqual([[], []]);
+    release();
+
+    await rehearseMigrations(run, PENDING, {}, APPLIED);
+    expect(io.exists(applyLockPath(home))).toBe(false);
+    const failing = await context([await sidecar()], { failApply: true });
+    await capture(() => rehearseMigrations(failing.run, PENDING, {}, APPLIED));
+    expect(failing.io.exists(applyLockPath(home))).toBe(false);
   });
 
   it("refuses a dump that did not restore to what its sidecar records, before applying anything", async () => {

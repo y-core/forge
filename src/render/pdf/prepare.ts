@@ -2,7 +2,7 @@ import { err, ok } from "../../result/result";
 import { checkArtwork } from "./artwork";
 import { conformanceViolations } from "./conformance";
 import { collectPdfImages, unwrittenImageField } from "./image";
-import { ATTACHMENT_RELATIONSHIPS, DEFAULT_ORPHANS, DEFAULT_PDF_MAX_PAGES, DEFAULT_WIDOWS, LINK_SCHEMES } from "./limits";
+import { ATTACHMENT_RELATIONSHIPS, DEFAULT_ORPHANS, DEFAULT_PDF_MAX_PAGES, DEFAULT_WIDOWS, LINK_SCHEMES, pdfTaggingOn } from "./limits";
 import { computePdfContentBox, resolvePdfPage } from "./page";
 import { paginateWithin } from "./paginate";
 import { pdfInkNames } from "./palette";
@@ -48,6 +48,13 @@ function unresolved(options: PdfRendererOptions): PdfRenderError | undefined {
   if (missing.length === 0) return undefined;
   const named = missing.map((face) => `${face}: \`${defaultFont[face]}\``).join(", ");
   return { kind: "font", message: `defaultFont names a face \`fonts\` does not carry — ${named}` };
+}
+
+function ambiguousFont(fonts: PdfDocumentFonts = []): PdfRenderError | undefined {
+  const names = fonts.map((font) => font.name);
+  const twice = names.find((name, index) => names.indexOf(name) < index);
+  if (twice === undefined) return undefined;
+  return { kind: "font", message: `\`fonts\` carries two faces named \`${twice}\` — give each face a name of its own` };
 }
 
 // RFC 3986 §2 admits no control character in a URI, and a lone surrogate has no UTF-8 form to percent-encode.
@@ -231,6 +238,24 @@ function undrawable(doc: PdfDocument): PdfRenderError | undefined {
   return undefined;
 }
 
+function furnitureLink(doc: PdfDocument, tagged: boolean): PdfRenderError | undefined {
+  if (!tagged) return undefined;
+  const furniture = [doc.header, doc.footer].flatMap((content) => convertToPdfElements(content));
+  for (const block of walkPdfBlocks(furniture)) {
+    if (block.audit?.link !== true) continue;
+    return {
+      kind: "link",
+      message: "a Link in the header or footer of a tagged document has no structure element — move it into content, or set tagged: false",
+    };
+  }
+  return undefined;
+}
+
+function uncountable(maxPages: number): PdfRenderError | undefined {
+  if (maxPages >= 1) return undefined;
+  return { kind: "max-pages", message: `maxPages is ${maxPages} — pass a page count of 1 or more, or leave it unset` };
+}
+
 function roomless(paper: PdfResolvedPage): PdfRenderError | undefined {
   const box = computePdfContentBox(paper);
   const height = box.bottom - box.top;
@@ -250,7 +275,8 @@ function overCeiling(maxPages: number): PdfRenderError {
 
 /** A document and a set of options as the pages they lay out to, or the first refusal they meet. @internal */
 export function preparePdfRender(doc: PdfDocument, options: PdfRendererOptions): PdfResult<PdfPrepared> {
-  const refused = unresolved(options);
+  const maxPages = options.maxPages ?? DEFAULT_PDF_MAX_PAGES;
+  const refused = uncountable(maxPages) ?? ambiguousFont(options.fonts) ?? unresolved(options);
   if (refused !== undefined) return err(refused);
   const fault = attachmentFaults(options.attachments ?? [])[0];
   if (fault !== undefined) return err({ kind: "attachment", message: fault });
@@ -260,14 +286,13 @@ export function preparePdfRender(doc: PdfDocument, options: PdfRendererOptions):
   if (unmarked !== undefined) return err(unmarked);
   const misdated = undated(options.info);
   if (misdated !== undefined) return err(misdated);
-  const refusedElement = undrawable(doc);
+  const refusedElement = undrawable(doc) ?? furnitureLink(doc, pdfTaggingOn(options));
   if (refusedElement !== undefined) return err(refusedElement);
   const paper = resolvePdfPage(options.page);
   const unmeasured = unmeasurable(nonFiniteField(paper, "the page"));
   if (unmeasured !== undefined) return err(unmeasured);
   const cramped = roomless(paper);
   if (cramped !== undefined) return err(cramped);
-  const maxPages = options.maxPages ?? DEFAULT_PDF_MAX_PAGES;
   const { pages, over, overflow } = paginateWithin(
     doc,
     channelFor(options.palette),

@@ -35,6 +35,10 @@ export const r2Handler = createProvisionedHandler<R2BucketConfig>({
     return ok(listed.data.length === 0 ? undefined : R2_NOT_EMPTY);
   },
   remove: (client, accountId, remote) => client.delete(r2BucketPath(accountId, remote.name), CF_OPERATIONS.deleteR2Bucket),
+  refuse: (entry, name) =>
+    entry.jurisdiction === undefined
+      ? undefined
+      : `declares jurisdiction ${entry.jurisdiction}, and forge reads and creates only buckets with none — create it with \`wrangler r2 bucket create ${name} --jurisdiction ${entry.jurisdiction}\`, and leave the R2 buckets out of the sync with --resources; nothing was sent for it`,
   localName: (entry) => entry.bucket_name,
   writeback: (entry, _remote, name) => ({ ...entry, bucket_name: name }),
 });

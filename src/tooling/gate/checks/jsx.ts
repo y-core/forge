@@ -44,10 +44,10 @@ export function validateJsxSource(file: string, source: string, pragmas: readonl
 /** Walk the configured sources and judge every `.tsx` file in them. @public */
 export function checkJsx(config: JsxCheckOptions): CheckResult {
   const pragmas = config.pragmas ?? DEFAULT_PRAGMAS;
-  const files = resolveJsxSources(config);
-  if (files.length === 0) return createEmptyScanResult(`\`${(config.sources ?? ["src"]).join("`, `")}\` matched no \`.tsx\` file`, "jsx");
   const unresolved = unresolvedSourceEntries(config.root, config.sources ?? ["src"]);
   if (unresolved.length > 0) return createCheckResult(unresolved, "");
+  const files = resolveJsxSources(config);
+  if (files.length === 0) return createEmptyScanResult(`\`${(config.sources ?? ["src"]).join("`, `")}\` matched no \`.tsx\` file`, "jsx");
 
   const findings = files.flatMap((file) => validateJsxSource(relative(config.root, file), readFileSync(file, "utf-8"), pragmas));
 

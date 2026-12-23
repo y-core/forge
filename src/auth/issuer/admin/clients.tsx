@@ -225,9 +225,10 @@ export function createAuthIssuerClientActions<Bindings>(
       return rotated.data === "changed" ? renderSecret(c, client, secret, true) : notFound();
     }),
 
-    retire: withClient(async (c, client, stamp) =>
-      afterWrite(c, client, await (await options.stores(c)).clients.retirePreviousSecret(client.id, stamp)),
-    ),
+    retire: withClient(async (c, client, stamp) => {
+      if (client.previousSecretHash === null) return redirectToClient(c, client);
+      return afterWrite(c, client, await (await options.stores(c)).clients.retirePreviousSecret(client.id, stamp));
+    }),
 
     status: withClient(async (c, client, stamp) => {
       const parsed = await readIssuerSubmission(c, createAuthIssuerStatusSchema());

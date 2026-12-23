@@ -51,7 +51,7 @@ const ToastContainer: FC<ToastContainerProps> = ({
     data-scope={TOAST_CONTAINER_SCOPE}
     {...createPresentationAttrs({ position })}
     aria-label={label}
-    class={cn("pointer-events-none fixed z-50 flex max-h-dvh w-full max-w-sm flex-col gap-2 p-4", POSITION_CLASSES[position], cls)}
+    class={cn("pointer-events-none fixed z-50 flex max-h-dvh w-full max-w-sm flex-col gap-2 overflow-y-auto p-4", POSITION_CLASSES[position], cls)}
     {...rest}>
     {children}
   </section>

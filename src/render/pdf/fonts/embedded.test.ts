@@ -49,6 +49,27 @@ describe("readPdfEmbeddedFonts", () => {
     expect(read.ok ? undefined : read.error).toEqual({ kind: "font-pack", message: "the font pack is malformed at faces.0.metrics.glyphs" });
   });
 
+  test("refuses a name the caller gives two faces, and takes a name per face", () => {
+    const [face] = DATA.faces;
+    if (face === undefined) throw new Error("the pack lists no face");
+    const pack: PdfFontPackData = { ...DATA, faces: [400, 500, 700].map((weight) => ({ ...face, weight, postScriptName: `Inter-${weight}` })) };
+    const grouped = readPdfEmbeddedFonts(
+      pack,
+      () => bytes,
+      (one) => (one.weight >= 700 ? "bold" : "body"),
+    );
+    expect(grouped.ok ? undefined : grouped.error).toEqual({
+      kind: "font",
+      message: "two faces of the pack are named `body` — return a different name for each face",
+    });
+    const apart = readPdfEmbeddedFonts(
+      pack,
+      () => bytes,
+      (one) => one.postScriptName,
+    );
+    expect(apart.ok ? apart.data.map((one) => one.name) : undefined).toEqual(["Inter-400", "Inter-500", "Inter-700"]);
+  });
+
   test("names the face what the caller calls it and the file what the face calls itself", () => {
     expect(FACE?.name).toBe("body");
     expect(FACE?.postScriptName).toBe("Inter-Regular");

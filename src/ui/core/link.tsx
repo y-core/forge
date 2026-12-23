@@ -3,7 +3,7 @@
 import type { FC } from "../../render/jsx/types";
 import { createPresentationAttrs } from "../contracts/vocabulary";
 import type { LinkProps } from "./types";
-import { cloneAsChild, slotToken } from "./utils/as-child";
+import { cloneAsChild, inertAnchorProps, slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { cva } from "./utils/cva";
 import { toneTokens } from "./utils/tone";
@@ -38,7 +38,7 @@ export const Link: FC<LinkProps> = ({
   }
 
   return (
-    <a data-slot={slot} {...createPresentationAttrs({ tone, decoration })} class={className} {...rest}>
+    <a data-slot={slot} {...createPresentationAttrs({ tone, decoration })} class={className} {...rest} {...inertAnchorProps(rest["aria-disabled"])}>
       {children}
     </a>
   );

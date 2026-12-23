@@ -147,6 +147,14 @@ describe("checkReachableFiles() — each kind of entry point, declared and not",
     expect(await unreached(files)).toEqual([reportOf("src/setup.ts"), reportOf("src/x.workerd.ts")]);
   });
 
+  it("reaches what a `${configDir}` pattern names, directly and from a base in another directory", async () => {
+    const env = { "src/env.d.ts": "declare const E: string;\n" };
+    await expectSoleRoute({ ...env, "tsconfig.json": '{ "include": ["${configDir}/src/**/*.ts"] }' }, env, "src/env.d.ts");
+    const base = { "bases/shared.json": '{ "include": ["${configDir}/src/**/*.ts"], "files": ["${configDir}/src/a.ts"] }' };
+    await expectSoleRoute({ ...env, ...base, "tsconfig.json": '{ "extends": "./bases/shared.json" }' }, { ...env, ...base }, "src/env.d.ts");
+    await expectSoleRoute({ ...A, ...base, "tsconfig.json": '{ "extends": "./bases/shared.json" }' }, { ...A, ...base }, "src/a.ts");
+  });
+
   it("reaches a file a tsconfig `include` names, and a `.d.ts` a glob includes", async () => {
     await expectSoleRoute({ ...A, "tsconfig.json": '{ "include": ["src/a.ts"] }' }, A, "src/a.ts");
     const env = { "src/env.d.ts": "declare const X: string;\n" };

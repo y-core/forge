@@ -24,12 +24,19 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\bcreate\w*\([^)]*\b\w+\??:\s*[A-Z]\w*(?:Config|Definition)\b`,
+        pattern: String.raw`\bcreate\w*(?:<[^()]*>)?\([^)]*\b\w+\??:\s*[A-Z]\w*(?:Config|Definition)\b`,
         paths: ["."],
         include: ["*.ts", "*.tsx"],
         level: "warn",
         triage:
           "A factory whose parameter is validated data, such as a resolved env shape, is correctly `Config`; one taking behavior knobs so named is the defect.",
+        examples: {
+          hits: [
+            ["src/cache/cache.ts", "export function createCache(config: CacheConfig): Cache {"],
+            ["src/cache/cache.ts", "export function createCache<T>(config: CacheConfig): Cache<T> {"],
+          ],
+          passes: [["src/cache/cache.ts", "export function createCache<T>(options: CacheOptions): Cache<T> {"]],
+        },
       },
     ],
   },

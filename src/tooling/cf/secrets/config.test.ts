@@ -13,6 +13,7 @@ import type { WranglerConfig } from "../types";
 import {
   describeSecretsProblem,
   describeSecretsRemedy,
+  describeSettlement,
   repairSecretsConfig,
   flipSelectorConfig,
   assessSecretsConfig,
@@ -384,6 +385,41 @@ describe("flipSelectorConfig", () => {
     const before = structuredClone(config);
     flipSelectorConfig(config, ["", "env.dev.", "env.staging."], "APP_KEY_ACTIVE", "B");
     expect(config).toEqual(before);
+  });
+});
+
+describe("describeSettlement", () => {
+  const VALUES = [undefined, "A", "B", "C", "b", 1, null];
+  const REQUIREDS = [undefined, { required: [] }, REQUIRED, { required: [...REQUIRED.required, "OLD_SECRET"] }];
+  const block = (secrets: unknown, selector: unknown, shadow: boolean) => ({
+    ...(secrets === undefined ? {} : { secrets }),
+    vars: { ...(selector === undefined ? {} : { APP_KEY_ACTIVE: selector }), ...(shadow ? { API_TOKEN: "plain" } : {}) },
+  });
+  const configs = REQUIREDS.flatMap((secrets) =>
+    VALUES.flatMap((selector) =>
+      [false, true].map(
+        (shadow) =>
+          ({ name: "app", ...block(secrets, selector, shadow), env: { staging: block(secrets, selector, shadow) } }) as unknown as WranglerConfig,
+      ),
+    ),
+  );
+
+  it("names `forge cf sync --commit` for exactly the problems the written config no longer has", () => {
+    const wrong = configs.flatMap((config) => {
+      const left = assessSecretsConfig(repairSecretsConfig(config, definitions), definitions).map(describeSecretsProblem);
+      return assessSecretsConfig(config, definitions).filter(
+        (problem) => describeSettlement(problem, config, definitions).includes("sync --commit") === left.includes(describeSecretsProblem(problem)),
+      );
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  it("gives the hand edit for a selector that is neither A nor B, and for a var that shadows a secret", () => {
+    const config = { name: "app", secrets: REQUIRED, vars: { APP_KEY_ACTIVE: "C", API_TOKEN: "plain" } } as WranglerConfig;
+    expect(assessSecretsConfig(config, definitions).map((problem) => describeSettlement(problem, config, definitions))).toEqual([
+      'set the top level\'s var `APP_KEY_ACTIVE` to "A" or "B"',
+      "remove `API_TOKEN` from the top level's `vars`: Cloudflare deletes a secret when a var takes its name",
+    ]);
   });
 });
 

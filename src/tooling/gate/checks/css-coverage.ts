@@ -5,7 +5,7 @@ import { cssSourceMatches, isCssSourceCovered, readCssDeclaration } from "../../
 import { worktreeFiles } from "../../cli/worktree";
 import { createCheckResult, createFailure, createEmptyScanResult, createWarning } from "../finding";
 import type { CheckResult, Finding } from "../types";
-import { findClassDeclarations } from "./css-parse";
+import { namesClasses } from "./css-parse";
 import { isExcludedBy, isTestSource, unresolvedSourceEntries } from "./source-scan";
 import type { CssCoverageCheckOptions } from "./types";
 
@@ -27,7 +27,7 @@ function suggestedSource(entryDir: string, file: string): string {
   return path.startsWith(".") ? path : `./${path}`;
 }
 
-/** Fails automatic source detection and every class-declaring source file no `@source` covers; warns on a classless scanned directory. @public */
+/** Fails automatic source detection and every source file naming a class that no `@source` covers; warns on a classless scanned directory. @public */
 export async function checkCssCoverage(config: CssCoverageCheckOptions): Promise<CheckResult> {
   const { root, stylesheet, sources } = config;
   const files = worktreeFiles(root);
@@ -60,7 +60,7 @@ export async function checkCssCoverage(config: CssCoverageCheckOptions): Promise
   const declaresClasses = (file: string): boolean => {
     const known = declares.get(file);
     if (known !== undefined) return known;
-    const found = findClassDeclarations(readFileSync(resolve(root, file), "utf-8")).length > 0;
+    const found = namesClasses(readFileSync(resolve(root, file), "utf-8"));
     declares.set(file, found);
     return found;
   };
@@ -69,7 +69,7 @@ export async function checkCssCoverage(config: CssCoverageCheckOptions): Promise
   for (const file of candidates) {
     if (!declaresClasses(file) || covered(file)) continue;
     findings.push(
-      createFailure("declares utility classes, but no `@source` covers it, so Tailwind generates none of them", {
+      createFailure("names classes, but no `@source` covers it, so Tailwind generates none of them", {
         file,
         detail: [`add to ${stylesheet}: @source "${suggestedSource(dirname(entry), resolve(root, file))}";`],
       }),
@@ -81,7 +81,7 @@ export async function checkCssCoverage(config: CssCoverageCheckOptions): Promise
     const scanned = files.filter((file) => isScannedSource(file) && cssSourceMatches(source, resolve(root, file)) && covered(file));
     if (scanned.length === 0 || scanned.some(declaresClasses)) continue;
     findings.push(
-      createWarning("is scanned by `@source`, but no source file it matches declares a utility class — scan breadth to cut", {
+      createWarning("is scanned by `@source`, but no source file it matches names a class — scan breadth to cut", {
         file: toPosix(relative(root, resolve(source.base, source.pattern))),
         detail: [`@source "${source.pattern}" in ${toPosix(relative(root, source.base)) || "."}/`],
       }),
@@ -90,5 +90,5 @@ export async function checkCssCoverage(config: CssCoverageCheckOptions): Promise
 
   const scope = `${candidates.length} source files against ${declaration.sources.length} \`@source\` declarations`;
   const failed = findings.some((finding) => finding.level === "fail");
-  return createCheckResult(findings, failed ? scope : `${scope}: automatic detection is off and every class-declaring file is covered`);
+  return createCheckResult(findings, failed ? scope : `${scope}: automatic detection is off and every file that names a class is covered`);
 }

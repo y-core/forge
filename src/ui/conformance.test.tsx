@@ -448,6 +448,45 @@ describe("ui conformance — the pass-through contracts", () => {
   });
 });
 
+const PART_PROPS = {
+  for: "x",
+  id: "x",
+  label: "L",
+  name: "n",
+  value: "v",
+  icon,
+  siteKey: "k",
+  filename: "a.txt",
+  symbol: "x",
+  children: "c",
+  ids: ["a"],
+};
+
+// Their props types take no `type`, so a caller has none to forward.
+const FIXED_TYPE_BUTTONS = ["CopyButton", "DownloadButton", "PrintButton"];
+
+function buttonParts(): [string, FC<Record<string, unknown>>][] {
+  return Object.entries(core as Record<string, unknown>).flatMap(([name, component]) => {
+    if (typeof component !== "function" || !/^[A-Z]/.test(name) || FIXED_TYPE_BUTTONS.includes(name)) return [];
+    const parts = Object.entries(component).filter(([part, value]) => /^[A-Z]/.test(part) && typeof value === "function");
+    return [[name, component], ...parts.map(([part, value]) => [`${name}.${part}`, value])] as [string, FC<Record<string, unknown>>][];
+  });
+}
+
+describe("ui conformance — a button part never submits a form by accident", () => {
+  it("keeps type='button' on every part whose own element is a button when the caller forwards type={undefined}", async () => {
+    const swept: Record<string, string> = {};
+    for (const [name, Part] of buttonParts()) {
+      const own = openTags(await render(<Part {...PART_PROPS} />))[0];
+      if (own?.tag !== "button" || own.attrs["type"] !== "button") continue;
+      swept[name] = openTags(await render(<Part {...PART_PROPS} type={undefined} />))[0]?.attrs["type"] ?? "MISSING";
+    }
+
+    expect(Object.entries(swept).filter(([, type]) => type !== "button")).toEqual([]);
+    expect(Object.keys(swept).length).toBeGreaterThanOrEqual(15);
+  });
+});
+
 const controlKeys = fixedKeys.filter((key) => key.startsWith("controls/"));
 
 describe("ui/controls conformance — the bound tier", () => {

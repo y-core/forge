@@ -12,7 +12,7 @@ export interface SqlToken {
   readonly end: number;
 }
 
-/** Which double-quoted tokens stay as written: every one, or those in a DEFAULT or CHECK that name none of the given columns. @internal */
+/** Which double-quoted tokens stay as written: every one, or those in a DEFAULT, a CHECK or an index's body that name none of the given columns. @internal */
 export type SqlLiteralRule = "verbatim" | ReadonlySet<string>;
 
 /** One clause of a `CREATE TABLE` body: a column or a table constraint, in the forms the engine reads. @internal */
@@ -115,7 +115,7 @@ export interface SchemaModel {
 }
 
 /** Bumped when the model's shape or normalization changes. @internal */
-export const SCHEMA_MODEL_VERSION = 4;
+export const SCHEMA_MODEL_VERSION = 5;
 
 /** One `--rename`: a table, or a column of one. @internal */
 export type SchemaRename =
@@ -145,14 +145,25 @@ export interface NamedChanges {
   readonly changed: readonly string[];
 }
 
-/** One rebuild step whose success depends on the rows already there, on the desired table and column it touches. @internal */
+/** One step whose success depends on the rows already there, on the desired table and column it touches. @internal */
 export type DataDependentStep =
   | { readonly kind: "not-null"; readonly table: string; readonly column: string; readonly defaulted: boolean }
   | { readonly kind: "column-check"; readonly table: string; readonly column: string; readonly check: string }
   | { readonly kind: "strict-type"; readonly table: string; readonly column: string; readonly from: string; readonly to: string }
   | { readonly kind: "affinity"; readonly table: string; readonly column: string; readonly from: SqlAffinity; readonly to: SqlAffinity }
   | { readonly kind: "table-check"; readonly table: string; readonly column: null; readonly check: string }
-  | { readonly kind: "becomes-strict"; readonly table: string; readonly column: null };
+  | { readonly kind: "becomes-strict"; readonly table: string; readonly column: null }
+  | { readonly kind: "unique"; readonly table: string; readonly column: null; readonly constraint: string }
+  | {
+      readonly kind: "foreign-key";
+      readonly table: string;
+      readonly column: null;
+      readonly from: readonly string[];
+      readonly parent: string;
+      readonly to: readonly string[];
+    }
+  | { readonly kind: "key-collation"; readonly table: string; readonly column: string; readonly from: string; readonly to: string }
+  | { readonly kind: "added-check"; readonly table: string; readonly column: string; readonly check: string };
 
 /** Everything that separates a baseline model from a desired one. @internal */
 export interface SchemaDiff {
@@ -164,7 +175,7 @@ export interface SchemaDiff {
   readonly destructive: readonly string[];
   /** Each thing no migration can express, with the remedy. Non-empty means nothing may be emitted. */
   readonly refusals: readonly string[];
-  /** Each rebuild step whose success depends on the rows already there; advisory. */
+  /** Each step whose success depends on the rows already there; advisory. */
   readonly dataDependent: readonly DataDependentStep[];
   /** Baseline tables whose FOREIGN KEY points at a dropped table, each rebuilt before the drop. */
   readonly dropDependents: readonly string[];

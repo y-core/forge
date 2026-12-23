@@ -751,6 +751,8 @@ const REMOTE_CONFIG: WranglerConfig = { name: "app", env: { staging: SETTLED_BLO
 const STAGING = { env: "staging", prefix: "env.staging.", scriptName: "app-staging", compatibilityDate: undefined, accountId: undefined };
 const TOP = { env: null, prefix: "", scriptName: "app", compatibilityDate: undefined, accountId: undefined };
 
+const REMOVE_API_KEY = "remove `API_KEY` from `env.staging`'s `vars`: Cloudflare deletes a secret when a var takes its name";
+const SET_SELECTOR = 'set `env.staging`\'s var `APP_KEY_ACTIVE` to "A" or "B"';
 const SYNC_STAGING = "run `forge cf sync --env staging --commit`";
 const DEPLOY_STAGING = "deploy it: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard";
 const SET_STAGING = "run `forge cf secret set API_KEY --env staging` on the host or in the dashboard, never in a workspace";
@@ -919,13 +921,32 @@ describe("assessRemoteSecrets — the rows and the ordered steps before a deploy
             kind: "config",
             root: null,
             state: "drift",
-            next: [
-              "`env.staging` declares `API_KEY` in `vars`, which Cloudflare would write over the secret of that name",
-              "remove API_KEY from `vars`",
-            ],
+            next: ["`env.staging` declares `API_KEY` in `vars`, which Cloudflare would write over the secret of that name", REMOVE_API_KEY],
           },
         ],
-        steps: [DEPLOY_STAGING],
+        steps: [REMOVE_API_KEY, DEPLOY_STAGING],
+        remaining: 1,
+        blocking: 0,
+      },
+    },
+    {
+      case: "a selector that is neither A nor B: set by hand, which sync does not do",
+      remote: ["APP_KEY_A", "APP_KEY_B", "API_KEY"],
+      config: { name: "app", env: { staging: { ...SETTLED_BLOCK, vars: { APP_KEY_ACTIVE: "C" } } } },
+      expected: {
+        rows: [
+          slot("APP_KEY_A", false),
+          slot("APP_KEY_B", false),
+          PROVIDED_UNVERIFIED,
+          {
+            name: "APP_KEY_ACTIVE",
+            kind: "config",
+            root: null,
+            state: "drift",
+            next: ['`env.staging` does not set the var `APP_KEY_ACTIVE` to "A" or "B"', SET_SELECTOR],
+          },
+        ],
+        steps: [SET_SELECTOR, DEPLOY_STAGING],
         remaining: 1,
         blocking: 0,
       },

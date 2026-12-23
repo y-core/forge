@@ -60,7 +60,7 @@ export interface KVListResult<M = unknown> {
   cursor?: string;
 }
 
-/** Options for `createKVStore`: a key prefix, a codec, the TTL in seconds of a write that names neither `ttl` nor `expiration`, and the logger for misses and decode failures. @public */
+/** Options for `createKVStore`: a key prefix, a codec, the TTL in seconds of a write that names neither `ttl` nor `expiration`, and the logger for misses, decode failures and a `getOrSet` write that failed. @public */
 export interface KVStoreOptions<T = unknown> {
   prefix?: string;
   codec?: KVCodec<T>;
@@ -94,6 +94,7 @@ export interface KVStore<T = unknown> {
   get(key: string): Promise<Result<T | null>>;
   getWithMeta<M = unknown>(key: string): Promise<Result<KVEntry<T, M>>>;
   set(key: string, value: T, options?: KVSetOptions): Promise<Result<void>>;
+  /** Reads the value, or answers what `factory` makes and stores it; a store that fails is logged, and the made value is still answered. */
   getOrSet(key: string, factory: () => T | Promise<T>, options?: KVSetOptions): Promise<Result<T>>;
   list<M = unknown>(options?: KVListOptions): Promise<Result<{ keys: KVListEntry<M>[]; cursor?: string; complete: boolean }>>;
 }

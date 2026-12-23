@@ -173,6 +173,18 @@ describe("the callback route", () => {
     expect([started.status, res.headers.get("location")]).toEqual([302, "/home"]);
   });
 
+  it("lands on a next of 2048 characters whole, and on the settled path in place of a longer one rather than on part of it", async () => {
+    const landingOf = async (next: string) => {
+      const browser = relyingBrowser(mountRelying(createFakeIssuer(), { settledPath: "/home" }).app);
+      const state = authorizeOf(await browser.get(`/auth/signin?next=${encodeURIComponent(next)}`)).searchParams.get("state") ?? "";
+      const res = await browser.get(`/auth/callback?code=c0de&state=${state}&iss=${encodeURIComponent(ISSUER)}`);
+      return res.headers.get("location");
+    };
+    const longest = `/notes?q=${"x".repeat(2036)}END`;
+
+    expect([longest.length, (await landingOf(longest)) === longest, await landingOf(`${longest}S`)]).toEqual([2048, true, "/home"]);
+  });
+
   it("refuses a state other than the one this browser sent, before spending the code, and keeps its sign-in", async () => {
     const { app, issuer } = mountRelying();
     const browser = relyingBrowser(app);

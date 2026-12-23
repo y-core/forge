@@ -93,8 +93,8 @@ export interface ViewportController {
 /** The `html` rendering's light-DOM document, shown through the viewport's shadow root. @internal */
 export interface HtmlSurface {
   readonly container: HTMLElement;
-  /** Writes `markdown`'s HTML unless it is the text written last. */
-  render(markdown: string): void;
+  /** Runs the dialect on `markdown`, throwing what it throws, and answers the write; the write does nothing where the text is the one written last. */
+  prepare(markdown: string): () => void;
   show(shown: boolean): void;
   laidOut(): boolean;
   topAnchor(scroller: HTMLElement): ViewportAnchor;

@@ -122,6 +122,8 @@ app.use("/reports/*", requireApproval(approval));
 ```
 
 - **Read `code` per request.** An empty code turns every approved route into a 404, and a changed code ends every approval.
+- **Configure 1 to 512 characters with no line break and no space at either end.** The prompt can never accept any other code, so the approved
+  routes and the prompt answer 500 and the logged error names `code`.
 - **Set `ttlMs`** for the window, and `view` to replace the prompt with a component taking `ApprovalViewProps`.
 - **Pass `{ medium: "json" }` to `requireApproval` on a JSON route**, which then gets a 403 instead of a redirect.
 - **List `require-auth` before `require-approval`** where a revoked sign-in also ends the approval ([`AUTH_FLOWS.md`][af] §6).

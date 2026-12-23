@@ -7,7 +7,7 @@ import { createCurrentAttrs } from "../contracts/state-attrs";
 import type { Size } from "../contracts/types";
 import { resolveButtonClasses } from "./button";
 import type { ForgeIcon } from "./types";
-import { cloneAsChild, slotToken } from "./utils/as-child";
+import { cloneAsChild, inertAnchorProps, slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 
 interface PaginationRootProps extends Omit<JSX.IntrinsicElements["nav"], "children"> {
@@ -106,7 +106,7 @@ const PaginationItem: FC<PaginationItemProps> = ({
 
   return (
     <li>
-      <a data-slot={slot} class={className} {...attrs}>
+      <a data-slot={slot} class={className} {...attrs} {...inertAnchorProps(rest["aria-disabled"])}>
         {children}
       </a>
     </li>
@@ -152,7 +152,7 @@ const PaginationPrevious: FC<PaginationPreviousProps> = ({
 
   return (
     <li>
-      <a data-slot={slot} class={className} {...rest}>
+      <a data-slot={slot} class={className} {...rest} {...inertAnchorProps(rest["aria-disabled"])}>
         <PreviousIcon name='chevron-left' width={16} height={16} />
         {visibleOnly(children)}
         <span class='sr-only'>{label}</span>
@@ -192,7 +192,7 @@ const PaginationNext: FC<PaginationNextProps> = ({
 
   return (
     <li>
-      <a data-slot={slot} class={className} {...rest}>
+      <a data-slot={slot} class={className} {...rest} {...inertAnchorProps(rest["aria-disabled"])}>
         {visibleOnly(children)}
         <span class='sr-only'>{label}</span>
         <NextIcon name='chevron-right' width={16} height={16} />

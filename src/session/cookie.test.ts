@@ -399,6 +399,35 @@ describe("createSignedCookie — the signed expiry", () => {
     expect(embedded - Math.floor(Date.now() / 1000)).toBeLessThanOrEqual(1);
   });
 
+  it("signs a per-call expires in place of the cookie's own maxAge, leaving no Max-Age to outrank it", async () => {
+    const daily = createSignedCookie("c", { ring, maxAge: 86_400 });
+    const expires = new Date(MINTED_AT + 60_000);
+    const header = await at(MINTED_AT, () => daily.serialize("hello", { expires }));
+    expect({ expiry: back(header).slice(2).split(".")[0], rest: header.split("; ").slice(1) }).toEqual({
+      expiry: "1790000060",
+      rest: [`Expires=${expires.toUTCString()}`, "HttpOnly", "Path=/", "SameSite=Lax", "Secure"],
+    });
+  });
+
+  it("signs a per-call maxAge in place of the cookie's own expires", async () => {
+    const dated = createSignedCookie("c", { ring, expires: new Date(Date.now() + 86_400_000) });
+    const header = await at(MINTED_AT, () => dated.serialize("hello", { maxAge: 60 }));
+    expect({ expiry: back(header).slice(2).split(".")[0], rest: header.split("; ").slice(1) }).toEqual({
+      expiry: "1790000060",
+      rest: ["HttpOnly", "Max-Age=60", "Path=/", "SameSite=Lax", "Secure"],
+    });
+  });
+
+  it("signs, announces and carries a fractional maxAge as one whole number of seconds", async () => {
+    const fractional = createSignedCookie("c", { ring, maxAge: 90.5 });
+    const header = await at(MINTED_AT, () => fractional.serialize("hello"));
+    expect({
+      expiry: back(header).slice(2).split(".")[0],
+      announced: header.split("; ").find((part) => part.startsWith("Max-Age=")),
+      carried: fractional.maxAge,
+    }).toEqual({ expiry: "1790000090", announced: "Max-Age=90", carried: 90 });
+  });
+
   it("honors expires where no maxAge is given", async () => {
     const future = createSignedCookie("c", { ring, expires: new Date(Date.now() + 60_000) });
     const wire = back(await future.serialize("hello")).slice(2);

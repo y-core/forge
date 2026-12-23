@@ -203,6 +203,26 @@ describe("validateCommentBudget() — §5a form 1, one line of TSDoc", () => {
     expect(lines(source)).toEqual([2]);
   });
 
+  it("fails each TSDoc block stacked directly on another, on an export and on a member", () => {
+    const stacked = "TSDoc block directly above another — the comment budget permits one line of TSDoc on an export";
+    const source = "/** The unit is bytes. */\n/** Capped at ten. */\n\n/** Read once. */\nexport const a = 1;\n";
+
+    expect(messages(source)).toEqual([stacked, stacked]);
+    expect(lines(source)).toEqual([1, 2]);
+    expect(messages("export interface P {\n  /** Read as raw bytes. */\n  /** Never decoded. */\n  a: string;\n}\n")).toContain(stacked);
+  });
+
+  it("passes a one-line header opening the file, set off by a blank line, and fails one set directly above", () => {
+    expect(messages("/** a.ts — GENERATED. */\n\n/** Reads once. */\nexport const a = 1;\n")).toEqual([]);
+    expect(messages("/** The unit is bytes. */\n/** Reads once. */\nexport const a = 1;\n")).toHaveLength(1);
+    expect(messages("export const z = 1;\n/** The unit is bytes. */\n\n/** Reads once. */\nexport const a = 1;\n")).toHaveLength(1);
+  });
+
+  it("passes two JSX pragmas above a documented export, and a TSDoc on each of two exports", () => {
+    const pragmas = "/** @jsxRuntime automatic */\n/** @jsxImportSource @y-core/forge/render/jsx */\n";
+    expect(messages(`${pragmas}/** Renders a fragment. */\nexport const a = 1;\n/** Renders it twice. */\nexport const b = 2;\n`)).toEqual([]);
+  });
+
   it("does not flag a `/**` block a string literal only looks like", () => {
     expect(messages('const header = "/**\\n *  generated\\n */";\n')).toEqual([]);
   });

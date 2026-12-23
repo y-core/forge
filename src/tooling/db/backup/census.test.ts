@@ -100,6 +100,25 @@ describe("takeD1Census()", () => {
     ]);
   });
 
+  for (const width of [33, 34, 100]) {
+    it(`scans a table of ${width} columns, asking for no more result columns than D1 returns`, async () => {
+      const names = Array.from({ length: width }, (_, i) => `c${i}`);
+      const db = createFakeDatabase(
+        `CREATE TABLE wide (${names.map((name) => `${name} TEXT`).join(", ")}); INSERT INTO wide (c0, c${width - 1}) VALUES ('a' || char(10) || 'b\\n', 'a' || char(10) || 'b\\n');`,
+      );
+      const limited = {
+        batch: db.batch,
+        prepare: (query: string) => {
+          if (query.split(' AS "').length - 1 > 100) throw new Error("too many columns in result set");
+          return db.prepare(query);
+        },
+      };
+      expect((await takeD1Census(limited)).hazards).toEqual(
+        ["c0", `c${width - 1}`].map((column) => ({ table: "wide", column, kind: "escape", count: 1 })),
+      );
+    });
+  }
+
   it("records a table it could not scan as unscanned, rather than failing the backup", async () => {
     const db = createFakeDatabase("CREATE TABLE t (a);");
     const failing = {

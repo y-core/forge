@@ -330,7 +330,6 @@ async function createCsrfToken(ring, path, options = {}) {
   const kid = ring.activeKeyId;
   const subject = options.subject ?? "";
   if (subject.includes("|")) throw new Error("CSRF subject must not contain '|'");
-  if (path.includes("|")) throw new Error("CSRF path must not contain '|'");
   const timestamp = (options.at ?? Date.now()).toString();
   const nonce = bytesToHex(randomBytes(16));
   const payload = `${kid}|${path}|${subject}|${timestamp}|${nonce}`;
@@ -352,9 +351,9 @@ function parseCsrfToken(token) {
     return null;
   }
   const parts = payload.split("|");
-  if (parts.length !== 5) return null;
-  const [kid, path, subject, timestamp] = parts;
-  return { payload, signature, kid, path, subject, timestamp };
+  if (parts.length < 5) return null;
+  const [subject, timestamp] = parts.slice(-3);
+  return { payload, signature, kid: parts[0], path: parts.slice(1, -3).join("|"), subject, timestamp };
 }
 function assertCsrfInstant(operation, at) {
   if (at !== void 0 && !Number.isInteger(at)) throw new Error(`${operation}: at is ${at}, which is not a whole number of epoch milliseconds.`);

@@ -1322,6 +1322,20 @@ describe("createGateCommand() — a runtime row whose `stamp` names an input out
     expect(readReceipt(root)?.stamps).toEqual({ db: "1.0.0" });
   });
 
+  it("runs a second gate root's row whole, though the first root recorded the same label and stamp", async () => {
+    const root = worktreeRoot({ "apps/a/docs/A.md": "a\n", "apps/b/docs/A.md": "a\n" });
+    const first = join(root, "apps", "a");
+    const second = join(root, "apps", "b");
+    const steps = table(() => "1.0.0");
+    const rows: (string | undefined)[] = [];
+    for (const cwd of [first, first, second]) {
+      await run(steps, {}, { cwd });
+      rows.push(spawned(cwd));
+    }
+
+    expect(rows).toEqual(["whole", undefined, "whole"]);
+  });
+
   it("runs the row whole when its stamp differs from the recorded one, and records the new stamp", async () => {
     const root = cleanClone();
     await run(

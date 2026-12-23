@@ -113,6 +113,12 @@ describe("checkJsx()", () => {
     expect(result.findings.map((finding) => finding.message)).toEqual(["`sources` entry `app` names no directory under the root"]);
   });
 
+  it("fails on a `sources` entry naming a file, rather than throwing", () => {
+    const result = checkJsx({ root: fixtureRoot({ "src/a.tsx": HEADER }), sources: ["src", "src/a.tsx"] });
+
+    expect(result.findings.map((finding) => finding.message)).toEqual(["`sources` entry `src/a.tsx` names no directory under the root"]);
+  });
+
   it("fails a tree with a violation, and closes with the rule it violated", () => {
     const result = checkJsx({ root: fixtureRoot({ "src/a.tsx": HEADER, "src/bad.tsx": "export const B = () => <div />;" }) });
 

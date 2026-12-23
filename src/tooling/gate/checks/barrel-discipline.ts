@@ -15,7 +15,7 @@ import {
 import { findBarrelTarget } from "./barrel-parse";
 import { resolveModuleResolution } from "./module-resolution";
 import { parseImportBindings, resolveSpecifierFiles } from "./namespace-graph-parse";
-import { collectFiles, isTestSource } from "./source-scan";
+import { collectFiles, isTestSource, unresolvedSourceEntries } from "./source-scan";
 import type { BarrelDisciplineCheckOptions, BarrelImporter, BarrelSurface, ExportsMap, OriginLookup } from "./types";
 
 function publishedBarrels(exports: ExportsMap): Set<string> {
@@ -52,6 +52,8 @@ function findUnpublishedImporters(
 /** Holds every `mod.ts` to its own namespace: it holds only re-exports, re-exports only files it owns, each symbol under one name and through one barrel, and an unpublished one is not skipped. @public */
 export function checkBarrelDiscipline(config: BarrelDisciplineCheckOptions): CheckResult {
   const sources = config.sources ?? ["src"];
+  const unresolved = unresolvedSourceEntries(config.root, sources);
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
   const scanned = `\`${sources.join("`, `")}\``;
   const files = sources.flatMap((dir) => collectFiles(config.root, dir, (name) => /\.tsx?$/.test(name)));
   if (files.length === 0) return createEmptyScanResult(`${scanned} matched no source`, "barrel-discipline");

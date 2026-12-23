@@ -25,7 +25,6 @@ const EXPECTED = [
   "data-bind-text",
   "data-cdata",
   "data-challenge",
-  "data-compact",
   "data-composite-item-active",
   "data-coords",
   "data-copy-copied",

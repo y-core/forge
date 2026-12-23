@@ -182,7 +182,8 @@ async function runJudged(verb: JudgedVerb, run: JudgedRun, ctx: CliContext | und
   const definitions = unconfigured ? undefined : await loadDeclaredSecrets(resolve(run.root, located.file), run.secrets);
   const shell = run.remote.env ?? process.env;
   const wranglerEnv = mergeEnvironment(run.root, run.env, shell);
-  const selected = run.env ?? wranglerEnv.CLOUDFLARE_ENV;
+  // An empty `--env` is never passed on, and wrangler reads an empty CLOUDFLARE_ENV as the top level.
+  const selected = run.env || wranglerEnv.CLOUDFLARE_ENV || undefined;
   const judgedStatically = [
     ...(run.check || inWorkersBuilds(shell) ? [] : [localUploadHazard(word)]),
     ...environmentHazards(run.root, shell),

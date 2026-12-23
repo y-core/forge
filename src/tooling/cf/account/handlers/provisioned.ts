@@ -50,6 +50,14 @@ export function createProvisionedHandler<TLocal extends { binding: string }>(spe
 
       for (const entry of entries) {
         const row = { resourceType: spec.type, binding: entry.binding, local: true };
+        const remoteName = spec.localName?.(entry) ?? spec.naming(ctx.prefix, entry.binding);
+
+        const refusal = spec.refuse?.(entry, remoteName);
+        if (refusal !== undefined) {
+          results.push({ ...row, remoteName, action: "refused", detail: refusal });
+          updated.push(entry);
+          continue;
+        }
 
         const localId = spec.localId?.(entry);
         const byId = localId ? remoteById.get(localId) : undefined;
@@ -59,7 +67,6 @@ export function createProvisionedHandler<TLocal extends { binding: string }>(spe
           continue;
         }
 
-        const remoteName = spec.localName?.(entry) ?? spec.naming(ctx.prefix, entry.binding);
         const stale = describeStaleId(localId);
 
         const byName = remoteByName.get(remoteName);
@@ -68,8 +75,16 @@ export function createProvisionedHandler<TLocal extends { binding: string }>(spe
           const derivedName = spec.naming(ctx.projectPrefix ?? ctx.prefix, entry.binding);
           const identity = !spec.hasWritableId && spec.localName?.(entry) !== undefined;
           if (identity || remoteName === derivedName) {
+            const written = spec.writeback(entry, byName, remoteName);
+            if (ctx.dryRun && JSON.stringify(written) !== JSON.stringify(entry)) {
+              const unwritten = spec.hasWritableId ? "the config names no id" : `the config does not name ${remoteName}`;
+              const detail = `${(spec.hasWritableId ? stale : undefined) ?? unwritten}; --commit writes it back`;
+              results.push({ ...row, remoteName, action: "drift", local: false, remote: true, remoteId, detail });
+              updated.push(entry);
+              continue;
+            }
             results.push({ ...row, remoteName, action: "in-sync", remote: true, remoteId, detail: stale });
-            updated.push(spec.writeback(entry, byName, remoteName));
+            updated.push(written);
             continue;
           }
           if (ctx.dryRun || ctx.adopt !== true) {

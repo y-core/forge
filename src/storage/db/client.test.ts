@@ -113,6 +113,18 @@ describe("createD1Client — queryOne", () => {
     ]);
   });
 
+  it.each([
+    ["SELECT 1 AS a; -- note", "SELECT 1 AS a\nLIMIT 1"],
+    ["SELECT 1 AS a; /* note */", "SELECT 1 AS a\nLIMIT 1"],
+    ["SELECT 1 AS a -- first\n; -- second\n;", "SELECT 1 AS a\nLIMIT 1"],
+    ["SELECT '; -- kept' AS a;", "SELECT '; -- kept' AS a\nLIMIT 1"],
+    ["SELECT 1 AS a /* kept */", "SELECT 1 AS a /* kept */\nLIMIT 1"],
+  ])("puts LIMIT 1 ahead of the terminator of %j, whatever comment follows it", async (text, sent) => {
+    const { db, calls } = createFakeD1([{ a: 1 }]);
+    await createD1Client(db).queryOne(literal(text));
+    expect(calls.map((call) => call.text)).toEqual([sent]);
+  });
+
   it("leaves a SELECT with its own top-level LIMIT as written, and limits one whose LIMIT is nested or quoted", async () => {
     const { db, calls } = createFakeD1([{ id: 1 }]);
     const client = createD1Client(db);

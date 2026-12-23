@@ -486,6 +486,14 @@ describe("checkConfigFiles() — baseline", () => {
     ]);
   });
 
+  it("names a second `extends` entry, which could turn a base rule off", () => {
+    const oxlint = { extends: [OXLINT_BASE, "./local.json"], ignorePatterns: [".forge/**", ".types/**"] };
+    const local = { rules: { "typescript/no-explicit-any": "off" } };
+    expect(baseline({ ".oxlintrc.json": JSON.stringify(oxlint), "local.json": JSON.stringify(local) })).toEqual([
+      [".oxlintrc.json", "extends `./local.json` beside the base, which can turn the base's rules off — state its rules in this file and drop it"],
+    ]);
+  });
+
   it("names a local rule or compiler option that overrides a base key, which a local entry may only add to", () => {
     const oxlint = { extends: [OXLINT_BASE], ignorePatterns: [".forge/**", ".types/**"], rules: { "eslint/no-shadow": "off" } };
     const tsconfig = { extends: TSCONFIG_BASE, compilerOptions: { strict: false }, include: ["src/**/*.ts"] };
@@ -1188,6 +1196,28 @@ describe("checkConfigFiles() — the build-time program", () => {
         expect(baseline({ [file]: JSON.stringify(config) })).toEqual(expected.map((tree): Row => [file, undefined, covers(tree)]));
       });
     }
+
+    it("fails a `${configDir}` include and files entry as it does the relative spelling, directly and through `extends`", () => {
+      const include = ["src/**/*.ts", "${configDir}/config/**/*.ts"];
+      const row: Row = ["tsconfig.json", undefined, covers("config/")];
+      const chained = (base: object): Record<string, string> => ({
+        "tsconfig.json": JSON.stringify({ extends: "./bases/shared.json" }),
+        "bases/shared.json": JSON.stringify(base),
+      });
+      const covering = (files: Record<string, string>): Row[] => baseline(files).filter(([, , message]) => message.includes(" covers `"));
+
+      expect(covering({ "tsconfig.json": JSON.stringify({ extends: TSCONFIG_BASE, include }) })).toEqual([row]);
+      expect(covering(chained({ include }))).toEqual([row]);
+      expect(covering(chained({ files: ["${configDir}/config/x.config.ts"] }))).toEqual([
+        ["tsconfig.json", undefined, covers("config/").replace("`include`", "`files`")],
+      ]);
+    });
+
+    it("reads the build-time program's own `${configDir}` include", () => {
+      const patterns = ["config/**/*.ts", "scripts/**/*.ts", "playwright.config.ts", ".types/**/*.d.ts"].map((path) => `\${configDir}/${path}`);
+      const config = { extends: "./tsconfig.json", compilerOptions: { types: [BUILD_TIME] }, include: patterns };
+      expect(baseline({ "tsconfig.config.json": JSON.stringify(config) })).toEqual([]);
+    });
 
     it("passes a Worker include of src/ whose files import nothing from a build-time tree", () => {
       expect(baseline({ "src/config.ts": "export const CONFIG = 1;\n" })).toEqual([]);

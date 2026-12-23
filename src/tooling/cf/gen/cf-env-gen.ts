@@ -8,8 +8,9 @@ function getPath(obj: unknown, path: string): unknown {
   }, obj);
 }
 
-function bindingEntry(name: string, def: BindingDef, opts: GenOptions): Entry {
-  const base = `v.pipe(v.custom<${def.tsType}>(() => true), createVouchedCheck(${opts.bindingCheck}, ${JSON.stringify(def.message)}))`;
+function bindingEntry(name: string, def: BindingDef, item: Record<string, unknown>, opts: GenOptions): Entry {
+  const tsType = typeof def.tsType === "string" ? def.tsType : def.tsType(item);
+  const base = `v.pipe(v.custom<${tsType}>(() => true), createVouchedCheck(${opts.bindingCheck}, ${JSON.stringify(def.message)}))`;
   return { name, expr: opts.optional.has(name) ? `v.optional(${base})` : base };
 }
 
@@ -22,12 +23,12 @@ export function collectBindings(cfg: Record<string, unknown>, opts: GenOptions):
       const list = Array.isArray(node) ? node : [];
       for (const item of list) {
         const name = (item as Record<string, unknown> | null)?.[def.nameField];
-        if (typeof name === "string" && name) entries.push(bindingEntry(name, def, opts));
+        if (typeof name === "string" && name) entries.push(bindingEntry(name, def, item as Record<string, unknown>, opts));
       }
       continue;
     }
     const name = (node as Record<string, unknown> | null)?.[def.nameField];
-    if (node && typeof name === "string" && name) entries.push(bindingEntry(name, def, opts));
+    if (node && typeof name === "string" && name) entries.push(bindingEntry(name, def, node as Record<string, unknown>, opts));
   }
   return entries;
 }

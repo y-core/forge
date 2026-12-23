@@ -53,7 +53,7 @@ describe("assertClientUris()", () => {
   it("refuses an empty required list, an http URI, userinfo and a repeat", () => {
     expect(() => assertClientUris("--redirect-uri", [], true)).toThrow("name at least one --redirect-uri");
     expect(() => assertClientUris("--redirect-uri", ["http://localhost:8787/cb"], true)).toThrow("is not https");
-    expect(() => assertClientUris("--redirect-uri", ["https://u:p@app.test/cb"], true)).toThrow("without a fragment or userinfo");
+    expect(() => assertClientUris("--redirect-uri", ["https://u:p@app.test/cb"], true)).toThrow("with no fragment, userinfo, space or backslash");
     expect(() => assertClientUris("--redirect-uri", ["https://a;b.example/cb"], true)).toThrow("its host holds a character such as * or ;");
     expect(() => assertClientUris("--post-logout-uri", ["https://app.test/", "https://app.test/"], false)).toThrow("is named twice");
   });
@@ -243,8 +243,19 @@ describe("a client write that does not land", () => {
     );
   }
 
-  const failWrites = (table: string, event: "UPDATE" | "INSERT", raise: "IGNORE" | "ABORT, 'refused'") =>
+  const failWrites = (table: string, event: "UPDATE" | "INSERT", raise: "ABORT, 'refused'") =>
     d1.binding.prepare(`CREATE TRIGGER fail_write BEFORE ${event} ON ${table} BEGIN SELECT RAISE(${raise}); END`).run();
+
+  async function failureAsClientGoes(run: () => Promise<unknown>, nth = 1): Promise<string> {
+    const batch = d1.binding.batch.bind(d1.binding);
+    let batches = 0;
+    const write = spyOn(d1.binding, "batch").mockImplementation(async (statements) => {
+      batches += 1;
+      if (batches === nth) await d1.binding.prepare("DELETE FROM auth_clients WHERE slug = 'notes'").run();
+      return batch(statements);
+    });
+    return failureOf(run()).finally(() => write.mockRestore());
+  }
 
   const WRITES: { write: string; what: string; arrange?: () => Promise<unknown>; run: (run: DbRunContext) => Promise<unknown> }[] = [
     { write: "disable", what: "disabling notes", run: (run) => disableClient(run, "notes") },
@@ -266,8 +277,9 @@ describe("a client write that does not land", () => {
     it(`fails the ${write} that matched no row, because the client went after the read`, async () => {
       const context = await registeredRun();
       await arrange?.();
-      await failWrites("auth_clients", "UPDATE", "IGNORE");
-      expect(await failureOf(run(context))).toBe(`external: ${what} on app-db (local) matched no row; the client went while this ran`);
+      expect(await failureAsClientGoes(() => run(context))).toBe(
+        `external: ${what} on app-db (local) matched no row; the client went while this ran`,
+      );
     });
 
     it(`fails the ${write} the database refused, naming its cause`, async () => {
@@ -291,22 +303,17 @@ describe("a client write that does not land", () => {
 
   it("fails a rotation whose client went after the read, setting no secret on the app", async () => {
     const context = await registeredRun();
-    const batch = d1.binding.batch.bind(d1.binding);
-    const write = spyOn(d1.binding, "batch").mockImplementation(async (statements) => {
-      await d1.binding.prepare("DELETE FROM auth_clients WHERE slug = 'notes'").run();
-      return batch(statements);
-    });
     const appRoot = relyingAppRoot();
     const delivery = { appRoot, remote: false, appEnv: undefined, secretName: "AUTH_CLIENT_SECRET" };
-    const failure = await failureOf(rotateClient(context, "notes", delivery)).finally(() => write.mockRestore());
+    const failure = await failureAsClientGoes(() => rotateClient(context, "notes", delivery));
     expect(failure).toBe("external: rotating notes's secret on app-db (local) matched no row; the client went while this ran");
     expect(existsSync(join(appRoot, ".forge", "secrets", "provided.json"))).toBe(false);
   });
 
   it("fails an update whose URIs were replaced and whose access write matched no row, saying which part landed", async () => {
     const context = await registeredRun();
-    await d1.binding.prepare("CREATE TRIGGER fail_access BEFORE UPDATE OF access_policy ON auth_clients BEGIN SELECT RAISE(IGNORE); END").run();
-    expect(await failureOf(updateClient(context, { slug: "notes", uris: MOVED, policy: "open", defaultRole: "member" }))).toBe(
+    const update = () => updateClient(context, { slug: "notes", uris: MOVED, policy: "open", defaultRole: "member" });
+    expect(await failureAsClientGoes(update, 2)).toBe(
       "external: notes's URIs were replaced on app-db (local), but setting its access failed: it matched no row, so the client went while this ran. Run the same update again",
     );
   });

@@ -79,11 +79,13 @@ export function createHtmlSurface(
 
   return {
     container,
-    render: (markdown) => {
-      if (markdown === written) return;
+    prepare: (markdown) => {
+      if (markdown === written) return () => undefined;
       const rendered = html(markdown);
-      written = markdown;
-      if (writeViewportHtml(container, rendered)) onHtml?.(container);
+      return () => {
+        written = markdown;
+        if (writeViewportHtml(container, rendered)) onHtml?.(container);
+      };
     },
     show: (shown) => {
       container.hidden = !shown;

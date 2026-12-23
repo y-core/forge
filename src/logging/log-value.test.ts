@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { isUrlKey, logSafeUrl, logSafeUrlString, urlNarrowing } from "./log-value";
+import { isUrlKey, logSafeUrl, logSafeUrlString, logReplacer } from "./log-value";
 
 describe("logSafeUrl", () => {
   it("keeps the origin and the path", () => {
@@ -151,49 +151,49 @@ describe("isUrlKey", () => {
   }
 });
 
-describe("urlNarrowing", () => {
+describe("logReplacer", () => {
   it("narrows a URL value to origin and path", () => {
-    expect(JSON.parse(JSON.stringify({ to: new URL("https://a.example/x?k=SECRET") }, urlNarrowing))).toStrictEqual({ to: "https://a.example/x" });
+    expect(JSON.parse(JSON.stringify({ to: new URL("https://a.example/x?k=SECRET") }, logReplacer))).toStrictEqual({ to: "https://a.example/x" });
   });
 
   it("narrows a URL nested in an object or an array", () => {
     const value = { hops: [{ to: new URL("https://a.example/one?k=SECRET") }, new URL("https://b.example/two#f")] };
-    expect(JSON.parse(JSON.stringify(value, urlNarrowing))).toStrictEqual({ hops: [{ to: "https://a.example/one" }, "https://b.example/two"] });
+    expect(JSON.parse(JSON.stringify(value, logReplacer))).toStrictEqual({ hops: [{ to: "https://a.example/one" }, "https://b.example/two"] });
   });
 
   it("narrows a URL passed as the whole value", () => {
-    expect(JSON.stringify(new URL("https://a.example/x?k=SECRET"), urlNarrowing)).toBe('"https://a.example/x"');
+    expect(JSON.stringify(new URL("https://a.example/x?k=SECRET"), logReplacer)).toBe('"https://a.example/x"');
   });
 
   it("leaves a URL string under a key with no URL segment untouched", () => {
-    expect(JSON.parse(JSON.stringify({ to: "https://a.example/x?k=keep" }, urlNarrowing))).toStrictEqual({ to: "https://a.example/x?k=keep" });
+    expect(JSON.parse(JSON.stringify({ to: "https://a.example/x?k=keep" }, logReplacer))).toStrictEqual({ to: "https://a.example/x?k=keep" });
   });
 
   it("narrows a URL string under a URL key", () => {
-    expect(JSON.parse(JSON.stringify({ url: "https://a.example/x?k=SECRET" }, urlNarrowing))).toStrictEqual({ url: "https://a.example/x" });
+    expect(JSON.parse(JSON.stringify({ url: "https://a.example/x?k=SECRET" }, logReplacer))).toStrictEqual({ url: "https://a.example/x" });
   });
 
   it("narrows a URL string under a URL key nested in an array element", () => {
     const value = { hops: [{ url: "https://a.example/one?k=SECRET" }] };
-    expect(JSON.parse(JSON.stringify(value, urlNarrowing))).toStrictEqual({ hops: [{ url: "https://a.example/one" }] });
+    expect(JSON.parse(JSON.stringify(value, logReplacer))).toStrictEqual({ hops: [{ url: "https://a.example/one" }] });
   });
 
   it("narrows every URL in a mixed array under a URL key, nested arrays included", () => {
     const value = { urls: ["https://a.example/x?k=SECRET", "/login?next=1", new URL("https://b.example/y#f"), 7, ["//c.example/z?t=1"]] };
-    expect(JSON.parse(JSON.stringify(value, urlNarrowing))).toStrictEqual({
+    expect(JSON.parse(JSON.stringify(value, logReplacer))).toStrictEqual({
       urls: ["https://a.example/x", "/login", "https://b.example/y", 7, ["//c.example/z"]],
     });
   });
 
   it("leaves an array under a key with no URL segment untouched", () => {
-    expect(JSON.parse(JSON.stringify({ tags: ["https://a.example/x?k=keep"] }, urlNarrowing))).toStrictEqual({
+    expect(JSON.parse(JSON.stringify({ tags: ["https://a.example/x?k=keep"] }, logReplacer))).toStrictEqual({
       tags: ["https://a.example/x?k=keep"],
     });
   });
 
   it("leaves every other value to JSON.stringify, toJSON included", () => {
     const value = { at: new Date("2026-05-31T10:00:00.000Z"), session: { toJSON: () => ({ id: "s1" }) }, n: 1, nested: { flag: false } };
-    expect(JSON.parse(JSON.stringify(value, urlNarrowing))).toStrictEqual({
+    expect(JSON.parse(JSON.stringify(value, logReplacer))).toStrictEqual({
       at: "2026-05-31T10:00:00.000Z",
       session: { id: "s1" },
       n: 1,

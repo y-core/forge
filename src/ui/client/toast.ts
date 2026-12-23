@@ -89,6 +89,21 @@ function toastsAt(node: Node): Element[] {
   return el.matches(TOAST_SELECTOR) ? [el] : Array.from(el.querySelectorAll(TOAST_SELECTOR));
 }
 
+/** Lets `container` take the pointer only while its toasts overflow it, and returns a disposer: WebKit scrolls no container that takes no pointer events. */
+export function mountToastScroll(container: HTMLElement): () => void {
+  const Observer = (readOwnerWindow(container) as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
+  if (typeof Observer !== "function") return () => {};
+  // Its box stops growing at the height the stack is capped at, which is where it starts to overflow.
+  const observer = new Observer(() => {
+    container.style.pointerEvents = container.scrollHeight > container.clientHeight ? "auto" : "";
+  });
+  observer.observe(container);
+  return () => {
+    observer.disconnect();
+    container.style.pointerEvents = "";
+  };
+}
+
 /** Announces the toasts `container` holds now and every toast inserted into it later, returning a disconnect. */
 export function mountToastAnnouncements(container: HTMLElement): () => void {
   const speak = (toasts: Element[]) => {

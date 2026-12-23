@@ -4,7 +4,7 @@ import { dirname, relative, resolve, sep } from "node:path";
 import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findClassDeclarations, findSourceDirectives, findSourceExclusions } from "./css-parse";
-import { collectFiles, isTestSource, listDirectories, listFiles } from "./source-scan";
+import { collectFiles, isTestSource, listDirectories, listFiles, unresolvedSourceEntries } from "./source-scan";
 import type { CssSourcesCheckOptions, ExportsMap } from "./types";
 
 function collectSources(dir: string): string[] {
@@ -38,6 +38,11 @@ export function checkCssSources(config: CssSourcesCheckOptions): CheckResult {
   const ui = resolve(root, config.uiDir);
   const cssDir = resolve(root, config.cssDir);
   const src = resolve(root, config.sourceDir);
+  const unresolved = [
+    ...unresolvedSourceEntries(root, [config.cssDir], "directory", "cssDir"),
+    ...unresolvedSourceEntries(root, [config.sourceDir], "directory", "sourceDir"),
+  ];
+  if (unresolved.length > 0) return createCheckResult(unresolved, "");
   const classFree = config.classFree ?? new Map<string, string>();
   const consumerScanned = config.consumerScanned ?? new Map<string, string>();
   const findings: Finding[] = [];

@@ -1,6 +1,8 @@
 import htmx from "htmx.org";
 
 import { ANNOUNCE_BUSY_CHANNEL, ANNOUNCE_FAILURE_CHANNEL } from "../contracts/announcer-contract";
+import { TABS_MOUNTED_ATTR } from "../contracts/tabs-contract";
+import { TOOLTIP_MOUNTED_ATTR } from "../contracts/tooltip-contract";
 import { announce, announceFailure, announceFieldError, announceSpinner } from "./announce";
 import { convertToElement, readEventTarget } from "./dom";
 import { suppressesSwap } from "./failure-swap";
@@ -12,7 +14,8 @@ import { resumeEagerScopesIn, sweepStaleScopes } from "./resume";
 registerHtmxSecurity(htmx, window);
 
 htmx.config.noSwap = [204, 304];
-htmx.config.morphIgnore = [...htmx.config.morphIgnore, "style"];
+// The server never renders the mounted markers, so a morph would strip them under a running controller; its disposer removes them.
+htmx.config.morphIgnore = [...htmx.config.morphIgnore, "style", TABS_MOUNTED_ATTR, TOOLTIP_MOUNTED_ATTR];
 
 document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => {
   const first = sheet.cssRules[0];

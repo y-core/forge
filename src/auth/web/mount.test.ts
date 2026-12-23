@@ -1420,6 +1420,54 @@ describe("a second factor, driven through the mount", () => {
     expect(stepped.headers.get("location")).toBe("/account/recovery-codes?next=%2Fapp%2Fdashboard");
   });
 
+  it("sets no cookie answering a request that carries the token from before a step-up, so one answered late leaves the browser signed in", async () => {
+    const mounted = flowMount("totp-app");
+    const bindings = env();
+    const ada = visitor(mounted, bindings);
+    await ada.form("/auth/signup", { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    await enrollApp(ada);
+    await ada.form("/auth/signout", {});
+    await ada.form("/auth/signin", { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    const before = ada.cookie();
+    expect((await ada.form("/auth/verify", { code: CODE })).status).toBe(303);
+
+    const late = await mounted.app.request("/account/factors", { headers: { cookie: before } }, bindings);
+    expect({
+      late: [late.status, late.headers.get("location"), late.headers.getSetCookie()],
+      browser: (await ada.get("/account/factors")).status,
+    }).toEqual({ late: [302, "/auth/signin?next=%2Faccount%2Ffactors", []], browser: 200 });
+  });
+
+  it("sends a cookie copied before a sign-out or a revocation to sign-in each time it is presented, setting no cookie", async () => {
+    const mounted = flowMount(null);
+    const bindings = env();
+    const present = async (cookie: string) => {
+      const res = await mounted.app.request("/account/factors", { headers: { cookie } }, bindings);
+      return [res.status, res.headers.get("location"), res.headers.getSetCookie()];
+    };
+    const ada = visitor(mounted, bindings);
+    await ada.form("/auth/signup", { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    const signedOut = ada.cookie();
+    expect((await present(signedOut))[0]).toBe(200);
+    await ada.form("/auth/signout", {});
+    await ada.form("/auth/signin", { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
+    const revoked = ada.cookie();
+    expect((await present(revoked))[0]).toBe(200);
+    mounted.sessions.rows.clear();
+
+    const refused = [302, "/auth/signin?next=%2Faccount%2Ffactors", []];
+    expect([await present(signedOut), await present(signedOut), await present(revoked), await present(revoked)]).toEqual([
+      refused,
+      refused,
+      refused,
+      refused,
+    ]);
+  });
+
   it("refuses a `requireAuth`-only page to a session that signed in and ignored the step-up it owes", async () => {
     const mounted = flowMount("totp-app");
     const bindings = env();

@@ -625,6 +625,24 @@ function judgeRuns(file: string, source: string, spans: readonly CommentSpan[], 
   return findings;
 }
 
+function judgeStackedDocs(file: string, source: string, spans: readonly CommentSpan[]): Finding[] {
+  const isDoc = (span: CommentSpan | undefined): span is CommentSpan => span?.kind === "block" && span.text.startsWith("/**");
+  return spans.flatMap((span, index): Finding[] => {
+    const next = spans[index + 1];
+    if (!isDoc(span) || !isDoc(next) || !onlyBlankBetween(source, span, next)) return [];
+    const isFileHeader = span.line === 1 && next.line > span.line + span.text.split("\n").length;
+    if (isFileHeader) return [];
+    return [
+      createFailure("TSDoc block directly above another — the comment budget permits one line of TSDoc on an export", {
+        rule: "code-rules-comment-budget",
+        file,
+        line: span.line,
+        detail: ["keep the one line a caller needs and delete the rest"],
+      }),
+    ];
+  });
+}
+
 const TEST_SOURCE = /\.(?:test|browser|workerd|accept)\.tsx?$/;
 
 const CASE_MODIFIERS = String.raw`(?:\.(?:each|only|skip|todo|concurrent|serial|failing|fails|if|skipIf|todoIf|fixme|slow))*\s*(?:\([^()]*\))?\s*\(\s*["'\`]`;
@@ -701,6 +719,7 @@ export function validateCommentBudget(file: string, source: string, licensed = f
         ...judgeHelperSummaries(file, source, transparent, spans),
         ...judgeDoubledGlosses(file, source, spans),
         ...judgeTestIntent(file, transparent, spans),
+        ...judgeStackedDocs(file, transparent, spans),
       ];
   return [...perComment, ...unactionable, ...placements, ...ledgerIds, ...judgeRuns(file, source, spans, licensed)].sort(
     (a, b) => (a.line ?? 0) - (b.line ?? 0),

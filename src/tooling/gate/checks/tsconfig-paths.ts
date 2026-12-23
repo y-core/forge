@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, relative, resolve, sep } from "node:path";
+import { dirname, posix, relative, resolve, sep } from "node:path";
 
 import { err, ok } from "../../../result/result";
 import type { Result } from "../../../result/types";
@@ -28,10 +28,11 @@ interface ChainOptions {
   baseUrl?: string;
 }
 
-function expandConfigDir(root: string, value: string): string {
+/** `value` with a leading `${configDir}` replaced by `root`, the directory of the config a program is built from; any other value as written. @internal */
+export function expandConfigDir(root: string, value: string): string {
   // TypeScript reads the template at the start of a value alone, and as the root config's directory in an extended config too.
   if (!value.startsWith(CONFIG_DIR)) return value;
-  return resolve(root, `./${value.slice(CONFIG_DIR.length)}`);
+  return posix.join(root, value.slice(CONFIG_DIR.length));
 }
 
 function pathsMap(root: string, value: unknown): Record<string, readonly string[]> | undefined {

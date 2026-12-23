@@ -92,10 +92,12 @@ describe("validateMenuNaming", () => {
 
 describe("checkMenuNaming", () => {
   it("refuses to report green over a directory holding no module", () => {
-    const outcome = checkMenuNaming({ root: repo, sources: ["no-such-directory"] });
+    const root = gateFixtureRoot({ "docs/a.md": "a\n" });
+    roots.push(root);
+    const outcome = checkMenuNaming({ root, sources: ["docs"] });
     expect({ ok: outcome.ok, message: outcome.findings[0]?.message }).toEqual({
       ok: false,
-      message: "`no-such-directory` matched no module — refusing to report a green menu-naming gate that scanned nothing",
+      message: "`docs` matched no module — refusing to report a green menu-naming gate that scanned nothing",
     });
   });
 
@@ -105,6 +107,12 @@ describe("checkMenuNaming", () => {
       ok: false,
       messages: ["`sources` entry `no-such-directory` names no directory under the root"],
     });
+  });
+
+  it("fails on a `sources` entry naming a file, rather than throwing", () => {
+    expect(checkMenuNaming({ root: repo, sources: ["src", "package.json"] }).findings.map((finding) => finding.message)).toEqual([
+      "`sources` entry `package.json` names no directory under the root",
+    ]);
   });
 
   it("refuses to report green over modules that hold no `triggered` popup, which judges nothing", () => {

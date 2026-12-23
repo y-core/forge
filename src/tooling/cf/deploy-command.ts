@@ -68,12 +68,17 @@ function forgeVerbAt(words: readonly string[], verb?: ForgeDeployVerb): number {
   return at === -1 ? -1 : at + 2;
 }
 
+function readForgeDeploy(command: readonly string[]): ForgeDeployRun | undefined {
+  const at = forgeVerbAt(command);
+  const verb = command[at];
+  return isForgeDeployVerb(verb) ? { verb, command, arguments: command.slice(at + 1) } : undefined;
+}
+
 /** The first forge deploy verb a segment runs, with the words of its command and the arguments the shell hands it. @internal */
 export function findForgeDeploy(segment: string): ForgeDeployRun | undefined {
   for (const command of commandWords(segment)) {
-    const at = forgeVerbAt(command);
-    const verb = command[at];
-    if (isForgeDeployVerb(verb)) return { verb, command, arguments: command.slice(at + 1) };
+    const run = readForgeDeploy(command);
+    if (run !== undefined) return run;
   }
   return undefined;
 }
@@ -87,16 +92,38 @@ function judgesOnly(run: ForgeDeployRun): boolean {
 
 const deploysAsRun = (run: ForgeDeployRun): boolean => (run.verb === "apply" ? run.arguments.includes("--commit") : !judgesOnly(run));
 
-const PACKAGE_SCRIPT = /^(?:npm|pnpm|yarn|bun)\s+(?:run|run-script)\s+([^\s"'&|;]+)/;
-// `yarn <name>`, `pnpm <name>` and `bun <name>` run the script of that name too. Followed only when
-// package.json declares one, since otherwise the word is the runner's own command.
-const SHORTHAND_SCRIPT = /^(?:pnpm|yarn|bun)\s+([^\s"'&|;-][^\s"'&|;]*)/;
+const PACKAGE_RUNNER = /(?:^|\/)(npm|pnpm|yarn|bun)$/;
+const isRunVerb = (word: string | undefined): boolean => word === "run" || word === "run-script";
 
-function packageScriptName(segment: string, scripts: PackageScripts): string | undefined {
-  const named = PACKAGE_SCRIPT.exec(segment)?.[1];
-  if (named !== undefined) return named;
-  const shorthand = SHORTHAND_SCRIPT.exec(segment)?.[1];
-  return shorthand !== undefined && Object.hasOwn(scripts, shorthand) ? shorthand : undefined;
+function operandsFrom(words: readonly string[], at: number): number[] {
+  // A word after a flag may be that flag's value, so each such word is an operand too, up to the first that cannot be one.
+  const operands: number[] = [];
+  for (let i = at; i < words.length; i++) {
+    if (isFlag(words[i])) continue;
+    operands.push(i);
+    const previous = i > at ? words[i - 1] : undefined;
+    if (!isFlag(previous) || previous?.includes("=")) break;
+  }
+  return operands;
+}
+
+function scriptNameAt(words: readonly string[], at: number, scripts: PackageScripts): string | undefined {
+  const runner = PACKAGE_RUNNER.exec(words[at] ?? "")?.[1];
+  if (runner === undefined) return undefined;
+  const operands = operandsFrom(words, at + 1);
+  const run = operands.find((i) => isRunVerb(words[i]));
+  // `npm <name>` runs no script of that name. The other runners run one only where package.json declares it.
+  if (run === undefined && runner === "npm") return undefined;
+  const names = (run === undefined ? operands : operandsFrom(words, run + 1)).map((i) => words[i] ?? "");
+  return names.find((name) => Object.hasOwn(scripts, name)) ?? (run === undefined ? undefined : names.at(-1));
+}
+
+function packageScriptName(words: readonly string[], scripts: PackageScripts): string | undefined {
+  for (const at of words.keys()) {
+    const name = scriptNameAt(words, at, scripts);
+    if (name !== undefined) return name;
+  }
+  return undefined;
 }
 
 interface Findings {
@@ -143,13 +170,13 @@ function readQuoted(text: string, at: number): { value: string; end: number; clo
   return { value, end: i, closed: false };
 }
 
-const SEPARATOR = /^(?:&&|\|\||[;|\n])/;
+const SEPARATOR = /^(?:&&|\|\||[;|\n()`])/;
 
 function isBackground(command: string, at: number): boolean {
   return command[at] === "&" && !/[&>]/.test(command[at + 1] ?? "") && !/[<>]/.test(command[at - 1] ?? "");
 }
 
-/** The segments a deploy is judged by: `command` split at `&&`, `||`, `;`, `|`, `&` and newlines outside quotes and expressions, comments dropped. @internal */
+/** The segments a deploy is judged by: `command` split at `&&`, `||`, `;`, `|`, `&`, parentheses, backticks and newlines outside quotes and expressions, comments dropped. @internal */
 export function shellSegments(command: string): string[] {
   const segments: string[] = [];
   let segment = "";
@@ -256,8 +283,10 @@ function commandWords(segment: string): string[][] {
 /** The arguments the shell hands the forge deploy verb in `segment` that it refuses: an unknown flag, a missing value, a positional, `--` on. @internal */
 export function refusedForgeArguments(segment: string, verb: ForgeDeployVerb): string[] {
   const command = commandWords(segment).find((words) => forgeVerbAt(words, verb) !== -1);
-  if (command === undefined) return [];
-  const tokens = command.slice(forgeVerbAt(command, verb) + 1);
+  return command === undefined ? [] : refusedArguments(command.slice(forgeVerbAt(command, verb) + 1), verb);
+}
+
+function refusedArguments(tokens: readonly string[], verb: ForgeDeployVerb): string[] {
   const flags: Readonly<Record<string, FlagDef | undefined>> = DEPLOY_VERB_FLAGS[verb];
   const refused: string[] = [];
   for (let i = 0; i < tokens.length; i++) {
@@ -302,6 +331,33 @@ export function readPackageScripts(path: string): Result<PackageScripts, string>
   return ok({ ...(scripts as Record<string, string>) });
 }
 
+function judgeForgeRun(run: ForgeDeployRun, via: string | undefined, findings: Findings): void {
+  const { verb } = run;
+  const from = via === undefined ? {} : { script: via };
+  if (!SCOPE_VERBS[findings.scope].includes(verb)) {
+    findings.wrongVerb ??= { verb, ...from };
+    return;
+  }
+  const refused = refusedArguments(run.arguments, verb);
+  if (refused.length > 0) findings.wrongArguments ??= { verb, arguments: refused, ...from };
+  else if (deploysAsRun(run)) findings.forge = true;
+}
+
+function followScript(name: string, scripts: PackageScripts, findings: Findings, visited: Set<string>): void {
+  if (visited.has(name)) return;
+  visited.add(name);
+  if (!Object.hasOwn(scripts, name)) {
+    findings.missing ??= name;
+    return;
+  }
+  for (const hook of [`pre${name}`, name, `post${name}`]) {
+    const body = scripts[hook];
+    if (body === undefined) continue;
+    visited.add(hook);
+    walk(body, scripts, hook, findings, visited);
+  }
+}
+
 function walk(command: string, scripts: PackageScripts, via: string | undefined, findings: Findings, visited: Set<string>): void {
   for (const raw of shellSegments(command)) {
     const segment = raw.trim();
@@ -311,29 +367,14 @@ function walk(command: string, scripts: PackageScripts, via: string | undefined,
       findings.wrangler ??= via === undefined ? { segment } : { segment, script: via };
       continue;
     }
-    const run = findForgeDeploy(segment);
-    if (run !== undefined) {
-      const { verb } = run;
-      if (SCOPE_VERBS[findings.scope].includes(verb)) {
-        const refused = refusedForgeArguments(segment, verb);
-        if (refused.length > 0)
-          findings.wrongArguments ??= via === undefined ? { verb, arguments: refused } : { verb, arguments: refused, script: via };
-        else if (deploysAsRun(run)) findings.forge = true;
-      } else findings.wrongVerb ??= via === undefined ? { verb } : { verb, script: via };
-      continue;
-    }
-    const name = packageScriptName(segment, scripts);
-    if (name === undefined || visited.has(name)) continue;
-    visited.add(name);
-    if (!Object.hasOwn(scripts, name)) {
-      findings.missing ??= name;
-      continue;
-    }
-    for (const hook of [`pre${name}`, name, `post${name}`]) {
-      const body = scripts[hook];
-      if (body === undefined) continue;
-      visited.add(hook);
-      walk(body, scripts, hook, findings, visited);
+    for (const words of commandWords(segment)) {
+      const run = readForgeDeploy(words);
+      if (run !== undefined) {
+        judgeForgeRun(run, via, findings);
+        continue;
+      }
+      const name = packageScriptName(words, scripts);
+      if (name !== undefined) followScript(name, scripts, findings, visited);
     }
   }
 }

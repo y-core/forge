@@ -6,7 +6,7 @@ import { createFailure } from "../finding";
 import type { Finding } from "../types";
 import { parseSpecifierPath } from "./namespace-graph-parse";
 import { conditionTarget, deployTarget } from "./package-imports";
-import { maskSourceComments, findLineAtIndex, resolveModuleFile } from "./source-scan";
+import { findClosingBracket, maskSourceComments, findLineAtIndex, resolveModuleFile } from "./source-scan";
 import type { PackageImports, RelaxPair } from "./types";
 
 /** The alias's file pair, or `null` when the manifest maps no deployable target for it. @internal */
@@ -73,14 +73,60 @@ function declaredExports(source: string): DeclaredExport[] {
   return [...inline, ...listedExports(source, masked)];
 }
 
+const REEXPORT_LIST = /^export\s*(?:\{([^}]*)\}|\*)\s*from\s*["']([^"']+)["']/gm;
+const DESTRUCTURED_EXPORT = /^export\s+(?:const|let|var)\s*([{[])/gm;
+
+function memberNames(clause: string, separator: RegExp): string[] {
+  return clause.split(",").flatMap((member) => {
+    if (/^\s*type\s/.test(member)) return [];
+    const name = /^[A-Za-z_$][\w$]*/.exec(
+      member
+        .replace(/^\s*\.{3}/, "")
+        .trim()
+        .split(separator)
+        .at(-1)
+        ?.trim() ?? "",
+    )?.[0];
+    return name === undefined ? [] : [name];
+  });
+}
+
+function unreadExports(source: string): { name: string; line: number }[] {
+  const masked = maskSourceComments(source);
+  const found = (names: readonly string[], index: number) => names.map((name) => ({ name, line: findLineAtIndex(source, index) }));
+  return [
+    ...[...masked.matchAll(REEXPORT_LIST)].flatMap((match) => found(memberNames(match[1] ?? "", /\s+as\s+/), match.index)),
+    ...[...masked.matchAll(DESTRUCTURED_EXPORT)].flatMap((match) => {
+      const open = match.index + match[0].length - 1;
+      const close = masked[open] === "[" ? masked.indexOf("]", open) : findClosingBracket(masked, open);
+      return close === -1 ? [] : found(memberNames(masked.slice(open + 1, close), /:/), match.index);
+    }),
+  ];
+}
+
 const NAMED_CLAUSE = /^import\s*\{([^}]*)\}\s*from\s*["']([^"']+)["']/gm;
 const NAMESPACE_CLAUSE = /^import\s*\*\s*as\s+([A-Za-z_$][\w$]*)\s+from\s*["']([^"']+)["']/gm;
 
+function isStrictModule(root: string, pair: RelaxPair, dev: string, specifier: string): boolean {
+  const module = parseSpecifierPath(dev, specifier);
+  return module !== null && (resolveModuleFile(root, module) ?? module) === pair.strict;
+}
+
+function strictReexports(root: string, pair: RelaxPair, dev: string, source: string, strictNames: ReadonlySet<string>): Set<string> {
+  return new Set(
+    [...maskSourceComments(source).matchAll(REEXPORT_LIST)].flatMap(([, clause, specifier = ""]) => {
+      if (!isStrictModule(root, pair, dev, specifier)) return [];
+      if (clause === undefined) return [...strictNames];
+      return clause.split(",").flatMap((member) => {
+        const [local = "", name = local] = member.trim().split(/\s+as\s+/);
+        return local === name ? [name] : [];
+      });
+    }),
+  );
+}
+
 function strictTwinOperands(root: string, pair: RelaxPair, dev: string, source: string): Map<string, string> {
-  const fromStrict = (specifier: string): boolean => {
-    const module = parseSpecifierPath(dev, specifier);
-    return module !== null && (resolveModuleFile(root, module) ?? module) === pair.strict;
-  };
+  const fromStrict = (specifier: string): boolean => isStrictModule(root, pair, dev, specifier);
   const operands = new Map<string, string>();
   const masked = maskSourceComments(source);
   for (const [, clause = "", specifier = ""] of masked.matchAll(NAMED_CLAUSE)) {
@@ -102,15 +148,37 @@ function strictTwinOperands(root: string, pair: RelaxPair, dev: string, source: 
 
 const TYPEOF_ANNOTATION = /^\s*:\s*typeof\s+([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)/;
 
-/** Each dev export the strict file also declares is typed `typeof` its strict twin. @internal */
+function unjudgedExports(pair: RelaxPair, dev: string, source: string, strictNames: ReadonlySet<string>, judged: ReadonlySet<string>): Finding[] {
+  const unread = new Map(unreadExports(source).map(({ name, line }) => [name, line]));
+  return [...strictNames]
+    .filter((name) => !judged.has(name))
+    .map((name) => {
+      const line = unread.get(name);
+      const message =
+        line === undefined
+          ? `strict export \`${name}\` of \`${pair.strict}\` has no dev twin`
+          : `dev export \`${name}\` is re-exported or destructured, so its shape is judged against no strict twin`;
+      return createFailure(message, {
+        file: dev,
+        ...(line === undefined ? {} : { line }),
+        detail: [`declare it \`export const ${name}: typeof <strict ${name}> = …\`, importing the strict export from \`${pair.strict}\``],
+      });
+    });
+}
+
+/** Each export of the strict file has a dev twin typed `typeof` it, or re-exported from it. @internal */
 export function judgeDevExportShapes(root: string, pair: RelaxPair): Finding[] {
   const dev = pair.dev;
   if (dev === null || !existsSync(resolve(root, dev)) || !existsSync(resolve(root, pair.strict))) return [];
-  const strictNames = new Set(declaredExports(readFileSync(resolve(root, pair.strict), "utf-8")).map(({ name }) => name));
+  const strictSource = readFileSync(resolve(root, pair.strict), "utf-8");
+  const strictNames = new Set([...declaredExports(strictSource), ...unreadExports(strictSource)].map(({ name }) => name));
   const source = readFileSync(resolve(root, dev), "utf-8");
   const operands = strictTwinOperands(root, pair, dev, source);
 
-  return declaredExports(source).flatMap(({ name, form, end, line, local }) => {
+  const declared = declaredExports(source);
+  const judged = new Set([...declared.map(({ name }) => name), ...strictReexports(root, pair, dev, source, strictNames)]);
+
+  const drifted = declared.flatMap(({ name, form, end, line, local }) => {
     if (!strictNames.has(name)) return [];
     const operand = form === "" ? local : /^(?:const|let|var)$/.test(form) ? TYPEOF_ANNOTATION.exec(source.slice(end))?.[1] : undefined;
     if (operand !== undefined && operands.get(operand) === name) return [];
@@ -125,4 +193,5 @@ export function judgeDevExportShapes(root: string, pair: RelaxPair): Finding[] {
       }),
     ];
   });
+  return [...drifted, ...unjudgedExports(pair, dev, source, strictNames, judged)];
 }

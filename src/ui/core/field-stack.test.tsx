@@ -141,6 +141,46 @@ describe("Field — the caption names the one control it wraps", () => {
     ]);
   });
 
+  it("keeps two rows around same-named controls apart by scope, each control named by its own caption", async () => {
+    const rows = [
+      await render(
+        <Field label='Billing' scope='billing'>
+          <Input name='email' />
+        </Field>,
+      ),
+      await render(
+        <Field label='Shipping' scope='shipping'>
+          <Input field={{ name: "email" }} />
+        </Field>,
+      ),
+      await render(
+        <Field label='Office' scope='office'>
+          <Input field={{ name: "email", scope: "own" }} />
+        </Field>,
+      ),
+    ];
+
+    expect(rows.map((html) => [readAttribute(html, "id", CAPTION), readAttribute(html, "aria-labelledby", 'data-slot="input"')])).toEqual([
+      ["field-billing-email-label", "field-billing-email-label"],
+      ["field-shipping-email-label", "field-shipping-email-label"],
+      ["field-own-email-label", "field-own-email-label"],
+    ]);
+    expect(rows[0]).not.toContain(" scope=");
+  });
+
+  it("wires nothing for a scope that is not a single id token", async () => {
+    const html = await render(
+      <Field label='Email' scope='bill to'>
+        <Input name='email' />
+      </Field>,
+    );
+
+    expect([readAttributes(html, CAPTION), "aria-labelledby" in readAttributes(html, 'data-slot="input"')]).toEqual([
+      { "data-slot": "field-stack-label" },
+      false,
+    ]);
+  });
+
   it("wires nothing for a field name that cannot be an id token", async () => {
     const html = await render(
       <Field label='Name'>

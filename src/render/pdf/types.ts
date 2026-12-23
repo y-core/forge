@@ -677,6 +677,8 @@ export interface PdfBox {
 export interface PdfFragment {
   reserve: number;
   advance: number;
+  /** Set where painting this opens a page, so break limits count the fragments either side of it apart. */
+  opensPage?: true | undefined;
   paint(cursor: PdfCursor): void;
 }
 
@@ -714,6 +716,7 @@ export interface PdfBlock {
 interface PdfElementAudit {
   table?: { header: boolean } | undefined;
   drawing?: { alt: boolean } | undefined;
+  link?: true | undefined;
 }
 
 /** How few lines may be stranded either side of a page break. @internal */

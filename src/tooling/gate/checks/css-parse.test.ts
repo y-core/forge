@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { findClassDeclarations, findSourceDirectives, isClassAnchor } from "./css-parse";
+import { findClassDeclarations, findSourceDirectives, isClassAnchor, namesClasses } from "./css-parse";
 
 describe("isClassAnchor() — what reads as a utility", () => {
   it("accepts a bare layout keyword", () => {
@@ -34,6 +34,12 @@ describe("findClassDeclarations() — the literals it reads", () => {
     ]);
   });
 
+  it("reports one lone utility in a class position, and nowhere else", () => {
+    expect(findClassDeclarations('const a = <p class="bg-primary" />;')).toEqual([{ literal: "bg-primary", anchors: ["bg-primary"] }]);
+    expect(findClassDeclarations('const a = cn("cm-line", "");')).toEqual([]);
+    expect(findClassDeclarations('const a = "bg-primary";')).toEqual([]);
+  });
+
   it("ignores a literal inside a comment", () => {
     expect(findClassDeclarations('// const a = "flex gap-2";\nconst b = 1;')).toEqual([]);
   });
@@ -48,6 +54,19 @@ describe("findClassDeclarations() — the literals it reads", () => {
     const source = 'const open = "/* start";\nconst a = "flex gap-2";\nconst close = "end */";';
 
     expect(findClassDeclarations(source).map((found) => found.literal)).toEqual(["flex gap-2"]);
+  });
+});
+
+describe("namesClasses()", () => {
+  it("counts any class in a class position, and a loose string only as a declaration", () => {
+    const sources = [
+      'cn("animate-spin object-cover self-center")',
+      '<p class="bg-primary" />',
+      'const a = "flex gap-2"',
+      '<p class="" />',
+      'const a = "bg-primary"',
+    ];
+    expect(sources.map(namesClasses)).toEqual([true, true, true, false, false]);
   });
 });
 

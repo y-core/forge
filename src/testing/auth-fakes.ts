@@ -1,11 +1,14 @@
 import { bytesToHex, hexToBytes } from "../crypto/primitives/bytes";
 import type { D1DatabaseLike } from "../storage/db/types";
-import { convertUuidToBytes } from "../storage/db/uuid";
+import { convertBytesToUuid, convertUuidToBytes } from "../storage/db/uuid";
 import { createFakeD1, isD1Write } from "./fakes";
-import type { FakeD1Options } from "./types";
-import type { FakeAuthUser } from "./types";
+import type { FakeAuthFactor, FakeAuthUser, FakeD1Options } from "./types";
 
 const EPOCH = 1;
+
+interface EnrolledFactor extends FakeAuthFactor {
+  readonly createdAt?: number;
+}
 
 interface SessionSeed {
   readonly userKey: string;
@@ -20,11 +23,13 @@ interface SessionSeed {
 
 interface AuthEphemera {
   readonly challenges: Map<string, { value: string; expiresAt: number }>;
-  readonly nonces: Set<string>;
+  readonly nonces: Map<string, number>;
+  readonly accessTokens: Set<string>;
   readonly sessions: Map<string, SessionSeed>;
   readonly events: Record<string, unknown>[];
   changes: number;
-  readonly accounts: Map<string, Partial<Pick<FakeAuthUser, "deactivatedAt" | "updatedAt" | "email" | "emailKey" | "emailVerifiedAt">>>;
+  readonly accounts: Map<string, Partial<Pick<FakeAuthUser, "deactivatedAt" | "updatedAt" | "email" | "emailKey" | "emailVerifiedAt" | "factors">>>;
+  readonly created: Map<string, FakeAuthUser>;
   readonly removed: Set<string>;
   readonly emailChanges: Map<string, number>;
 }
@@ -40,7 +45,7 @@ function squash(sql: string): string {
 const FIRST_ROW = /^(SELECT .*) LIMIT 1$/;
 
 const SECURITY_EVENT_INSERT =
-  /^INSERT INTO auth_security_events \(id, user_id, type, factor_kind, session_id, admin_id, at\) SELECT \?, (\?|\(SELECT user_id FROM auth_sessions WHERE token_hash = \?\)), \?, \?, (NULL|\(SELECT id FROM auth_sessions WHERE token_hash = \?\)), \?, \? WHERE (1|changes\(\) > 0)$/;
+  /^INSERT INTO auth_security_events \(id, user_id, type, factor_kind, session_id, admin_id, at\) SELECT \?, (\?|\(SELECT user_id FROM auth_sessions WHERE token_hash = \?\)), \?, \?, (NULL|\(SELECT id FROM auth_sessions WHERE token_hash = \?\)), \?, \? WHERE (1|changes\(\) > 0|EXISTS \(SELECT 1 FROM auth_users WHERE id = \?\))$/;
 
 const SECURITY_EVENT_LIST = /^SELECT \* FROM auth_security_events WHERE user_id = \?( AND id < \?)? ORDER BY id DESC LIMIT \?$/;
 
@@ -118,7 +123,7 @@ function userRow(user: FakeAuthUser, emailChanges: ReadonlyMap<string, number>):
 }
 
 function factorRows(user: FakeAuthUser): Record<string, unknown>[] {
-  return (user.factors ?? []).map((factor, index) => ({
+  return (user.factors ?? []).map((factor: EnrolledFactor, index) => ({
     id: convertUuidToBytes(factor.id ?? derivedId(index)),
     user_id: convertUuidToBytes(user.id),
     kind: factor.kind,
@@ -128,8 +133,8 @@ function factorRows(user: FakeAuthUser): Record<string, unknown>[] {
     failed_total: 0,
     locked_at: null,
     confirmed_at: factor.confirmedAt === undefined ? EPOCH : factor.confirmedAt,
-    created_at: EPOCH,
-    updated_at: EPOCH,
+    created_at: factor.createdAt ?? EPOCH,
+    updated_at: factor.createdAt ?? EPOCH,
   }));
 }
 
@@ -300,6 +305,17 @@ function respond(
   }
   if (
     sql ===
+    "DELETE FROM auth_nonces WHERE rowid IN (SELECT rowid FROM auth_nonces WHERE expires_at <= ? ORDER BY expires_at LIMIT ?) RETURNING rowid"
+  ) {
+    const doomed = [...ephemera.nonces]
+      .filter(([, expiresAt]) => expiresAt <= Number(params[0]))
+      .sort(([, left], [, right]) => left - right)
+      .slice(0, Number(params[1]));
+    for (const [key] of doomed) ephemera.nonces.delete(key);
+    return doomed.map((_, index) => ({ rowid: index + 1 }));
+  }
+  if (
+    sql ===
     "DELETE FROM auth_security_events WHERE rowid IN (SELECT rowid FROM auth_security_events WHERE id < ? ORDER BY id LIMIT ?) RETURNING rowid"
   ) {
     // Bytewise, as SQLite compares a BLOB key: a UUIDv7 id below the floor was minted before it.
@@ -367,7 +383,39 @@ function removableOwner(users: readonly FakeAuthUser[], key: string | null): boo
   return found.isAdmin !== true || (found.deactivatedAt ?? null) !== null || activeAdmins > 1;
 }
 
+function failUnique(column: string): never {
+  throw new Error(`D1_ERROR: UNIQUE constraint failed: ${column}: SQLITE_CONSTRAINT`);
+}
+
+function assertReferences(users: readonly FakeAuthUser[], userKey: string | null): void {
+  if (users.some((user) => bytesToHex(convertUuidToBytes(user.id)) === userKey)) return;
+  throw new Error("D1_ERROR: FOREIGN KEY constraint failed: SQLITE_CONSTRAINT");
+}
+
+function assertEmailKeyFree(users: readonly FakeAuthUser[], emailKey: unknown, own: string | null): void {
+  const held = users.some((user) => bytesToHex(convertUuidToBytes(user.id)) !== own && (user.emailKey ?? user.email.toLowerCase()) === emailKey);
+  if (held) failUnique("auth_users.email_key");
+}
+
 function writeAccount(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: string, params: readonly unknown[]): number | null {
+  if (
+    sql === "INSERT INTO auth_users (id, email, email_key, email_verified_at, is_admin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)" &&
+    params[0] instanceof Uint8Array
+  ) {
+    const key = bytesToHex(params[0]);
+    if (users.some((user) => bytesToHex(convertUuidToBytes(user.id)) === key)) failUnique("auth_users.id");
+    assertEmailKeyFree(users, params[2], null);
+    ephemera.created.set(key, {
+      id: convertBytesToUuid(params[0]),
+      email: String(params[1]),
+      emailKey: String(params[2]),
+      emailVerifiedAt: params[3] === null ? null : Number(params[3]),
+      isAdmin: params[4] === 1,
+      createdAt: Number(params[5]),
+      updatedAt: Number(params[6]),
+    });
+    return 1;
+  }
   if (
     sql ===
     "UPDATE auth_users SET email = ?, email_key = ?, email_verified_at = ?, updated_at = ? WHERE id = ? AND email_key = ? AND email_change_requested_at = ? AND deactivated_at IS NULL"
@@ -382,6 +430,7 @@ function writeAccount(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
       ephemera.emailChanges.get(key) !== params[6]
     )
       return 0;
+    assertEmailKeyFree(users, params[1], key);
     const [email, emailKey, emailVerifiedAt, updatedAt] = [String(params[0]), String(params[1]), Number(params[2]), Number(params[3])];
     ephemera.accounts.set(key, { ...ephemera.accounts.get(key), email, emailKey, emailVerifiedAt, updatedAt });
     return 1;
@@ -433,13 +482,37 @@ function removeAccount(ephemera: AuthEphemera, key: string): void {
 }
 
 function accountsOf(users: readonly FakeAuthUser[], ephemera: AuthEphemera): readonly FakeAuthUser[] {
-  if (ephemera.accounts.size === 0 && ephemera.removed.size === 0) return users;
-  return users
+  if (ephemera.accounts.size === 0 && ephemera.removed.size === 0 && ephemera.created.size === 0) return users;
+  return [...users, ...ephemera.created.values()]
     .filter((user) => !ephemera.removed.has(bytesToHex(convertUuidToBytes(user.id))))
     .map((user) => {
       const written = ephemera.accounts.get(bytesToHex(convertUuidToBytes(user.id)));
       return written === undefined ? user : { ...user, ...written };
     });
+}
+
+function writeFactor(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: string, params: readonly unknown[]): number | null {
+  const enrolls = sql === "INSERT INTO auth_factors (id, user_id, kind, secret, confirmed_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)";
+  if (!enrolls && sql !== "DELETE FROM auth_factors WHERE user_id = ?") return null;
+  const key = keyOf(params[enrolls ? 1 : 0]);
+  const factors = users.find((user) => bytesToHex(convertUuidToBytes(user.id)) === key)?.factors ?? [];
+  if (!enrolls) {
+    if (key !== null && factors.length > 0) ephemera.accounts.set(key, { ...ephemera.accounts.get(key), factors: [] });
+    return factors.length;
+  }
+  const [id, , kind, secret, confirmedAt, createdAt] = params;
+  if (key === null || !(id instanceof Uint8Array)) return null;
+  if (factors.some((factor) => factor.kind === kind)) failUnique("auth_factors.user_id, auth_factors.kind");
+  assertReferences(users, key);
+  const enrolled: EnrolledFactor = {
+    id: convertBytesToUuid(id),
+    kind: String(kind),
+    secret: secret instanceof Uint8Array ? secret : null,
+    confirmedAt: confirmedAt === null ? null : Number(confirmedAt),
+    createdAt: Number(createdAt),
+  };
+  ephemera.accounts.set(key, { ...ephemera.accounts.get(key), factors: [...factors, enrolled] });
+  return 1;
 }
 
 function writeSession(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: string, params: readonly unknown[]): number | null {
@@ -459,6 +532,9 @@ function writeSession(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
     const userKey = keyOf(params[1]);
     const id = params[5];
     if (key === null || userKey === null || !(id instanceof Uint8Array)) return null;
+    if (ephemera.sessions.has(key)) failUnique("auth_sessions.token_hash");
+    if ([...ephemera.sessions.values()].some((seed) => sameBytes(id, seed.id))) failUnique("auth_sessions.id");
+    assertReferences(users, userKey);
     const stepUpAt = params[4] === null ? null : Number(params[4]);
     const stepUpKind = params[6] === null ? null : String(params[6]);
     ephemera.sessions.set(key, {
@@ -473,8 +549,14 @@ function writeSession(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
     });
     return 1;
   }
-  // Accepted and not kept: the fake holds no access tokens to read back.
-  if (/^INSERT INTO auth_access_tokens \([^)]*\) SELECT \?(?:, \?)*$/.test(sql)) return 1;
+  // Only the hash is kept, for its unique index: the fake holds no access tokens to read back.
+  if (/^INSERT INTO auth_access_tokens \(id, user_id, token_hash,[^)]*\) SELECT \?(?:, \?)*$/.test(sql)) {
+    const hash = keyOf(params[2]) ?? "";
+    if (ephemera.accessTokens.has(hash)) failUnique("auth_access_tokens.token_hash");
+    assertReferences(users, keyOf(params[1]));
+    ephemera.accessTokens.add(hash);
+    return 1;
+  }
   if (sql === "UPDATE auth_sessions SET last_seen_at = ? WHERE token_hash = ? AND last_seen_at <= ?") {
     const key = keyOf(params[1]);
     const held = key === null ? undefined : ephemera.sessions.get(key);
@@ -489,6 +571,7 @@ function writeSession(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
     const replaced = keyOf(params[stamped ? 3 : 1]);
     const held = replaced === null ? undefined : ephemera.sessions.get(replaced);
     if (key === null || replaced === null || held === undefined) return 0;
+    if (key !== replaced && ephemera.sessions.has(key)) failUnique("auth_sessions.token_hash");
     ephemera.sessions.delete(replaced);
     ephemera.sessions.set(key, stamped ? { ...held, stepUpAt: Number(params[1]), stepUpKind: String(params[2]) } : held);
     return 1;
@@ -513,18 +596,21 @@ function writeSession(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
   return null;
 }
 
-function writeSecurityEvent(ephemera: AuthEphemera, sql: string, params: readonly unknown[]): number | null {
+function writeSecurityEvent(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: string, params: readonly unknown[]): number | null {
   const matched = SECURITY_EVENT_INSERT.exec(sql);
   if (!matched) return null;
   const [, user = "", session = "", guard = ""] = matched;
   if (guard !== "1" && ephemera.changes === 0) return 0;
   const values = [...params];
   const id = values.shift();
+  if (guard.startsWith("EXISTS") && !users.some((found) => sameBytes(params.at(-1), convertUuidToBytes(found.id)))) return 0;
   const userKey = user === "?" ? values.shift() : ephemera.sessions.get(keyOf(values.shift()) ?? "")?.userKey;
   const [type, factorKind] = [values.shift(), values.shift()];
   const sessionId = session === "NULL" ? null : (ephemera.sessions.get(keyOf(values.shift()) ?? "")?.id ?? null);
   const [adminId, at] = [values.shift(), values.shift()];
   if (userKey === undefined) return 0;
+  if (ephemera.events.some((event) => keyOf(event.id) === keyOf(id))) failUnique("auth_security_events.id");
+  assertReferences(users, typeof userKey === "string" ? userKey : keyOf(userKey));
   ephemera.events.push({
     id,
     user_id: typeof userKey === "string" ? hexToBytes(userKey) : userKey,
@@ -543,9 +629,9 @@ function write(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: stri
   }
   const account = writeAccount(users, ephemera, sql, params);
   if (account !== null) return account;
-  const session = writeSession(users, ephemera, sql, params);
+  const session = writeSession(users, ephemera, sql, params) ?? writeFactor(users, ephemera, sql, params);
   if (session !== null) return session;
-  const event = writeSecurityEvent(ephemera, sql, params);
+  const event = writeSecurityEvent(users, ephemera, sql, params);
   if (event !== null) return event;
   if (
     sql ===
@@ -558,7 +644,7 @@ function write(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: stri
   if (sql === "INSERT INTO auth_nonces (key, expires_at) VALUES (?, ?) ON CONFLICT (key) DO NOTHING") {
     const key = String(params[0]);
     if (ephemera.nonces.has(key)) return 0;
-    ephemera.nonces.add(key);
+    ephemera.nonces.set(key, Number(params[1]));
     return 1;
   }
   return null;
@@ -567,12 +653,12 @@ function write(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: stri
 function restorePoint(ephemera: AuthEphemera): () => void {
   const saved = structuredClone(ephemera);
   return () => {
-    for (const key of ["challenges", "sessions", "accounts", "emailChanges"] as const) {
+    for (const key of ["challenges", "nonces", "sessions", "accounts", "created", "emailChanges"] as const) {
       const live = ephemera[key] as Map<unknown, unknown>;
       live.clear();
       for (const [id, row] of saved[key] as Map<unknown, unknown>) live.set(id, row);
     }
-    for (const key of ["nonces", "removed"] as const) {
+    for (const key of ["accessTokens", "removed"] as const) {
       ephemera[key].clear();
       for (const id of saved[key]) ephemera[key].add(id);
     }
@@ -593,32 +679,79 @@ function atomicBatch(ephemera: AuthEphemera, batch: D1DatabaseLike["batch"]): D1
   };
 }
 
-/** A `createFakeD1` that answers forge's auth stores from accounts stated in domain terms, holding the challenge, nonce, session and security event rows and the deactivations, deletions and email-change claims it is written. @public */
+function readAndedConditions(sql: string): string[] {
+  const conditions: string[] = [];
+  let depth = 0;
+  let from = -1;
+  for (const { 0: token, index } of sql.matchAll(/[()]| (?:WHERE|AND|OR) /g)) {
+    if (token === "(") depth += 1;
+    else if (token === ")") depth -= 1;
+    else if (depth === 0 && token === " OR ") return [];
+    else if (depth === 0) {
+      if (from !== -1) conditions.push(sql.slice(from, index));
+      from = index + token.length;
+    }
+  }
+  return from === -1 ? [] : [...conditions, sql.slice(from)];
+}
+
+function assertModeled(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: string): void {
+  if (!isD1Write(sql)) return;
+  const held: Record<string, number> = {
+    auth_users: users.length,
+    auth_factors: users.reduce((total, user) => total + (user.factors?.length ?? 0), 0),
+    auth_sessions: ephemera.sessions.size,
+    auth_security_events: ephemera.events.length,
+    auth_challenges: ephemera.challenges.size,
+    auth_nonces: ephemera.nonces.size,
+  };
+  // A write of or conditional on a table the fake holds no row of writes none, whatever else its WHERE says.
+  const needed =
+    /^(?:UPDATE|DELETE FROM) (\w+)/i.exec(sql) ??
+    readAndedConditions(sql)
+      .map((condition) => /^EXISTS \(SELECT 1 FROM (\w+)/.exec(condition))
+      .find((found) => found !== null && !held[found[1] ?? ""]);
+  if (needed && !held[needed[1] ?? ""]) return;
+  throw new Error(`createFakeAuthD1 does not model this write — count it through \`rowsWritten\`, or run the test on \`openBunD1\`: ${sql}`);
+}
+
+/** A `createFakeD1` that answers forge's auth stores from accounts stated in domain terms, holding the account, enrollment, challenge, nonce, session and security event rows it is written; a write that breaks a unique index or names an unknown user fails as on D1, and one it does not model throws. @public */
 export function createFakeAuthD1(
   users: readonly FakeAuthUser[],
   options?: FakeD1Options,
 ): D1DatabaseLike & { calls: { sql: string; params: unknown[] }[] } {
   const ephemera: AuthEphemera = {
     challenges: new Map(),
-    nonces: new Set(),
+    nonces: new Map(),
+    accessTokens: new Set(),
     sessions: new Map(),
     events: [],
     changes: 0,
     accounts: new Map(),
+    created: new Map(),
     removed: new Set(),
     emailChanges: new Map(),
   };
-  const db = createFakeD1(
-    (sql, params) => takeFirstRows(squash(sql), (statement) => respond(accountsOf(users, ephemera), ephemera, statement, params) ?? []),
-    {
-      ...options,
-      rowsWritten: (sql, params) => {
-        const written = options?.rowsWritten?.(sql, params) ?? write(accountsOf(users, ephemera), ephemera, squash(sql), params);
-        if (isD1Write(sql)) ephemera.changes = written ?? 0;
-        return written;
-      },
+  // The write `rowsWritten` last counted, which a batch then asks for its rows.
+  let counted: string | null = null;
+  const answerRows = (sql: string, params: readonly unknown[]): Record<string, unknown>[] => {
+    const rows = respond(accountsOf(users, ephemera), ephemera, sql, params);
+    if (rows === null && counted !== sql) assertModeled(accountsOf(users, ephemera), ephemera, sql);
+    counted = null;
+    return rows ?? [];
+  };
+  const db = createFakeD1((sql, params) => takeFirstRows(squash(sql), (statement) => answerRows(statement, params)), {
+    ...options,
+    rowsWritten: (sql, params) => {
+      const written = options?.rowsWritten?.(sql, params) ?? write(accountsOf(users, ephemera), ephemera, squash(sql), params);
+      const statement = squash(sql);
+      // A `RETURNING` write is applied where its rows are answered, so only the asking of them can refuse it.
+      if (written === null && !statement.includes(" RETURNING ")) assertModeled(accountsOf(users, ephemera), ephemera, statement);
+      if (written !== null) counted = statement;
+      if (isD1Write(sql)) ephemera.changes = written ?? 0;
+      return written;
     },
-  );
+  });
   const { withSession } = db;
   const atomicSessions: Pick<D1DatabaseLike, "withSession"> =
     withSession === undefined

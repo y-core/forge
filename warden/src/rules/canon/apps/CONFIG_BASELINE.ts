@@ -150,6 +150,26 @@ export const rules = defineRules([
           ],
         },
       },
+      {
+        kind: "rg",
+        pattern: String.raw`^\s*"(?!(?:version|wrangler|tailwindcss|esbuild|bun|@playwright/test)")[@\w][\w./@-]*"\s*:\s*"[~=]?\d+\.\d+(?:\.\d+)?[^"\s]*"`,
+        paths: ["package.json"],
+        pcre: true,
+        level: "warn",
+        triage:
+          "A runtime dependency, an `overrides` entry or an `engines` floor pinned for a stated reason is fine; a devDependency outside the toolchain held to one version is the defect.",
+        examples: {
+          hits: [
+            ["package.json", '    "vite": "6.0.0",'],
+            ["package.json", '    "@types/node": "~24.0.0"'],
+          ],
+          passes: [
+            ["package.json", '    "vite": "^6.0.0",'],
+            ["package.json", '  "version": "1.2.0",'],
+            ["package.json", '    "@playwright/test": "1.65.1",'],
+          ],
+        },
+      },
     ],
   },
   {

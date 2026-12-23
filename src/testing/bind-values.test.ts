@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { assertD1BindValues } from "./bind-values";
+import { assertD1BindValues, convertD1BindValue } from "./bind-values";
 
 describe("assertD1BindValues", () => {
   it("takes every value a real D1 bind takes", () => {
@@ -21,4 +21,22 @@ describe("assertD1BindValues", () => {
       expect(() => assertD1BindValues(["ok", value])).toThrow(new Error(message));
     });
   }
+});
+
+describe("convertD1BindValue", () => {
+  it.each([
+    ["a boolean", true, 1],
+    ["a finite number", 1.5, 1.5],
+    ["NaN", Number.NaN, null],
+    ["an infinity", Number.NEGATIVE_INFINITY, null],
+    ["text", "a", "a"],
+    ["null", null, null],
+    ["a byte array", [1, 255], new Uint8Array([1, 255])],
+    ["an ArrayBuffer", new Uint8Array([1, 2]).buffer, new Uint8Array([1, 2])],
+    ["the viewed part of a buffer", new Uint8Array([9, 1, 9]).subarray(1, 2), new Uint8Array([1])],
+    ["a wider view, by the low byte of each element", new Uint16Array([1, 300]), new Uint8Array([1, 44])],
+    ["a DataView, which has no elements", new DataView(new ArrayBuffer(2)), new Uint8Array()],
+  ])("hands SQLite what D1 does for %s", (_name, value, bound) => {
+    expect(convertD1BindValue(value)).toEqual(bound);
+  });
 });

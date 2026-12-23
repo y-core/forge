@@ -27,11 +27,26 @@ function stepWithoutGranularity(input: HTMLInputElement, direction: 1 | -1): voi
 export function mountNumberField(root: HTMLElement): () => void {
   const input = root.querySelector<HTMLInputElement>(`[data-slot~='${NUMBER_FIELD_INPUT_SLOT}']`);
 
+  // Only a stepper this controller disabled is enabled again, so one the app disabled stays that way.
+  const disabledHere = new Set<HTMLButtonElement>();
+
+  const release = () => {
+    for (const button of disabledHere) button.disabled = false;
+    disabledHere.clear();
+  };
+
   // Reflected rather than left to SSR: a stepper that looks live and does nothing is worse than one
   // that is visibly out of reach, and `readOnly` has no attribute of its own on a `<button>`.
   const reflect = () => {
-    const inert = !input || input.disabled || input.readOnly;
-    for (const button of root.querySelectorAll<HTMLButtonElement>(STEPPER_SELECTOR)) button.disabled = inert;
+    if (input && !input.disabled && !input.readOnly) {
+      release();
+      return;
+    }
+    for (const button of root.querySelectorAll<HTMLButtonElement>(STEPPER_SELECTOR)) {
+      if (button.disabled) continue;
+      button.disabled = true;
+      disabledHere.add(button);
+    }
   };
 
   const onClick = (event: Event) => {
@@ -56,13 +71,14 @@ export function mountNumberField(root: HTMLElement): () => void {
   root.addEventListener("click", onClick);
 
   // The app can disable the input at any time and there is no event for it, so only observation
-  // keeps the steppers honest; resolved from the element's own realm, which an iframe has its own of.
+  // keeps the steppers honest; the whole root, because a morph can also drop what `reflect` wrote on a stepper.
   const Observer = (readOwnerWindow(root) as { MutationObserver?: typeof MutationObserver }).MutationObserver;
   const observer = input && Observer ? new Observer(reflect) : null;
-  observer?.observe(input as HTMLInputElement, { attributeFilter: ["disabled", "readonly"] });
+  observer?.observe(root, { subtree: true, attributeFilter: ["disabled", "readonly"] });
 
   return () => {
     observer?.disconnect();
     root.removeEventListener("click", onClick);
+    release();
   };
 }

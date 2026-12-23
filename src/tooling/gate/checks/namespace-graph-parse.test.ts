@@ -126,7 +126,39 @@ describe("parseImports() — the three settled rulings (readers who will disagre
   });
 });
 
+describe("parseImports() — unusual but legal spellings", () => {
+  const spellings: readonly [string, EdgeKind][] = [
+    ['import { "a-b" as c } from "./x";', "value"],
+    ["import { d, 'a-b' as c, e } from './x';", "value"],
+    ['import { type "a-b" as C } from "./x";', "type"],
+    ['export { a as "a-b" } from "./x";', "value"],
+    ['import café from "./x";', "value"],
+    ['import * as été from "./x";', "value"],
+    ['import type from "./x";', "value"],
+    ['import type, { a } from "./x";', "value"],
+    ['import type type from "./x";', "type"],
+  ];
+  for (const [source, kind] of spellings) {
+    it(`reads \`${source}\` as a ${kind} edge`, () => {
+      expect(parseImports(source)).toEqual([{ line: 1, specifier: "./x", kind }]);
+    });
+  }
+
+  it("keeps two imports apart when a bare import with no semicolon precedes one", () => {
+    expect(
+      parseImports('import "./a"\nimport { b } from "./b"\nconst c = { "x": 1 }\nexport { d } from "./d"').map((ref) => ref.specifier),
+    ).toEqual(["./a", "./b", "./d"]);
+  });
+});
+
 describe("parseImportBindings() — the names each site takes", () => {
+  it("reads a string-named and a non-ASCII member", () => {
+    expect(imported('import { "a-b" as c, é } from "./x";')).toEqual([
+      { form: "import", line: 1, specifier: "./x", names: [named("a-b", "c"), named("é", "é")] },
+    ]);
+    expect(imported('export { a as "a-b" } from "./x";')).toEqual([{ form: "reexport", line: 1, specifier: "./x", names: [named("a", "a-b")] }]);
+  });
+
   const named = (name: string, alias = name, typeOnly = false, line = 1) => ({ name, alias, typeOnly, line });
   const imported = (source: string) => parseImportBindings(source);
 

@@ -22,10 +22,19 @@ export function slotToken(own: string, inherited?: unknown): string {
   return typeof inherited === "string" && inherited ? `${own} ${inherited}` : own;
 }
 
-/** What makes an anchor inert without making it unreachable: nowhere to navigate, still a focus stop. @internal */
 // `aria-disabled` is advisory on an anchor — the platform follows `href` on Enter regardless — so the
 // href is what has to go, and `role`/`tabindex` are what keep the row announced and arrowed onto.
-export const INERT_ANCHOR_PROPS = { href: undefined, role: "link", tabindex: 0 } as const;
+const INERT_ANCHOR_PROPS = { href: undefined, role: "link", tabindex: 0 } as const;
+
+/** Whether an `aria-disabled` prop says the element is disabled. @internal */
+export function isAriaDisabled(value: unknown): boolean {
+  return value === true || value === "true";
+}
+
+/** The props that make an `aria-disabled` anchor inert yet still a focus stop, and nothing for any other; spread it after the caller's props. @internal */
+export function inertAnchorProps(ariaDisabled: unknown): Partial<typeof INERT_ANCHOR_PROPS> {
+  return isAriaDisabled(ariaDisabled) ? INERT_ANCHOR_PROPS : {};
+}
 
 /** Whether an `asChild` child renders an anchor: an `<a>`, or a component given an `href`. @internal */
 export function isAnchorChild(child: JSXElement): boolean {
@@ -46,11 +55,11 @@ export function cloneAsChild(children: JSXNode, options: AsChildOptions): JSXEle
   const isComponent = childType === undefined && !isAnchor;
   const takesDisabled = isComponent || (childType !== undefined && NATIVE_DISABLED_ELEMENTS.includes(childType));
   const childSlot = children.props["data-slot"];
-  const ariaDisabled = options.props["aria-disabled"];
-  const inert = options.disabled === true || ariaDisabled === true || ariaDisabled === "true";
+  const inert = options.disabled === true || isAriaDisabled(options.props["aria-disabled"]);
 
   return cloneElement(children, {
-    ...options.props,
+    ...definedEntries(options.props),
+    ...Object.fromEntries((options.remove ?? []).map((name) => [name, undefined])),
     ...definedEntries({
       "aria-describedby": mergeIdRefs(idRefList(children.props["aria-describedby"]), [idRefList(options.props["aria-describedby"])]),
       "aria-labelledby": mergeIdRefs(idRefList(children.props["aria-labelledby"]), [idRefList(options.props["aria-labelledby"])]),

@@ -251,6 +251,32 @@ describe("checkDevBundle — what it refuses to judge", () => {
     ]);
   });
 
+  for (const [key, value] of [
+    ["find_additional_modules", "true"],
+    ["no_bundle", "true"],
+    ["tsconfig", '"tsconfig.worker.json"'],
+  ]) {
+    it(`refuses a worker config that sets \`${key}\`, and one environment's`, async () => {
+      const run = (rest: string) =>
+        checkDevBundle({
+          ...project({ "wrangler.jsonc": `{ "name": "app", "main": "src/worker.ts", ${rest} }\n` }),
+          bundler: async () => metafile({}),
+        });
+
+      expect(messages(await run(`"${key}": ${value}`))).toEqual([`\`${key}\` is set, and the dev-bundle check does not model it`]);
+      expect(messages(await run(`"env": { "staging": { "${key}": ${value} } }`))).toEqual([
+        `\`env.staging.${key}\` is set, and the dev-bundle check does not model it`,
+      ]);
+    });
+  }
+
+  it("does not refuse `no_bundle` or `find_additional_modules` set to wrangler's own default", async () => {
+    const config = project({
+      "wrangler.jsonc": '{ "name": "app", "main": "src/worker.ts", "no_bundle": false, "find_additional_modules": false }\n',
+    });
+    expect((await checkDevBundle({ ...config, bundler: async () => metafile({ "src/worker.ts": 40 }) })).findings).toEqual([]);
+  });
+
   it("refuses a worker config that sets `define`, which rewrites the bundle", async () => {
     const config = project({ "wrangler.jsonc": '{ "name": "app", "main": "src/worker.ts", "define": { "X": "1" } }\n' });
     const result = await checkDevBundle({ ...config, bundler: async () => metafile({}) });

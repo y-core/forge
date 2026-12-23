@@ -10,7 +10,7 @@ import { type ChangelogCheckOptions, checkChangelog } from "./checks/changelog";
 import { checkDesign, checkDocFences, type DesignCheckOptions, type DocFencesCheckOptions } from "./checks/design";
 import { checkDocs, type DocsCheckOptions } from "./checks/docs";
 import { checkRatchet, type RatchetCheckOptions, readRatchetBaseline, computeRatchetBaseline } from "./checks/ratchet";
-import { checkRules, type RulesCheckOptions } from "./checks/rules";
+import { checkRules, type RulesCheckOptions, validateExcludeReasons } from "./checks/rules";
 import { resolveLibraryDocsDir } from "./corpus/dependency";
 import { checkDuplicates, type DuplicateCheckOptions } from "./gate/duplicates";
 import { checkWarden, type WardenCheckOptions } from "./gate/warden";
@@ -142,7 +142,7 @@ export interface PatternStepOptions
   trees?: readonly Tree[];
 }
 
-/** Runs every in-scope `rg` detector over the tree: a `fail` hit or a file no pattern could read fails it, and each `warn` rule with hits is one warning naming the command that lists them. @internal */
+/** Runs every in-scope `rg` detector over the tree: a `fail` hit, a file no pattern could read or an exclude with no reason fails it, and each `warn` rule with hits is one warning naming the command that lists them. @internal */
 export function checkPatterns(config: PatternStepOptions): CheckResult {
   const { root, kind } = config;
   const rules = loadStepRegister(config);
@@ -155,8 +155,11 @@ export function checkPatterns(config: PatternStepOptions): CheckResult {
   const report = matchRulePatterns({ root, rules: inScope });
   if (!report.ok) return createCheckResult([createFailure(report.error)], "");
 
+  const excludes = loadRuleSources({ root, trees: [], ...pickRuleFileOptions(config) });
+  if (!excludes.ok) return createCheckResult([createFailure(excludes.error)], "");
+
   const checked = new Map(report.data.rules.map((rule) => [rule.id, rule]));
-  const findings: Finding[] = [];
+  const findings: Finding[] = excludes.data.flatMap(validateExcludeReasons);
   const warned = new Map<string, CheckFinding[]>();
   for (const hit of report.data.findings) {
     if (hit.level === "fail") {

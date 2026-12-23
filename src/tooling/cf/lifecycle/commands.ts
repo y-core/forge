@@ -20,6 +20,20 @@ export function resolveLifecycleBucket(buckets: readonly R2BucketConfig[] | unde
   return buckets?.find((bucket) => bucket.binding === named)?.bucket_name ?? named;
 }
 
+/** Throws when `named` is a declared bucket, by binding or by name, that a jurisdiction holds: forge's R2 requests reach only the buckets with none. @internal */
+export function refuseR2Jurisdiction(
+  buckets: readonly R2BucketConfig[] | undefined,
+  named: string,
+  remedy: (bucket: string, jurisdiction: string) => string,
+): void {
+  const held = buckets?.find((bucket) => (bucket.binding === named || bucket.bucket_name === named) && bucket.jurisdiction !== undefined);
+  if (held?.jurisdiction === undefined) return;
+  throw new CliError(
+    "invalid-args",
+    `${held.binding} declares jurisdiction ${held.jurisdiction}, and forge reaches only R2 buckets with none; ${remedy(held.bucket_name ?? named, held.jurisdiction)}`,
+  );
+}
+
 /** Reads a bucket's lifecycle rules, plans forge's rule into them, and writes the whole list back when `commit` asks and they differ. @internal */
 export async function syncLifecycle(
   client: CfClient,
@@ -97,6 +111,11 @@ export function createSyncLifecycleCommand() {
         );
       }
       const config = loadWranglerConfig(resolve(locateWranglerConfig(process.cwd(), flags.config))).config;
+      refuseR2Jurisdiction(
+        config.r2_buckets,
+        flags.bucket,
+        (name, jurisdiction) => `set the rule with \`wrangler r2 bucket lifecycle add ${name} --jurisdiction ${jurisdiction}\``,
+      );
       const auth = await resolveCfAuth({ env: process.env, scope: R2_PERMISSION, accountId: config.account_id });
       const bucket = resolveLifecycleBucket(config.r2_buckets, flags.bucket);
       const { plan, written } = await syncLifecycle(createCfClient(auth), auth.accountId, bucket, retention, flags.commit === true);

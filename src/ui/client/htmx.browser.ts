@@ -21,6 +21,8 @@ import { FieldError } from "../core/field";
 import { Form } from "../core/form";
 import { createIcon } from "../core/icon";
 import { Spinner } from "../core/spinner";
+import { Tabs } from "../core/tabs";
+import { Tooltip } from "../core/tooltip";
 import { mount } from "./browser.fixture";
 
 declare global {
@@ -613,5 +615,54 @@ test.describe("htmx — a <Form> htmx submits by hx-method", () => {
     await requestAndFinish(page);
 
     expect(sent).toEqual({ method: "DELETE", url: "http://forge.test/items/1?title=Old", csrfHeader: token });
+  });
+});
+
+test.describe("htmx — a morph over mounted Tabs and Tooltip", () => {
+  test("keeps both mounted markers and the tab list's single tab stop on the same nodes", async ({ page }) => {
+    const parts = await render(
+      jsx("div", {
+        children: [
+          Tabs({
+            id: "tabs",
+            children: [
+              Tabs.List({
+                label: "Views",
+                children: [Tabs.Tab({ for: "p-a", selected: true, children: "A" }), Tabs.Tab({ for: "p-b", children: "B" })],
+              }),
+              Tabs.Content({ id: "p-a", selected: true, children: "A" }),
+              Tabs.Content({ id: "p-b", children: "B" }),
+            ],
+          }),
+          Tooltip({
+            id: "tip-root",
+            children: [Tooltip.Trigger({ for: "tip", children: "Save" }), Tooltip.Content({ id: "tip", children: "Save the draft" })],
+          }),
+        ],
+      }),
+    );
+    const load = await render(jsx("button", { id: "load", "hx-get": "/results", "hx-target": "#out", "hx-swap": "innerMorph", children: "Load" }));
+    await mount(page, `${load}<div id="out">${parts}</div>`, {
+      expose: { ...EXPOSE.expose, forgeResume: "./ui/client/resume", forgeCoreClient: "./ui/core/client" },
+    });
+    await page.evaluate(() => {
+      window.forgeHtmx.htmx.process(document.body);
+      window.forgeResume.resume();
+      Object.assign(window, { before: document.querySelector("#tabs") });
+    });
+    const state = () =>
+      page.evaluate(() => ({
+        same: document.querySelector("#tabs") === (window as unknown as { before: Element }).before,
+        tabs: document.querySelector("#tabs")?.hasAttribute("data-tabs-mounted"),
+        tooltip: document.querySelector("#tip-root")?.hasAttribute("data-tooltip-mounted"),
+        stops: [...document.querySelectorAll("[role='tab']")].map((tab) => tab.getAttribute("tabindex")),
+      }));
+    const mounted = { same: true, tabs: true, tooltip: true, stops: ["0", "-1"] };
+    expect(await state()).toEqual(mounted);
+    await answer(page, (route) => route.fulfill({ contentType: "text/html", body: parts }));
+
+    await requestAndFinish(page);
+
+    await expect.poll(state).toEqual(mounted);
   });
 });

@@ -17,6 +17,9 @@ import { readWorkerConfig } from "./worker-config";
 
 const UNMODELED = ["alias", "build", "define", "rules"] as const;
 
+// Read as each deployment states them, since `listDeployments` resolves no inheritance for them.
+const UNMODELED_STATED = ["find_additional_modules", "no_bundle", "tsconfig"] as const;
+
 const UNMODELED_FLAGS = ["nodejs_compat", "nodejs_compat_v2"] as const;
 
 function unmodeledFlags(flags: readonly string[] | undefined, key: string): string[] {
@@ -24,8 +27,9 @@ function unmodeledFlags(flags: readonly string[] | undefined, key: string): stri
 }
 
 function unmodeledSettings(config: WranglerConfig): string[] {
-  return listDeployments(config).flatMap(({ prefix, effective, inherited }) => [
+  return listDeployments(config).flatMap(({ prefix, stated, effective, inherited }) => [
     ...UNMODELED.filter((key) => effective[key] !== undefined && !inherited.has(key)).map((key) => `\`${prefix}${key}\` is set`),
+    ...UNMODELED_STATED.filter((key) => stated[key] !== undefined && stated[key] !== false).map((key) => `\`${prefix}${key}\` is set`),
     ...(inherited.has("compatibility_flags") ? [] : unmodeledFlags(effective.compatibility_flags, `${prefix}compatibility_flags`)),
   ]);
 }

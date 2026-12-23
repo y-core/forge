@@ -41,12 +41,19 @@ export const SCHEMA_RECHECK_MS = 60_000;
 
 const SCHEMA_READ_SETTLE_MS = 10_000;
 
+interface HeldRead {
+  readonly env: unknown;
+  readonly at: number;
+  readonly health: Promise<SchemaHealth>;
+  state?: SchemaHealthState;
+}
+
 /** Creates the schema read a binding's monitor and health check share. @internal */
 export function createSchemaHealthMemo(recheckMs: number, settleMs: number = SCHEMA_READ_SETTLE_MS): SchemaHealthMemo {
-  let held: { env: unknown; at: number; health: Promise<SchemaHealth>; state?: SchemaHealthState } | undefined;
+  let held: HeldRead | undefined;
 
   function readAfresh(db: D1DatabaseLike, env: unknown, at: number): Promise<SchemaHealth> {
-    const entry: NonNullable<typeof held> = { env, at, health: checkSchemaHealth(db) };
+    const entry: HeldRead = { env, at, health: checkSchemaHealth(db) };
     held = entry;
     entry.health.then(
       (health) => {
@@ -59,19 +66,23 @@ export function createSchemaHealthMemo(recheckMs: number, settleMs: number = SCH
     return entry.health;
   }
 
+  function join(entry: HeldRead, db: D1DatabaseLike, env: unknown, at: number): Promise<SchemaHealth> {
+    const reread = (): Promise<SchemaHealth> => {
+      // The first reader to lose the read starts the next one, and every other reader joins that.
+      return held === undefined || held === entry || held.env !== env ? readAfresh(db, env, at) : join(held, db, env, at);
+    };
+    // The request that started this read may have ended, which workerd answers by rejecting it or leaving it unsettled for
+    // good; the clean-up above was that request's, so it never runs, and a reader replaces the entry itself.
+    return settleWithin(entry.health, Math.max(1, entry.at + settleMs - at)).then((health) => health ?? reread(), reread);
+  }
+
   return {
     read(db, env, at, reuseMismatch) {
       const shared = held;
       if (shared === undefined || shared.env !== env || at - shared.at >= recheckMs || (!reuseMismatch && shared.state === "mismatch")) {
         return readAfresh(db, env, at);
       }
-      // The request that started this read may have ended, which workerd answers by rejecting it or leaving it unsettled for
-      // good; the clean-up above was that request's, so it never runs, and this reader drops the entry itself.
-      const rereadAfresh = (): Promise<SchemaHealth> => {
-        if (held === shared) held = undefined;
-        return readAfresh(db, env, at);
-      };
-      return settleWithin(shared.health, Math.max(1, shared.at + settleMs - at)).then((health) => health ?? rereadAfresh(), rereadAfresh);
+      return join(shared, db, env, at);
     },
   };
 }

@@ -271,10 +271,9 @@ export async function resolveAuthIdentity(
   const found = await sessions.resolve(await tokenHash(token), at);
   // A failure leaves the session alone: clearing on a blip would sign every user out of it.
   if (!found.ok) return err(found.error);
-  if (found.data === null) {
-    session.unset(AUTH_SESSION_TOKEN_KEY);
-    return ok(null);
-  }
+  // The token stays: a step-up moves the row to a new one, and clearing the old one here would answer a request that
+  // overlapped it with a cookie replacing the session just verified.
+  if (found.data === null) return ok(null);
 
   const { user, session: row } = found.data;
   return ok({ userId: user.id, email: user.email, isAdmin: user.isAdmin, sessionId: row.id, stepUpAt: row.stepUpAt, stepUpKind: row.stepUpKind });

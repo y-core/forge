@@ -169,3 +169,14 @@ export function describeSecretsRemedy(problem: SecretsConfigProblem): string {
   const edit = describeSecretsFix(problem);
   return problem.kind === "var-shadows-secret" || problem.kind === "bad-selector" ? edit : `${edit}; ${SECRETS_SYNC_ALTERNATIVE}`;
 }
+
+/** Whether the config `forge cf sync --commit` writes back no longer has `problem`. @internal */
+export function isSettledBySync(problem: SecretsConfigProblem, config: WranglerConfig, definitions: SecretDefinitions): boolean {
+  const line = describeSecretsProblem(problem);
+  return !assessSecretsConfig(repairSecretsConfig(config, definitions), definitions).some((left) => describeSecretsProblem(left) === line);
+}
+
+/** What settles one problem of `config`: `forge cf sync --commit` where the config it writes no longer has the problem, else the hand edit. @internal */
+export function describeSettlement(problem: SecretsConfigProblem, config: WranglerConfig, definitions: SecretDefinitions): string {
+  return isSettledBySync(problem, config, definitions) ? "run `forge cf sync --commit`, which sets it" : describeSecretsFix(problem);
+}

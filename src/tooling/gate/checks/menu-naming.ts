@@ -96,10 +96,10 @@ export function validateMenuNaming(file: string, source: string): Finding[] {
 /** Walk the configured sources and judge every `triggered` menu popup in them, refusing a run that judges none. @public */
 export function checkMenuNaming(config: MenuNamingCheckOptions): CheckResult {
   const sources = config.sources ?? ["src"];
-  const files = sources.flatMap((dir) => collectFiles(config.root, dir, isScannedSource)).map((file) => resolve(config.root, file));
-  if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no module`, "menu-naming");
   const unresolved = unresolvedSourceEntries(config.root, sources);
   if (unresolved.length > 0) return createCheckResult(unresolved, "");
+  const files = sources.flatMap((dir) => collectFiles(config.root, dir, isScannedSource)).map((file) => resolve(config.root, file));
+  if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no module`, "menu-naming");
 
   const sourcesByFile = files.map((file) => [relative(config.root, file), readFileSync(file, "utf-8")] as const);
   const judged = sourcesByFile

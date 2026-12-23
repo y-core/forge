@@ -246,6 +246,25 @@ describe("renderMarkdown() — the fixer", () => {
     expect([fixed(source), messages(fixed(source))]).toEqual(["| A | B |\n| --- | --- |\n| _x_ | **y**  z |\n", []]);
   });
 
+  for (const [what, line] of [
+    ["a link destination", "[t](src/__tests__/a.ts)"],
+    ["an angle-bracketed destination and a title", '[t](<src/__tests__/a b.ts> "the __x__ one")'],
+    ["a destination holding parentheses", "[t](src/a_(b)/__tests__/a.ts)"],
+    ["a reference's target", "[t]: src/__tests__/a.ts"],
+    ["an autolink", "<https://x.dev/__a__/b>"],
+    ["a bare URL", "See https://x.dev/__a__/b."],
+    ["an HTML attribute", '<img src="x/__a__/b.png">'],
+  ]) {
+    it(`leaves ${what} as written, and reports no emphasis in it`, () => {
+      expect(fixed(`${line}\n`)).toBe(`${line}\n`);
+      expect(messages(`${line}\n`).filter((message) => message.includes("emphasis"))).toEqual([]);
+    });
+  }
+
+  it("still rewrites emphasis around, inside and beside a link", () => {
+    expect(fixed("__[t](a/__b__/c)__, [__t__](u) and __u__ <b>*v*</b>\n")).toBe("**[t](a/__b__/c)**, [**t**](u) and **u** <b>_v_</b>\n");
+  });
+
   it("rewrites markers, emphasis, fence languages and thematic breaks", () => {
     expect(fixed("* star\n\n1) one\n\n__s__ and *e*\n\n```typescript\na\n```\n\n***\n", ALIASED)).toBe(
       "- star\n\n1. one\n\n**s** and _e_\n\n```ts\na\n```\n\n---\n",

@@ -25,7 +25,7 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\bok:\s*false\b[^{}]*\b(?:errors|reason|message)\??\s*:`,
+        pattern: String.raw`\bok:\s*false\b[^{}]*(?:\b(?:errors|reason|message)\??\s*:|[,;]\s*(?:errors|reason|message)\s*[,}])`,
         paths: ["."],
         include: ["*.ts", "*.tsx"],
         exclude: ["*.test.*", "*.browser.*", "*.workerd.*"],
@@ -34,10 +34,12 @@ export const rules = defineRules([
           "A shape that is no Result, such as a third-party API's reply that happens to carry `ok: false`, is fine; a Result with a second failure field beside `error` is the defect.",
         examples: {
           hits: [
+            ["src/services/mail.ts", "return { ok: false, reason };"],
             ["src/services/mail.ts", 'return { ok: false, reason: "timeout" };'],
             ["src/model/send.ts", "type SendFailure = { ok: false; errors: readonly string[] };"],
           ],
           passes: [
+            ["src/services/mail.ts", "return { ok: false, error: message };"],
             ["src/model/send.ts", "type SendFailure = { ok: false; error: Error };"],
             ["src/services/mail.ts", 'return { ok: false, error: { message: "timeout" } };'],
           ],

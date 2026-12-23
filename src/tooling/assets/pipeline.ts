@@ -393,8 +393,9 @@ function emitHeaders(
   const base = assetUrlBase(publicPrefix);
   // `_headers` comma-joins a header two matching rules set, so under hashing the prefix rule sets no `Cache-Control`:
   // an unhashed file keeps the platform's revalidating default, and only a hashed output's own rule claims `immutable`.
-  const blocks =
-    hashedOutputs === null
+  const blocks = !publicPrefix.startsWith("/")
+    ? []
+    : hashedOutputs === null
       ? [headerBlock(`${base}/*`, [cacheLine({ noCache: true }), ...security])]
       : [
           ...(security.length > 0 ? [headerBlock(`${base}/*`, security)] : []),

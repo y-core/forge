@@ -1,4 +1,7 @@
 import { describe, expect, it } from "bun:test";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { AUTH_SECURITY_EVENT_TTL_MS, AUTH_SESSION_IDLE_MS, AUTH_SESSION_MAX_MS, AUTH_UNVERIFIED_USER_TTL_MS } from "../auth/config";
 import { AuthStoreError } from "../auth/errors";
@@ -13,9 +16,11 @@ import { createAuthSessionStore } from "../auth/stores/sessions";
 import { createUserStore } from "../auth/stores/users";
 import { ok } from "../result/result";
 import { createD1Client } from "../storage/db/client";
+import { classifyD1Error } from "../storage/db/failure";
 import { sql } from "../storage/db/sql";
 import { convertUuidToBytes } from "../storage/db/uuid";
 import { createFakeAuthD1 } from "./auth-fakes";
+import { openBunD1 } from "./d1/bun";
 
 const ADA = "018f0000-0000-7000-8000-000000000001";
 const GRACE = "018f0000-0000-7000-8000-000000000002";
@@ -768,6 +773,91 @@ describe("createFakeAuthD1 through a purge", () => {
   });
 });
 
+describe("createFakeAuthD1 on a write the schema refuses", () => {
+  const STRANGER = "018f0000-0000-7000-8000-00000000ffff";
+  const HELD = [
+    { id: ADA, email: "ada@example.com" },
+    { id: GRACE, email: "grace@example.com" },
+  ];
+  const hash = (fill: number) => new Uint8Array(32).fill(fill);
+  const signIn = (userId: string, fill: number) => ({ tokenHash: hash(fill), userId, signedInAt: 1_000, signedInWith: "email-otp" }) as const;
+  const codeOf = (outcome: Awaited<ReturnType<ReturnType<typeof createUserStore>["create"]>> | { ok: boolean; error?: unknown }) =>
+    outcome.ok ? "ok" : outcome.error instanceof AuthStoreError && [outcome.error.code, classifyD1Error(outcome.error.cause).constraint];
+
+  async function refusals(client: ReturnType<typeof createD1Client>) {
+    const [users, sessions, factors, tokens] = [
+      createUserStore(client),
+      createAuthSessionStore(client),
+      createFactorStore(client),
+      createAccessTokenStore(client),
+    ];
+    const token = (userId: string, fill: number) => ({ userId, tokenHash: hash(fill), label: "ci", scopes: [], expiresAt: null });
+    await users.claimEmailChange(ADA, 1_000, 300_000);
+    await sessions.create(signIn(ADA, 2), null);
+    await sessions.create(signIn(GRACE, 3), null);
+    await factors.enroll({ userId: ADA, kind: "totp-app" }, 1_000);
+    await tokens.create(token(ADA, 5), 1_000);
+    const outcomes = {
+      changeEmail: codeOf(
+        await users.changeEmail(ADA, "grace@example.com", "grace@example.com", 2_000, { emailKey: "ada@example.com", requestedAt: 1_000 }),
+      ),
+      createUser: codeOf(await users.create({ email: "Grace@example.com", emailKey: "grace@example.com" }, 5)),
+      unknownUser: codeOf(await sessions.create(signIn(STRANGER, 1), null)),
+      duplicateHash: codeOf(await sessions.create(signIn(GRACE, 2), null)),
+      rotateOntoHeld: codeOf(await sessions.rotate(hash(2), hash(3))),
+      duplicateFactor: codeOf(await factors.enroll({ userId: ADA, kind: "totp-app" }, 1_000)),
+      unknownFactorOwner: codeOf(await factors.enroll({ userId: STRANGER, kind: "totp-app" }, 1_000)),
+      duplicateToken: codeOf(await tokens.create(token(GRACE, 5), 1_000)),
+      unknownTokenOwner: codeOf(await tokens.create(token(STRANGER, 6), 1_000)),
+    };
+    const kept = [await sessions.resolve(hash(2), 2_000), await sessions.resolve(hash(3), 2_000)];
+    const ada = await users.findById(ADA);
+    return { outcomes, owners: kept.map((found) => found.ok && found.data?.user.id), email: ada.ok && ada.data?.email };
+  }
+
+  it("answers each one as the schema on SQLite does, and keeps every row it held", async () => {
+    const migrations = mkdtempSync(join(tmpdir(), "forge-auth-fakes-"));
+    copyFileSync(join(import.meta.dir, "..", "auth", "schema.sql"), join(migrations, "0001_auth.sql"));
+    const real = await openBunD1({ migrations });
+    rmSync(migrations, { recursive: true, force: true });
+    try {
+      const client = createD1Client(real.binding);
+      for (const { id, email } of HELD) {
+        await client.execute(
+          sql`INSERT INTO auth_users (id, email, email_key, created_at, updated_at) VALUES (${convertUuidToBytes(id)}, ${email}, ${email}, 1, 1)`,
+        );
+      }
+      const answered = await refusals(client);
+
+      expect(answered.outcomes).toMatchObject({
+        changeEmail: ["conflict", { rule: "unique", name: "auth_users.email_key" }],
+        createUser: ["conflict", { rule: "unique", name: "auth_users.email_key" }],
+        unknownUser: ["reference", { rule: "foreign-key", name: null }],
+        duplicateHash: ["conflict", { rule: "unique", name: "auth_sessions.token_hash" }],
+        rotateOntoHeld: ["conflict", { rule: "unique", name: "auth_sessions.token_hash" }],
+      });
+      expect(await refusals(createD1Client(createFakeAuthD1(HELD)))).toEqual(answered);
+    } finally {
+      await real.dispose();
+    }
+  });
+
+  it("holds an account and an enrollment it is written, and drops the enrollments an administrator resets", async () => {
+    const client = createD1Client(createFakeAuthD1([{ id: OPERATOR, email: "operator@example.com", isAdmin: true }]));
+    const [users, factors] = [createUserStore(client), createFactorStore(client)];
+    const created = await users.create({ email: "New@example.com", emailKey: "new@example.com" }, 5);
+    const id = created.ok ? created.data.id : "";
+    await factors.enroll({ userId: id, kind: "totp-app", secret: hash(4) }, 7);
+    const found = await users.findByEmailKey("new@example.com");
+    const enrolled = await factors.find(id, "totp-app");
+    await createAdminUserStore(client).resetFactors({ id, at: 9, adminId: OPERATOR });
+
+    expect(found).toEqual(created);
+    expect(enrolled).toMatchObject({ ok: true, data: { userId: id, secret: hash(4), confirmedAt: null, createdAt: 7 } });
+    expect(await factors.listByUser(id)).toEqual(ok([]));
+  });
+});
+
 describe("createFakeAuthD1 on a statement it does not model", () => {
   it("answers no rows to an unmodeled SELECT, and to a near-miss of a modeled one, rather than throwing", async () => {
     const db = createFakeAuthD1(ACCOUNTS);
@@ -778,6 +868,37 @@ describe("createFakeAuthD1 on a statement it does not model", () => {
       nearMiss: await read("SELECT id FROM auth_users WHERE id = ? AND 1 = 1"),
       unmodeled: await read("SELECT name FROM auth_unknown WHERE id = ?"),
     }).toEqual({ modeled: 1, nearMiss: [], unmodeled: [] });
+  });
+});
+
+describe("createFakeAuthD1 on a write it does not model", () => {
+  const db = () => createFakeAuthD1(ACCOUNTS);
+  const REFUSAL = "createFakeAuthD1 does not model this write — count it through `rowsWritten`, or run the test on `openBunD1`: ";
+
+  it.each([
+    "INSERT INTO auth_otp_budget (user_id, last_issued_at) VALUES (1, 1)",
+    "UPDATE auth_users SET email = 'x'",
+    "DELETE FROM auth_factors WHERE kind = 'passkey'",
+    "DELETE FROM auth_users WHERE 1 RETURNING id",
+    "INSERT INTO auth_otp_budget (user_id) SELECT 1 WHERE 1 OR EXISTS (SELECT 1 FROM auth_sessions)",
+  ])("refuses %s, naming the two ways on", async (statement) => {
+    const refusal = new Error(REFUSAL + statement);
+    await expect(db().prepare(statement).bind().all()).rejects.toThrow(refusal);
+    const fake = db();
+    await expect(fake.batch([fake.prepare(statement)])).rejects.toThrow(refusal);
+  });
+
+  it.each([
+    "UPDATE auth_access_tokens SET revoked_at = 1",
+    "DELETE FROM auth_sessions WHERE device IS NULL",
+    "INSERT INTO auth_otp_budget (user_id) SELECT 1 WHERE 1 AND EXISTS (SELECT 1 FROM auth_sessions WHERE 1 OR 1)",
+  ])("counts no row for %s, which needs a row the fake does not hold", async (statement) => {
+    expect((await db().prepare(statement).run()).meta.changes).toBe(0);
+  });
+
+  it("takes the caller's count for one", async () => {
+    const counted = createFakeAuthD1(ACCOUNTS, { rowsWritten: () => 3 });
+    expect((await counted.prepare("UPDATE auth_users SET email = 'x'").run()).meta.changes).toBe(3);
   });
 });
 

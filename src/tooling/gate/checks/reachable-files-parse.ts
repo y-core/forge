@@ -5,6 +5,7 @@ import type { ValidationResult } from "../../../result/types";
 import { v } from "../../../validation/mod";
 import { createFailure } from "../finding";
 import type { Finding } from "../types";
+import { expandConfigDir } from "./tsconfig-paths";
 import type { EntryPoint, EntryPointKind, PlaywrightEntryConfig, PlaywrightProbeAnswer, ReachableFilesInput, SpecifierSite } from "./types";
 
 const PLAYWRIGHT_TEST_MATCH = /\.(?:spec|test)\.[cm]?[jt]sx?$/;
@@ -75,10 +76,11 @@ export function findTsconfigEntries(tsconfigFile: string, tsconfig: unknown, fil
   if (!isRecord(tsconfig)) return [];
   const dir = posix.dirname(tsconfigFile);
   const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : []);
-  const named = strings(tsconfig.files).map((path) => joinUnder(dir, path));
+  const under = (path: string): string => joinUnder(dir, expandConfigDir(".", path));
+  const named = strings(tsconfig.files).map(under);
   const globs: string[] = [];
   for (const pattern of strings(tsconfig.include)) {
-    const joined = joinUnder(dir, pattern);
+    const joined = under(pattern);
     if (/[*?]/.test(pattern)) globs.push(joined);
     else if (files.has(joined)) named.push(joined);
     else globs.push(`${joined}/**/*`);

@@ -540,6 +540,10 @@ describe("createAnonymousSession — the maxAge it carries", () => {
     expect(await announcedMaxAge({})).toEqual({ maxAge: 15_552_000, announced: "Max-Age=15552000" });
   });
 
+  it("carries a fractional maxAge as the whole seconds its cookie announces", async () => {
+    expect(await announcedMaxAge({ maxAge: 7200.5 })).toEqual({ maxAge: 7200, announced: "Max-Age=7200" });
+  });
+
   it("carries the maxAge it was given, the Max-Age its cookie announces", async () => {
     expect(await announcedMaxAge({ maxAge: 7200 })).toEqual({ maxAge: 7200, announced: "Max-Age=7200" });
   });

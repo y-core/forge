@@ -145,6 +145,41 @@ describe("createKVStore — getOrSet (cache-aside)", () => {
   });
 });
 
+describe("createKVStore — getOrSet when the cache write fails", () => {
+  const recording = (): { logger: ReturnType<typeof createLogger>; records: LogRecord[] } => {
+    const records: LogRecord[] = [];
+    return { records, logger: createLogger("storage/kv", { minLevel: "warn", channels: [{ write: (record) => void records.push(record) }] }) };
+  };
+  const logged = (records: LogRecord[]) => records.map(({ level, message, data }) => ({ level, message, data }));
+
+  it("answers the factory's value, and logs one record without the key or the value", async () => {
+    const { logger, records } = recording();
+    const kv = createFakeKV();
+    kv.put = () => Promise.reject(new Error("KV PUT failed: 429 Too Many Requests for sess_7f3a"));
+
+    expect(await createKVStore<string>(kv, { logger }).getOrSet("sess_7f3a", () => "made")).toEqual({ ok: true, data: "made" });
+    expect(logged(records)).toEqual([{ level: "warn", message: "kv.write-error", data: { thrown: "Error" } }]);
+  });
+
+  it("answers a value its codec cannot encode, and logs that write too", async () => {
+    const { logger, records } = recording();
+
+    expect(await createKVStore<unknown>(createFakeKV(), { logger }).getOrSet("k", () => 1n)).toEqual({ ok: true, data: 1n });
+    expect(logged(records)).toEqual([{ level: "warn", message: "kv.write-error", data: { thrown: "TypeError" } }]);
+  });
+
+  it("still answers an error, and writes nothing, when the factory throws", async () => {
+    const { logger, records } = recording();
+    const kv = createFakeKV();
+    const answer = await createKVStore<string>(kv, { logger }).getOrSet("k", () => {
+      throw new Error("origin down");
+    });
+
+    expect(answer).toMatchObject({ ok: false, error: { message: "origin down" } });
+    expect([records, (await kv.list()).keys]).toEqual([[], []]);
+  });
+});
+
 describe("createKVStore — expiry and metadata reach the binding", () => {
   const START_MS = 1_800_000_000_000;
 

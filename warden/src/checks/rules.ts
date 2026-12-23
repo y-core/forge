@@ -283,33 +283,39 @@ function validateExamples(id: string, detector: RgDetector, pattern: RegExp, at:
 
 type Declared = ReadonlyMap<string, { entry: RuleEntry; source: RuleSource }>;
 
+/** One failure for each detector exclude that states no reason. @internal */
+export function validateExcludeReasons({ detectorExcludes }: RuleSource): Finding[] {
+  if (detectorExcludes === undefined) return [];
+  const { file, excludes } = detectorExcludes;
+  const unreasoned = (entry: DetectorExclude): boolean => entry.reason.trim() === "";
+  const globList = (entry: DetectorExclude): string => entry.globs.map((glob) => `\`${glob}\``).join(", ");
+  const listed = (key: "all" | "warn") =>
+    (excludes[key] ?? [])
+      .filter(unreasoned)
+      .map((entry) =>
+        createFailure(`\`detectorExcludes.${key}\` holds out ${globList(entry)} with no reason — state why no hit there is a defect`, { file }),
+      );
+  const rules = Object.entries(excludes.rules ?? {})
+    .filter(([, entry]) => unreasoned(entry))
+    .map(([id, entry]) =>
+      createFailure(`\`detectorExcludes\` holds \`${id}\` out of ${globList(entry)} with no reason — state why no hit there is a defect`, { file }),
+    );
+  return [...listed("all"), ...listed("warn"), ...rules];
+}
+
 function validateDetectorExcludes(sources: readonly RuleSource[], declared: Declared): Finding[] {
   return sources.flatMap((source) => {
     if (source.detectorExcludes === undefined) return [];
     const { file, excludes } = source.detectorExcludes;
-    const unreasoned = (entry: DetectorExclude): boolean => entry.reason.trim() === "";
-    const globList = (entry: DetectorExclude): string => entry.globs.map((glob) => `\`${glob}\``).join(", ");
-    const listed = (key: "all" | "warn") =>
-      (excludes[key] ?? [])
-        .filter(unreasoned)
-        .map((entry) =>
-          createFailure(`\`detectorExcludes.${key}\` holds out ${globList(entry)} with no reason — state why no hit there is a defect`, { file }),
-        );
-    const rules = Object.entries(excludes.rules ?? {}).flatMap(([id, entry]) => {
+    const rules = Object.keys(excludes.rules ?? {}).flatMap((id) => {
       const found = declared.get(id);
       if (found === undefined)
         return [createFailure(`\`detectorExcludes\` names \`${id}\`, which no rule file declares — delete the entry`, { file })];
       if (!found.entry.detectors.some((detector) => detector.kind === "rg"))
         return [createFailure(`\`detectorExcludes\` names \`${id}\`, which has no rg detector to narrow — delete the entry`, { file })];
-      if (unreasoned(entry))
-        return [
-          createFailure(`\`detectorExcludes\` holds \`${id}\` out of ${globList(entry)} with no reason — state why no hit there is a defect`, {
-            file,
-          }),
-        ];
       return [];
     });
-    return [...listed("all"), ...listed("warn"), ...rules];
+    return [...validateExcludeReasons(source), ...rules];
   });
 }
 

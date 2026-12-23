@@ -1,14 +1,27 @@
 import { CliError } from "../../cli/errors";
 import { sha256 } from "../digest";
 import { sqlColumnAffinity } from "../sql";
-import { mentionsSqlIdentifier, sqlIdentifierEquals, sqlIdentifierKey } from "./normalize";
-import { spokenSqlTokens, sqlColumnHasNonNullDefault, sqlColumnRefusesOwnNull } from "./nullability";
+import { bareSqlName, mentionsSqlIdentifier, sqlIdentifierEquals, sqlIdentifierKey } from "./normalize";
+import {
+  closingSqlParen,
+  isSqlName,
+  isSqlPrimaryKeyAt,
+  isSqlPunct,
+  isSqlWord,
+  splitSqlAtDepthZero,
+  spokenSqlTokens,
+  sqlColumnHasNonNullDefault,
+  sqlColumnRefusesOwnNull,
+  sqlTokensAtDepthZero,
+} from "./nullability";
 import type {
   DataDependentStep,
   NamedChanges,
   RebuildReason,
   SchemaColumn,
   SchemaDiff,
+  SchemaForeignKey,
+  SchemaIndex,
   SchemaModel,
   SchemaRename,
   SchemaTable,
@@ -150,6 +163,119 @@ function dataDependentSteps(baseline: SchemaTable, desired: SchemaTable, common:
   return steps;
 }
 
+function collationOf(column: SchemaColumn): string {
+  const top = sqlTokensAtDepthZero(spokenSqlTokens(column.definitionSource));
+  const named = top[top.findIndex((token) => isSqlWord(token, "COLLATE")) + 1];
+  return top.some((token) => isSqlWord(token, "COLLATE")) && named !== undefined ? bareSqlName(named).toUpperCase() : "BINARY";
+}
+
+interface UniqueKey {
+  readonly columns: readonly string[] | null;
+  readonly constraint: string;
+}
+
+function constraintKey(clause: string): UniqueKey[] {
+  const tokens = spokenSqlTokens(clause);
+  const at = tokens.findIndex((token, i) => isSqlWord(token, "UNIQUE") || isSqlPrimaryKeyAt(tokens, i));
+  const open = isSqlWord(tokens[at], "UNIQUE") ? at + 1 : at + 2;
+  if (at === -1 || !isSqlPunct(tokens[open], "(")) return [];
+  const terms = splitSqlAtDepthZero(tokens.slice(open + 1, closingSqlParen(tokens, open)), ",");
+  const names = terms.flatMap((term) => (isSqlName(term[0]) ? [sqlIdentifierKey(bareSqlName(term[0]))] : []));
+  const collated = terms.some((term) => term.some((token) => isSqlWord(token, "COLLATE")));
+  // Null where the key says more than its columns, each compared under its own collation.
+  return [{ columns: collated ? null : names, constraint: clause }];
+}
+
+function indexKey(index: SchemaIndex): UniqueKey {
+  const plain = !index.partial && index.columns.every((name) => name !== "") && !/\bCOLLATE\b/.test(index.normalized);
+  return { columns: plain ? index.columns.map(sqlIdentifierKey) : null, constraint: `UNIQUE INDEX ${index.name}` };
+}
+
+function uniqueKeys(table: SchemaTable, model: SchemaModel): UniqueKey[] {
+  const spelled = new Map(table.columns.map((column) => [sqlIdentifierKey(column.name), column.name]));
+  const named = (kind: string, columns: readonly string[]) => `${kind} (${columns.map((key) => spelled.get(key) ?? key).join(", ")})`;
+  const primary = [...table.columns]
+    .filter((column) => column.pk > 0)
+    .sort((a, b) => a.pk - b.pk)
+    .map((column) => sqlIdentifierKey(column.name));
+  const declared = table.columns.flatMap((column) => {
+    const top = sqlTokensAtDepthZero(spokenSqlTokens(column.definitionSource).slice(1));
+    return top.some((token) => isSqlWord(token, "UNIQUE")) ? [[sqlIdentifierKey(column.name)]] : [];
+  });
+  return [
+    ...(primary.length === 0 ? [] : [{ columns: primary, constraint: named("PRIMARY KEY", primary) }]),
+    ...declared.map((columns) => ({ columns, constraint: named("UNIQUE", columns) })),
+    ...table.constraints
+      .filter((clause) => !/^(CONSTRAINT \S+ )?PRIMARY KEY\b/.test(clause))
+      .flatMap(constraintKey)
+      .map((key) => (key.columns === null ? key : { ...key, constraint: named("UNIQUE", key.columns) })),
+    ...model.indexes.filter((index) => index.unique && sqlIdentifierEquals(index.table, table.name)).map(indexKey),
+  ];
+}
+
+function keyColumns(model: SchemaModel, fk: SchemaForeignKey): string[] {
+  const parent = model.tables.find((table) => sqlIdentifierEquals(table.name, fk.table));
+  const primary = (parent?.columns ?? []).filter((column) => column.pk > 0).sort((a, b) => a.pk - b.pk);
+  return fk.to.map((name, i) => name ?? primary[i]?.name ?? "");
+}
+
+function keyDependentSteps(baseline: SchemaTable, desired: SchemaTable, from: SchemaModel, to: SchemaModel): DataDependentStep[] {
+  const table = desired.name;
+  const before = new Map(baseline.columns.map((column) => [sqlIdentifierKey(column.name), column]));
+  const after = new Map(desired.columns.map((column) => [sqlIdentifierKey(column.name), column]));
+  const steps: DataDependentStep[] = [];
+  // A key over a column every existing row will hold NULL in is satisfied, and SQLite fills an added rowid alias with a fresh key.
+  const addedUnfilled = (key: string) => {
+    const column = after.get(key);
+    if (column === undefined || before.has(key) || column.hidden !== 0) return false;
+    return isRowidAlias(desired, column) || !sqlColumnHasNonNullDefault(spokenSqlTokens(column.definitionSource));
+  };
+
+  const had = uniqueKeys(baseline, from);
+  const unchanged = new Set(from.indexes.map((index) => index.normalized));
+  const changedIndexes = new Set(to.indexes.filter((index) => !unchanged.has(index.normalized)).map((index) => indexKey(index).constraint));
+  const keys = uniqueKeys(desired, to);
+  for (const { columns, constraint } of keys) {
+    if (columns === null) {
+      if (constraint.startsWith("UNIQUE INDEX ") ? !changedIndexes.has(constraint) : had.some((key) => key.constraint === constraint)) continue;
+    } else if (columns.some(addedUnfilled) || had.some((key) => key.columns?.every((column) => columns.includes(column)) === true)) continue;
+    steps.push({ kind: "unique", table, column: null, constraint });
+  }
+
+  const reference = (model: SchemaModel, fk: SchemaForeignKey) =>
+    JSON.stringify([fk.table, ...fk.from, ...keyColumns(model, fk)].map(sqlIdentifierKey));
+  const referenced = new Set(baseline.foreignKeys.map((fk) => reference(from, fk)));
+  for (const fk of desired.foreignKeys) {
+    if (referenced.has(reference(to, fk)) || fk.from.some((name) => addedUnfilled(sqlIdentifierKey(name)))) continue;
+    steps.push({ kind: "foreign-key", table, column: null, from: fk.from, parent: fk.table, to: keyColumns(to, fk) });
+  }
+
+  const parentKey = new Set(
+    to.tables.flatMap((child) =>
+      child.foreignKeys.filter((fk) => sqlIdentifierEquals(fk.table, table)).flatMap((fk) => keyColumns(to, fk).map(sqlIdentifierKey)),
+    ),
+  );
+  for (const [key, column] of after) {
+    const was = before.get(key);
+    if (was === undefined || !keys.some((unique) => unique.columns?.includes(key) === true)) continue;
+    const [old, now] = [collationOf(was), collationOf(column)];
+    // BINARY tells apart every value another collation does, so only a reference can stop matching under it.
+    if (old !== now && (now !== "BINARY" || parentKey.has(key)))
+      steps.push({ kind: "key-collation", table, column: column.name, from: old, to: now });
+  }
+
+  for (const [key, column] of after) {
+    if (before.has(key)) continue;
+    for (const check of checksOf(column.definition)) {
+      const names = spokenSqlTokens(check)
+        .filter(isSqlName)
+        .map((token) => sqlIdentifierKey(bareSqlName(token)));
+      if (names.some((name) => name !== key && after.has(name))) steps.push({ kind: "added-check", table, column: column.name, check });
+    }
+  }
+  return steps;
+}
+
 /** One row-dependent step as the advisory line compose prints for it. @internal */
 export function formatDataDependentStep(step: DataDependentStep): string {
   switch (step.kind) {
@@ -167,6 +293,14 @@ export function formatDataDependentStep(step: DataDependentStep): string {
       return `${step.table} gains ${step.check} — every existing row must already satisfy it; ${REHEARSE}`;
     case "becomes-strict":
       return `${step.table} becomes STRICT — the rebuild converts each existing value its column's declared type can take, and fails on one it cannot; ${REHEARSE}`;
+    case "unique":
+      return `${step.table} gains ${step.constraint} — two existing rows that hold the same key fail it; ${REHEARSE}`;
+    case "foreign-key":
+      return `${step.table} (${step.from.join(", ")}) now references ${step.parent} (${step.to.join(", ")}) — an existing value with no row there fails it; ${REHEARSE}`;
+    case "key-collation":
+      return `${step.table}.${step.column} changes collation from ${step.from} to ${step.to} under a key — existing values that satisfied the key may not under ${step.to}; ${REHEARSE}`;
+    case "added-check":
+      return `${step.table}.${step.column} is added with ${step.check} — every existing row must already satisfy it; ${REHEARSE}`;
   }
 }
 
@@ -236,6 +370,7 @@ export function diffSchemaModels(baseline: SchemaModel, desired: SchemaModel): S
       continue;
     }
     const change = compareTable(was, table, baseline, refusals, dataDependent);
+    dataDependent.push(...keyDependentSteps(was, table, baseline, desired));
     if (change === null) continue;
     tables.push(change);
     if ((change.kind === "alter" || change.kind === "rebuild") && change.dropped.length > 0) {

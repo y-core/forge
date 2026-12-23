@@ -27,8 +27,10 @@ describe("readKind()", () => {
     expect(readKind({ governance: { kind: "libs" } })).toBeUndefined();
   });
 
-  it("rejects a kind that is neither tree", () => {
-    expect(readKind({ warden: { kind: "docs" } })).toBeUndefined();
+  it.each(["lib", "docs", "", null])("refuses a declared kind of %j, which is neither tree", (kind) => {
+    expect(() => readKind({ warden: { kind } })).toThrow(
+      `package.json's \`warden.kind\` is ${JSON.stringify(kind)} — declare "libs" or "apps", or delete the key to take "apps"`,
+    );
   });
 
   it("returns undefined for a manifest declaring neither key", () => {
@@ -57,8 +59,11 @@ describe("resolveKind()", () => {
     expect(resolveKind(repoWith(null))).toBe("apps");
   });
 
-  it("defaults to apps when the manifest declares a kind that is neither tree", () => {
-    expect(resolveKind(repoWith('{"warden":{"kind":"docs"}}'))).toBe("apps");
+  it("refuses a manifest whose kind is neither tree, and still takes the flag over it", () => {
+    const root = repoWith('{"warden":{"kind":"lib"}}');
+
+    expect(() => resolveKind(root)).toThrow(CliError);
+    expect(resolveKind(root, "libs")).toBe("libs");
   });
 });
 

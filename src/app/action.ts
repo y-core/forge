@@ -10,6 +10,7 @@ import { convertToError } from "../result/result";
 import type { RouteParams } from "../router/types";
 import { FAILURE_FRAGMENT_HEADER } from "../ui/contracts/htmx-contract";
 import type { v } from "../validation/validation";
+import { isClientGone } from "./client-gone";
 import { createSubmissionPipeline } from "./pipeline";
 import type { ActionDefinition, RouteHandler } from "./types";
 
@@ -40,7 +41,7 @@ export function defineAction<R extends Route<any, any>, S extends v.GenericSchem
       const error = convertToError(err);
       // The one case this builder rethrows: a gone client gets no fragment and no record, and the
       // boundary answers 499 (`FORGE_ERRORS.md` §5b).
-      if (c.request.signal.aborted) throw error;
+      if (isClientGone(c, error)) throw error;
       const logger = loggerFor(c, "action", fallbackLogger);
       if (def.onError) {
         try {

@@ -8,10 +8,19 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`&&\s*echo\s+"?EXIT|\|[^;]*;\s*echo\s+"EXIT:|\b(?:exit|RC)=\$\?`,
+        pattern: String.raw`&&\s*echo\s+"?EXIT|\|[^;]*;\s*echo\s+"?EXIT:|\b(?:exit|RC)=\$\?|\becho\s+(?!"EXIT:\$\?")[^;&|]*\$\?`,
         paths: ["warden/claude/", "docs/"],
+        pcre: true,
         level: "warn",
         triage: "A line quoting a refused form to explain why it is refused is fine; a command written to be run with one is the defect.",
+        examples: {
+          hits: [
+            ["docs/a.md", 'bun test && echo "EXIT:$?"'],
+            ["docs/a.md", "bun test | tee out; echo EXIT:$?"],
+            ["docs/a.md", 'bun test; echo "exit $?"'],
+          ],
+          passes: [["docs/a.md", 'bun test; echo "EXIT:$?"']],
+        },
       },
     ],
   },

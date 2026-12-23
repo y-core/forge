@@ -84,9 +84,9 @@ const MenuRoot: FC<MenuRootProps> = ({ class: cls, children, "data-slot": inheri
   </div>
 );
 
-const MenuTrigger: FC<MenuTriggerProps> = ({ for: target, shape, class: cls, children, "data-slot": inherited, ...rest }) => (
+const MenuTrigger: FC<MenuTriggerProps> = ({ for: target, shape, class: cls, children, "data-slot": inherited, type, ...rest }) => (
   <button
-    type='button'
+    type={type ?? "button"}
     data-slot={slotToken("menu-trigger", inherited)}
     command='toggle-popover'
     commandfor={target}
@@ -135,15 +135,23 @@ const rowAttrs = (options: MenuItemAttrsOptions, own: string, inherited: unknown
   "data-slot": slotToken(own, inherited),
 });
 
-const MenuItem: FC<MenuItemProps> = ({ for: target, class: cls, children, "data-slot": inherited, ...rest }) => (
-  <button type='button' {...rowAttrs({ closes: target }, "menu-item", inherited)} class={cn(MENU_ITEM_CLASS, cls)} {...rest}>
+const MenuItem: FC<MenuItemProps> = ({ for: target, class: cls, children, "data-slot": inherited, type, ...rest }) => (
+  <button type={type ?? "button"} {...rowAttrs({ closes: target }, "menu-item", inherited)} class={cn(MENU_ITEM_CLASS, cls)} {...rest}>
     {children}
   </button>
 );
 
-const MenuCheckboxItem: FC<MenuCheckboxItemProps> = ({ for: target, checked = false, class: cls, children, "data-slot": inherited, ...rest }) => (
+const MenuCheckboxItem: FC<MenuCheckboxItemProps> = ({
+  for: target,
+  checked = false,
+  class: cls,
+  children,
+  "data-slot": inherited,
+  type,
+  ...rest
+}) => (
   <button
-    type='button'
+    type={type ?? "button"}
     {...rowAttrs({ closes: target, role: "menuitemcheckbox", checked }, "menu-checkbox-item", inherited)}
     class={cn(MENU_ITEM_CLASS, cls)}
     {...rest}>
@@ -151,9 +159,9 @@ const MenuCheckboxItem: FC<MenuCheckboxItemProps> = ({ for: target, checked = fa
   </button>
 );
 
-const MenuRadioItem: FC<MenuRadioItemProps> = ({ for: target, checked = false, class: cls, children, "data-slot": inherited, ...rest }) => (
+const MenuRadioItem: FC<MenuRadioItemProps> = ({ for: target, checked = false, class: cls, children, "data-slot": inherited, type, ...rest }) => (
   <button
-    type='button'
+    type={type ?? "button"}
     {...rowAttrs({ closes: target, role: "menuitemradio", checked }, "menu-radio-item", inherited)}
     class={cn(MENU_ITEM_CLASS, cls)}
     {...rest}>
@@ -176,9 +184,9 @@ const MenuLinkItem: FC<MenuLinkItemProps> = ({ for: closes, href, class: cls, ch
   );
 };
 
-const MenuSubmenuTrigger: FC<MenuSubmenuTriggerProps> = ({ for: target, class: cls, children, "data-slot": inherited, ...rest }) => (
+const MenuSubmenuTrigger: FC<MenuSubmenuTriggerProps> = ({ for: target, class: cls, children, "data-slot": inherited, type, ...rest }) => (
   <button
-    type='button'
+    type={type ?? "button"}
     role='menuitem'
     data-slot={slotToken(MENU_SLOTS.submenuTrigger, inherited)}
     command='toggle-popover'

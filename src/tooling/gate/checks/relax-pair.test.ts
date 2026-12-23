@@ -133,6 +133,43 @@ describe("checkDevBoundary — rule F, a dev export is typed as its strict twin"
     expect(findings({ "src/app/relax.strict.ts": strict, "src/app/relax.dev.ts": dev }).map(([, line]) => line)).toEqual([1]);
   });
 
+  const UNJUDGED = "dev export `debugBanner` is re-exported or destructured, so its shape is judged against no strict twin";
+  const unread: readonly [string, string][] = [
+    ["re-exported from another module", 'export { debugBanner } from "./other";\n'],
+    ["re-exported under its name from the strict file's other export", 'export { other as debugBanner } from "./relax.strict";\n'],
+    ["destructured from an object", "export const { debugBanner } = { debugBanner: 1 };\n"],
+    ["destructured under a new name", "export const { a: debugBanner = 1 } = {};\n"],
+    ["destructured from an array", "export const [debugBanner] = [1];\n"],
+  ];
+  for (const [how, dev] of unread) {
+    it(`fails a dev export ${how}, at its line`, () => {
+      expect(findings({ "src/app/relax.dev.ts": `\n${dev}` })).toEqual([["src/app/relax.dev.ts", 2, UNJUDGED]]);
+    });
+  }
+
+  it("fails a dev file that exports no twin of a strict export, one the strict file re-exports included", () => {
+    const missing = "strict export `debugBanner` of `src/app/relax.strict.ts` has no dev twin";
+    const strict = 'export { debugBanner } from "./banner";\nexport type { Banner } from "./banner";\n';
+
+    expect(findings({ "src/app/relax.dev.ts": "export const other = 1;\n" })).toEqual([["src/app/relax.dev.ts", undefined, missing]]);
+    expect(findings({ "src/app/relax.dev.ts": "export const other = 1;\n", "src/app/relax.strict.ts": strict })).toEqual([
+      ["src/app/relax.dev.ts", undefined, missing],
+    ]);
+  });
+
+  it("passes a dev file that re-exports the strict twin itself", () => {
+    expect(findings({ "src/app/relax.dev.ts": 'export { debugBanner } from "./relax.strict";\n' })).toEqual([]);
+    expect(findings({ "src/app/relax.dev.ts": 'export * from "./relax.strict";\n' })).toEqual([]);
+  });
+
+  it("judges the dev file an object nested under `forge-dev` names", () => {
+    const manifest = JSON.stringify({
+      name: "app",
+      imports: { "#app/relax": { "forge-dev": { default: "./src/app/relax.dev.ts" }, default: "./src/app/relax.strict.ts" } },
+    });
+    expect(findings({ "package.json": manifest, "src/app/relax.dev.ts": "export const debugBanner = 1;\n" }).map(([, line]) => line)).toEqual([1]);
+  });
+
   it("ignores a dev-only export the strict file does not declare", () => {
     expect(findings({ "src/app/relax.dev.ts": TYPED_DEV }).length).toBe(0);
   });

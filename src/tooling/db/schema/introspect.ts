@@ -94,6 +94,8 @@ export function assembleSchemaModel(rows: {
   const indexColumns = new Map<string, string[]>();
   for (const row of rows.indexColumns) indexColumns.set(text(row, "idx"), [...(indexColumns.get(text(row, "idx")) ?? []), text(row, "col")]);
 
+  const columnNames = (table: string) => ({ literals: new Set((columnRows.get(table) ?? []).map((column) => text(column, "name"))) });
+
   const tables: SchemaTable[] = [];
   const indexes: SchemaIndex[] = [];
   const triggers: SchemaTrigger[] = [];
@@ -104,7 +106,7 @@ export function assembleSchemaModel(rows: {
     const type = text(row, "type");
     if (type === "table") {
       const rowsOf = columnRows.get(name) ?? [];
-      const parts = splitCreateTableBody(sql, { literals: new Set(rowsOf.map((column) => text(column, "name"))) });
+      const parts = splitCreateTableBody(sql, columnNames(name));
       tables.push({
         name,
         columns: columnsOf(name, parts, rowsOf),
@@ -120,7 +122,8 @@ export function assembleSchemaModel(rows: {
     } else if (type === "index") {
       if (sql === "") continue;
       const flags = indexFlags.get(name) ?? { unique: false, partial: false };
-      indexes.push({ name, table: text(row, "tbl_name"), ...flags, columns: indexColumns.get(name) ?? [], sql, normalized: normalizeDdlText(sql) });
+      const table = text(row, "tbl_name");
+      indexes.push({ name, table, ...flags, columns: indexColumns.get(name) ?? [], sql, normalized: normalizeDdlText(sql, columnNames(table)) });
     } else if (type === "trigger") {
       triggers.push({ name, table: text(row, "tbl_name"), sql, normalized: normalizeDdlText(sql, { literals: "verbatim" }) });
     } else if (type === "view") {

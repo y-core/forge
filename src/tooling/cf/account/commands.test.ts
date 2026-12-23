@@ -1436,6 +1436,19 @@ describe("reconcileSyncAccount — what it reads before any request", () => {
   });
 });
 
+describe("forge cf sync over an id --commit would write back", () => {
+  const holdings = { scripts: [{ id: "shop", tag: "t" }], d1: [{ uuid: "live", name: "SHOP_DB" }], kv: [{ id: "kv-1", title: "SHOP_KV" }] };
+
+  it.each([
+    ["a stale D1 id", { d1_databases: [{ binding: "DB", database_name: "SHOP_DB", database_id: "dead" }] }],
+    ["a KV namespace with no id", { kv_namespaces: [{ binding: "KV" }] }],
+  ])("exits 1 under --check and counts one update for %s", async (_what, bindings) => {
+    const run = await runAgainstAccount({ name: "shop", ...bindings }, { check: true, resources: ["provision"] }, holdings);
+    expect(run.exitCode).toBe(1);
+    expect(summarizeCommit(run.report?.results ?? [])).toContain("--commit would update 1.");
+  });
+});
+
 describe("forge cf sync --check over an environment's D1 binding", () => {
   const config = {
     name: "proj",

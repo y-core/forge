@@ -138,7 +138,7 @@ describe("registerTestAuthClient", () => {
   it("names the host as a possible cause when it refuses a redirect URI for its host, writing no row", async () => {
     const uri = "https://a;b.example/cb";
     expect(await refusalOf({ ...inputFor(freshSlug()), redirectUris: [uri] })).toEqual([
-      `registerTestAuthClient: redirectUris URI ${uri} is not an absolute URI without a fragment or userinfo, or its host holds a character such as * or ;`,
+      `registerTestAuthClient: redirectUris URI ${uri} is not written as https://host/path with no fragment, userinfo, space or backslash, or its host holds a character such as * or ;`,
       0,
     ]);
   });

@@ -61,20 +61,15 @@ function isFlateOnly(filter: PdfParsedValue | undefined): boolean {
   return filter.kind === "array" && filter.items.length === 1 && filter.items[0]?.kind === "name" && filter.items[0].value === "FlateDecode";
 }
 
-async function objectsOf(
-  bytes: Uint8Array<ArrayBuffer>,
-  text: string,
-  limits: PdfBoundedLimits,
-  budget: PdfDecodeBudget,
-): Promise<{ objects: Map<number, PdfParsedObject>; trailer: string | undefined }> {
-  const { objects: top, trailer } = scanPdfFile(bytes, text, limits);
-  const objects = await indexPdfObjects(top, (object) => decodedPayloadOf(object.dict, object.stream, budget), limits.maxObjects);
-  return { objects, trailer: trailer ?? top.findLast((object) => declaresPdfType(object.dict, "XRef"))?.dict };
+function trailerOf(top: readonly PdfParsedObject[], written: string | undefined, parse: PdfObjectReader["parse"]): PdfDictionary {
+  const text = written ?? top.findLast((object) => declaresPdfType(object.dict, "XRef"))?.dict;
+  if (text === undefined) throw new Error("the file carries no trailer");
+  const trailer = dictionaryOf(parse(text));
+  if (trailer === undefined) throw new Error("the file's trailer is not a dictionary");
+  return trailer;
 }
 
-function readerOf(objects: ReadonlyMap<number, PdfParsedObject>, maxParsedValues: number): PdfObjectReader {
-  const values: PdfValueBudget = { most: maxParsedValues, spent: 0 };
-  const parse = (text: string): PdfParsedValue => parsePdfValue(text, values);
+function readerOf(objects: ReadonlyMap<number, PdfParsedObject>, parse: PdfObjectReader["parse"]): PdfObjectReader {
   const parsed = new Map<number, PdfParsedValue>();
   const texts = new Map<PdfParsedValue, string>();
   const resolve = (value: PdfParsedValue | undefined): PdfParsedValue | undefined => {
@@ -121,14 +116,16 @@ async function attachmentsOf(bytes: Uint8Array<ArrayBuffer>, limits: PdfBoundedL
   const text = decodePdfBytes(bytes);
   if (!text.slice(0, HEADER_WINDOW).includes("%PDF-")) throw new Error("the input carries no %PDF- header");
   const budget: PdfDecodeBudget = { perStream: limits.maxInflatedBytes, total: limits.maxTotalDecodedBytes, spent: 0 };
-  const { objects, trailer: trailerText } = await objectsOf(bytes, text, limits, budget);
-  const reader = readerOf(objects, limits.maxParsedValues);
+  const values: PdfValueBudget = { most: limits.maxParsedValues, spent: 0 };
+  const parse = (value: string): PdfParsedValue => parsePdfValue(value, values);
+  const { objects: top, trailer: written } = scanPdfFile(bytes, text, limits);
+  const trailer = trailerOf(top, written, parse);
+  // Encryption covers an object stream too, so one decoded before this check reads as a corrupt file.
+  if (trailer.has("Encrypt")) throw new Error("the file is encrypted");
+  const objects = await indexPdfObjects(top, (object) => decodedPayloadOf(object.dict, object.stream, budget), limits.maxObjects);
+  const reader = readerOf(objects, parse);
   const { resolve } = reader;
 
-  if (trailerText === undefined) throw new Error("the file carries no trailer");
-  const trailer = dictionaryOf(reader.parse(trailerText));
-  if (trailer === undefined) throw new Error("the file's trailer is not a dictionary");
-  if (trailer.has("Encrypt")) throw new Error("the file is encrypted");
   const catalog = dictionaryOf(resolve(trailer.get("Root")));
   if (catalog === undefined) throw new Error("the trailer names no catalog");
   const root = dictionaryOf(resolve(catalog.get("Names")))?.get("EmbeddedFiles");

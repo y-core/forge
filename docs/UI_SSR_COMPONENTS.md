@@ -38,7 +38,11 @@ sanitized; [`HTMX.md` §7](./HTMX.md#7-trust-posture--developers-supply-selector
 **`asChild` takes exactly one JSX element child, and anything else throws** as a programming error
 ([`ERROR_HANDLING.md` §5a](../warden/canon/libs/ERROR_HANDLING.md#5a-expected-errors--return-result)). Every `asChild` compound passes through
 `cloneAsChild`, which refuses a `Fragment` and owns the intrinsic-element and `href` normalization. A non-intrinsic child gets no default `type`, or
-a component rendering an `<input>` would stop being a form control.
+a component rendering an `<input>` would stop being a form control. A compound's prop that is `undefined` leaves the child's own attribute in place;
+what a compound must strip from the child, such as a loading button's `command`, it names in `remove`.
+
+**An anchor that is `aria-disabled` renders no `href`** in `Link`, `Breadcrumbs.Link`, `Toolbar.Link` and the `Pagination` parts, because the
+platform follows an `href` regardless. It keeps `role="link"` and `tabindex="0"`, so a reader still reaches it.
 
 <!-- rule:forge-data-slot-merged --> `<Tooltip.Trigger asChild><Menu.Trigger/></Tooltip.Trigger>` renders one button that is both, carrying
 `data-slot="menu-trigger tooltip-trigger"`. Overwriting would silently unmake the inner compound, and every rule keyed on its slot would stop
@@ -89,6 +93,9 @@ would announce the wrong interaction model.
 **A container role takes its name as a required `label` or `labelledby` (`ContainerNaming`), never as an optional `aria-label`.** A `toolbar`, a
 `tablist` and a legend-less `<fieldset>` take no name from their items, so unnamed they announce only their role, and a page holding two gives a
 reader nothing to tell them apart. A prop the caller may forget would leave that to memory; a required one makes it a compile error.
+
+**`Toolbar.Group` is the exception, because grouping can be visual only.** With a non-blank `aria-label` or `aria-labelledby` it is a `<fieldset>`;
+without one it is a plain `<div>` that announces nothing. Its type refuses `disabled` on an unnamed group, because a `<div>` disables nothing.
 
 ### 1i. Native-input primitive decisions
 

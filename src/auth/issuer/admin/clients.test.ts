@@ -409,6 +409,12 @@ describe("the app page's writes", () => {
       action: clients.status.href({ id }),
       fields: { status: "disabled" },
     },
+    {
+      name: "a retirement where no previous secret is held, as a stale tab resubmits",
+      stores: () => createFakeIssuerAdminStores(),
+      action: clients.retire.href({ id }),
+      fields: {},
+    },
   ])("saves $name by writing nothing and returning to the app's page", async ({ stores, action, fields }) => {
     const { browser, stores: held } = await signedIn(stores());
     const before = held.clientRows.get(id);

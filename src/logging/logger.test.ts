@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
-import { withRedaction } from "./channels";
+import { createFakeKV } from "../testing/fakes";
+import { createConsoleChannel, withRedaction } from "./channels";
+import { createKvLogChannel } from "./kv-channel";
 import { LOG_REDACTED, LOG_REDACTION_FAILED } from "./log-clone";
 import { createLogger } from "./logger";
 import { defineLogRedaction } from "./redact";
@@ -880,6 +882,28 @@ describe("createLogger — redaction is logger-wide and on by default", () => {
 
     expect(sink.records[0]!.data).toStrictEqual({ at: "2026-05-31T10:00:00.000Z", tags: { type: "Set", values: ["x"] } });
   });
+});
+
+describe("createLogger — a BigInt in a record's data", () => {
+  for (const redact of [undefined, "allow-unredacted-logs"] as const) {
+    const options = redact === undefined ? {} : { redact };
+    const mode = redact === undefined ? "the default redaction" : "allow-unredacted-logs";
+
+    it(`writes the record to the console with the digits under ${mode}`, () => {
+      createLogger("t", { channels: [createConsoleChannel()], ...options }).error("payment failed", { rows: 5n });
+      expect(captured.map((line) => JSON.parse(line))).toEqual([expect.objectContaining({ message: "payment failed", rows: "5" })]);
+    });
+
+    it(`writes the record to KV with the digits under ${mode}`, async () => {
+      const channel = createKvLogChannel(createFakeKV(), { purgeProbability: 0 });
+      const log = createLogger("t", { channels: [channel], ...options });
+      log.error("payment failed", { rows: 5n });
+      await log.flush();
+      const { rows } = await channel.read!();
+      const entry = await channel.readEntry!(rows[0]!.key);
+      expect([rows.length, entry?.message, entry?.data]).toEqual([1, "payment failed", { rows: "5" }]);
+    });
+  }
 });
 
 describe("createLogger — a URL string under a URL key on a third-party channel", () => {

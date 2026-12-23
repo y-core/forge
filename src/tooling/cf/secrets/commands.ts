@@ -38,7 +38,7 @@ const STATUS_FLAGS = {
   remote: { type: "boolean" as const, description: "Check the top-level deployed Worker instead of the local files" },
   check: {
     type: "boolean" as const,
-    description: "With --env or --remote, exit non-zero only on what `forge cf sync --commit` cannot fix: a missing or invalid provided value",
+    description: "With --env or --remote, exit non-zero only on a missing or invalid provided value, never on config drift",
   },
   json: { type: "boolean" as const, description: "Print the rows as one JSON document instead of a table, never a value" },
 };

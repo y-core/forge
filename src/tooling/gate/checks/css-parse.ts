@@ -1,3 +1,4 @@
+import { findClassLiterals } from "./design-parse";
 import { maskComments, maskSourceComments } from "./source-scan";
 import type { ClassDeclaration } from "./types";
 
@@ -39,7 +40,7 @@ export function isClassAnchor(token: string): boolean {
   return BARE.has(base) || FAMILY.test(base) || POSITIONED.test(base) || VARIANT.test(token);
 }
 
-/** Every string literal in `source` that declares utility classes. @public */
+/** Every string literal in `source` that declares utility classes: one holding two or more tokens that read as utilities, or one such token in a class position. @public */
 export function findClassDeclarations(source: string): ClassDeclaration[] {
   const stripped = maskSourceComments(source);
   const out: ClassDeclaration[] = [];
@@ -48,7 +49,19 @@ export function findClassDeclarations(source: string): ClassDeclaration[] {
     const anchors = literal.split(/\s+/).filter(isClassAnchor);
     if (anchors.length >= 2) out.push({ literal, anchors });
   }
+  const found = new Set(out.map(({ literal }) => literal));
+  for (const { text: literal } of findClassLiterals(source)) {
+    const anchors = literal.split(/\s+/).filter(isClassAnchor);
+    if (anchors.length === 0 || found.has(literal)) continue;
+    found.add(literal);
+    out.push({ literal, anchors });
+  }
   return out;
+}
+
+/** Whether `source` names any class at all in a class position, or declares utility classes elsewhere. @internal */
+export function namesClasses(source: string): boolean {
+  return findClassLiterals(source).some(({ text }) => text.trim() !== "") || findClassDeclarations(source).length > 0;
 }
 
 /** Every `@source not "…"` path a stylesheet declares, excluding any a comment holds. @internal */

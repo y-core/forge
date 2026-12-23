@@ -1,8 +1,11 @@
 import type { D1BackupCensus, D1BackupHazard } from "../../../storage/backup/types";
+import { D1_LIMITS } from "../../../storage/db/limits";
 import { CliError } from "../../cli/errors";
 import { sha256 } from "../digest";
 import { quoteSqlIdentifier, quoteSqlLiteral } from "../sql";
 import type { CensusDatabase } from "./types";
+
+const HAZARD_KINDS = ["escape", "integer", "real"] as const;
 
 const SAFE_INTEGER = "9007199254740991";
 
@@ -42,6 +45,14 @@ export function hazardSelect(table: string, columns: readonly { readonly name: s
   return `SELECT ${counts.join(", ")} FROM ${quoteSqlIdentifier(table)}`;
 }
 
+const hazardColumnsPerRead = Math.floor(D1_LIMITS.columns / HAZARD_KINDS.length);
+
+function hazardSelects(table: string, columns: readonly { readonly name: string; readonly real: boolean }[]): string[] {
+  const selects: string[] = [];
+  for (let at = 0; at < columns.length; at += hazardColumnsPerRead) selects.push(hazardSelect(table, columns.slice(at, at + hazardColumnsPerRead)));
+  return selects;
+}
+
 /** SHA-256 hex over the dumped schema objects, sorted by type and name. @internal */
 export function schemaDigest(rows: readonly SchemaRow[]): string {
   const lines = rows
@@ -69,12 +80,13 @@ async function tableHazards(database: CensusDatabase, table: string): Promise<D1
       name: String(row.name ?? ""),
       real: hasRealAffinity(String(row.type ?? "")),
     }));
-    if (columns.length === 0) return [];
-    const counts = (await selectAll(database, hazardSelect(table, columns)))[0] ?? {};
+    // D1 returns no more columns than a table may hold, and each column of the table asks for up to three.
+    const read = await Promise.all(hazardSelects(table, columns).map((select) => selectAll(database, select)));
+    const counts: Record<string, unknown> = Object.assign({}, ...read.map((rows) => rows[0] ?? {}));
     return columns.flatMap(({ name }) =>
-      (["escape", "integer", "real"] as const)
-        .map((kind) => ({ table, column: name, kind, count: Number(counts[`${kind}:${name}`] ?? 0) }))
-        .filter((hazard) => hazard.count > 0),
+      HAZARD_KINDS.map((kind) => ({ table, column: name, kind, count: Number(counts[`${kind}:${name}`] ?? 0) })).filter(
+        (hazard) => hazard.count > 0,
+      ),
     );
   } catch {
     return [{ table, column: null, kind: "unscanned", count: 0 }];

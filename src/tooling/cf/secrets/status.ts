@@ -5,7 +5,7 @@ import type { ProvidedSecretDefinition, SecretDefinitions } from "../../../confi
 import { renderTable } from "../../term/table";
 import type { TableOptions, TableRow, TableSection } from "../../term/types";
 import type { WranglerConfig } from "../types";
-import { describeSecretsProblem, assessSecretsConfig, SECRETS_SYNC_ALTERNATIVE } from "./config";
+import { describeSecretsProblem, describeSettlement, isSettledBySync, assessSecretsConfig, SECRETS_SYNC_ALTERNATIVE } from "./config";
 import { describeLocalSecretsRemedy, localSecretPaths, localSecretsExposure, readDeclaredProvided, readGenerated, readProvided } from "./local";
 import { detectStraySecretFiles } from "./stray";
 import type {
@@ -210,13 +210,17 @@ function problemName(problem: SecretsConfigProblem): string {
   }
 }
 
-function driftRow(problem: SecretsConfigProblem, env: string | null): SecretStatusRow {
-  const fix =
-    problem.kind === "var-shadows-secret" ? `remove ${problem.name} from \`vars\`` : `run \`${describeSyncCommand(env)}\`, which rewrites it`;
+interface Drift {
+  readonly problem: SecretsConfigProblem;
+  readonly byHand: string | undefined;
+}
+
+function driftRow({ problem, byHand }: Drift, env: string | null): SecretStatusRow {
+  const fix = byHand ?? `run \`${describeSyncCommand(env)}\`, which rewrites it`;
   return { name: problemName(problem), kind: "config", root: null, state: "drift", next: [describeSecretsProblem(problem), fix] };
 }
 
-function remoteSteps(plan: SecretsPlan, drift: readonly SecretsConfigProblem[], definitions: SecretDefinitions): string[] {
+function remoteSteps(plan: SecretsPlan, drift: readonly Drift[], definitions: SecretDefinitions): string[] {
   const { env } = plan.target;
   const drafts = plan.workerExists ? "" : "; this drafts the Worker, which does not exist yet";
   const provided = plan.rows.flatMap((row) => {
@@ -224,16 +228,22 @@ function remoteSteps(plan: SecretsPlan, drift: readonly SecretsConfigProblem[], 
     const { source } = definitions[row.name] as ProvidedSecretDefinition<unknown>;
     return [`${row.name} — source: ${source}; then run \`${secretSetCommand(row.name, env)}\` ${HOST_ONLY}${drafts}`];
   });
-  const syncs = plan.generate.length > 0 || plan.remove.length > 0 || drift.some((problem) => problem.kind !== "var-shadows-secret");
-  return [...provided, ...(syncs ? [`run \`${describeSyncCommand(env)}\``] : []), `deploy it: ${BUILD_DEPLOY_STEP}`];
+  const syncs = plan.generate.length > 0 || plan.remove.length > 0 || drift.some(({ byHand }) => byHand === undefined);
+  const edits = drift.flatMap(({ byHand }) => (byHand === undefined ? [] : [byHand]));
+  return [...provided, ...edits, ...(syncs ? [`run \`${describeSyncCommand(env)}\``] : []), `deploy it: ${BUILD_DEPLOY_STEP}`];
 }
 
 /** One row per declared slot and provided secret of a deployed Worker, each stale name and each config drift in its block, and the ordered steps that make it ready to deploy. @internal */
 export function assessRemoteSecrets(input: { plan: SecretsPlan; definitions: SecretDefinitions; config: WranglerConfig }): SecretStatusReport {
   const { plan, definitions, config } = input;
   const { env, prefix, scriptName } = plan.target;
-  const drift = assessSecretsConfig(config, definitions).filter((problem) => problem.prefix === prefix);
-  const rows = [...plan.rows.flatMap((row) => planRows(row, definitions, env)), ...drift.map((problem) => driftRow(problem, env))];
+  const drift = assessSecretsConfig(config, definitions)
+    .filter((problem) => problem.prefix === prefix)
+    .map((problem): Drift => ({
+      problem,
+      byHand: isSettledBySync(problem, config, definitions) ? undefined : describeSettlement(problem, config, definitions),
+    }));
+  const rows = [...plan.rows.flatMap((row) => planRows(row, definitions, env)), ...drift.map((entry) => driftRow(entry, env))];
   return {
     target: { kind: "remote", env, scriptName, workerExists: plan.workerExists },
     rows,

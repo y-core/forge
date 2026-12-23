@@ -876,7 +876,7 @@ export function createClassTokensStep(config: ClassTokensCheckOptions, options: 
   });
 }
 
-/** Checks automatic source detection is off and every class-declaring source file is named by an `@source`. @public */
+/** Checks automatic source detection is off and every source file that names a class is covered by an `@source`. @public */
 export function createCssCoverageStep(config: CssCoverageCheckOptions, options: StepOptions = {}): CheckStep {
   return createCheckStep("validate-css-coverage", () => checkCssCoverage(config), options, {
     requires: tailwindRequired(),

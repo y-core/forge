@@ -529,3 +529,34 @@ describe("Toolbar — a group stacks along the toolbar's own axis", () => {
     expect(readClasses(await inToolbar("horizontal"), group)).not.toContain("flex-col");
   });
 });
+
+describe("Toolbar.Group — a fieldset only when it has a name", () => {
+  const tagOf = async (group: JSX.Element) => /^<([a-z]+)/.exec(await render(group))?.[1];
+
+  it("renders a plain div without a name, so no unnamed group is announced", async () => {
+    expect([
+      await tagOf(<Toolbar.Group>x</Toolbar.Group>),
+      await tagOf(<Toolbar.Group aria-label={undefined}>x</Toolbar.Group>),
+      await tagOf(<Toolbar.Group aria-label=' '>x</Toolbar.Group>),
+    ]).toEqual(["div", "div", "div"]);
+  });
+
+  it("renders a fieldset when aria-label or aria-labelledby names it", async () => {
+    expect([
+      await tagOf(<Toolbar.Group aria-label='Style'>x</Toolbar.Group>),
+      await tagOf(<Toolbar.Group aria-labelledby='style-heading'>x</Toolbar.Group>),
+    ]).toEqual(["fieldset", "fieldset"]);
+  });
+
+  it("refuses disabled on an unnamed group at the type level, since a div disables nothing", async () => {
+    // @ts-expect-error -- `disabled` needs a name
+    const unnamed = <Toolbar.Group disabled>x</Toolbar.Group>;
+    const named = (
+      <Toolbar.Group aria-label='Style' disabled>
+        x
+      </Toolbar.Group>
+    );
+
+    expect([await tagOf(unnamed), readAttribute(await render(named), "disabled")]).toEqual(["div", ""]);
+  });
+});

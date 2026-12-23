@@ -80,10 +80,10 @@ export function createDialogParts(
   Content: FC<DialogSectionProps>;
   Footer: FC<DialogSectionProps>;
 } {
-  const Trigger: FC<DialogTriggerProps> = ({ for: target, shape, class: cls, children, "data-slot": inherited, ...props }) => {
+  const Trigger: FC<DialogTriggerProps> = ({ for: target, shape, class: cls, children, "data-slot": inherited, type, ...props }) => {
     return (
       <button
-        type='button'
+        type={type ?? "button"}
         data-slot={slotToken(`${prefix}-trigger`, inherited)}
         command='show-modal'
         commandfor={target}
@@ -94,10 +94,10 @@ export function createDialogParts(
     );
   };
 
-  const Close: FC<DialogCloseProps> = ({ for: target, request = false, shape, class: cls, children, "data-slot": inherited, ...props }) => {
+  const Close: FC<DialogCloseProps> = ({ for: target, request = false, shape, class: cls, children, "data-slot": inherited, type, ...props }) => {
     return (
       <button
-        type='button'
+        type={type ?? "button"}
         data-slot={slotToken(`${prefix}-close`, inherited)}
         command={request ? "request-close" : "close"}
         commandfor={target}

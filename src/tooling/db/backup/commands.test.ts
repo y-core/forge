@@ -309,7 +309,7 @@ describe("forge db backup list / pull / push", () => {
     expect(io.files.get(file)).toBe(DUMP);
 
     const pushed = await runDbCli(io, ["backup", "push", file, "--root", root, "--target", "remote"]);
-    expect(pushed.err).toEqual([`Error: BACKUPS already holds ${KEY} — push never replaces an object`]);
+    expect(pushed.err).toEqual([`Error: BACKUPS already holds ${KEY.replace(/\.sql$/, ".json")} — push never replaces an object`]);
 
     const corrupted = await holding(`${DUMP.slice(0, -2)}X\n`);
     const refused = await runDbCli(corrupted, ["backup", "pull", KEY, "--root", root, "--target", "remote", "--out", out]);
@@ -733,6 +733,36 @@ describe("forge db restore --from", () => {
     expect((JSON.parse((await stored?.text()) ?? "null") as { mismatches: string[] }).mismatches).toEqual([
       "notes holds 2 rows, but the dump holds 3",
     ]);
+  });
+
+  describe("when the report cannot be stored", () => {
+    async function refusing(rows?: Readonly<Record<string, number>>): Promise<FakeDbIo> {
+      const { io, bucket } = await localTarget("", rows);
+      const put = bucket.put.bind(bucket);
+      bucket.put = (key, value, options) => (key.includes("/restores/") ? Promise.reject(new Error("R2 put failed")) : put(key, value, options));
+      return io;
+    }
+    const restoreInto = (root: string) => ["restore", "--root", root, "--from", DUMP_KEY, "--into", "standby:STANDBY"];
+    const unstored = `the restore into STANDBY (STANDBY) finished, but its report could not be stored at d1-backups/${REMOTE_ID}/restores/STANDBY.json, so \`forge db promote --restored\` refuses this database: R2 put failed`;
+
+    it("still names the restored database, then fails naming the report's key", async () => {
+      const buffer = await runDbCli(await refusing(), restoreInto(appRoot()));
+      expect([buffer.out, buffer.err, buffer.code]).toEqual([
+        [`✓ restored ${DUMP_KEY} into STANDBY (STANDBY)`, "  it holds what the dump's sidecar recorded"],
+        [`Error: ${unstored}`],
+        1,
+      ]);
+    });
+
+    it("prints the report on --json", async () => {
+      const buffer = await runDbCli(await refusing(), [...restoreInto(appRoot()), "--json"]);
+      expect([(JSON.parse(buffer.out.join("")) as { databaseId: string }).databaseId, buffer.code]).toEqual(["STANDBY", 1]);
+    });
+
+    it("says both when the restore also differs from the sidecar", async () => {
+      const buffer = await runDbCli(await refusing({ _forge_migrations: 1, notes: 3 }), restoreInto(appRoot()));
+      expect(buffer.err).toEqual([`Error: STANDBY differs from the dump's sidecar; the live database is untouched\n${unstored}`]);
+    });
   });
 
   it("refuses an --into that is neither fresh nor standby:<id>, and a missing --from, before any request", async () => {

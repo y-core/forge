@@ -276,9 +276,10 @@ function resolveToJson(item, index) {
   const resolved = typeof toJson === "function" ? toJson.call(item, String(index)) : item;
   return Array.isArray(resolved) ? resolved.map(resolveToJson) : resolved;
 }
-function urlNarrowing(key, value) {
+function logReplacer(key, value) {
   const held = this?.[key];
   if (held instanceof URL) return logSafeUrl(held);
+  if (typeof value === "bigint") return value.toString();
   if (Array.isArray(value) && isUrlKey(key)) return narrowUrlItems(value.map(resolveToJson));
   return typeof value === "string" ? logSafeUrlString(key, value) : value;
 }
@@ -294,7 +295,7 @@ function createConsoleChannel() {
   return {
     write(record) {
       const { data, ...rest } = record;
-      console.log(JSON.stringify({ ...data, ...rest }, urlNarrowing));
+      console.log(JSON.stringify({ ...data, ...rest }, logReplacer));
     }
   };
 }
@@ -306,6 +307,7 @@ var LOG_REDACTION_FAILED = "redactionFailed";
 function cloneLogValue(value, decide) {
   const openPath = /* @__PURE__ */ new WeakSet();
   function walk(input) {
+    if (typeof input === "bigint") return input.toString();
     if (input === null || typeof input !== "object") return input;
     if (input instanceof Date) return Number.isNaN(input.getTime()) ? null : input.toISOString();
     if (input instanceof URL) return logSafeUrl(input);
@@ -735,9 +737,12 @@ function findOversizedFragment(fragments) {
 }
 var SELECT = /^\s*SELECT\b/i;
 var PROSE = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
-function hasOwnLimit(text) {
+function maskProse(text) {
+  return text.replace(PROSE, (prose) => (/^(?:--|\/\*)/.test(prose) ? " " : ".").repeat(prose.length));
+}
+function hasOwnLimit(masked) {
   let depth = 0;
-  for (const [token] of text.replace(PROSE, (prose) => " ".repeat(prose.length)).matchAll(/[()]|\bLIMIT\b/gi)) {
+  for (const [token] of masked.matchAll(/[()]|\bLIMIT\b/gi)) {
     if (token === "(") depth += 1;
     else if (token === ")") depth -= 1;
     else if (depth === 0) return true;
@@ -745,8 +750,12 @@ function hasOwnLimit(text) {
   return false;
 }
 function limitToFirstRow(fragment) {
-  if (!SELECT.test(fragment.text) || hasOwnLimit(fragment.text)) return fragment;
-  return { ...fragment, text: `${stripTrailingTerminators(fragment.text)}
+  if (!SELECT.test(fragment.text)) return fragment;
+  const masked = maskProse(fragment.text);
+  if (hasOwnLimit(masked)) return fragment;
+  const { length } = stripTrailingTerminators(masked);
+  const terminated = masked.includes(";", length);
+  return { ...fragment, text: `${terminated ? fragment.text.slice(0, length) : stripTrailingTerminators(fragment.text)}
 LIMIT 1` };
 }
 async function call(op, fragments, retry, context, run) {
@@ -1030,7 +1039,8 @@ function excludeNamePrefixes(column, prefixes) {
   return prefixes.map((prefix) => `${column} NOT LIKE '${prefix.replaceAll("_", "\\_")}%' ESCAPE '\\'`).join(" AND ");
 }
 function isManagedObject(name) {
-  return MANAGED_TABLE_PREFIXES.some((prefix) => name.startsWith(prefix));
+  const folded = name.toLowerCase();
+  return MANAGED_TABLE_PREFIXES.some((prefix) => folded.startsWith(prefix));
 }
 function compareCodePoints(a, b) {
   let i = 0;
@@ -1097,17 +1107,19 @@ function createSchemaHealthMemo(recheckMs, settleMs = SCHEMA_READ_SETTLE_MS) {
     );
     return entry.health;
   }
+  function join(entry, db, env, at) {
+    const reread = () => {
+      return held === void 0 || held === entry || held.env !== env ? readAfresh(db, env, at) : join(held, db, env, at);
+    };
+    return settleWithin(entry.health, Math.max(1, entry.at + settleMs - at)).then((health) => health ?? reread(), reread);
+  }
   return {
     read(db, env, at, reuseMismatch) {
       const shared = held;
       if (shared === void 0 || shared.env !== env || at - shared.at >= recheckMs || !reuseMismatch && shared.state === "mismatch") {
         return readAfresh(db, env, at);
       }
-      const rereadAfresh = () => {
-        if (held === shared) held = void 0;
-        return readAfresh(db, env, at);
-      };
-      return settleWithin(shared.health, Math.max(1, shared.at + settleMs - at)).then((health) => health ?? rereadAfresh(), rereadAfresh);
+      return join(shared, db, env, at);
     }
   };
 }

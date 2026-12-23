@@ -135,7 +135,8 @@ async function contactAction(c) {
 }
 ```
 
-The result has no prototype: call `Object.hasOwn(body, name)`. A repeated key arrives as an array.
+The result has no prototype: call `Object.hasOwn(body, name)`. A repeated key arrives as an array. In a forge app, a body that is no form answers
+`400` and one over the cap `413`, as plain text; to answer them yourself, catch the error and read its `status`.
 
 ## Turning on Turnstile
 

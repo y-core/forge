@@ -24,7 +24,7 @@ interface RenderCtx<G extends string> {
   seq: { n: number };
 }
 
-const flyoutCls = cn("min-w-52 p-2 pb-2.5");
+const flyoutCls = cn("p-2 pb-2.5");
 const flyoutTitleCls = cn("px-0.5 pt-0.5 pb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase");
 const flyoutBodyCls = cn("flex max-h-[60vh] flex-col items-stretch gap-3.5 overflow-y-auto px-0.5 pt-1 pb-0.5");
 const FLYOUT_SIDE: Record<ToolbarPlacement, PhysicalSide> = { left: "right", right: "left", top: "bottom", bottom: "top" };
@@ -90,8 +90,7 @@ function renderItem<A extends string, G extends string>(item: ToolbarItem<A, G>,
         side={FLYOUT_SIDE[placement]}
         align='start'
         labelledby={`${id}-title`}
-        data-compact={compact ? "" : undefined}
-        class={flyoutCls}>
+        class={cn(compact ? "min-w-0" : "min-w-52", flyoutCls)}>
         <div data-slot='toolbar-flyout-title' class={cn(flyoutTitleCls, "flex items-center justify-between gap-2")}>
           <span id={`${id}-title`}>{label}</span>
           {/* Unmarked on purpose: roving focus queries the whole rail subtree, so a toolbar-item

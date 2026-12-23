@@ -4,7 +4,7 @@ import type { FC, JSX, JSXNode } from "../../render/jsx/types";
 import { LABEL_DEFAULTS } from "../contracts/labels";
 import { createCurrentAttrs } from "../contracts/state-attrs";
 import type { ForgeIcon } from "./types";
-import { cloneAsChild, slotToken } from "./utils/as-child";
+import { cloneAsChild, inertAnchorProps, slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 
 interface BreadcrumbsRootProps extends Omit<JSX.IntrinsicElements["nav"], "children"> {
@@ -72,7 +72,7 @@ const BreadcrumbsLink: FC<BreadcrumbsLinkProps> = ({ asChild = false, class: cls
   }
 
   return (
-    <a data-slot={slot} class={className} {...rest}>
+    <a data-slot={slot} class={className} {...rest} {...inertAnchorProps(rest["aria-disabled"])}>
       {children}
     </a>
   );

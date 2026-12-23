@@ -18,8 +18,8 @@ function createFakeHost(): HTMLElement {
   return { ownerDocument: { createElement: createFakeNode }, appendChild: () => undefined } as unknown as HTMLElement;
 }
 
-describe("createHtmlSurface → render", () => {
-  it("renders the same text again after a render of it threw", () => {
+describe("createHtmlSurface → prepare", () => {
+  it("renders the same text again after the dialect threw on it", () => {
     let failing = true;
     const html = (markdown: string): string => {
       if (failing) throw new Error("dialect failed");
@@ -27,9 +27,9 @@ describe("createHtmlSurface → render", () => {
     };
     const surface = createHtmlSurface(createFakeHost(), createFakeNode("shadow") as unknown as ShadowRoot, html, undefined);
 
-    expect(() => surface.render("a")).toThrow("dialect failed");
+    expect(() => surface.prepare("a")).toThrow("dialect failed");
     failing = false;
-    surface.render("a");
+    surface.prepare("a")();
 
     expect(surface.container.innerHTML).toBe("<p>a</p>");
   });

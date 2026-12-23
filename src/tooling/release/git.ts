@@ -4,7 +4,7 @@ import { join, posix } from "node:path";
 
 import { captureStreams } from "../cli/proc";
 import type { SpawnSync, StreamCapture } from "../cli/types";
-import { worktreeGitEnv } from "../cli/worktree";
+import { GIT_OUTPUT_MAX_BYTES, worktreeGitEnv } from "../cli/worktree";
 import { parseSemVer } from "../gate/semver";
 import { ReleaseError, StaleIndexError } from "./types";
 
@@ -98,13 +98,19 @@ function assertRefResolvable(cwd: string, ref: string, cause: unknown, spawn?: S
   }
 }
 
-/** The file's exact contents at `ref`, or `null` when the path did not exist there; throws when git cannot resolve `ref`. */
+/** The file's exact contents at `ref`, or `null` when `ref` holds no such path; throws when git cannot resolve `ref` or cannot read the file whole. */
 export function readFileAtRef(cwd: string, ref: string, path: string, spawn?: SpawnSync): string | null {
-  const r = captureStreams("git", ["show", `${ref}:${path}`], { cwd, env: worktreeGitEnv() }, spawn);
-  if (r.code === 0) return r.stdout;
+  const object = `${ref}:${path}`;
+  const options = { cwd, env: worktreeGitEnv(), maxBuffer: GIT_OUTPUT_MAX_BYTES };
+  const shown = captureStreams("git", ["show", object], options, spawn);
+  if (shown.exited && shown.code === 0) return shown.stdout;
+  const failure = new ReleaseError("git-error", `git show ${object} failed: ${failureDetail(shown)}`);
+  if (!shown.exited) throw failure;
   // A path absent at a resolvable ref is data; a ref git cannot answer for must not read as "nothing was published".
-  assertRefResolvable(cwd, ref, new ReleaseError("git-error", `git show failed: ${failureDetail(r)}`), spawn);
-  return null;
+  assertRefResolvable(cwd, ref, failure, spawn);
+  const named = captureStreams("git", ["rev-parse", "--verify", "--quiet", object], options, spawn);
+  if (named.exited && named.code === 1) return null;
+  throw failure;
 }
 
 /** The commit sha `ref` names, throwing a {@link ReleaseError} when git cannot resolve it. */

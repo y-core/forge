@@ -1,8 +1,10 @@
 /** `Set-Cookie` attributes, as defaults at construction or as a per-call override on `serialize`. @public */
 export interface CookieAttributes {
   domain?: string;
+  /** An override naming `expires` or `maxAge` replaces both defaults. */
   expires?: Date;
   httpOnly?: boolean;
+  /** Seconds, rounded down to a whole number. */
   maxAge?: number;
   partitioned?: boolean;
   path?: string;

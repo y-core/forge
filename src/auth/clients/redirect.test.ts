@@ -45,6 +45,17 @@ describe("checkClientRedirectUri", () => {
     ["a host holding a comma", "https://a,b.example/cb"],
     ["a host holding a dollar sign", "https://a$b.example/cb"],
     ["a wildcard host", "https://*.example.com/cb"],
+    ["no slashes after the scheme", "https:app.example.com/cb"],
+    ["one slash after the scheme", "https:/app.example.com/cb"],
+    ["backslashes for slashes", "https:\\\\app.example.com\\cb"],
+    ["a backslash in the path", "https://app.example.com/a\\cb"],
+    ["a leading space", " https://app.example.com/cb"],
+    ["a trailing space", "https://app.example.com/cb "],
+    ["a tab in the host", "https://app.exa\tmple.com/cb"],
+    ["a newline in the path", "https://app.example.com/c\nb"],
+    ["a trailing control character", "https://app.example.com/cb\u0001"],
+    ["empty userinfo", "https://@app.example.com/cb"],
+    ["an empty user and password", "https://:@app.example.com/cb"],
   ])("refuses %s as malformed", (_label, uri) => {
     expect(checkClientRedirectUri(uri)).toEqual({ ok: false, error: "malformed" });
   });
@@ -64,6 +75,10 @@ describe("checkClientRedirectUri", () => {
 
   it.each([
     ["https on localhost", "https://localhost:8787/auth/callback"],
+    ["an uppercase scheme", "HTTPS://app.example.com/cb"],
+    ["no path", "https://app.example.com"],
+    ["a query straight after the host", "https://app.example.com?tenant=a"],
+    ["an at sign in the path", "https://app.example.com/@ada/cb"],
     ["a host holding an underscore", "https://my_app.example.com/cb"],
     ["a host ending in a dot", "https://example.com./cb"],
     ["an IPv6 host", "https://[2001:db8::1]:8443/cb"],

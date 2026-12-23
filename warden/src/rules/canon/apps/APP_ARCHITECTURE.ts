@@ -110,6 +110,14 @@ export const rules = defineRules([
           ],
         },
       },
+      {
+        kind: "rg",
+        pattern: String.raw`^\s*\}\s*from\s+["'](?:[^"']*/app/config|@y-core/forge/config)["']`,
+        paths: ["src/views/"],
+        level: "warn",
+        triage: "The last line of an `import type` spread over several lines is fine; one that imports a value is the defect.",
+        examples: { hits: [["src/views/home.tsx", '} from "../app/config";']], passes: [["src/views/home.tsx", '} from "./models/card";']] },
+      },
     ],
   },
   {

@@ -38,8 +38,9 @@ function isPerItemCallback(host: AstNode | null | undefined, fn: AstNode): boole
 function repeatingScope(call: AstNode): "loop" | "callback" | undefined {
   for (let child = call, current = call.parent; current != null; child = current, current = current.parent) {
     if (LOOP.has(current.type)) {
-      const once = child === (current as Loop).init || child === (current as Loop).right;
-      return once ? undefined : "loop";
+      // A header position runs once per run of this loop, so only what encloses the loop can repeat it.
+      if (child === (current as Loop).init || child === (current as Loop).right) continue;
+      return "loop";
     }
     if (!FUNCTION.has(current.type)) continue;
     return isPerItemCallback(current.parent, current) ? "callback" : undefined;

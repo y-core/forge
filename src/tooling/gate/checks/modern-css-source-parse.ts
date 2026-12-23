@@ -1,6 +1,6 @@
 import type { ModernCssReportedId } from "../../lint/types";
 import { findCssBlocks, isModernCssSuppressed } from "./modern-css-parse";
-import { findClosingBracket, maskSourceComments, findLineAtIndex } from "./source-scan";
+import { findClosingBracket, findLineAtIndex, maskComments, maskSourceComments } from "./source-scan";
 import type { ModernCssFinding, ModernCssSourceContext } from "./types";
 
 interface Emitter {
@@ -17,7 +17,8 @@ function emit(out: Emitter, index: number, ruleId: ModernCssReportedId, detail: 
 }
 
 function emitter(source: string, file: string): Emitter {
-  return { file, lines: source.split("\n"), scanned: maskSourceComments(source), findings: [] };
+  const scanned = file.endsWith(".css") ? maskComments(source) : maskSourceComments(source);
+  return { file, lines: source.split("\n"), scanned, findings: [] };
 }
 
 function callRegions(source: string, pattern: RegExp): { start: number; body: string }[] {
@@ -311,7 +312,7 @@ const CROSS_DOCUMENT_OPT_IN = /(?:^|;)\s*navigation\s*:\s*auto\s*(?:;|$)/;
 
 /** Whether a stylesheet opts its documents' navigations into a view transition with `@view-transition { navigation: auto; }`. @internal */
 export function declaresCrossDocumentTransition(css: string): boolean {
-  return findCssBlocks(maskSourceComments(css)).some((block) => block.prelude === "@view-transition" && CROSS_DOCUMENT_OPT_IN.test(block.body));
+  return findCssBlocks(maskComments(css)).some((block) => block.prelude === "@view-transition" && CROSS_DOCUMENT_OPT_IN.test(block.body));
 }
 
 function findViewTransition(out: Emitter, context: ModernCssSourceContext): void {

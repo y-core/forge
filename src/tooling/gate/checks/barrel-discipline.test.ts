@@ -135,8 +135,15 @@ describe("checkBarrelDiscipline() — a self-import through the package name", (
 
 describe("checkBarrelDiscipline() — what it refuses to pass on", () => {
   it("refuses `sources` that match no file", () => {
-    expect(check(CLEAN, { sources: ["lib"] }).findings).toEqual([
+    expect(check({ ...CLEAN, "lib/a.md": "a\n" }, { sources: ["lib"] }).findings).toEqual([
       createFailure("`lib` matched no source — refusing to report a green barrel-discipline gate that scanned nothing"),
+    ]);
+  });
+
+  it("fails on a `sources` entry naming no directory, even beside one that finds files", () => {
+    expect(check(CLEAN, { sources: ["src", "waden/src", "src/a/a.ts"] }).findings.map((finding) => finding.message)).toEqual([
+      "`sources` entry `waden/src` names no directory under the root",
+      "`sources` entry `src/a/a.ts` names no directory under the root",
     ]);
   });
 

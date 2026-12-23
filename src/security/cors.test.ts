@@ -140,6 +140,14 @@ describe("createCors factory", () => {
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe(null);
   });
 
+  it("announces a fractional maxAge in whole seconds, the only form a browser reads", async () => {
+    const res = await makeApp({ origins: ["https://example.com"], maxAge: 90.5 }).request("/test", {
+      method: "OPTIONS",
+      headers: { Origin: "https://example.com", "Access-Control-Request-Method": "GET" },
+    });
+    expect(res.headers.get("Access-Control-Max-Age")).toBe("90");
+  });
+
   it("emits wildcard Access-Control-Allow-Origin when origins is ['*'] and credentials is false", async () => {
     const app = makeApp({ origins: ["*"] });
     const res = await app.request("/test", { method: "GET", headers: { Origin: "https://anyone.example.com" } });
@@ -356,6 +364,15 @@ describe("createCors exposedHeaders", () => {
     const app = makeApp({ origins: [ORIGIN], exposedHeaders: ["ETag"] });
     const res = await app.request("/test", { method: "GET" });
     expect(res.headers.get("Access-Control-Expose-Headers")).toBeNull();
+  });
+
+  it("answers `*` and the expose list to a request with no Origin, so a cached copy serves a later cross-origin read", async () => {
+    const res = await makeApp({ origins: ["*"], exposedHeaders: ["ETag"] }).request("/test", { method: "GET" });
+    expect([res.headers.get("Access-Control-Allow-Origin"), res.headers.get("Access-Control-Expose-Headers"), res.headers.get("Vary")]).toEqual([
+      "*",
+      "ETag",
+      null,
+    ]);
   });
 
   it("sends no header when the option is omitted", async () => {

@@ -145,7 +145,8 @@ export function mountTooltip(root: HTMLElement, options: TooltipOptions = {}): (
     state?.open.delete(content);
     if (state?.holder === content) {
       win.clearTimeout(state.cooling);
-      warmth.delete(win);
+      state.cooling = 0;
+      state.holder = null;
     }
   };
 }

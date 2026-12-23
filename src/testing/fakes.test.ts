@@ -63,16 +63,16 @@ describe("createFakeKV", () => {
     expect(limited.keys).toHaveLength(2);
   });
 
-  it("paginates via an offset-encoded cursor", async () => {
+  it("paginates by a cursor naming the last key listed", async () => {
     const kv = createFakeKV({ a: "1", b: "2", c: "3", d: "4", e: "5" });
     const first = await kv.list({ limit: 2 });
     expect(first.list_complete).toBe(false);
-    expect(first.cursor).toBe("2");
+    expect(first.cursor).toBe(btoa("b"));
     expect(first.keys.map((k) => k.name)).toEqual(["a", "b"]);
 
     const second = await kv.list({ limit: 2, cursor: first.cursor as string });
     expect(second.list_complete).toBe(false);
-    expect(second.cursor).toBe("4");
+    expect(second.cursor).toBe(btoa("d"));
     expect(second.keys.map((k) => k.name)).toEqual(["c", "d"]);
 
     const third = await kv.list({ limit: 2, cursor: second.cursor as string });
@@ -275,7 +275,7 @@ describe("createFakeR2", () => {
 
     const first = await bucket.list({ limit: 1 });
     expect(first.truncated).toBe(true);
-    expect(first.cursor).toBe("1");
+    expect(first.cursor).toBe(btoa("doc/c"));
     const second = await bucket.list({ limit: 1, cursor: first.cursor });
     expect(second.objects[0]?.key).toBe("img/a");
   });
@@ -360,9 +360,9 @@ describe("createFakeR2", () => {
       custom: await metadataOf({ include: ["customMetadata"] }),
       both: await metadataOf({ include: ["httpMetadata", "customMetadata"] }),
     }).toEqual({
-      unnamed: { httpMetadata: undefined, customMetadata: undefined },
-      empty: { httpMetadata: undefined, customMetadata: undefined },
-      custom: { httpMetadata: undefined, customMetadata: { owner: "jane" } },
+      unnamed: { httpMetadata: {}, customMetadata: {} },
+      empty: { httpMetadata: {}, customMetadata: {} },
+      custom: { httpMetadata: {}, customMetadata: { owner: "jane" } },
       both: { httpMetadata: { contentType: "text/plain" }, customMetadata: { owner: "jane" } },
     });
   });
@@ -1028,5 +1028,196 @@ describe("createFakeRateLimit — platform refusals", () => {
     const rejected = await limiter.limit({ key: "a", delta: 2 } as unknown as LimitOptions).catch((error: unknown) => error);
     const results = [(await limiter.limit({ key: "a" })).success, (await limiter.limit({ key: "a" })).success];
     expect({ rejected: rejected instanceof Error, results }).toEqual({ rejected: true, results: [true, false] });
+  });
+});
+
+describe("createFakeKV — values and listings as KV stores them", () => {
+  const NOT_A_VALUE = "KV put() accepts only strings, ArrayBuffers, ArrayBufferViews, and ReadableStreams as values.";
+
+  it.each([
+    [5, "5"],
+    [true, "true"],
+    [null, "null"],
+    [undefined, "undefined"],
+    [7n, "7"],
+  ])("stores %p as its text, as KV does", async (value, stored) => {
+    const kv = createFakeKV();
+    await kv.put("k", value as unknown as string);
+    expect(await kv.get("k", { type: "text" })).toBe(stored);
+  });
+
+  it.each([
+    ["a plain object", { a: 1 }],
+    ["an array", [1]],
+    ["a Date", new Date(0)],
+    ["a Blob", new Blob(["x"])],
+    ["a function", () => 1],
+  ])("refuses %s as a value, keeping what was stored", async (_name, value) => {
+    const kv = createFakeKV({ k: "before" });
+    await expect(kv.put("k", value as unknown as string)).rejects.toThrow(new TypeError(NOT_A_VALUE));
+    expect(await kv.get("k", { type: "text" })).toBe("before");
+  });
+
+  it("takes a value of 25 MiB and refuses one byte more", async () => {
+    const kv = createFakeKV();
+    await kv.put("k", new Uint8Array(26_214_400));
+    await expect(kv.put("k", new Uint8Array(26_214_401))).rejects.toThrow(
+      new Error("KV PUT failed: 413 Value length of 26214401 exceeds limit of 26214400."),
+    );
+  });
+
+  it("measures a list prefix in UTF-8 bytes, taking 512 and refusing 513", async () => {
+    const kv = createFakeKV({ a: "1" });
+    expect((await kv.list({ prefix: "é".repeat(256) })).keys).toEqual([]);
+    for (const [prefix, bytes] of [
+      ["x".repeat(513), 513],
+      ["é".repeat(257), 514],
+    ] as const) {
+      const refusal = `KV GET failed: 414 UTF-8 encoded length of ${bytes} exceeds key length limit of 512.`;
+      await expect(kv.list({ prefix })).rejects.toThrow(new Error(refusal));
+    }
+  });
+
+  it("refuses an unknown read type of a key it holds, and answers null for one it does not", async () => {
+    const kv = createFakeKV({ k: "v" });
+    const type = "blob" as unknown as "stream";
+    const refusal = new TypeError('Unknown response type. Possible types are "text", "arrayBuffer", "json", and "stream".');
+    await expect(kv.get("k", type)).rejects.toThrow(refusal);
+    await expect(kv.getWithMetadata("k", { type })).rejects.toThrow(refusal);
+    expect(await kv.get("missing", type)).toBeNull();
+  });
+
+  it.each([
+    ["a Date", { d: new Date(0) }, { d: "1970-01-01T00:00:00.000Z" }],
+    ["an undefined member", { a: undefined, b: 1 }, { b: 1 }],
+    ["zero", 0, 0],
+  ])("answers metadata holding %s as its JSON, from both reads", async (_name, metadata, stored) => {
+    const kv = createFakeKV();
+    await kv.put("k", "v", { metadata });
+    expect((await kv.getWithMetadata("k", { type: "text" })).metadata).toStrictEqual(stored);
+    expect((await kv.list()).keys).toStrictEqual([{ name: "k", metadata: stored }]);
+  });
+
+  it("keeps the bytes a buffer held at the put, not what the caller writes to it later", async () => {
+    const kv = createFakeKV();
+    const bytes = new Uint8Array([1, 2]);
+    const held = [kv.put("view", bytes), kv.put("buffer", bytes.buffer)];
+    bytes[0] = 9;
+    await Promise.all(held);
+    for (const key of ["view", "buffer"]) expect([...new Uint8Array((await kv.get(key, { type: "arrayBuffer" })) as ArrayBuffer)]).toEqual([1, 2]);
+  });
+
+  it("lists keys in UTF-8 byte order", async () => {
+    const kv = createFakeKV({ "\u{1F600}": "", "\uFF21": "", b: "", B: "" });
+    expect((await kv.list()).keys.map(({ name }) => name)).toEqual(["B", "b", "\uFF21", "\u{1F600}"]);
+  });
+
+  it("continues past a page deleted since it was listed, and reads an empty cursor as the start", async () => {
+    const kv = createFakeKV({ a: "", b: "", c: "", d: "" });
+    const first = await kv.list({ limit: 2 });
+    for (const { name } of first.keys) await kv.delete(name);
+    const rest = await kv.list({ limit: 2, cursor: first.cursor as string });
+    expect([rest.keys.map(({ name }) => name), rest.list_complete]).toEqual([["c", "d"], true]);
+    expect((await kv.list({ cursor: "" })).keys.map(({ name }) => name)).toEqual(["c", "d"]);
+  });
+});
+
+describe("createFakeR2 — listings as R2 answers them", () => {
+  const pagesOf = async (bucket: ReturnType<typeof createFakeR2>, limit: number) => {
+    const pages: unknown[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await bucket.list({ prefix: "p/", delimiter: "/", limit, ...(cursor === undefined ? {} : { cursor }) });
+      pages.push([page.objects.map(({ key }) => key), page.delimitedPrefixes]);
+      cursor = page.cursor;
+    } while (cursor !== undefined);
+    return pages;
+  };
+
+  it("pages a delimited listing with its keys and prefixes in one name order", async () => {
+    const bucket = createFakeR2({ "p/a": "", "p/b/1": "", "p/b/2": "", "p/c": "", "p/d/1": "" });
+    expect(await pagesOf(bucket, 2)).toEqual([
+      [["p/a"], ["p/b/"]],
+      [["p/c"], ["p/d/"]],
+    ]);
+    expect(await pagesOf(bucket, 1)).toEqual([
+      [["p/a"], []],
+      [[], ["p/b/"]],
+      [["p/c"], []],
+      [[], ["p/d/"]],
+    ]);
+  });
+
+  it("continues past a page deleted since it was listed, and reads an empty cursor as the start", async () => {
+    const bucket = createFakeR2({ a: "", b: "", c: "", d: "" });
+    const first = await bucket.list({ limit: 2 });
+    await bucket.delete(first.objects.map(({ key }) => key));
+    const rest = await bucket.list({ limit: 2, cursor: first.cursor });
+    expect([rest.objects.map(({ key }) => key), rest.truncated]).toEqual([["c", "d"], false]);
+    expect((await bucket.list({ cursor: "" })).objects.map(({ key }) => key)).toEqual(["c", "d"]);
+  });
+
+  it("answers absent metadata as an empty object on every read", async () => {
+    const bucket = createFakeR2();
+    const answers = [await bucket.put("k", "v"), await bucket.head("k"), await bucket.get("k"), (await bucket.list()).objects[0]];
+    expect(answers.map((object) => [object?.httpMetadata, object?.customMetadata])).toEqual(Array.from({ length: 4 }, () => [{}, {}]));
+  });
+
+  it("lists keys in UTF-8 byte order", async () => {
+    const bucket = createFakeR2({ "\u{1F600}": "", "\uFF21": "", b: "", B: "" });
+    expect((await bucket.list()).objects.map(({ key }) => key)).toEqual(["B", "b", "\uFF21", "\u{1F600}"]);
+  });
+
+  it("keeps the bytes and the metadata held at the put, not what the caller writes to them later", async () => {
+    const bucket = createFakeR2();
+    const bytes = new Uint8Array([1, 2]);
+    const customMetadata = { owner: "jane" };
+    const put = bucket.put("k", bytes, { customMetadata });
+    bytes[0] = 9;
+    customMetadata.owner = "mallory";
+    await put;
+    const object = await bucket.get("k");
+    expect([[...new Uint8Array((await object?.arrayBuffer()) as ArrayBuffer)], object?.customMetadata]).toEqual([[1, 2], { owner: "jane" }]);
+  });
+});
+
+describe("createFakeAssetsFetcher — platform refusals", () => {
+  it.each(["POST", "DELETE", "PUT", "OPTIONS"])("answers %s of an asset it holds with 405", async (method) => {
+    const assets = createFakeAssetsFetcher({ "/a.css": "a" });
+    const answers = [await assets.fetch("http://x/a.css", { method }), await assets.fetch(new Request("http://x/a.css", { method }))];
+    expect(answers.map(({ status }) => status)).toEqual([405, 405]);
+    expect((await assets.fetch("http://x/missing.css", { method })).status).toBe(404);
+  });
+});
+
+describe("createFakeCacheStorage — platform refusals", () => {
+  it("refuses the whole addAll for a partial response, and for a response that varies on *", async () => {
+    for (const answer of [
+      { status: 206, headers: {} },
+      { status: 200, headers: { vary: "Accept, *" } },
+    ]) {
+      const cache = await createFakeCacheStorage({
+        fetch: async (request) => (request.url.endsWith("/bad") ? new Response("x", answer) : new Response("ok")),
+      }).open("v1");
+      await expect(cache.addAll(["/good", "/bad"])).rejects.toBeInstanceOf(TypeError);
+      expect(await cache.match("/good")).toBeUndefined();
+    }
+  });
+
+  it("refuses a non-GET request before it fetches anything", async () => {
+    let fetched = 0;
+    const cache = await createFakeCacheStorage({ fetch: async () => new Response(`${++fetched}`) }).open("v1");
+    await expect(cache.addAll(["/good", new Request("http://test/a", { method: "POST" })])).rejects.toBeInstanceOf(TypeError);
+    expect([fetched, await cache.match("/good")]).toEqual([0, undefined]);
+  });
+});
+
+describe("createFakeD1 — an empty batch", () => {
+  it("refuses it as D1 does, from the database and from a session", async () => {
+    const db = createFakeD1();
+    const refusal = new Error("D1_ERROR: No SQL statements detected.");
+    await expect(db.batch([])).rejects.toThrow(refusal);
+    await expect(db.withSession?.("first-primary").batch([])).rejects.toThrow(refusal);
+    expect(await createD1Client(db, { logger: nullLogger }).batch([])).toMatchObject({ ok: false, error: { kind: "unavailable" } });
   });
 });

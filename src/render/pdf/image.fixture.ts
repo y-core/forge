@@ -67,7 +67,10 @@ export function pngRawIdat(options: { width: number; height: number; depth: numb
 /** The APP14 segment Adobe writes ahead of the frame: version 100, no flags, and transform 0. */
 export const ADOBE_APP14: readonly number[] = [0xff, 0xee, 0x00, 0x0e, 0x41, 0x64, 0x6f, 0x62, 0x65, 0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00];
 
-/** A JPEG carrying nothing but the segments given, the frame header the embedder reads, and the entropy-coded byte after it. */
+/** The scan every JPEG ends in: its header for one component, two entropy-coded bytes, and the end marker. */
+export const JPEG_SCAN: readonly number[] = [0xff, 0xda, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3f, 0x00, 0x2a, 0x2a, 0xff, 0xd9];
+
+/** A JPEG carrying nothing but the segments given, the frame header the embedder reads, and the scan after it. */
 export function jpegBytes(
   width: number,
   height: number,
@@ -75,6 +78,7 @@ export function jpegBytes(
   marker = 0xc0,
   segments: readonly number[] = [],
   precision = 8,
+  scan: readonly number[] = JPEG_SCAN,
 ): Uint8Array {
   const frame = [precision, (height >> 8) & 0xff, height & 0xff, (width >> 8) & 0xff, width & 0xff, components];
   const length = 8 + components * 3;
@@ -88,7 +92,6 @@ export function jpegBytes(
     length & 0xff,
     ...frame,
     ...Array.from({ length: components * 3 }, () => 1),
-    0xff,
-    0xd9,
+    ...scan,
   ]);
 }

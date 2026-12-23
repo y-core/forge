@@ -33,12 +33,20 @@ export const rules = defineRules([
       { kind: "lint", key: "eslint/no-restricted-imports" },
       {
         kind: "rg",
-        pattern: String.raw`from\s+["']node:|\brequire\(|\bprocess\.env\b`,
+        pattern: String.raw`\b(?:from|import)\s*\(?\s*["']node:|\brequire\(|\bprocess\.env\b`,
         paths: ["src/"],
         include: ["*.ts", "*.tsx"],
-        exclude: ["*.test.*", "*.browser.*", "*.fixture.*", "src/tooling/**"],
+        exclude: ["*.test.*", "*.browser.*", "*.fixture.*", "src/tooling/**", "*.d.ts"],
         level: "warn",
         triage: "A build-time module no Worker-executed entry point reaches is exempt (§1e); one a Worker executes is the defect.",
+        examples: {
+          hits: [
+            ["src/a.ts", 'import { readFileSync } from "node:fs";'],
+            ["src/a.ts", 'const fs = await import("node:fs");'],
+            ["src/a.ts", 'import "node:fs";'],
+          ],
+          passes: [["src/a.ts", 'import { ok } from "../result/result";']],
+        },
       },
     ],
   },
@@ -74,15 +82,20 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`^\s*"\.(?:/\*)?"\s*:`,
+        pattern: String.raw`^\s*"\.(?:/(?:[^"*]*/)?\*(?:/[^"]*|\.[cm]?[jt]sx?)?)?"\s*:`,
         paths: ["package.json"],
         level: "fail",
         examples: {
           hits: [
+            ["package.json", '    "./ui/*": "./src/ui/*/mod.ts",'],
+            ["package.json", '    "./ui/*/client": "./src/ui/*/client.ts",'],
             ["package.json", '    ".": "./src/mod.ts",'],
             ["package.json", '    "./*": "./src/*/mod.ts",'],
           ],
-          passes: [["package.json", '    "./http": { "types": "./src/http/mod.ts", "default": "./src/http/mod.ts" },']],
+          passes: [
+            ["package.json", '    "./ui/assets/css/*.css": "./src/ui/assets/css/*.css",'],
+            ["package.json", '    "./http": { "types": "./src/http/mod.ts", "default": "./src/http/mod.ts" },'],
+          ],
         },
       },
     ],
@@ -119,7 +132,7 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\bvoid\s+[^;]*\.(?:catch|then)\(`,
+        pattern: String.raw`\bvoid\s+[^;]*\.(?:catch|then)\(|(?:^\s*|[;{>]\s*)void\s+[\w$.?]+\(`,
         paths: ["src/"],
         include: ["*.ts", "*.tsx"],
         exclude: ["*.test.*", "*.browser.*", "*.fixture.*", "src/tooling/**"],
@@ -127,8 +140,15 @@ export const rules = defineRules([
         triage:
           "Browser code and a test-time harness run in no isolate that suspends, so either may detach a branch; a detached branch in Worker-executed code is the defect.",
         examples: {
-          hits: [["src/logging/sink.ts", "    void flush(batch).catch(() => undefined);"]],
-          passes: [["src/logging/sink.ts", "    ctx.waitUntil(flush(batch).catch(() => undefined));"]],
+          hits: [
+            ["src/logging/sink.ts", "    void flush(batch);"],
+            ["src/logging/sink.ts", "  onFull: () => void this.flush(batch),"],
+            ["src/logging/sink.ts", "    void flush(batch).catch(() => undefined);"],
+          ],
+          passes: [
+            ["src/logging/sink.ts", "  flush(batch: Batch): void {"],
+            ["src/logging/sink.ts", "    ctx.waitUntil(flush(batch).catch(() => undefined));"],
+          ],
         },
       },
     ],

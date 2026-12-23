@@ -185,18 +185,20 @@ describe("loadFixtureEnv — refusals name the key, never a value", () => {
     );
   });
 
-  const selectors: { name: string; vars: Record<string, unknown> }[] = [
-    { name: "absent from vars", vars: {} },
-    { name: "neither A nor B", vars: { APP_KEY_ACTIVE: "C" } },
-    { name: "lower-case", vars: { APP_KEY_ACTIVE: "b" } },
+  const SYNC = "run `forge cf sync --commit`, which sets it";
+  const BY_HAND = 'set the top level\'s var `APP_KEY_ACTIVE` to "A" or "B"';
+  const selectors: { name: string; vars: Record<string, unknown>; fix: string }[] = [
+    { name: "absent from vars", vars: {}, fix: SYNC },
+    { name: "neither A nor B", vars: { APP_KEY_ACTIVE: "C" }, fix: BY_HAND },
+    { name: "lower-case", vars: { APP_KEY_ACTIVE: "b" }, fix: BY_HAND },
   ];
 
-  for (const { name, vars } of selectors) {
+  for (const { name, vars, fix } of selectors) {
     it(`refuses a selector ${name}, naming it and the fix`, async () => {
       const root = app({ vars });
       const message = await refusal(loadFixtureEnv(join(root, "wrangler.jsonc")));
       expect([message, [FIXTURE_A, FIXTURE_B, FIXTURE_TURNSTILE].filter((value) => message.includes(value))]).toEqual([
-        'loadFixtureEnv: the config\'s top-level `vars` sets no "A" or "B" for APP_KEY_ACTIVE — run `forge cf sync --commit`.',
+        `loadFixtureEnv: the top level does not set the var \`APP_KEY_ACTIVE\` to "A" or "B": ${fix}.`,
         [],
       ]);
     });
@@ -228,7 +230,7 @@ describe("loadFixtureEnv — a config that declares env.test", () => {
   it("refuses a selector env.test leaves unset, though the top level sets it, naming env.test", async () => {
     const root = app({ vars: { APP_KEY_ACTIVE: "B" }, env: { test: { vars: {} } } });
     expect(await refusal(loadFixtureEnv(join(root, "wrangler.jsonc")))).toBe(
-      'loadFixtureEnv: the config\'s `env.test.vars` sets no "A" or "B" for APP_KEY_ACTIVE — run `forge cf sync --commit`.',
+      'loadFixtureEnv: `env.test` does not set the var `APP_KEY_ACTIVE` to "A" or "B": run `forge cf sync --commit`, which sets it.',
     );
   });
 });

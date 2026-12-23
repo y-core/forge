@@ -2,7 +2,8 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 import { describe, expect, it } from "bun:test";
 
-import { readAttributes, readClasses, findElement, readInnerMarkup, diffClasses } from "../../testing/markup";
+import type { JSXNode } from "../../render/jsx/types";
+import { readAttribute, readAttributes, readClasses, findElement, readInnerMarkup, diffClasses } from "../../testing/markup";
 import { render } from "../../testing/render";
 import { createIcon } from "./icon";
 import { Pagination } from "./pagination";
@@ -313,5 +314,44 @@ describe("Pagination — the whole control", () => {
 
     expect(readAttributes(html, NEXT)).toEqual({ href: "/p/3", rel: "next", "data-slot": "pagination-next" });
     expect(readInnerMarkup(findElement(html, "a"))).toBe(`<span class="sr-only">Next page</span><span aria-hidden="true">Next</span>${RIGHT}`);
+  });
+});
+
+describe("Pagination — an aria-disabled step or page", () => {
+  const cases = {
+    Item: (props: { asChild?: boolean; children?: JSXNode }) => (
+      <Pagination.Item aria-disabled='true' href='/p/9' {...props}>
+        {props.children ?? "9"}
+      </Pagination.Item>
+    ),
+    Previous: (props: { asChild?: boolean; children?: JSXNode }) => (
+      <Pagination.Previous icon={icon} label='Previous page' aria-disabled href='/p/9' {...props} />
+    ),
+    Next: (props: { asChild?: boolean; children?: JSXNode }) => (
+      <Pagination.Next icon={icon} label='Next page' aria-disabled='true' href='/p/9' {...props} />
+    ),
+  };
+
+  for (const [name, part] of Object.entries(cases)) {
+    it(`renders no href on ${name}, on its own anchor and on the caller's, and stays a focus stop`, async () => {
+      const rendered = [await render(part({})), await render(part({ asChild: true, children: <a href='/p/9'>9</a> }))];
+
+      expect(
+        rendered.map((html) => {
+          const { href, role, tabindex, "aria-disabled": disabled } = readAttributes(html, "aria-disabled");
+          return { href, role, tabindex, disabled };
+        }),
+      ).toEqual(rendered.map(() => ({ href: undefined, role: "link", tabindex: "0", disabled: "true" })));
+    });
+  }
+
+  it("keeps the href for aria-disabled='false'", async () => {
+    const html = await render(
+      <Pagination.Item href='/p/9' aria-disabled='false'>
+        9
+      </Pagination.Item>,
+    );
+
+    expect(readAttribute(html, "href", 'data-slot="pagination-item"')).toBe("/p/9");
   });
 });

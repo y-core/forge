@@ -160,6 +160,14 @@ describe("checkWarden()", () => {
     ]);
   });
 
+  it("names a canon document with no section by its repository path", () => {
+    const root = repo("warden-gate-sectionless-canon-");
+    writeFileSync(join(root, "warden/canon/shared/AGENT_GUIDE.md"), '---\ntitle: Guide\ndescription: "One."\n---\n\nJust prose.\n', "utf-8");
+    const { findings } = checkWarden({ root, kind: "libs", canonRoot: join(root, "warden/canon") });
+
+    expect(findings.map((finding) => finding.file)).toEqual(["warden/canon/shared/AGENT_GUIDE.md"]);
+  });
+
   it("says it measured nothing rather than passing when discovery finds no document", () => {
     const empty = mkdtempSync(join(tmpdir(), "warden-gate-empty-"));
     roots.push(empty);
@@ -251,6 +259,21 @@ describe("checkWarden() — citations into a tree this repository does not index
     const docA = citing("The platform rule — [`WORKERS_PLATFORM.md`][wp] §1 — owns it.\n\n[wp]: ../warden/canon/apps/WORKERS_PLATFORM.md#1-one");
 
     expect(unresolved(repo("warden-gate-crosstree-", { docA }))).toEqual([]);
+  });
+
+  it("reports an ambiguous citation once, at the citing document's repository path", () => {
+    const root = repo("warden-gate-ambiguous-", { catalogue: CATALOGUE, docA: citing("See `x/README.md` §1.") });
+    for (const path of ["src/a/x/README.md", "src/b/x/README.md"]) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), DOC, "utf-8");
+    }
+
+    expect(run(root).findings.map(({ file, message }) => ({ file, message }))).toEqual([
+      {
+        file: "docs/A.md",
+        message: "`x/README.md §1` is ambiguous — project:src/a/x/README.md and project:src/b/x/README.md both match; cite the path",
+      },
+    ]);
   });
 
   it("still warns on a bare name that exists in no tree at all", () => {

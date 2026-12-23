@@ -159,6 +159,9 @@ fallback is a default for the common case and never a reading of what is stored.
 
 **`expirationTtl` is in seconds, and KV refuses one under 60.**
 
+**`getOrSet` answers the value its factory made even when the cache write fails.** The origin has already answered, so the failure is logged as
+`kv.write-error` and never returned. `set` returns its failure, because storing is all it was asked to do.
+
 ## 3. storage/r2 — object store
 
 ### 3a. `createObjectStore` wraps a backend, not a bucket

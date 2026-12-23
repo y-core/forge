@@ -130,7 +130,7 @@ describe("the shapes an SVG draws besides a path", () => {
   });
 
   test("reads a shape's own attribute, never one whose name ends in it", () => {
-    const shapes = '<path id="logo" d="M 0 0 L 10 10 Z" /><rect rx="4" stroke="#000" stroke-width="2" x="10" y="0" width="40" height="10" />';
+    const shapes = '<path id="logo" d="M 0 0 L 10 10 Z" /><rect stroke="#000" stroke-width="2" x="10" y="0" width="40" height="10" />';
     const [path, rect] = convertSvgToMark(wrapped(shapes)).paths;
     expect([path?.commands, rect?.commands[1]]).toEqual([
       [{ op: "move", x: 0, y: 0 }, { op: "line", x: 10, y: 10 }, { op: "close" }],
@@ -198,6 +198,21 @@ describe("the coordinate space the artifact is drawn out of", () => {
 
   test("falls back to the declared width and height where there is no viewBox", () => {
     expect(convertSvgToMark('<svg width="40" height="20"><rect width="1" height="1" /></svg>')).toMatchObject({ width: 40, height: 20 });
+  });
+
+  test("moves every shape by a viewBox origin, so the artwork starts at 0 0", () => {
+    const shapes = '<rect x="50" y="20" width="10" height="5" /><path d="M 60 30 C 61 31 62 32 63 33" />';
+    const { width, height, paths } = convertSvgToMark(`<svg viewBox="50 20 100 40">${shapes}</svg>`);
+    expect([width, height]).toEqual([100, 40]);
+    expect(paths[0]?.commands.slice(0, 3)).toEqual([
+      { op: "move", x: 0, y: 0 },
+      { op: "line", x: 10, y: 0 },
+      { op: "line", x: 10, y: 5 },
+    ]);
+    expect(paths[1]?.commands).toEqual([
+      { op: "move", x: 10, y: 10 },
+      { op: "curve", x1: 11, y1: 11, x2: 12, y2: 12, x: 13, y: 13 },
+    ]);
   });
 
   test("refuses an SVG with no coordinate space at all", () => {
@@ -280,6 +295,109 @@ describe("the coordinate space the artifact is drawn out of", () => {
   test("refuses paint on an enclosing group, which its shapes would otherwise not inherit", () => {
     expect(() => convertSvgToMark(wrapped('<g fill="#336699"><rect width="1" height="1" /></g>'))).toThrow("fill on <g> is not inherited");
     expect(() => convertSvgToMark('<svg viewBox="0 0 9 9" stroke="#000"><rect width="1" height="1" /></svg>')).toThrow("stroke on <svg>");
+  });
+});
+
+describe("what the converter does not read is refused, never dropped", () => {
+  const RECT = '<rect width="1" height="1" />';
+
+  for (const [name, attribute] of [
+    ["rx", 'rx="4"'],
+    ["fill-rule", 'fill-rule="evenodd"'],
+    ["clip-path", 'clip-path="url(#a)"'],
+    ["mask", 'mask="url(#m)"'],
+    ["display", 'display="none"'],
+    ["visibility", "visibility='hidden'"],
+    ["stroke-dasharray", 'stroke-dasharray="2 2"'],
+    ["stroke-linecap", 'stroke-linecap="round"'],
+    ["style", "style='fill:#ff0000'"],
+    ["inkscape:label", 'inkscape:label="Layer"'],
+  ]) {
+    test(`refuses ${name} on a shape, by name`, () => {
+      expect(() => convertSvgToMark(wrapped(`<rect width="1" height="1" ${attribute} />`))).toThrow(`${name} on <rect> is not read`);
+    });
+  }
+
+  for (const [name, markup] of [
+    ["clipPath", `<clipPath id="a">${RECT}</clipPath>`],
+    ["defs", `<defs>${RECT}</defs>`],
+    ["mask", `<mask id="m">${RECT}</mask>`],
+    ["symbol", `<symbol id="s">${RECT}</symbol>`],
+    ["svg", `<svg viewBox="0 0 9 9">${RECT}</svg>`],
+    ["linearGradient", '<linearGradient id="g" />'],
+  ]) {
+    test(`refuses a <${name}>, whatever it holds`, () => {
+      expect(() => convertSvgToMark(wrapped(`${RECT}${markup}`))).toThrow(`a <${name}> is not converted`);
+    });
+  }
+
+  test("refuses an attribute the root would scale or clip the drawing by", () => {
+    expect(() => convertSvgToMark(`<svg viewBox="0 0 9 9" preserveAspectRatio="none">${RECT}</svg>`)).toThrow("preserveAspectRatio on <svg>");
+  });
+
+  test("reads a single-quoted attribute as its double-quoted twin", () => {
+    const shape = '<path d="M0 0L10 10Z" fill="#ff0000" stroke="#000" stroke-width="2" />';
+    const twin = shape.replaceAll('"', "'");
+    expect(convertSvgToMark(`<svg viewBox='0 0 100 50'>${twin}</svg>`)).toEqual(convertSvgToMark(wrapped(shape)));
+    expect(convertSvgToMark(wrapped(twin)).paths[0]?.fill).toEqual([1, 0, 0]);
+  });
+
+  test("draws nothing from a comment, a title, a description or metadata, and takes what only labels a drawing", () => {
+    const labels = '<title>A <b>mark</b></title><desc id="d">x</desc><metadata><rdf:RDF><rect width="9" height="9" /></rdf:RDF></metadata>';
+    const svg = `<?xml version="1.0"?>\n<!DOCTYPE svg [<!ENTITY ns "http://www.w3.org/2000/svg">]>\n<!-- <rect width="8" height="8" /> -->
+      <svg xmlns="&ns;" xmlns:xlink="http://www.w3.org/1999/xlink" role="img" aria-label="a > b" viewBox="0 0 100 50" width="1in" height="2in">
+      ${labels}<title/><g id="layer" class="k" data-name="x">${RECT}</g></svg>`;
+    expect(convertSvgToMark(svg)).toEqual(convertSvgToMark(wrapped(RECT)));
+  });
+
+  for (const [fault, markup] of [
+    ["a comment that never closes", `${RECT}<!-- <rect width="2" height="2" />`],
+    ["an attribute without quotes", "<rect width=1 height=1 />"],
+    ["a CDATA section", `${RECT}<![CDATA[ x ]]>`],
+    ["a stylesheet instruction", `<?xml-stylesheet href="a.css"?>${RECT}`],
+  ]) {
+    test(`refuses markup it cannot tokenize: ${fault}`, () => {
+      expect(() => convertSvgToMark(wrapped(markup ?? ""))).toThrow(/convertSvgToMark: the markup at "<.*" is not read/);
+    });
+  }
+
+  test("refuses a document whose root is not an <svg>", () => {
+    expect(() => convertSvgToMark(RECT)).toThrow("the document's root is not an <svg>");
+  });
+
+  for (const [value, markup] of [
+    ["M0 0&#10;L10 10", '<path d="M0 0&#10;L10 10" />'],
+    ["0,0 10,0 5px,8", '<polygon points="0,0 10,0 5px,8" />'],
+    ["M0 0L10 10B5 5", '<path d="M0 0L10 10B5 5" />'],
+  ] as const) {
+    test(`refuses the coordinates \`${value}\`, rather than reading the numbers out of them`, () => {
+      expect(() => convertSvgToMark(wrapped(markup))).toThrow(/is not read as coordinates/);
+    });
+  }
+
+  test("refuses path data that draws before it moves, which a PDF path cannot", () => {
+    expect(() => convertSvgToMark(wrapped('<path d="L10 10" />'))).toThrow("path data begins with L and not a move");
+    expect(() => convertSvgToMark(wrapped('<path d="10 10L20 20" />'))).toThrow("path data begins with 1 and not a move");
+  });
+
+  test("reads the number forms SVG allows, a leading plus and a trailing point included", () => {
+    expect(parseSvgPathCommands("M+1.5.5L-3-4 5. 6e1")).toEqual([
+      { op: "move", x: 1.5, y: 0.5 },
+      { op: "line", x: -3, y: -4 },
+      { op: "line", x: 5, y: 60 },
+    ]);
+  });
+
+  test("drops a path with no data, which SVG draws nothing for", () => {
+    expect(convertSvgToMark(wrapped(`<path /><path d=" " />${RECT}`)).paths).toHaveLength(1);
+  });
+
+  test("a stroke with no width takes SVG's default of 1, and a width of 0 strokes nothing", () => {
+    const [bare, none] = convertSvgToMark(
+      wrapped('<rect width="1" height="1" stroke="#000" /><rect width="1" height="1" stroke="#000" stroke-width="0" />'),
+    ).paths;
+    expect(bare?.weight).toBe(1);
+    expect(none?.stroke).toBeUndefined();
   });
 });
 

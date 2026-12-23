@@ -2,7 +2,8 @@ import { DEFAULT_BACKUP_PREFIX, findLatestD1Backup } from "../../../storage/back
 import { readD1Backup } from "../../../storage/backup/sidecar";
 import type { D1BackupSidecar } from "../../../storage/backup/types";
 import { readDeployment } from "../../cf/config/environment";
-import { resolveLifecycleBucket } from "../../cf/lifecycle/commands";
+import { refuseR2Jurisdiction, resolveLifecycleBucket } from "../../cf/lifecycle/commands";
+import type { R2BucketConfig } from "../../cf/types";
 import { CliError } from "../../cli/errors";
 import { queryBatches, queryRows } from "../d1";
 import { appHome } from "../home";
@@ -25,14 +26,18 @@ function dumpDatabaseId(run: Pick<DbRunContext, "home" | "config">): string {
   return run.home.databaseId ?? run.config.entry.databaseId ?? run.config.entry.databaseName;
 }
 
+function declaredBuckets(config: DbRunContext["config"]): readonly R2BucketConfig[] | undefined {
+  const read = readDeployment(config.config, config.env);
+  return read.ok ? read.data.effective.r2_buckets : undefined;
+}
+
 /** Where the dumps of the run's database live. @internal */
 export function resolveDumpSource(
   run: Pick<DbRunContext, "home" | "config">,
   flags: { readonly bucket?: string | undefined; readonly prefix?: string | undefined },
 ): DumpSource {
   const { config } = run;
-  const read = readDeployment(config.config, config.env);
-  const declared = read.ok ? read.data.effective.r2_buckets : undefined;
+  const declared = declaredBuckets(config);
   const bindings = (declared ?? []).map((bucket) => bucket.binding);
   const at = (binding: string): DumpSource => ({
     binding,
@@ -57,6 +62,7 @@ export function dumpHome(run: Pick<DbRunContext, "home" | "config">): Home {
 /** The bucket the dumps are in: the dev session's own R2 for a local target, else the deployed bucket over REST. @internal */
 export async function openDumpBucket(run: DbRunContext, source: DumpSource): Promise<WritableBackupBucket> {
   if (run.home.persistTo !== null) return run.io.bucket(dumpHome(run), source.binding);
+  refuseR2Jurisdiction(declaredBuckets(run.config), source.binding, () => "name a bucket with no jurisdiction with --bucket");
   return restBackupBucket(run.io, deployedAuth(run.home), source.bucketName);
 }
 

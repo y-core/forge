@@ -89,14 +89,27 @@ async function confirmSeed(run: DbRunContext, plan: SeedPlan): Promise<void> {
   });
 }
 
-/** Applies and records every seed that has not run. @internal */
-export async function runSeedApply(
-  run: DbRunContext,
-  options: { dir?: string | undefined; only?: string | undefined; rerun: boolean; bookmark: boolean },
-): Promise<SeedOutcome> {
+interface SeedApplyOptions {
+  dir?: string | undefined;
+  only?: string | undefined;
+  rerun: boolean;
+  bookmark: boolean;
+}
+
+/** Applies and records every seed that has not run, under the home's apply lock. @internal */
+export async function runSeedApply(run: DbRunContext, options: SeedApplyOptions): Promise<SeedOutcome> {
+  const release = acquireApplyLock(run.io, run.home, "seed");
+  try {
+    return await seedUnderLock(run, options);
+  } finally {
+    release();
+  }
+}
+
+/** `runSeedApply` for a caller that already holds the home's apply lock. @internal */
+export async function seedUnderLock(run: DbRunContext, options: SeedApplyOptions): Promise<SeedOutcome> {
   const remote = isRemotePlace(run.config.target.place);
   const say = run.json ? (line: string) => run.io.log(line) : run.print;
-  const release = acquireApplyLock(run.io, run.home, "seed");
   let bookmark: Bookmark | undefined;
   const applied: string[] = [];
   let plan: SeedPlan;
@@ -135,8 +148,6 @@ export async function runSeedApply(
   } catch (error) {
     if (bookmark !== undefined) say(`the database may be part-seeded — undo with: ${bookmark.restoreCommand}`);
     throw error;
-  } finally {
-    release();
   }
 
   const outcome: SeedOutcome = {

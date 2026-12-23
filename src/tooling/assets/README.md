@@ -202,6 +202,9 @@ Pass `securityHeaders`, the options your app gives `createSecurityHeaders`, to `
 headers. Then exclude the prefix from the Worker: `"run_worker_first": ["/*", "!/assets/*", "!/static/*", "!/favicon.ico"]`. A worker script
 under the prefix can fetch nothing, so serve it from outside, as `/sw.js` is.
 
+To serve assets from a CDN, set `publicPrefix` to its origin, such as `"https://cdn.example.com"`, with no path. The build then writes no asset
+rule, so set the cache and security headers at the CDN.
+
 ## Gotchas
 
 - The build deletes only its own earlier outputs, plus each bundle directory's `chunks/`, so keep no file of your own in `chunks/`. It rewrites

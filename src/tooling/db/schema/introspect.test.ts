@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 
 import { assembleSchemaModel, describeSchemaDifference, schemaModelSelects, schemaTablesEqual } from "./introspect";
-import { twoTableRows } from "./introspect.fixture";
+import { modelFromSql, twoTableRows } from "./introspect.fixture";
 import type { SchemaModel } from "./types";
 
 describe("assembleSchemaModel()", () => {
@@ -134,5 +134,20 @@ describe("comparison", () => {
       "index posts_user: differs between snapshot and replay",
       "view v: in snapshot, not in replay",
     ]);
+  });
+});
+
+describe("an index that writes a string in double quotes", () => {
+  const index = (sql: string) => modelFromSql(`CREATE TABLE o (id INTEGER PRIMARY KEY, s TEXT);${sql};`).indexes[0]?.normalized;
+
+  it("differs from one that writes the string in another case, in its WHERE and in an expression it covers", () => {
+    expect(index('CREATE INDEX i ON o (s) WHERE s = "open"')).not.toBe(index('CREATE INDEX i ON o (s) WHERE s = "OPEN"'));
+    expect(index('CREATE INDEX i ON o (s || "x")')).not.toBe(index('CREATE INDEX i ON o (s || "X")'));
+  });
+
+  it("reads a quoted name of the index, its table, a column, a collation or a function the same in any case", () => {
+    expect(index('CREATE INDEX "I" ON "O" ("S" COLLATE "nocase", "LOWER"("s")) WHERE "S" <> \'\'')).toBe(
+      index("CREATE INDEX i ON o (s COLLATE NOCASE, lower(s)) WHERE s <> ''"),
+    );
   });
 });

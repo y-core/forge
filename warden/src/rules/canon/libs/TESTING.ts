@@ -52,10 +52,17 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`"(?:happy-dom|jsdom|@happy-dom/[^"]+)"`,
+        pattern: String.raw`"(?:happy-dom|jsdom|linkedom|domino|@happy-dom/[^"]+)"`,
         paths: ["package.json", "bun.lock"],
         level: "warn",
         triage: "A lock entry pulled in by a tool that never loads it into the unit runner is fine; a shim the runner preloads is the defect.",
+        examples: {
+          hits: [
+            ["package.json", '    "happy-dom": "^15.0.0",'],
+            ["package.json", '    "linkedom": "^0.18.0",'],
+          ],
+          passes: [["package.json", '    "@playwright/test": "1.50.0",']],
+        },
       },
     ],
   },
@@ -93,15 +100,17 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`^(?:import\b[^;]*\b|\s*\}\s*)from\s+["'](?:\.{1,2}/)+(?:[\w.-]+/)*mod(?:\.tsx?)?["']`,
+        pattern: String.raw`^(?:import\b[^;]*\b|\s*\}\s*)from\s+["'](?:(?:\.{1,2}/)+(?:[\w.-]+/)*mod(?:\.tsx?)?|@y-core/[^"']+)["']|^[^"'\x60]*\bimport\(\s*["'](?:\.{1,2}/)+(?:[\w.-]+/)*mod(?:\.tsx?)?["']`,
         paths: ["."],
         include: ["*.test.ts", "*.test.tsx"],
         exclude: ["**/mod.test.ts", "**/mod.*.test.ts"],
         level: "warn",
         triage:
-          "A barrel's own test, which exists to hold the published surface, imports the barrel legitimately; any other test doing so is the defect.",
+          "A barrel's own test, which exists to hold the published surface, imports the barrel legitimately, and a library's test may import another fleet package it depends on; any other test doing so is the defect.",
         examples: {
           hits: [
+            ["src/http/cookie.test.ts", 'import { serializeCookie } from "@y-core/forge/http";'],
+            ["src/http/cookie.test.ts", '  const http = await import("./mod");'],
             ["src/session/store.test.ts", 'import { createSession } from "./mod";'],
             ["src/session/store.test.ts", '} from "../mod";'],
           ],

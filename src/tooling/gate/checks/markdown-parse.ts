@@ -52,6 +52,11 @@ const STRONG = /(?<![\w*_])(\*\*|__)(?=[^\s*_])([\s\S]*?[^\s*_])\1(?![\w*_])/g;
 const EMPHASIS = /(?<![\w*_\\])([*_])(?=[^\s*_])((?:[^*_]*?[^\s*_])|[^\s*_])\1(?![\w*_])/g;
 const PLACEHOLDER = /\uE000(\d+)\uE000/g;
 
+// What CommonMark reads no emphasis in: a link's destination and title, a reference's target, an autolink or HTML tag, a bare URL.
+const OPAQUE_SPAN =
+  /(?<=\])\([ \t]*(?:<[^<>\n]*>|(?:[^()\s\\]|\\.|\([^()\s]*\))*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?[ \t]*\)|(?<=^[ \t]{0,3}\[[^\]\n]+\]:)[ \t]*\S+|<\/?[A-Za-z][^<>\n]*>|\bhttps?:\/\/[^\s<>]*[^\s<>*_.,;:!?)]/g;
+const OPAQUE_PLACEHOLDER = /\uE001(\d+)\uE001/g;
+
 const REFERENCE_LINK = /\][ \t]*\[[^\]]+\]/;
 const REFERENCE_DEFINITION = /^ {0,3}\[([^\]]+)\]:[ \t]+(\S.*)$/;
 const BARE_URL = /https?:\/\/\S/;
@@ -364,13 +369,20 @@ function mapOutsideCode(text: string, transform: (part: string) => string): stri
 
 function normalizeEmphasis(text: string, rule: EmphasisRule): string {
   return mapOutsideCode(text, (part) => {
+    const opaque: string[] = [];
+    const shielded = part.replace(OPAQUE_SPAN, (span) => {
+      opaque.push(span);
+      return `\uE001${opaque.length - 1}\uE001`;
+    });
     const held: string[] = [];
-    const strong = part.replace(STRONG, (_match, _delim: string, inner: string) => {
+    const strong = shielded.replace(STRONG, (_match, _delim: string, inner: string) => {
       held.push(`${rule.strong}${inner}${rule.strong}`);
       return `\uE000${held.length - 1}\uE000`;
     });
     const em = strong.replace(EMPHASIS, (_match, _delim: string, inner: string) => `${rule.em}${inner}${rule.em}`);
-    return em.replace(PLACEHOLDER, (_match, index: string) => held[Number(index)] ?? "");
+    return em
+      .replace(PLACEHOLDER, (_match, index: string) => held[Number(index)] ?? "")
+      .replace(OPAQUE_PLACEHOLDER, (_match, index: string) => opaque[Number(index)] ?? "");
   });
 }
 

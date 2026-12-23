@@ -22,7 +22,50 @@ export function extractViewBoxes(spriteContent: string): Record<string, string> 
   }
   return meta;
 }
-const PROPAGATABLE_ATTRS = ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin"] as const;
+// Every inherited SVG presentation attribute, and `opacity`, which paints the same on a group around the whole drawing.
+const PROPAGATABLE_ATTRS = [
+  "fill",
+  "stroke",
+  "stroke-width",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "stroke-miterlimit",
+  "stroke-dasharray",
+  "stroke-dashoffset",
+  "stroke-opacity",
+  "fill-opacity",
+  "fill-rule",
+  "clip-rule",
+  "opacity",
+  "color",
+  "color-interpolation",
+  "color-interpolation-filters",
+  "color-rendering",
+  "cursor",
+  "direction",
+  "font-family",
+  "font-size",
+  "font-size-adjust",
+  "font-stretch",
+  "font-style",
+  "font-variant",
+  "font-weight",
+  "glyph-orientation-horizontal",
+  "glyph-orientation-vertical",
+  "image-rendering",
+  "letter-spacing",
+  "marker-end",
+  "marker-mid",
+  "marker-start",
+  "paint-order",
+  "pointer-events",
+  "shape-rendering",
+  "text-anchor",
+  "text-rendering",
+  "visibility",
+  "word-spacing",
+  "writing-mode",
+] as const;
 
 type RootPresentationAttrs = Partial<Record<(typeof PROPAGATABLE_ATTRS)[number], string>>;
 

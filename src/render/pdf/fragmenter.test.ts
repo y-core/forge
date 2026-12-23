@@ -6,6 +6,7 @@ import { place } from "./elements";
 import { LINE, MARGIN, PAGE_WIDTH } from "./geometry";
 import { DEFAULT_ORPHANS, DEFAULT_WIDOWS } from "./limits";
 import { computePdfContentBox, resolvePdfPage } from "./page";
+import { Table } from "./table";
 import type { PdfBox, PdfElement, PdfTextNode } from "./types";
 
 const paper = resolvePdfPage();
@@ -45,6 +46,28 @@ describe("orphans and widows are applied at the split index", () => {
   test("with no limits, the break falls exactly where the room runs out", () => {
     const [first] = pagesOf(lines(6), LINE * 3.5, {});
     expect(first).toHaveLength(3);
+  });
+
+  test("a run over three pages keeps `widows` lines on the last, whatever its length", () => {
+    const perPage = pagesOf(lines(200), MEASURE.height, {})[0]?.length ?? 0;
+    for (const over of [1, 2, 3]) {
+      const counts = pagesOf(lines(perPage * 2 + over), MEASURE.height, { orphans: 2, widows: 3 }).map((page) => page.length);
+      expect(counts).toEqual([perPage, perPage - (3 - over), 3]);
+    }
+  });
+
+  test("a table over three pages keeps `widows` rows under the header it repeats", () => {
+    const row = (text: string): PdfElement[] => [Text({ children: text })];
+    const table = (rows: number): PdfElement => Table({ header: row("head"), rows: Array.from({ length: rows }, (_value, at) => row(`row${at}`)) });
+    const perPage = (pagesOf(table(200), MEASURE.height, {})[0]?.length ?? 0) - 1;
+    const counts = pagesOf(table(perPage * 2 + 1), MEASURE.height, { orphans: 2, widows: 2 }).map((page) => page.length - 1);
+    expect(counts).toEqual([perPage, perPage - 1, 2]);
+  });
+
+  test("limits no page can satisfy are dropped on that page, which is filled rather than left short", () => {
+    const perPage = pagesOf(lines(200), MEASURE.height, {})[0]?.length ?? 0;
+    const counts = pagesOf(lines(perPage * 2 + 5), MEASURE.height, { orphans: 500, widows: 0 }).map((page) => page.length);
+    expect(counts).toEqual([perPage, perPage, 5]);
   });
 
   test("the defaults are the ones a renderer applies", () => {

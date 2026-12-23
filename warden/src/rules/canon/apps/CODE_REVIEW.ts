@@ -8,12 +8,22 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`c\.env\.[A-Z_]+`,
+        pattern: String.raw`\benv\??\.[A-Z]|\}\s*=\s*(?:[\w$]+\.)*env\b|\benv\[["']`,
         paths: ["src/"],
         exclude: ["src/app/config.ts"],
         level: "warn",
         triage:
           "A binding object — a KV namespace, a database, a rate limiter — is correct and expected; a secret or a scalar setting bypasses schema validation and is a defect (APP_ARCHITECTURE.md §3a).",
+        examples: {
+          hits: [
+            ["src/controllers/a.ts", "const key = c.env.API_KEY;"],
+            ["src/controllers/a.ts", "const { API_KEY } = c.env;"],
+            ["src/controllers/a.ts", "const key = ctx.env.API_KEY;"],
+            ["src/services/a.ts", "const key = env.API_KEY;"],
+            ["src/services/a.ts", 'const key = c.env["API_KEY"];'],
+          ],
+          passes: [["src/controllers/a.ts", "const config = appConfig.get(c.env);"]],
+        },
       },
     ],
   },
@@ -43,12 +53,20 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`from "[^"]*/client(/|")`,
+        pattern: String.raw`\b(?:from|import)\s*\(?\s*["'][^"']*/client(?:/|["'])`,
         paths: ["src/"],
         exclude: ["src/client/**"],
         level: "warn",
         triage:
           "A hit in a view or a controller typechecks and fails on the first real request (BOUNDARIES.md §1b); a type-only import, or a path whose last segment merely is `client` but is no browser module, is fine.",
+        examples: {
+          hits: [
+            ["src/views/a.tsx", 'import { menu } from "../client/menu";'],
+            ["src/views/a.tsx", 'import "../client/menu";'],
+            ["src/views/a.tsx", 'const menu = await import("../client/menu");'],
+          ],
+          passes: [["src/views/a.tsx", 'import { Menu } from "./menu";']],
+        },
       },
     ],
   },
@@ -90,22 +108,30 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`headers\.get\(['"](host|x-forwarded-[a-z]+)['"]\)`,
+        pattern: String.raw`headers\.get\(['"](?:host|forwarded|x-forwarded-[a-z]+)['"]\)`,
         paths: ["src/"],
         ignoreCase: true,
         level: "warn",
         triage:
           "A hit that only logs the value, or compares it against configured values, is fine; one whose value reaches a redirect, an emailed link or a callback address trusts a header without a decision to (BOUNDARIES.md §3c).",
+        examples: {
+          hits: [
+            ["src/app/log.ts", 'const host = request.headers.get("host");'],
+            ["src/app/log.ts", 'const proxy = request.headers.get("Forwarded");'],
+          ],
+          passes: [["src/app/log.ts", 'const agent = request.headers.get("user-agent");']],
+        },
       },
       {
         kind: "rg",
-        pattern: String.raw`^(?=.*(?:[Rr]edirect(?:Response)?\(|\bLocation['"]?\s*[,:])).*headers\.get\(['"](?:host|x-forwarded-[a-z]+)['"]\)`,
+        pattern: String.raw`^(?=.*(?:[Rr]edirect(?:Response)?\(|\bLocation['"]?\s*[,:])).*headers\.get\(['"](?:host|forwarded|x-forwarded-[a-z]+)['"]\)`,
         paths: ["src/"],
         pcre: true,
         ignoreCase: true,
         level: "fail",
         examples: {
           hits: [
+            ["src/app/upgrade.ts", 'return redirect(`https://${c.request.headers.get("forwarded")}`);'],
             ["src/controllers/contact.ts", '? Response.redirect(`https://${c.request.headers.get("host")}/contact`, 301)'],
             ["src/app/upgrade.ts", 'headers.set("Location", `https://${request.headers.get("X-Forwarded-Host")}${url.pathname}`);'],
           ],

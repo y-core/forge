@@ -67,11 +67,12 @@ function resolveToJson(item: unknown, index: number): unknown {
   return Array.isArray(resolved) ? resolved.map(resolveToJson) : resolved;
 }
 
-/** `JSON.stringify` replacer that narrows every `URL` through `logSafeUrl`. @internal */
-export function urlNarrowing(this: unknown, key: string, value: unknown): unknown {
+/** `JSON.stringify` replacer that narrows every `URL` through `logSafeUrl` and renders a BigInt, which `JSON.stringify` refuses, as its digits. @internal */
+export function logReplacer(this: unknown, key: string, value: unknown): unknown {
   // The replacer's `value` has already been through `toJSON`, so only the holder still tells a URL from a string.
   const held = (this as Record<string, unknown> | undefined)?.[key];
   if (held instanceof URL) return logSafeUrl(held);
+  if (typeof value === "bigint") return value.toString();
   if (Array.isArray(value) && isUrlKey(key)) return narrowUrlItems(value.map(resolveToJson));
   return typeof value === "string" ? logSafeUrlString(key, value) : value;
 }

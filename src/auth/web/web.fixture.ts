@@ -217,7 +217,7 @@ export function createFakeFactorService(kind: AuthFactorKind): AuthFactorService
     codePeriodSeconds: null,
     reissueAfterMs: kind === "email-otp" ? AUTH_OTP_COOLDOWN_MS : null,
     createChallenge: async () => err("unavailable" as const),
-    verifyChallenge: async () => err("unavailable" as const),
+    verifyChallenge: async () => err("unrecognized" as const),
     listEnrollments: async () => ok([] as readonly AuthFactor[]),
   };
   if (!AUTH_EXPLICIT_FACTORS.includes(kind)) return { ...base, enrollment: "implicit" };
@@ -225,7 +225,7 @@ export function createFakeFactorService(kind: AuthFactorKind): AuthFactorService
     ...base,
     enrollment: "explicit",
     beginEnrollment: async () => err("unavailable" as const),
-    completeEnrollment: async () => err("unavailable" as const),
+    completeEnrollment: async () => err("unrecognized" as const),
     ...(kind === "totp-app" ? { peekEnrollment: async () => ok(null) } : {}),
   };
 }
@@ -588,7 +588,7 @@ export function createFakeAuthSignupFlow(overrides: Partial<AuthSignupFlow> = {}
 /** An email-change flow refusing everything until a test says otherwise. @internal */
 export function createFakeAuthEmailChangeFlow(overrides: Partial<AuthEmailChangeFlow> = {}): AuthEmailChangeFlow {
   return {
-    request: async () => err("unavailable" as const),
+    request: async () => err("unrecognized" as const),
     inspect: async () => err("unavailable" as const),
     confirm: async () => err("unavailable" as const),
     ...overrides,

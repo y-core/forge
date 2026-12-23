@@ -137,6 +137,21 @@ describe("Select — rows", () => {
     expect(readClasses(await render(<Select icon={icon} rows={5} size='lg' />), 'data-slot="select"')).toContain("text-base");
   });
 
+  it("renders multiple as a four-row listbox with no chevron and no fixed height when rows is unset", async () => {
+    const html = await render(<Select icon={icon} multiple />);
+
+    expect(readAttributes(html, 'data-slot="select"')).toEqual({ "data-slot": "select", "data-size": "md", size: "4", multiple: "" });
+    expect(html).not.toContain("select-icon");
+    expect(readClasses(html, 'data-slot="select"')).not.toContain("h-control-md");
+  });
+
+  it("keeps the rows a multiple select was given, and stays a popup for multiple={false}", async () => {
+    const sizes = [await render(<Select icon={icon} multiple rows={7} />), await render(<Select icon={icon} multiple={false} />)];
+
+    expect(sizes.map((html) => readAttributes(html, 'data-slot="select"').size)).toEqual(["7", undefined]);
+    expect(sizes.map((html) => html.includes("select-icon"))).toEqual([false, true]);
+  });
+
   it("still dresses the wrapper with the caller's class, so a scroll bound reaches the control", async () => {
     const html = await render(<Select icon={icon} rows={5} class='max-h-48' />);
 

@@ -44,8 +44,7 @@ function lay(box: PdfBox, tracks: readonly PdfTrack[], gap: number, set?: PdfTyp
         const fragments = openPdfElement(cell).fragments(opened ? own : { ...own, height: own.height - headerHeight }, set);
         opened ||= fragments.length > 0;
         return fragments.map((fragment) => ({
-          reserve: fragment.reserve,
-          advance: fragment.advance,
+          ...fragment,
           paint(cursor: PdfCursor) {
             cursor.grouped(row, () => {
               cursor.grouped(frame, () => {
@@ -122,9 +121,9 @@ export function Table(props: TableProps): PdfElement {
         for (const [index, fragment] of row.entries()) {
           const headed = headerHeight + fragment.reserve;
           fragments.push({
+            ...fragment,
             // Past the page only for a row's first fragment that cannot break, which `place` then refuses rather than print into the margin.
             reserve: index === 0 && headed > box.height ? headed : fragment.reserve,
-            advance: fragment.advance,
             paint(cursor) {
               cursor.grouped(table, () => {
                 if (index === 0) repeatHeader(cursor);

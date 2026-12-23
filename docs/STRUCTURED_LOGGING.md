@@ -82,7 +82,8 @@ invocation, and `complete` would match no single call. An empty filtered page is
 in a local test and the KV record days later, so a shape that differs between them is a shape nobody checks. The one exception is
 `"allow-unredacted-logs"`: with the pass off, no clone is built, and a third-party channel receives `data` as logged.
 
-**A value's own `toJSON` decides its logged form**, so a domain object whose `toJSON` drops its secret drops it from every channel.
+**A value's own `toJSON` decides its logged form**, so a domain object whose `toJSON` drops its secret drops it from every channel. A BigInt is
+logged as its digits in a string, because `JSON.stringify` throws on one and would lose the whole record.
 
 **A `URL` narrows to `origin + pathname`, and a string under a URL-named key is cut at its first `?` or `#`.** `URL.prototype.toJSON` returns the
 full href, which would put a `?token=` magic link into the KV retention window; `BOUNDARIES.md` §4a bans that credential on the console too.

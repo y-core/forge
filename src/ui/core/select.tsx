@@ -14,6 +14,7 @@ type SelectProps = Omit<JSX.IntrinsicElements["select"], "size"> & {
   field?: FieldDescriptor | undefined;
   icon: ForgeIcon<"chevron-down">;
   size?: Size | undefined;
+  /** How many options show at once, as a listbox; with `multiple` it defaults to `4`. */
   rows?: number | undefined;
   invalid?: boolean | undefined;
   busy?: boolean | undefined;
@@ -26,13 +27,17 @@ type SelectOptGroupProps = JSX.IntrinsicElements["optgroup"];
 const selectWrapper = cn("group/select state-disabled relative w-full");
 const selectChrome = cn("state-busy field-chrome appearance-none state-invalid");
 
+// The browser's own default for a multiple select, stated because forge's popup box would otherwise fix it at one row.
+const MULTIPLE_ROWS = 4;
+
 const SelectRoot: FC<PropsWithChildren<SelectProps>> = ({
   class: cls,
   field,
   icon: Icon,
   children,
   size = "md",
-  rows,
+  multiple = false,
+  rows = multiple ? MULTIPLE_ROWS : undefined,
   invalid = false,
   busy = false,
   "data-slot": inherited,
@@ -47,6 +52,7 @@ const SelectRoot: FC<PropsWithChildren<SelectProps>> = ({
         data-slot={slotToken("select", inherited)}
         {...createPresentationAttrs({ size })}
         size={rows}
+        multiple={multiple}
         class={cn(selectChrome, listbox ? "h-full" : "pe-10", "focus-ring", listbox ? FIELD_TEXT_SIZE[size] : FIELD_SIZE[size])}
         {...resolved}
         {...createFieldStateProps(invalid, busy)}>

@@ -80,6 +80,8 @@ after the scope's effects are disposed. An effect created in an `on` handler is 
 - **The script loads eagerly by default**, so the challenge is solved before the reader reaches submit. There is no `"lazy"` mode, a name
   `registerLazyImport()` already gives to intersection.
 - <!-- rule:forge-turnstile-no-ready --> Forge loads the script asynchronously, and under that load `ready()` throws.
+- **A script tag that fails to load removes itself, even after its controller is disposed**, because a later mount that finds the tag waits for it
+  instead of requesting the script again.
 - **The post-render focus guard is armed unconditionally**, because Turnstile steals focus after an eagerly rendered page's reader has clicked a
   field. The accepted hazard is a deliberate click inside `TURNSTILE_FOCUS_GUARD_MS`, which looks the same as a steal and is far rarer.
 - **The injected script carries the page's own CSP nonce**, read off an already-nonced `<script>`'s property because the browser empties the
@@ -95,7 +97,9 @@ after the scope's effects are disposed. An effect created in an `on` handler is 
 - **The token is scoped to the form's own action and its own submission.** Why `action`, `cData` and `responseFieldName` pair with the server's is
   [`INPUT_VALIDATION.md` §4a](./INPUT_VALIDATION.md#4a-verifyturnstile--cloudflare-turnstile-captcha)'s. A value outside the patterns is reported
   and still forwarded, so the server stays the one enforcement point. Both htmx seams test the element that issued the request, not the answered
-  URL, which a redirect changes.
+  URL, which a redirect changes. A submit control with its own htmx verb inside the form counts as the form's own submission.
+- **The token is reset after every own submission, and the fields only after a 2xx.** Where the form declares a verb, a button's own request, such
+  as "Save draft", resets the token and keeps the fields. Where only the button declares one, its 2xx clears the form.
 - **Forge wires no `expired-callback` or `timeout-callback`**, because Cloudflare's defaults already refresh the token, and a `reset()` of forge's
   own would at worst start a second challenge.
 - **The message slots are not one per cause**, because the text is the app's. `unsupported` exists for the one cause the general text misleads on, a
@@ -109,7 +113,8 @@ after the scope's effects are disposed. An effect created in an `on` handler is 
   token starts aging at mount, which a long form outlives; submit mode runs one challenge at the press.
 - **The press is held for a bounded window that always ends, and never on a widget that cannot answer.** The submitter is `aria-disabled`, never
   natively `disabled`, which would drop focus to the page. On failure the held request is dropped, because a tokenless POST answers with an error
-  the reader cannot act on.
+  the reader cannot act on. After a challenge error a press goes through unheld until the widget is reset or answers; in a browser Turnstile cannot
+  run, every press does.
 - **The press is held at `htmx:config:request` and replayed when the token arrives.** Inside htmx's request the body is already collected, htmx's
   timeout would race the interactive window, and its per-element queue would break last press wins.
 
@@ -132,7 +137,7 @@ after the scope's effects are disposed. An effect created in an `on` handler is 
 - <!-- rule:forge-ui-coords-reset-inset-margin --> Without the reset, the UA default centers the panel while the custom properties hold correct
   values, a failure that looks like a script bug and is not.
 - **`afterPointerUp` defers the show until the button is released**, or the platform light-dismisses the menu on the `pointerup` that ended the
-  right-click.
+  right-click. A `pointercancel` drops the show, because no release follows it.
 - <!-- rule:forge-contextmenu-buttons-guard --> A keyboard-raised `contextmenu` (Menu key, `Shift+F10`) reports no buttons and is followed by no
   release, so an unconditional guard arms a listener the next unrelated click fires.
 
@@ -185,6 +190,9 @@ request fires only `htmx:finally:request`, so there the entry cancels a label on
 **An open nav drawer leaves the Announcer out of its `inert`**, so announcements still reach the accessibility tree. A native modal `<dialog>`
 inerts it, and forge does not move the regions into the dialog.
 
+**A swap while the nav drawer is open isolates the page again**, because a region the swap inserted was not there to be made `inert`. The entry's
+`htmx:finally:swap` is the signal, and an element the app itself made `inert` stays that way when the drawer closes.
+
 ## 3. Signals and lazy loading
 
 ### 3a. Signals — reactive state
@@ -223,7 +231,12 @@ because that markup is server-authored and a silent `{}` would leave every signa
 **The htmx entry disposes stale scopes after every swap.** A swap that only removes markup never reaches `resume()`'s sweep, so its detached roots
 wait for this one. A morph can also give a connected root to other markup, so a root whose `data-scope` differs from the name it was resumed under
 is stale too. A root morphed onto another instance of the same scope keeps its controller, so a refused form keeps the widget it already
-rendered. Call `disposeScopesIn` for an app's own removals.
+rendered. Call `disposeScopesIn` for an app's own removals: it disposes every resumed root at or below the element by position, open shadow roots
+included, whatever the root's `data-scope` now says.
+
+**A morph writes the server's markup over what a controller wrote, so each controller keeps or restores its own.** The htmx entry has the morph
+leave the mount markers of `Tabs` and `Tooltip` alone. A composite writes its tab stop again when a morph removes an item's `tabindex`, a
+`NumberField` disables its steppers again, and an open popup's invokers get `aria-expanded="true"` back after the swap.
 
 **The delegated event vocabulary, `src/ui/contracts/scope-events.ts`, has no `keydown`.** A composite owns `keydown` at its own root; a page-level
 delegation would have to pick a widget for every keystroke.

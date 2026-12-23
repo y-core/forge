@@ -57,7 +57,7 @@ function refuseClientUris(flag: string, uris: readonly string[], refusal: Client
     "too-many": `name at most ${CLIENT_URIS_MAX} ${flag}s; ${uris.length} were named`,
     "too-long": `${flag} ${uri} is longer than ${CLIENT_URI_MAX} characters`,
     "not-https": `${flag} ${uri} is not https; a dev origin is an https devbox host such as https://app.devbox.test:8443`,
-    malformed: `${flag} ${uri} is not an absolute URI without a fragment or userinfo, or its host holds a character such as * or ;`,
+    malformed: `${flag} ${uri} is not written as https://host/path with no fragment, userinfo, space or backslash, or its host holds a character such as * or ;`,
     repeated: `${flag} ${uri} is named twice`,
   };
   return refuse(refusals[refusal.reason]);

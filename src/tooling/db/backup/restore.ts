@@ -1,6 +1,7 @@
 import { readD1Backup } from "../../../storage/backup/sidecar";
 import type { D1BackupSidecar } from "../../../storage/backup/types";
 import { CliError } from "../../cli/errors";
+import { isNoSuchTable } from "../d1";
 import { quoteSqlIdentifier } from "../sql";
 import { isAppObject, readSchemaRow, SCHEMA_SELECT, schemaDigest } from "./census";
 import type { D1ImportState, D1RestoredDatabase, D1RestoreOptions, D1RestoreReport } from "./types";
@@ -54,18 +55,22 @@ async function awaitImport(options: D1RestoreOptions, target: D1RestoredDatabase
 
 /** Every way a restored database, read through `query`, differs from the sidecar of the dump it was restored from. @internal */
 export async function compareWithSidecar(query: (sql: string) => Promise<Record<string, unknown>[]>, sidecar: D1BackupSidecar): Promise<string[]> {
+  const rowsIfTable = (sql: string) =>
+    query(sql).catch((error: unknown) => {
+      if (isNoSuchTable(error)) return null;
+      throw error;
+    });
   const mismatches: string[] = [];
   const digest = schemaDigest((await query(SCHEMA_SELECT)).map(readSchemaRow));
   if (digest !== sidecar.schemaDigest) mismatches.push(`the schema digests ${digest}, but the sidecar recorded ${sidecar.schemaDigest}`);
   for (const [table, rows] of Object.entries(sidecar.rows)) {
-    const counted = await query(`SELECT COUNT(*) AS n FROM ${quoteSqlIdentifier(table)}`).catch(() => null);
+    const counted = await rowsIfTable(`SELECT COUNT(*) AS n FROM ${quoteSqlIdentifier(table)}`);
     const held = counted === null ? null : Number(counted[0]?.n ?? 0);
     if (held !== rows) mismatches.push(`${table} holds ${held === null ? "no such table" : `${held} rows`}, but the dump holds ${rows}`);
   }
   if (sidecar.migrationHead !== null) {
-    const head = await query("SELECT name FROM _forge_migrations ORDER BY id DESC LIMIT 1")
-      .then((rows) => (rows[0]?.name === undefined ? null : String(rows[0].name)))
-      .catch(() => null);
+    const named = (await rowsIfTable("SELECT name FROM _forge_migrations ORDER BY id DESC LIMIT 1"))?.[0]?.name;
+    const head = named === undefined ? null : String(named);
     if (head !== sidecar.migrationHead)
       mismatches.push(`the migration head is ${head ?? "none"}, but the sidecar recorded ${sidecar.migrationHead}`);
   }

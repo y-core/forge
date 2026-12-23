@@ -193,7 +193,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
     );
   }
   let widgetId: string | undefined;
-  let state: "unmounted" | "ready" | "dead" = "unmounted";
+  let state: "unmounted" | "ready" | "errored" | "dead" = "unmounted";
   let loadStarted = false;
   const lifetime = new AbortController();
   let pollId = 0;
@@ -230,7 +230,10 @@ export function mountTurnstile(root: HTMLElement): () => void {
   const hideFallback = () => reveal(TURNSTILE.fallback, false);
 
   const resetWidget = () => {
-    if (widgetId !== undefined) win.turnstile?.reset(widgetId);
+    if (widgetId === undefined) return;
+    win.turnstile?.reset(widgetId);
+    // A reset starts the widget over, so an earlier error no longer says that it cannot answer.
+    if (state === "errored") state = "ready";
   };
 
   const removeWidget = () => {
@@ -319,7 +322,7 @@ export function mountTurnstile(root: HTMLElement): () => void {
 
   const onErrorCallback = (code?: unknown) => {
     console.warn(`[turnstile] challenge error ${String(code ?? "unknown")}`);
-    state = "dead";
+    state = "errored";
     abandonHeld("error");
     showFallback();
     // Non-falsy, or Cloudflare logs a warning of its own on top of this one — and under the default
@@ -482,6 +485,8 @@ export function mountTurnstile(root: HTMLElement): () => void {
       },
       { signal: lifetime.signal },
     );
+    // Outside the lifetime: a tag that failed after a dispose would also make every later mount wait for it.
+    script.addEventListener("error", () => script.remove(), { once: true });
     doc.head.appendChild(script);
   };
 
@@ -491,14 +496,17 @@ export function mountTurnstile(root: HTMLElement): () => void {
   const formDeclaresSubmission = form.matches(HTMX_SUBMISSION);
   const isOwnSubmission = (elt: Element | null): boolean => {
     if (elt === null) return false;
-    if (formDeclaresSubmission) return elt === form;
+    if (elt === form) return formDeclaresSubmission;
     return form.contains(elt) && elt.matches(HTMX_SUBMISSION) && isSubmitControl(elt);
   };
 
   const onFinallyRequest = (event: Event) => {
     const ctx = (event as CustomEvent<HtmxRequestDetail>).detail?.ctx;
-    if (!isOwnSubmission(convertToElement(ctx?.sourceElement))) return;
+    const elt = convertToElement(ctx?.sourceElement);
+    if (!isOwnSubmission(elt)) return;
     resetWidget();
+    // Beside a form that submits itself, a button's own request is a side action such as "Save draft", so the fields stay.
+    if (formDeclaresSubmission && elt !== form) return;
     const status = ctx?.response?.status ?? 0;
     if (status >= 200 && status < 300) form.reset();
   };

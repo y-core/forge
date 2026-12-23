@@ -15,7 +15,14 @@ export function mountExpandedState(popup: HTMLElement): () => void {
   // within the same event as the click that caused it.
   popup.addEventListener("beforetoggle", onToggle);
   popup.addEventListener("toggle", onToggle);
+  // A morph writes the server's `aria-expanded="false"` back over an invoker whose popup stays open.
+  const doc = readOwnerDocument(popup);
+  const onSwap = () => {
+    if (popup.matches(":popover-open")) syncInvokers(popup, true);
+  };
+  doc.addEventListener("htmx:finally:swap", onSwap);
   return () => {
+    doc.removeEventListener("htmx:finally:swap", onSwap);
     popup.removeEventListener("beforetoggle", onToggle);
     popup.removeEventListener("toggle", onToggle);
   };

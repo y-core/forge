@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 import { parseJsoncTree } from "../cli/jsonc";
 import { deriveChangelogSectionDigest, parseChangelog } from "../gate/changelog";
@@ -92,11 +92,13 @@ export function changelogSectionsSource(source: string): string {
   return `${JSON.stringify(sections, null, 2)}\n`;
 }
 
-/** Records each released section's digest. */
+/** Records each released section's digest at `file`, creating its directory where the repository has none. */
 export function writeChangelogSections(cwd: string, file: string, source: string): void {
   const manifest = changelogSectionsSource(source);
   try {
-    writeFileSync(resolve(cwd, file), manifest, "utf-8");
+    const path = resolve(cwd, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, manifest, "utf-8");
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new ReleaseError("pkg-update", `Failed to write ${file}: ${msg}`);

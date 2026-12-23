@@ -117,11 +117,12 @@ describe("a request held open across the demotion of the administrator who sent 
   const member = { client_id: id, role: "editor" };
   const addresses = { redirect_uris: "https://evil.example.test/cb", post_logout_uris: "" };
   const open = { access_policy: "open", default_role: "editor" };
+  const RETIRING = "retiring its previous secret";
   const WRITES: readonly (readonly [string, string, Record<string, string>])[] = [
     ["registering an app", clients.create.href(), { name: "Evil", slug: "evil", ...addresses, ...open }],
     ["replacing its addresses", clients.uris.href({ id }), addresses],
     ["rotating its secret", clients.rotate.href({ id }), {}],
-    ["retiring its previous secret", clients.retire.href({ id }), {}],
+    [RETIRING, clients.retire.href({ id }), {}],
     ["disabling it", clients.status.href({ id }), { status: "disabled" }],
     ["opening it to everyone", clients.access.href({ id }), open],
     ["granting access by address", clients.addMember.href({ id }), { email: fixedGrace.email, role: "editor" }],
@@ -129,13 +130,14 @@ describe("a request held open across the demotion of the administrator who sent 
     ["revoking access", grants.revoke.href({ id: fixedGrace.id }), { client_id: id }],
   ];
 
-  async function served() {
+  async function served(retiring: boolean) {
     const sqlite = await openAuthSqlite({ issuer: true });
     await sqlite.signUpAdmin(fixedAda.id);
     await sqlite.signUp(fixedGrace.id);
     const system = { at: 1, adminId: null };
     const [clientStore, grantStore] = [createAuthClientStore(sqlite.client), createAuthClientGrantStore(sqlite.client)];
     await clientStore.create({ ...NOTES, secretHash: new Uint8Array(32).fill(1) }, system);
+    if (retiring) await clientStore.rotateSecret(id, new Uint8Array(32).fill(2), system);
     await grantStore.put({ userId: fixedGrace.id, clientId: id }, "reader", system);
     const demote = async () => {
       await sqlite.d1.binding.prepare("UPDATE auth_users SET is_admin = 0 WHERE id = ?").bind(convertUuidToBytes(fixedAda.id)).run();
@@ -168,8 +170,8 @@ describe("a request held open across the demotion of the administrator who sent 
     return { sqlite, browser, rows, demote, held };
   }
 
-  it.each(WRITES)("refuses %s with 403, changing no row", async (_name, action, fields) => {
-    const { sqlite, browser, rows, demote, held } = await served();
+  it.each(WRITES)("refuses %s with 403, changing no row", async (name, action, fields) => {
+    const { sqlite, browser, rows, demote, held } = await served(name === RETIRING);
     const before = await rows();
     const bodiless = Object.keys(fields).length === 0;
     held.demoting = bodiless;
@@ -179,7 +181,7 @@ describe("a request held open across the demotion of the administrator who sent 
   });
 
   it.each(WRITES)("lands %s when nobody is demoted meanwhile", async (name, action, fields) => {
-    const { sqlite, browser, rows } = await served();
+    const { sqlite, browser, rows } = await served(name === RETIRING);
     const before = await rows();
     const res = await browser.postHeld(action, fields, async () => {});
     expect(res.status).toBe(["registering an app", "rotating its secret"].includes(name) ? 200 : 303);

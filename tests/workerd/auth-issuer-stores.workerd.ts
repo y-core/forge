@@ -520,11 +520,11 @@ test.describe("client events", () => {
     });
   }
 
-  test("an update that matches a client records its event though it sets what the client already holds", async () => {
+  test("an update setting what the client already holds answers true and records nothing", async () => {
     const notes = await registered("notes");
     expect([await createAuthClientStore(client).setAccess(notes, { policy: "invite" }, byAdmin(2_000)), await eventRows()]).toEqual([
       { ok: true, data: true },
-      [recorded("client-created", notes, SIGNED_IN_AT), recorded("client-access-changed", notes, 2_000, { adminId })],
+      [recorded("client-created", notes, SIGNED_IN_AT)],
     ]);
   });
 

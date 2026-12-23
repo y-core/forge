@@ -245,7 +245,7 @@ describe("mountTooltip — the warm window", () => {
     };
     const win = doc.defaultView;
     const lastDelay = () => [...win.delays.values()].at(-1);
-    return { win, a: tip("a"), b: tip("b"), lastDelay };
+    return { win, a: tip("a"), b: tip("b"), c: tip("c"), lastDelay };
   }
 
   function openThenClose({ win, a }: ReturnType<typeof pair>): void {
@@ -305,6 +305,19 @@ describe("mountTooltip — the warm window", () => {
     pointer(tips.b.trigger, "pointerenter");
 
     expect({ delay: tips.lastDelay(), instant: tips.b.content.hasAttribute("data-instant") }).toEqual({ delay: 400, instant: false });
+  });
+
+  it("still closes the open tip for a third one after the tip that armed the window is disposed", () => {
+    const tips = pair();
+    openThenClose(tips);
+    pointer(tips.b.trigger, "pointerenter");
+    tips.win.advance(0);
+
+    tips.a.dispose();
+    pointer(tips.c.trigger, "pointerenter");
+    tips.win.advance(400);
+
+    expect({ b: tips.b.content.open, c: tips.c.content.open }).toEqual({ b: false, c: true });
   });
 
   it("waits the full delay after a showing tip is removed, which the platform hides without a toggle", () => {

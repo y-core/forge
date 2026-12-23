@@ -1334,7 +1334,32 @@ describe("checkDocs() — an extra directory entry naming one document", () => {
   });
 });
 
+describe("stripFences() — which line closes a fence", () => {
+  const kept = (...lines: string[]): string[] => stripFences(lines.join("\n")).filter((line) => line !== "");
+
+  it.each([
+    ["a three-backtick line inside a four-backtick fence", ["````md", "```ts", "````", "Prose."]],
+    ["a backtick line inside a tilde fence", ["~~~md", "```", "~~~", "Prose."]],
+    ["a tilde line inside a backtick fence", ["```md", "~~~", "```", "Prose."]],
+    ["an info string after an open fence", ["```md", "```ts", "```", "Prose."]],
+    ["a longer closing fence", ["```md", "body", "`````", "Prose."]],
+  ])("keeps the prose after %s", (_, lines) => {
+    expect(kept(...lines)).toEqual(["Prose."]);
+  });
+
+  it("keeps a line of prose that opens with an inline code span in three backticks", () => {
+    expect(kept("```a``` names it.", "Prose.")).toEqual(["```a``` names it.", "Prose."]);
+  });
+});
+
 describe("findCodeFences()", () => {
+  it("reads a tilde fence, and an inner shorter fence as body", () => {
+    expect(findCodeFences(["~~~tsx", "<Badge />;", "~~~", "````md", "```ts", "````"].join("\n"))).toEqual([
+      { lang: "tsx", flags: [], line: 2, body: "<Badge />;" },
+      { lang: "md", flags: [], line: 5, body: "```ts" },
+    ]);
+  });
+
   it("reports each fence's info-string language and the markdown line its body starts on", () => {
     const source = [
       "# Title",

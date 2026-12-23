@@ -1,8 +1,8 @@
-/** One binding kind: where it lives in config, how its name is read, and its TS type. @internal */
+/** One binding kind: where it lives in config, how its name is read, and its TS type, fixed or read from the entry. @internal */
 export interface BindingDef {
   configKey: string;
   nameField: "binding" | "name";
-  tsType: string;
+  tsType: string | ((entry: Readonly<Record<string, unknown>>) => string);
   shape: "list" | "object";
   label: string;
   message: string;

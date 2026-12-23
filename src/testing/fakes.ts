@@ -1,22 +1,26 @@
 import type { AssetsFetcher } from "../app/types";
 import type { CacheLike, CacheStorageLike } from "../assets/client/types";
+import { base64DecodeOrNull, base64Encode } from "../crypto/primitives/base64";
 import { bytesToHex, utf8Decode, utf8Encode } from "../crypto/primitives/bytes";
 import type { RateLimit } from "../security/types";
+import { compareCodePoints } from "../storage/db/schema";
 import { ROWS_WRITTEN_GUARD } from "../storage/db/sql";
 import type { D1DatabaseLike, D1DatabaseSession, D1PreparedStatement, D1Result } from "../storage/db/types";
 import type { KVListOptions, KVListResult, KVNamespace, KVPutOptions } from "../storage/kv/types";
 import { CONTENT_TYPE_DEFAULT, lookupExtensionContentType } from "../storage/r2/content-type";
 import type { R2BucketLike, R2ListLike, R2ObjectBodyLike, R2ObjectLike, R2PutLike } from "../storage/r2/types";
-import { assertD1BindValues } from "./bind-values";
+import { assertD1BindValues, D1_NO_STATEMENT } from "./bind-values";
 import type { FakeCacheStorageOptions, FakeD1Options, FakeKVOptions, FakeR2Options, FakeRateLimitOptions } from "./types";
 
 const KV_EXPIRATION_TTL_MIN = 60;
 const KV_KEY_BYTES_MAX = 512;
 const KV_METADATA_BYTES_MAX = 1024;
+const KV_VALUE_BYTES_MAX = 26_214_400;
 const KV_LIST_LIMIT_MAX = 1000;
 const R2_LIST_LIMIT_MAX = 1000;
 const R2_KEY_BYTES_MAX = 1024;
 const R2_METADATA_BYTES_MAX = 8192;
+const ASSET_METHODS: readonly string[] = ["GET", "HEAD"];
 const RATE_LIMIT_PERIODS: readonly number[] = [10, 60];
 const RATE_LIMIT_OVERRIDES: readonly string[] = ["limit", "period", "delta"];
 
@@ -26,7 +30,27 @@ interface StoredEntry {
   expiration?: number;
 }
 
-type KVReadType = "text" | "json" | "arrayBuffer" | "stream";
+const KV_READ_TYPES = ["text", "json", "arrayBuffer", "stream"] as const;
+
+type KVReadType = (typeof KV_READ_TYPES)[number];
+
+function encodeCursor(name: string): string {
+  // Each binding pages on from the last name it listed, so a page deleted meanwhile moves nothing.
+  return base64Encode(utf8Encode(name));
+}
+
+function namesAfter(names: Iterable<string>, prefix: string, cursor = ""): string[] {
+  const after = utf8Decode(base64DecodeOrNull(cursor) ?? new Uint8Array());
+  return [...names].filter((name) => name.startsWith(prefix) && (after === "" || compareCodePoints(name, after) > 0)).sort(compareCodePoints);
+}
+
+function readKVValue(value: unknown): string | ArrayBuffer | ArrayBufferView | ReadableStream {
+  if (value instanceof ReadableStream || value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return value;
+  if ((typeof value === "object" && value !== null) || typeof value === "function") {
+    throw new TypeError("KV put() accepts only strings, ArrayBuffers, ArrayBufferViews, and ReadableStreams as values.");
+  }
+  return String(value);
+}
 
 function resolveExpiration(now: number, options?: KVPutOptions): number | undefined {
   // KV never reads an `expiration` beside an `expirationTtl`, not even to refuse one already past.
@@ -63,7 +87,7 @@ function assertListLimit(binding: string, limit: number | undefined, max: number
   }
 }
 
-/** In-memory `KVNamespace` fake backed by a per-instance `Map` of raw bytes, honoring `expirationTtl` and `expiration` against an injectable clock. @public */
+/** In-memory `KVNamespace` fake backed by a per-instance `Map` of raw bytes, honoring `expirationTtl` and `expiration` against an injectable clock, and refusing the keys, values and sizes KV refuses. @public */
 export function createFakeKV(seed?: Record<string, string>, { now }: FakeKVOptions = {}): KVNamespace {
   const data = new Map<string, StoredEntry>(Object.entries(seed ?? {}).map(([k, v]) => [k, { bytes: utf8Encode(v) }]));
   const clock = now ?? Date.now;
@@ -83,6 +107,9 @@ export function createFakeKV(seed?: Record<string, string>, { now }: FakeKVOptio
     const entry = live(key);
     if (!entry) return null;
     const type = (typeof options === "string" ? options : options?.type) ?? "text";
+    if (!KV_READ_TYPES.includes(type)) {
+      throw new TypeError('Unknown response type. Possible types are "text", "arrayBuffer", "json", and "stream".');
+    }
     if (type === "arrayBuffer") return entry.bytes.slice().buffer as ArrayBuffer;
     if (type === "stream") return new Response(entry.bytes.slice()).body;
     const text = utf8Decode(entry.bytes);
@@ -107,32 +134,33 @@ export function createFakeKV(seed?: Record<string, string>, { now }: FakeKVOptio
       assertKVPutOptions(seconds(), options);
       // Decoding to a string here would replace every invalid UTF-8 sequence with U+FFFD
       // and silently corrupt binary values.
-      const bytes = await toBytes(value);
+      const metadata: unknown = options?.metadata === undefined ? undefined : JSON.parse(JSON.stringify(options.metadata));
+      const bytes = await toBytes(readKVValue(value));
+      if (bytes.byteLength > KV_VALUE_BYTES_MAX) {
+        throw new Error(`KV PUT failed: 413 Value length of ${bytes.byteLength} exceeds limit of ${KV_VALUE_BYTES_MAX}.`);
+      }
       const expiration = resolveExpiration(seconds(), options);
-      data.set(key, {
-        bytes,
-        ...(options?.metadata !== undefined ? { metadata: options.metadata } : {}),
-        ...(expiration !== undefined ? { expiration } : {}),
-      });
+      data.set(key, { bytes, ...(metadata !== undefined ? { metadata } : {}), ...(expiration !== undefined ? { expiration } : {}) });
     },
     list: async <M = unknown>(options?: KVListOptions): Promise<KVListResult<M>> => {
-      let names = [...data.keys()].sort().filter((n) => live(n) !== undefined);
-      if (options?.prefix) names = names.filter((n) => n.startsWith(options.prefix as string));
+      const prefix = options?.prefix ?? "";
+      const prefixBytes = utf8Encode(prefix).byteLength;
+      if (prefixBytes > KV_KEY_BYTES_MAX) {
+        throw new Error(`KV GET failed: 414 UTF-8 encoded length of ${prefixBytes} exceeds key length limit of ${KV_KEY_BYTES_MAX}.`);
+      }
       assertListLimit("KV", options?.limit, KV_LIST_LIMIT_MAX);
-      const start = options?.cursor !== undefined ? Number.parseInt(options.cursor, 10) : 0;
-      const limit = options?.limit ?? KV_LIST_LIMIT_MAX;
-      const page = names.slice(start, start + limit);
-      const next = start + page.length;
-      const complete = next >= names.length;
+      const names = namesAfter(data.keys(), prefix, options?.cursor).filter((n) => live(n) !== undefined);
+      const page = names.slice(0, options?.limit ?? KV_LIST_LIMIT_MAX);
       const keys = page.map((name) => {
         const entry = data.get(name);
         return {
           name,
-          metadata: (entry?.metadata ?? undefined) as M,
+          ...(entry?.metadata === undefined || entry.metadata === null ? {} : { metadata: entry.metadata as M }),
           ...(entry?.expiration !== undefined ? { expiration: entry.expiration } : {}),
         };
       });
-      return complete ? { keys, list_complete: true } : { keys, list_complete: false, cursor: String(next) };
+      if (page.length === names.length) return { keys, list_complete: true };
+      return { keys, list_complete: false, cursor: encodeCursor(page.at(-1) as string) };
     },
   };
   return impl as unknown as KVNamespace;
@@ -174,7 +202,7 @@ export function createFakeRateLimit({ limit, period, now }: FakeRateLimitOptions
 
 type FakeAsset = string | Uint8Array | { body: string | Uint8Array; type?: string };
 
-/** `AssetsFetcher` fake serving an in-memory path→asset map with a content type, `404` for anything else, recording each path on `requests`. @public */
+/** `AssetsFetcher` fake serving an in-memory path→asset map with a content type, `404` for a path it does not hold and `405` for a method other than GET and HEAD, recording each path on `requests`. @public */
 export function createFakeAssetsFetcher(files: Record<string, FakeAsset>): AssetsFetcher & { requests: readonly string[] } {
   const requests: string[] = [];
   return {
@@ -182,19 +210,24 @@ export function createFakeAssetsFetcher(files: Record<string, FakeAsset>): Asset
     fetch: async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       const request = input instanceof Request ? input : undefined;
       const path = new URL(request ? request.url : String(input)).pathname;
-      const method = init?.method ?? request?.method ?? "GET";
+      const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
       requests.push(path);
       const asset = files[path];
       if (asset === undefined) return new Response("Not Found", { status: 404 });
+      if (!ASSET_METHODS.includes(method)) return new Response("Method Not Allowed", { status: 405, headers: { allow: ASSET_METHODS.join(", ") } });
       const { body, type } = typeof asset === "string" || asset instanceof Uint8Array ? { body: asset, type: undefined } : asset;
       const headers = { "content-type": type ?? lookupExtensionContentType(path) ?? CONTENT_TYPE_DEFAULT };
-      if (method.toUpperCase() === "HEAD") return new Response(null, { status: 200, headers });
+      if (method === "HEAD") return new Response(null, { status: 200, headers });
       return new Response(typeof body === "string" ? body : new Uint8Array(body), { status: 200, headers });
     },
   };
 }
 
-/** In-memory `CacheStorage` fake for `attachPrecache`, whose `addAll` fetches through `fetch` and stores nothing unless every response is ok. @public */
+function variesOnEverything(response: Response): boolean {
+  return (response.headers.get("vary") ?? "").split(",").some((field) => field.trim() === "*");
+}
+
+/** In-memory `CacheStorage` fake for `attachPrecache`, whose `addAll` fetches through `fetch` and stores nothing unless a real `Cache` would take every response. @public */
 export function createFakeCacheStorage({ fetch, baseUrl = "http://test" }: FakeCacheStorageOptions = {}): CacheStorageLike {
   const caches = new Map<string, Map<string, Response>>();
   const network =
@@ -212,10 +245,12 @@ export function createFakeCacheStorage({ fetch, baseUrl = "http://test" }: FakeC
     return {
       addAll: async (requests: readonly (Request | string)[]): Promise<void> => {
         const fetched = requests.map((request) => (typeof request === "string" ? new Request(toHref(request)) : request));
+        if (fetched.some(({ method }) => method !== "GET")) throw new TypeError("Cache.addAll: a request is not a GET");
         const hrefs = fetched.map(toHref);
         const responses = await Promise.all(fetched.map((request) => network(request)));
-        const failed = responses.find((response) => !response.ok);
+        const failed = responses.find((response) => !response.ok || response.status === 206);
         if (failed !== undefined) throw new TypeError(`Cache.addAll: a request answered ${failed.status}`);
+        if (responses.some(variesOnEverything)) throw new TypeError("Cache.addAll: a response varies on *");
         if (new Set(hrefs).size !== hrefs.length) throw new DOMException("Cache.addAll: the list names one request twice", "InvalidStateError");
         hrefs.forEach((href, index) => entries.set(href, responses[index] as Response));
       },
@@ -254,7 +289,7 @@ function hashBytes(bytes: Uint8Array): string {
 async function toBytes(value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | undefined | Blob): Promise<Uint8Array> {
   if (value === null || value === undefined) return new Uint8Array();
   if (typeof value === "string") return utf8Encode(value);
-  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (value instanceof ArrayBuffer) return new Uint8Array(value.slice(0));
   if (value instanceof Blob) return new Uint8Array(await value.arrayBuffer());
   if (value instanceof ReadableStream) {
     const reader = value.getReader();
@@ -274,7 +309,7 @@ async function toBytes(value: ReadableStream | ArrayBuffer | ArrayBufferView | s
     }
     return out;
   }
-  return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  return new Uint8Array(value.buffer, value.byteOffset, value.byteLength).slice();
 }
 
 function assertR2DigestShape(digest: string | Uint8Array): void {
@@ -300,8 +335,8 @@ function toR2Object(key: string, entry: StoredR2Entry): R2ObjectLike {
     etag: entry.etag,
     httpEtag: `"${entry.etag}"`,
     uploaded: entry.uploaded,
-    ...(entry.httpMetadata ? { httpMetadata: entry.httpMetadata } : {}),
-    ...(entry.customMetadata ? { customMetadata: entry.customMetadata } : {}),
+    httpMetadata: { ...entry.httpMetadata },
+    customMetadata: { ...entry.customMetadata },
   };
 }
 
@@ -378,15 +413,10 @@ export function createFakeR2(seed?: Record<string, string>, { streamsHaveKnownLe
       }
       assertR2Key("put", key);
       assertR2Metadata(options?.customMetadata);
+      const [httpMetadata, customMetadata] = [{ ...options?.httpMetadata }, { ...options?.customMetadata }];
       const bytes = await toBytes(value);
       if (options?.sha256 !== undefined) await assertR2Checksum(bytes, options.sha256);
-      const entry: StoredR2Entry = {
-        bytes,
-        etag: hashBytes(bytes),
-        uploaded: new Date(),
-        ...(options?.httpMetadata ? { httpMetadata: options.httpMetadata } : {}),
-        ...(options?.customMetadata ? { customMetadata: options.customMetadata } : {}),
-      };
+      const entry: StoredR2Entry = { bytes, etag: hashBytes(bytes), uploaded: new Date(), httpMetadata, customMetadata };
       data.set(key, entry);
       return toR2Object(key, entry);
     },
@@ -438,48 +468,35 @@ export function createFakeR2(seed?: Record<string, string>, { streamsHaveKnownLe
       include?: readonly ("httpMetadata" | "customMetadata")[];
     }): Promise<R2ListLike> => {
       const prefix = options?.prefix ?? "";
-      let names = [...data.keys()].sort().filter((n) => n.startsWith(prefix));
-
-      const prefixes: string[] = [];
-      if (options?.delimiter !== undefined && options.delimiter !== "") {
-        const delimiter = options.delimiter;
-        const collapsed = new Set<string>();
-        names = names.filter((name) => {
-          const at = name.indexOf(delimiter, prefix.length);
-          if (at === -1) return true;
-          collapsed.add(name.slice(0, at + delimiter.length));
-          return false;
-        });
-        prefixes.push(...[...collapsed].sort());
-      }
-
-      // A page spans keys and collapsed prefixes together, which is how R2 pages a delimited list.
-      const entries: { name: string; isPrefix: boolean }[] = [
-        ...names.map((name) => ({ name, isPrefix: false })),
-        ...prefixes.map((name) => ({ name, isPrefix: true })),
-      ];
+      const delimiter = options?.delimiter ?? "";
       assertListLimit("R2", options?.limit, R2_LIST_LIMIT_MAX);
-      const start = options?.cursor !== undefined ? Number.parseInt(options.cursor, 10) : 0;
-      const limit = options?.limit ?? R2_LIST_LIMIT_MAX;
-      const page = entries.slice(start, start + limit);
-      const next = start + page.length;
-      const truncated = next < entries.length;
+
+      // A page holds keys and collapsed prefixes in one name order, and ends on the last key it covers.
+      const entries: { name: string; isPrefix: boolean; last: string }[] = [];
+      for (const key of namesAfter(data.keys(), prefix, options?.cursor)) {
+        const at = delimiter === "" ? -1 : key.indexOf(delimiter, prefix.length);
+        const name = at === -1 ? key : key.slice(0, at + delimiter.length);
+        const previous = entries.at(-1);
+        if (at !== -1 && previous?.isPrefix === true && previous.name === name) previous.last = key;
+        else entries.push({ name, isPrefix: at !== -1, last: key });
+      }
+      const page = entries.slice(0, options?.limit ?? R2_LIST_LIMIT_MAX);
 
       const include = options?.include ?? [];
       const objects = page
         .filter((entry) => !entry.isPrefix)
         .map((entry) => {
           const obj = toR2Object(entry.name, data.get(entry.name) as StoredR2Entry);
-          if (!include.includes("httpMetadata")) delete obj.httpMetadata;
-          if (!include.includes("customMetadata")) delete obj.customMetadata;
+          if (!include.includes("httpMetadata")) obj.httpMetadata = {};
+          if (!include.includes("customMetadata")) obj.customMetadata = {};
           return obj;
         });
       const delimitedPrefixes = page.filter((entry) => entry.isPrefix).map((entry) => entry.name);
 
       return {
         objects,
-        ...(truncated ? { truncated: true as const, cursor: String(next) } : { truncated: false as const }),
-        ...(delimitedPrefixes.length > 0 ? { delimitedPrefixes } : {}),
+        delimitedPrefixes,
+        ...(page.length < entries.length ? { truncated: true, cursor: encodeCursor(page.at(-1)?.last as string) } : { truncated: false }),
       };
     },
   };
@@ -498,7 +515,7 @@ interface FakeD1Statement extends D1PreparedStatement {
   readonly params: unknown[];
 }
 
-/** Programmable `D1DatabaseLike` stub whose `query` responder supplies results and whose `calls` array records every bound statement. @public */
+/** Programmable `D1DatabaseLike` stub whose `query` responder supplies results and whose `calls` array records every bound statement; an empty `batch` is refused, as D1 refuses it. @public */
 export function createFakeD1(
   query: (sql: string, params: unknown[]) => unknown[] = () => [],
   options?: FakeD1Options,
@@ -538,6 +555,7 @@ export function createFakeD1(
     // `changes()` reports on the last *write*, so a guard behind a non-write reads straight through
     // it — and with no write behind it at all there is nothing for the guard to fail on.
     let changed: number | undefined;
+    if (statements.length === 0) throw new Error(D1_NO_STATEMENT);
     return statements.map((s) => {
       const fs = s as FakeD1Statement;
       failIfInjected(fs.sql, fs.params);

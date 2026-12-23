@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { resolveModuleResolution } from "./module-resolution";
-import { buildGraph, diffEdgeModules, diffGraph, findEnumerations } from "./namespace-graph-parse";
+import { buildGraph, diffEdgeModules, diffGraph, findEnumerations, findOwningNamespace } from "./namespace-graph-parse";
 import { collectFiles, isTestSource } from "./source-scan";
 import type { ExportsMap } from "./types";
 import type { DeclaredGraph, GraphFinding, SourceFile } from "./types";
@@ -117,7 +117,34 @@ export function validateNoEnumeration(lines: readonly string[], doc: string, nam
   return findings;
 }
 
-/** Diffs the observed cross-namespace imports against the declared graph. @public */
+function validateOwnership(sources: readonly SourceFile[], namespaces: readonly string[], sourceDir: string, listed: readonly string[]): Finding[] {
+  const ownerless = sources.map(({ path }) => path).filter((path) => findOwningNamespace(path, namespaces, sourceDir) === null);
+  return [
+    ...ownerless
+      .filter((path) => !listed.includes(path))
+      .map((file) =>
+        createFailure("no namespace owns this file, so an edge through it is unseen — move it into a namespace, or list it in `ownerless`", {
+          file,
+        }),
+      ),
+    ...listed
+      .filter((path) => !ownerless.includes(path))
+      .map((path) => createFailure(`\`ownerless\` lists \`${path}\`, which is no source file without a namespace — delete the entry`)),
+  ];
+}
+
+function validateLeavesExist(leaf: readonly string[], namespaces: readonly string[]): Finding[] {
+  return leaf
+    .filter((name) => !namespaces.includes(name))
+    .map((name) =>
+      createFailure(
+        `\`LEAF\` declares \`${name}\`, which owns no \`mod.ts\` export subpath — remove it, or give \`${name}\` a subpath in \`package.json\` \`exports\``,
+        { file: "edges" },
+      ),
+    );
+}
+
+/** Diffs the observed cross-namespace imports against the declared graph, and fails a source file no namespace owns that `ownerless` does not list. @public */
 export function checkNamespaceGraph(config: NamespaceGraphCheckOptions): CheckResult {
   const sourceDir = config.sourceDir ?? "src";
   const declaredPrimitives = config.graph.primitives.filter((primitive) => existsSync(resolve(config.root, sourceDir, primitive)));
@@ -138,6 +165,8 @@ export function checkNamespaceGraph(config: NamespaceGraphCheckOptions): CheckRe
   const findings: Finding[] = graphFindings.map(graphFindingToFailure);
 
   findings.push(...validateNoValueCycles(config.graph.edges));
+  findings.push(...validateLeavesExist(config.graph.leaf, namespaces));
+  findings.push(...validateOwnership(sources, namespaces, sourceDir, config.ownerless ?? []));
 
   if (config.enumerationDoc !== undefined) {
     const path = resolve(config.root, config.enumerationDoc);

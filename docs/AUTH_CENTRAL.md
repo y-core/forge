@@ -271,7 +271,8 @@ check sees. A page that works without script works under htmx too, and the rever
 
 ## 11. Every client and grant write is recorded
 
-**Every write to a client or a grant records one `auth_client_events` row.** The table is `auth/issuer`'s own, because a client write has no subject
+**Every write that changes a client or a grant records one `auth_client_events` row**, and a repeated or stale submission that asks for what is
+already held records none and moves no stamp. The table is `auth/issuer`'s own, because a client write has no subject
 account and `auth_security_events` holds a row per account. `user_id` and `admin_id` are soft references, so the record outlives the account and the
 administrator it names. A `NULL` `admin_id` means no administrator acted.
 

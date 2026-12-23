@@ -25,13 +25,25 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`^(?:export\s+)?(?:(?:let|var)\s|const\s+\w+\b.*=\s*new\s+(?:Weak)?Map\b(?:<.*>)?\(\))`,
+        pattern: String.raw`^(?:export\s+)?(?:(?:let|var)\s|const\s+\w+\b.*=\s*(?:new\s+(?:Weak)?(?:Map|Set)\b(?:<.*>)?\(\)|\{\}|\[\]);?\s*$)`,
         paths: ["src/"],
         include: ["*.ts", "*.tsx"],
         exclude: ["*.test.*", "*.browser.*", "*.fixture.*", "src/tooling/**", "src/client/**"],
         level: "warn",
         triage:
-          "A browser-only module holds page-scoped state legitimately (§1e), as does a binding written once at startup or a memo keyed by the object it derives from; one written per request and read by the next is the defect.",
+          "A browser-only module holds page-scoped state legitimately (§1e), as does a binding written once at startup, a memo keyed by the object it derives from, or an empty constant nothing writes to; one written per request and read by the next is the defect.",
+        examples: {
+          hits: [
+            ["src/a.ts", "let current: User | undefined;"],
+            ["src/a.ts", "const seen = new Set<string>();"],
+            ["src/a.ts", "const cache: Record<string, User> = {};"],
+            ["src/a.ts", "const queue: Job[] = [];"],
+          ],
+          passes: [
+            ["src/a.ts", 'const KINDS = new Set(["a", "b"]);'],
+            ["src/a.ts", "  const seen = new Set<string>();"],
+          ],
+        },
       },
     ],
   },
@@ -134,7 +146,7 @@ export const rules = defineRules([
         include: ["*.ts", "*.tsx", "*.js", "*.mjs"],
         level: "warn",
         triage:
-          "An alias that separates two bindings of one name, such as a wrapper importing the component it wraps or two modules exporting the same name, is fine; one that renames a lone import is the defect.",
+          "An alias that separates two bindings of one name, such as a wrapper importing the component it wraps or two modules exporting the same name, is fine; one that renames a lone import is the defect. The pattern reads an import written on one line: read the aliases of a longer one by eye.",
         examples: {
           hits: [["src/ui/controls/select.tsx", 'import { Select as CoreSelect } from "../core/select";']],
           passes: [
@@ -153,7 +165,7 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`^export\s+default\b`,
+        pattern: String.raw`^export\s+(?:default\b|\{[^}]*\bas\s+default\b)`,
         paths: ["."],
         include: ["*.ts", "*.tsx", "*.js", "*.mjs"],
         exclude: ["*.config.*", "*.setup.ts", "*.workerd.ts"],
@@ -161,7 +173,10 @@ export const rules = defineRules([
         triage:
           "A Worker entry, or a file an outside tool reads by its default export, such as an oxlint plugin or a Playwright config or global setup, is fine; a library or application module exporting by default is the defect. The pattern skips `*.config.*`, so `validate-config-files` holds a config module's default.",
         examples: {
-          hits: [["src/http/respond.ts", "export default function respond(body: string): Response {"]],
+          hits: [
+            ["src/http/respond.ts", "export { respond as default };"],
+            ["src/http/respond.ts", "export default function respond(body: string): Response {"],
+          ],
           passes: [
             ["src/http/respond.ts", "export function respond(body: string): Response {"],
             ["config/steps.config.ts", "export const stepsConfig = defineStepsConfig({"],

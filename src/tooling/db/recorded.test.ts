@@ -71,6 +71,30 @@ describe("applyRecordedSql()", () => {
     );
   });
 
+  for (const tail of ["/* note", "/* note *", "/*/", "-- a\n/* b */ /* c"]) {
+    it(`refuses a unit that ends in the unclosed comment ${JSON.stringify(tail)}, which would swallow its record, staging and running nothing`, async () => {
+      const io = createFakeDbIo();
+      const unit = {
+        label: "seed",
+        name: "bump",
+        sql: `UPDATE o SET n = n + 1 WHERE id = 1; ${tail}`,
+        record: "INSERT INTO h VALUES (1);",
+        remove: false,
+      };
+      await expect(applyRecordedSql(context(io), HOME, unit)).rejects.toThrow(
+        "bump ends inside a block comment that is never closed, which would hide the row that records it — close the comment with `*/`; bump was not run",
+      );
+      expect([[...io.files.keys()], io.d1Calls]).toEqual([[], []]);
+    });
+  }
+
+  it("runs a unit whose text only looks like an open comment", async () => {
+    const io = createFakeDbIo();
+    const unit = { label: "seed", name: "ok", sql: "SELECT '/* a'; -- /* b", record: "INSERT INTO h VALUES (1);", remove: false };
+    await applyRecordedSql(context(io), HOME, unit);
+    expect(loaded(io)).toHaveLength(1);
+  });
+
   it("stages the body alone when the caller records nothing, with no trailing newline of its own", async () => {
     const io = createFakeDbIo();
     await applyRecordedSql(context(io), HOME, {

@@ -452,6 +452,49 @@ describe("mountNavDrawer — the page outside an open drawer", () => {
     expect(inertness()).toEqual({ header: false, main: false, drawer: false, aside: false, footer: true });
   });
 
+  it("isolates a main region a swap put in while the drawer is open, and releases it on close", () => {
+    const f = fixture(true);
+    const [bar, main, replacement] = [new FakeNode(), new FakeNode(), new FakeNode()];
+    nest(bar, f.el);
+    nest(f.doc.body, bar, main);
+    mountNavDrawer({ element: f.element });
+    f.el.userToggle();
+    replacement.parentElement = f.doc.body;
+    f.doc.body.children.splice(1, 1, replacement);
+
+    f.doc.fire("htmx:finally:swap", {});
+    const whileOpen = replacement.inert;
+    f.el.userToggle();
+
+    expect({ whileOpen, afterClose: replacement.inert }).toEqual({ whileOpen: true, afterClose: false });
+  });
+
+  it("isolates nothing after a swap while the drawer is closed", () => {
+    const { f, inertness } = page();
+    mountNavDrawer({ element: f.element });
+
+    f.doc.fire("htmx:finally:swap", {});
+
+    expect(inertness()).toEqual({ header: false, main: false, drawer: false, aside: false, footer: true });
+  });
+
+  it("keeps the page inert when an open drawer is disposed after its open replacement mounted", () => {
+    const f = fixture(true, true);
+    const main = new FakeNode();
+    nest(f.doc.body, f.el, main);
+    const disposeOld = mountNavDrawer({ element: f.element });
+    const next = siblingDrawer(f, true);
+    f.doc.body.children.splice(0, 1, next.el);
+    next.el.parentElement = f.doc.body;
+    const disposeNew = mountNavDrawer({ element: next.element });
+
+    disposeOld();
+    const whileOpen = { main: main.inert, overflow: f.overflow() };
+    disposeNew();
+
+    expect({ whileOpen, after: main.inert }).toEqual({ whileOpen: { main: true, overflow: "hidden" }, after: false });
+  });
+
   it("neither locks, isolates nor answers Escape once disposed", () => {
     const { f, inertness } = page();
     mountNavDrawer({ element: f.element })();

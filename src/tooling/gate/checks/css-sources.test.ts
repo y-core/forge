@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -55,6 +55,18 @@ describe("checkCssSources() — the passing tree", () => {
       createFailure("`src/ui` holds no directory — refusing to report a green css-sources gate that scanned nothing"),
     ]);
     expect(result.summary).toBe("");
+  });
+});
+
+describe("checkCssSources() — the directories it is given", () => {
+  it("refuses a `sourceDir` and a `cssDir` that are no directory, which would pass whatever they hide", () => {
+    const tree = { "src/css/tailwind.css": SCAN_ALL, "src/ui/core/button.ts": CLASSES, "src/feature/view.ts": CLASSES };
+
+    expect(messages(tree)).toHaveLength(2);
+    expect(messages(tree, { sourceDir: "scr" })).toEqual(["`sourceDir` entry `scr` names no directory under the root"]);
+    expect(messages(tree, { cssDir: "src/ui/core/button.ts" })).toEqual([
+      "`cssDir` entry `src/ui/core/button.ts` names no directory under the root",
+    ]);
   });
 });
 
@@ -421,5 +433,15 @@ describe("checkCssSources() — pass C, whether a namespace outside the componen
     const tree = { ...BASE, "src/family/one/mod.ts": "export {};\n", "src/family/one/render.ts": CLASSES };
 
     expect(findings(tree).map((finding) => finding.file)).toEqual(["src/family/one", undefined]);
+  });
+});
+
+describe("forge's Tailwind peers", () => {
+  it("floor no release older than 4.1, the first that reads the `@source not` forge's stylesheet uses", () => {
+    const repoFile = (path: string): string => readFileSync(resolve(import.meta.dir, "../../../..", path), "utf-8");
+    const { peerDependencies } = JSON.parse(repoFile("package.json")) as { peerDependencies: Record<string, string> };
+
+    expect(repoFile("src/ui/assets/css/forge.css")).toContain("@source not");
+    expect([peerDependencies["tailwindcss"], peerDependencies["@tailwindcss/cli"]]).toEqual([">=4.1.0", ">=4.1.0"]);
   });
 });

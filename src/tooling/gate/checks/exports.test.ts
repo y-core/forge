@@ -5,7 +5,7 @@ import { createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { checkExports, isPublished, parseSubpathPatterns } from "./exports";
 import { gateFixtureRoot } from "./gate.fixture";
-import type { ExportsCheckOptions } from "./types";
+import type { ExportsCheckOptions, ExportsMap } from "./types";
 
 const TYPE_BARREL = 'export type { Thing } from "./thing";\n';
 
@@ -28,7 +28,7 @@ const root = (tree: Record<string, string>): string => {
 };
 
 function run(tree: Record<string, string>, extra: Partial<ExportsCheckOptions> = {}): Promise<CheckResult> {
-  return checkExports({ root: root(tree), packageName: "@fixture/absent", exports: {}, files: [], ...extra });
+  return checkExports({ root: root({ "src/.keep": "", ...tree }), packageName: "@fixture/absent", exports: {}, files: [], ...extra });
 }
 
 async function messages(tree: Record<string, string>, extra: Partial<ExportsCheckOptions> = {}): Promise<string[]> {
@@ -213,6 +213,39 @@ describe("checkExports() — one entry against the source tree", () => {
     const tree = { "src/x/ambient.d.ts": 'declare module "node:os" {\n  export function tmpdir(): string;\n}\n' };
 
     expect(await messages(tree, { exports: { "./x": { types: "./src/x/ambient.d.ts" } }, files: ["src"] })).toEqual([]);
+  });
+
+  for (const condition of ["types", "workerd"]) {
+    const tree = { "src/x/mod.ts": TYPE_BARREL, "src/x/thing.ts": THING };
+    const judge = (target: string, files = ["src"]): Promise<string[]> =>
+      messages({ ...tree, "lib/x.ts": THING }, { exports: { "./x": { [condition]: target, import: "./src/x/mod.ts" } }, files });
+
+    it(`reports a missing \`${condition}\` target beside an existing import, and one that ships to nobody`, async () => {
+      expect(await judge("./src/x/gone.ts")).toEqual([`./x: the \`${condition}\` target ./src/x/gone.ts does not exist on disk`]);
+      expect(await judge("./lib/x.ts")).toEqual([`./x: the \`${condition}\` target ./lib/x.ts is not covered by package.json files — lib/x.ts`]);
+      expect(await judge("./src/x/thing.ts")).toEqual([]);
+    });
+  }
+
+  it("reports a missing target under a nested condition, and a pattern's condition that matches no file", async () => {
+    const tree = { "src/x/mod.ts": TYPE_BARREL, "src/x/thing.ts": THING };
+    const nested = { "./x": { node: { types: "./src/x/gone.ts" }, import: "./src/x/mod.ts" } } as unknown as ExportsMap;
+    expect(await messages(tree, { exports: nested, files: ["src"] })).toEqual([
+      "./x: the `node.types` target ./src/x/gone.ts does not exist on disk",
+    ]);
+
+    const [first] = await messages(
+      { "src/css/a.css": "\n" },
+      { exports: { "./*": { import: "./src/css/*", types: "./types/*" } }, files: ["src"] },
+    );
+    expect(first).toBe("./*: the `types` target ./types/* matches no file on disk");
+  });
+
+  it("refuses a `sourceDir` that is no directory, whose barrels it would never walk", async () => {
+    const tree = { "src/x/mod.ts": TYPE_BARREL, "src/x/thing.ts": THING };
+    expect(await messages(tree, { exports: { "./x": "./src/x/mod.ts" }, files: ["src"], sourceDir: "scr" })).toEqual([
+      "`sourceDir` entry `scr` names no directory under the root",
+    ]);
   });
 
   it("still reports a `.d.ts` target the tree does not have", async () => {

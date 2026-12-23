@@ -9,7 +9,12 @@ import type { FieldDescriptor } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 
-type FieldProps = Omit<JSX.IntrinsicElements["div"], "children"> & { label: JSXNode; orientation?: Orientation | undefined };
+type FieldProps = Omit<JSX.IntrinsicElements["div"], "children"> & {
+  label: JSXNode;
+  orientation?: Orientation | undefined;
+  /** Separates the caption's id from another row's around a control of the same `name`; a `scope` on the control's own `field` wins over it. */
+  scope?: string | undefined;
+};
 
 const FIELD_LAYOUT: Record<Orientation, string> = { vertical: "flex flex-col gap-1", horizontal: "flex items-center gap-2" };
 
@@ -19,26 +24,28 @@ function isDescriptor(value: unknown): value is FieldDescriptor {
   return typeof value === "object" && value !== null && "name" in value && typeof value.name === "string";
 }
 
-function captionIdOf(child: JSXNode): string | undefined {
+function captionIdOf(child: JSXNode, scope: string | undefined): string | undefined {
   if (!isValidElement(child) || NAMING_PROPS.some((prop) => child.props[prop] !== undefined)) {
     return undefined;
   }
   const { id, field, name } = child.props;
-  const controlId = deriveFieldControlId(typeof id === "string" ? id : undefined, isDescriptor(field) ? field : undefined);
+  const descriptor = isDescriptor(field) ? { ...field, scope: field.scope ?? scope } : undefined;
+  const controlId = deriveFieldControlId(typeof id === "string" ? id : undefined, descriptor);
   if (controlId !== undefined) return canDeriveFieldId(controlId) ? `${controlId}-label` : undefined;
-  return typeof name === "string" && canDeriveFieldId(name) ? `${deriveFieldId(name)}-label` : undefined;
+  return typeof name === "string" && canDeriveFieldId(name, scope) ? `${deriveFieldId(name, scope)}-label` : undefined;
 }
 
 /** A lightweight labeled row whose caption names the one control it wraps, with no form semantics. @public */
 export const Field: FC<PropsWithChildren<FieldProps>> = ({
   label,
   orientation = "vertical",
+  scope,
   class: cls,
   children,
   "data-slot": inherited,
   ...props
 }) => {
-  const captionId = captionIdOf(children);
+  const captionId = captionIdOf(children, scope);
   return (
     <div
       data-slot={slotToken("field-stack", inherited)}

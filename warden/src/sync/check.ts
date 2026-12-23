@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { basename, isAbsolute, join, resolve } from "node:path";
 
-import { stripFences } from "../checks/docs";
+import { createFenceReader, stripFences } from "../checks/docs";
 import { canonDir } from "../paths";
 import type { CorpusFile, Divergence, SyncPlan, SyncTree } from "../types";
 import { mergeLayeredTree, renderCorpusFile, walkSyncedTree } from "./sync";
@@ -164,10 +164,9 @@ export function checkPlacement(repo: string): Divergence[] {
   if (!existsSync(claude)) return [];
   const lines = readFileSync(claude, "utf-8").split("\n");
   const problems: Divergence[] = [];
-  let fenced = false;
+  const readFence = createFenceReader();
   for (const [index, line] of lines.entries()) {
-    if (/^\s*(?:```|~~~)/.test(line)) fenced = !fenced;
-    if (fenced) continue;
+    if (readFence(line).kind !== "outside") continue;
     for (const slot of line.replace(/`[^`]*`/g, "").matchAll(SEED_SLOT)) {
       problems.push({
         code: "unfilled",

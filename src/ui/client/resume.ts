@@ -1,7 +1,7 @@
 import { ISLAND_STATE_ATTR, islandStateKey } from "../contracts/island-contract";
 import { SCOPE_EVENTS } from "../contracts/scope-events";
 import { isDisabled } from "./composite";
-import { convertToElement, findClosestAcross, readEventTarget, readOwnerDocument, queryTrees, findShadowTrees } from "./dom";
+import { convertToElement, findClosestAcross, hasDescendant, readEventTarget, readOwnerDocument, queryTrees, findShadowTrees } from "./dom";
 import { createSignal, withOwner } from "./signal";
 import type { Signal } from "./types";
 import type { ScopeDefinition } from "./types";
@@ -187,10 +187,9 @@ export function sweepStaleScopes(): void {
 
 /** Disposes the scope at `el` and every scope below it, before the DOM removes them. @public */
 export function disposeScopesIn(el: HTMLElement): void {
-  // The same cast `scanRoot` makes: under the Workers consumer's lib set `HTMLElement.append` is
-  // Cloudflare's, whose signature does not structurally satisfy `ParentNode`.
-  for (const root of findScopes(el as unknown as ParentNode)) {
-    if (active.has(root)) disposeScope(root);
+  // Matched by position, not by `[data-scope]`: a morph can take the attribute off a root whose controller is still running.
+  for (const root of [...active.keys()]) {
+    if (hasDescendant(el, root)) disposeScope(root);
   }
 }
 

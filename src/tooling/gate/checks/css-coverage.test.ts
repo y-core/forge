@@ -38,7 +38,7 @@ function repo(files: Record<string, string>): string {
 function uncovered(file: string, line: string) {
   return {
     level: "fail",
-    message: "declares utility classes, but no `@source` covers it, so Tailwind generates none of them",
+    message: "names classes, but no `@source` covers it, so Tailwind generates none of them",
     file,
     detail: [`add to src/css/app.css: ${line}`],
   };
@@ -153,6 +153,18 @@ describe("checkCssCoverage — uncovered files", () => {
     ]);
   });
 
+  it("fails an uncovered file whose only class sits alone in a class position", async () => {
+    const files = { "src/css/app.css": `${DETECTION_OFF}@source "../ui";\n`, "src/ui/a.tsx": CLASSES };
+    for (const markup of [
+      '<p class="bg-primary">x</p>',
+      '<p className="animate-spin object-cover self-center">x</p>',
+      '<p class={cn("bg-primary")}>x</p>',
+    ])
+      expect(await findingsOf({ ...files, "src/pages/p.tsx": `export const P = () => ${markup};\n` })).toEqual([
+        uncovered("src/pages/p.tsx", '@source "../pages";'),
+      ]);
+  });
+
   it("fails a file a glob source misses even though a bare directory source there would cover it", async () => {
     const findings = await findingsOf({
       "src/css/app.css": `${DETECTION_OFF}@source "../ui/**/*.tsx";\n`,
@@ -211,7 +223,7 @@ describe("checkCssCoverage — scan breadth", () => {
     expect(result.findings).toEqual([
       {
         level: "warn",
-        message: "is scanned by `@source`, but no source file it matches declares a utility class — scan breadth to cut",
+        message: "is scanned by `@source`, but no source file it matches names a class — scan breadth to cut",
         file: "src/lib",
         detail: ['@source "../lib" in src/css/'],
       },

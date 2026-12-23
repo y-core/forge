@@ -101,7 +101,11 @@ function paintBand(page: PdfPage, band: PdfBand, box: PdfBox, y: number, channel
   scratch.furniture("pagination", () => {
     for (const element of band.elements) place(scratch, element, box);
   });
-  page.nodes.push(...(scratch.pages[0]?.nodes ?? []));
+  const [painted] = scratch.pages;
+  const links = (page.links ??= []);
+  const placed = links.length;
+  links.push(...(painted?.links ?? []));
+  for (const node of painted?.nodes ?? []) page.nodes.push(node.link === undefined ? node : { ...node, link: node.link + placed });
 }
 
 /** The document flowed onto pages, stopping at `ceiling` or at an element no page could hold, which `over` and `overflow` report. @internal */

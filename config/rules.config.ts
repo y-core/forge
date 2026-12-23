@@ -253,12 +253,14 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`prf\.enabled|getClientCapabilities\(`,
+        pattern: String.raw`\bprf\??\.enabled\b|\bprf\??\.?\[["']enabled|\benabled\b[^}]*\}\s*=\s*[^;]*\bprf\b|\bgetClientCapabilities\??\.?\(`,
         paths: ["src/"],
         exclude: ["*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
           hits: [
+            ["src/auth/client/prf.ts", "if (results.prf?.enabled) return true;"],
+            ["src/auth/client/prf.ts", "const { enabled } = results.prf;"],
             ["src/auth/client/prf.ts", "if (results.prf.enabled) return true;"],
             ["src/auth/client/prf.ts", "const capabilities = await PublicKeyCredential.getClientCapabilities();"],
           ],
@@ -485,17 +487,21 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`issue\??\.message|issues\[\d+\]\??\.message`,
+        pattern: String.raw`issue\??\.message|issues\[\d+\][?!]?\.message|issues\??\.\w+\((?:[^;"\x60]*\.message\b|\s*\(?\s*\{[^}]*\bmessage\b)|\bmessage\b[^}]*\}\s+of\s+[^;]*issues\b`,
         paths: ["src/", "warden/src/"],
         exclude: ["src/validation/**", "src/tooling/**", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
           hits: [
+            ["src/app/action.ts", "return issues.map((i) => i.message);"],
+            ["src/app/action.ts", "return issues.map(({ message }) => message);"],
+            ["src/app/action.ts", "for (const { message } of result.issues) show(message);"],
             ["src/app/action.ts", "const text = issues[0].message;"],
             ["src/app/action.ts", 'const text = result.issues[0]?.message ?? "";'],
             ["src/app/action.ts", "const text = issue?.message;"],
           ],
           passes: [
+            ["src/app/action.ts", "return issues.map(describeValidationIssue);"],
             ["src/validation/format-issues.ts", "return issue.message;"],
             ["src/tooling/cf/config/parse.ts", "return issue.message;"],
           ],
@@ -694,12 +700,15 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\{\s*limit:\s*\d+,\s*period:`,
+        pattern: String.raw`\{\s*(?:limit:\s*[\d_]+,\s*period|period:\s*[\d_]+,\s*limit):`,
         paths: ["src/"],
         exclude: ["src/testing/**", "*.fixture.ts", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
-          hits: [["src/app/middleware-chain.ts", "rateLimits: { LOGIN: { limit: 5, period: 60 } },"]],
+          hits: [
+            ["src/app/middleware-chain.ts", "rateLimits: { LOGIN: { period: 60, limit: 5 } },"],
+            ["src/app/middleware-chain.ts", "rateLimits: { LOGIN: { limit: 5, period: 60 } },"],
+          ],
           passes: [["src/auth/web/web.fixture.ts", "export const FAKE_RATE_LIMITS = { LIMITER: { limit: 10, period: 60 } } as const;"]],
         },
       },
@@ -2116,14 +2125,24 @@ export const rules = defineRules([
   },
   {
     id: "forge-container-no-export",
-    statement: "A container — `storage`, `ui`, `crypto`, `render`, `tooling` — shall have no export subpath of its own, only its children do.",
+    statement:
+      "A container — `storage`, `ui`, `crypto`, `render`, `services`, `tooling` — shall have no export subpath of its own, only its children do.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`^\s*"\./(storage|ui|crypto|render|tooling)"\s*:`,
+        pattern: String.raw`^\s*"\./(?:storage|ui|crypto|render|services|tooling)"\s*:`,
         paths: ["package.json"],
         level: "fail",
-        examples: { hits: [["package.json", '    "./storage": "./src/storage/mod.ts",']], passes: [["package.json", '    "./storage/db": {']] },
+        examples: {
+          hits: [
+            ["package.json", '    "./services": "./src/services/mod.ts",'],
+            ["package.json", '    "./storage": "./src/storage/mod.ts",'],
+          ],
+          passes: [
+            ["package.json", '    "./services/mail": "./src/services/mail/mod.ts",'],
+            ["package.json", '    "./storage/db": {'],
+          ],
+        },
       },
     ],
   },
@@ -2795,12 +2814,15 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\b(?:document|window)\.[A-Za-z_$]`,
+        pattern: String.raw`\b(?:document|window)\??\.[A-Za-z_$]`,
         paths: ["src/ui/core"],
         exclude: ["*.test.*", "*.browser.*", "*.md"],
         level: "fail",
         examples: {
-          hits: [["src/ui/core/dialog.tsx", "  const node = document.getElementById(id);"]],
+          hits: [
+            ["src/ui/core/dialog.tsx", "  const body = globalThis.document?.body;"],
+            ["src/ui/core/dialog.tsx", "  const node = document.getElementById(id);"],
+          ],
           passes: [
             ["src/ui/core/empty-state.tsx", "  /** Heading level, from the section's position in the document. Defaults to 3. */"],
             ["src/ui/core/dialog.browser.ts", "  const node = document.getElementById(id);"],

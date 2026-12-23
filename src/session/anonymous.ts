@@ -63,5 +63,5 @@ export function createAnonymousSession<Bindings = Record<string, unknown>>(optio
     // No env to key on: build per request rather than share one instance across unrelated envs.
     if (cacheKey) cache.set(cacheKey, mw);
     return mw(context, next);
-  }, maxAge);
+  }, Math.floor(maxAge));
 }

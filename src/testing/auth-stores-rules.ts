@@ -1,5 +1,6 @@
 import { expect } from "bun:test";
 
+import { AUTH_FACTOR_GUESS_CEILING } from "../auth/config";
 import { AuthStoreError } from "../auth/errors";
 import type { AuthClient, AuthClientWriteStamp } from "../auth/issuer/types";
 import type {
@@ -728,6 +729,17 @@ async function checkClearLocks({ stores }: AuthStoreConformanceFixture): Promise
   expect([cleared?.lockedAt, cleared?.failedTotal]).toEqual([null, 0]);
   expect(must(await clear())).toBe("unchanged");
   expect(await countEvents(stores, user.id, "locks-cleared")).toBe(1);
+
+  // The last guess the ceiling admits leaves no lock stamped, yet the attempt after it would be refused.
+  const real: AuthGuessBudget = { ...UNSPENT_BUDGET, ceiling: AUTH_FACTOR_GUESS_CEILING };
+  const guess = async (offset: number) => must(await stores.factors.countAttempt(user.id, "totp-app", T0 + offset, real, NO_ORIGIN));
+  for (let count = 1; count < AUTH_FACTOR_GUESS_CEILING; count++) await guess(20 + count);
+  expect(must(await clear())).toBe("unchanged");
+  await guess(100);
+  expect((await readFactor(stores, user.id, "totp-app"))?.lockedAt).toBeNull();
+  expect(must(await clear())).toBe("changed");
+  const next = await guess(101);
+  expect([next.factor?.failedTotal, next.lockStarted]).toEqual([1, false]);
 }
 
 async function checkAdminRemove(fixture: AuthStoreConformanceFixture): Promise<void> {
@@ -1254,7 +1266,7 @@ async function checkClientEvents({ fixture, issuer }: IssuerSubject): Promise<vo
     must(await issuer.clients.rotateSecret(missing, hashOf(73), stamp)),
     must(await issuer.clients.setDisabled(missing, true, stamp)),
   ]).toEqual([false, "not-found", false]);
-  const failed = await withWritesFailing(fixture, () => issuer.clients.setUris(client.id, uris, stamp));
+  const failed = await withWritesFailing(fixture, () => issuer.clients.setUris(client.id, { ...uris, postLogoutUris: [] }, stamp));
   expect(failed.ok).toBe(false);
 
   const events = must(await issuer.clientEvents.listByClient(client.id, { limit: 200 }));
@@ -1272,6 +1284,31 @@ async function checkClientEvents({ fixture, issuer }: IssuerSubject): Promise<vo
     ].sort(),
   );
   expect(events.every((event) => event.adminId === admin.id)).toBe(true);
+}
+
+async function checkClientUnchanged({ fixture, issuer }: IssuerSubject): Promise<void> {
+  const admin = await signUp(fixture.stores, "admin", true);
+  const stamp = { at: T0, adminId: admin.id };
+  const { clients } = issuer;
+  const { id } = await registerClient(issuer, stamp, "notes");
+  const uris = { redirectUris: ["https://notes.example.test/callback"], postLogoutUris: [] };
+  const access = { policy: "open", defaultRole: "reader" } as const;
+  const actionsOf = async () => must(await issuer.clientEvents.listByClient(id)).map((event) => event.action);
+  const clientOf = async () => must(await clients.findById(id));
+  const expectNothingWritten = async (write: (at: number) => Promise<AuthStoreResult<boolean>>) => {
+    const before = [await clientOf(), await actionsOf()];
+    expect(must(await write(T0 + 10))).toBe(true);
+    expect([await clientOf(), await actionsOf()]).toEqual(before);
+  };
+
+  await expectNothingWritten((at) => clients.retirePreviousSecret(id, { ...stamp, at }));
+  await expectNothingWritten((at) => clients.setDisabled(id, false, { ...stamp, at }));
+  must(await clients.setUris(id, uris, stamp));
+  await expectNothingWritten((at) => clients.setUris(id, uris, { ...stamp, at }));
+  must(await clients.setAccess(id, access, stamp));
+  await expectNothingWritten((at) => clients.setAccess(id, access, { ...stamp, at }));
+  must(await clients.setDisabled(id, true, stamp));
+  await expectNothingWritten((at) => clients.setDisabled(id, true, { ...stamp, at }));
 }
 
 async function checkClientActingAdmin({ fixture, issuer }: IssuerSubject): Promise<void> {
@@ -1378,7 +1415,10 @@ export const storeRules: readonly AuthStoreRule<AuthStoreConformanceFixture>[] =
   { rule: "AdminUserStore.claimFirstAdmin grants once under concurrent claims", check: checkClaimFirstAdmin },
   { rule: "AdminUserStore.setDeactivated signs nobody out on a refused deactivation", check: checkSetDeactivated },
   { rule: "AdminUserStore.resetFactors keeps the user's security events", check: checkResetFactors },
-  { rule: "AdminUserStore.clearLocks answers unchanged and records nothing where nothing is locked", check: checkClearLocks },
+  {
+    rule: "AdminUserStore.clearLocks clears an authenticator app at the guess ceiling as well as a stamped lock, and answers unchanged and records nothing where neither is",
+    check: checkClearLocks,
+  },
   { rule: "AdminUserStore.remove answers referenced and leaves every child when a constraint refuses", check: checkAdminRemove },
   { rule: "every AdminUserStore write by an account that is no active administrator changes and records nothing", check: checkActingAdmin },
   { rule: "IdentityLinkStore.unlink of another user's link unlinks nothing", check: checkIdentityUnlink },
@@ -1414,6 +1454,10 @@ export const storeRules: readonly AuthStoreRule<AuthStoreConformanceFixture>[] =
 
 /** The rules the auth host's stores are held to beside them. @internal */
 export const issuerRules: readonly AuthStoreRule<IssuerSubject>[] = [
+  {
+    rule: "AuthClientStore's writes answer true, move no stamp and record nothing where the client already holds what they ask",
+    check: checkClientUnchanged,
+  },
   { rule: "AuthClientStore.setAccess never leaves open without a role or invite with one", check: checkClientSetAccess },
   { rule: "AuthClientStore.create conflicts on a slug another client holds", check: checkUniqueSlug },
   { rule: "AuthClientSessionStore.create conflicts on a token hash already stored", check: checkUniqueClientSession },

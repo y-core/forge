@@ -165,6 +165,16 @@ describe("validateUnknownTokens", () => {
     ]);
   });
 
+  for (const marker of ["group", "peer"]) {
+    it(`still judges a class string that carries the bare \`${marker}\` marker`, () => {
+      const source = `cn("${marker} flex focus-ring-outset-outset")`;
+      expect(validateUnknownTokens("a.tsx", source, oracle.known, oracle.declared).map((finding) => finding.detail?.[0])).toEqual([
+        "`focus-ring-outset-outset`",
+      ]);
+      expect(validateUnknownTokens("a.tsx", `const a = "${marker}";`, oracle.known, new Set([marker, "flex"]))).toEqual([]);
+    });
+  }
+
   it("still judges a class string that carries a marker class no utility compiles", () => {
     const source = 'cn("group/filter flex focus-ring-outset-outset")';
     expect(validateUnknownTokens("a.tsx", source, oracle.known, oracle.declared).map((finding) => finding.detail?.[0])).toEqual([

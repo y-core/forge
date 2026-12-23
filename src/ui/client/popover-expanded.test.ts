@@ -54,6 +54,26 @@ describe("mountExpandedState", () => {
     expect(invoker.getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("writes the open state back after a morph swap restored the server's false, and leaves a closed popup's alone", () => {
+    const { doc, popup, invoker } = scene();
+    let open = true;
+    popup.matches = (selector: string) => selector === ":popover-open" && open;
+    const dispose = mountExpandedState(popup as never);
+    const swap = () => {
+      invoker.setAttribute("aria-expanded", "false");
+      doc.dispatchEvent(new FakeEvent("htmx:finally:swap"));
+      return invoker.getAttribute("aria-expanded");
+    };
+
+    const whileOpen = swap();
+    open = false;
+    const whileClosed = swap();
+    open = true;
+    dispose();
+
+    expect({ whileOpen, whileClosed, disposed: swap() }).toEqual({ whileOpen: "true", whileClosed: "false", disposed: "false" });
+  });
+
   it("reads only the invokers that name the toggled popup", () => {
     const { doc, popup, other } = scene();
     const selectors: string[] = [];

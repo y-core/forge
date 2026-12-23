@@ -124,6 +124,7 @@ function parseUrl(input) {
 }
 
 // src/auth/clients/redirect.ts
+var WRITTEN_HTTPS_URI = /^https:\/\/[^\s\p{Cc}\\@/?#]+(?:[/?][^\s\p{Cc}\\]*)?$/iu;
 function parseRedirectUri(uri) {
   try {
     return new URL(uri);
@@ -135,7 +136,7 @@ function checkClientRedirectUri(uri) {
   const url = parseRedirectUri(uri);
   if (url === null || url.hash !== "" || uri.includes("#") || url.username !== "" || url.password !== "") return err("malformed");
   if (url.protocol !== "https:") return err("not-https");
-  return isSerializedHttpsOrigin(url.origin) ? ok() : err("malformed");
+  return WRITTEN_HTTPS_URI.test(uri) && isSerializedHttpsOrigin(url.origin) ? ok() : err("malformed");
 }
 
 // src/auth/clients/secret.ts
@@ -482,14 +483,16 @@ function readClient(row) {
 function changedClientEvent(clientKey, adminKey, target) {
   return authClientEventStatement({ clientKey, userKey: null, adminKey, action: target.action, at: target.stamp.at }, sql`changes() > 0`);
 }
-async function updateClient(db, operation, target, change) {
+async function updateClient(db, operation, target, { set, differs }, sweep = () => []) {
   const key = uuidKey(target.clientId);
   if (!key) return ok(false);
   const outcome = await runClientWrite(db, operation, target.stamp, (adminKey, guard) => [
-    sql`UPDATE auth_clients SET ${change} WHERE id = ${key} AND ${guard}`,
-    changedClientEvent(key, adminKey, target)
+    sql`UPDATE auth_clients SET ${set}, updated_at = ${target.stamp.at} WHERE id = ${key} AND ${differs} AND ${guard}`,
+    changedClientEvent(key, adminKey, target),
+    sql`SELECT id FROM auth_clients WHERE id = ${key}`,
+    ...sweep(key, guard)
   ]);
-  return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : outcome;
+  return outcome.ok ? ok((outcome.data[2]?.results.length ?? 0) > 0) : outcome;
 }
 function createAuthClientStore(db) {
   return {
@@ -534,11 +537,15 @@ function createAuthClientStore(db) {
       return outcome.ok ? readRow("clients.list", () => outcome.data.map(readClient)) : err(storeError("clients.list", outcome.error));
     },
     setUris(clientId, uris, stamp) {
+      const [redirectUris, postLogoutUris] = [JSON.stringify(uris.redirectUris), JSON.stringify(uris.postLogoutUris)];
       return updateClient(
         db,
         "clients.setUris",
         { clientId, stamp, action: "client-updated" },
-        sql`redirect_uris = ${JSON.stringify(uris.redirectUris)}, post_logout_uris = ${JSON.stringify(uris.postLogoutUris)}, updated_at = ${stamp.at}`
+        {
+          set: sql`redirect_uris = ${redirectUris}, post_logout_uris = ${postLogoutUris}`,
+          differs: sql`(redirect_uris != ${redirectUris} OR post_logout_uris != ${postLogoutUris})`
+        }
       );
     },
     async rotateSecret(clientId, secretHash, stamp) {
@@ -559,22 +566,22 @@ function createAuthClientStore(db) {
         db,
         "clients.retirePreviousSecret",
         { clientId, stamp, action: "secret-retired" },
-        sql`previous_secret_hash = NULL, updated_at = ${stamp.at}`
+        { set: sql`previous_secret_hash = NULL`, differs: sql`previous_secret_hash IS NOT NULL` }
       );
     },
-    async setDisabled(clientId, disabled, stamp) {
-      const { at } = stamp;
+    setDisabled(clientId, disabled, stamp) {
+      const operation = "clients.setDisabled";
       if (!disabled) {
-        return updateClient(db, "clients.setDisabled", { clientId, stamp, action: "client-enabled" }, sql`disabled_at = NULL, updated_at = ${at}`);
+        const enabling = { set: sql`disabled_at = NULL`, differs: sql`disabled_at IS NOT NULL` };
+        return updateClient(db, operation, { clientId, stamp, action: "client-enabled" }, enabling);
       }
-      const key = uuidKey(clientId);
-      if (!key) return ok(false);
-      const outcome = await runClientWrite(db, "clients.setDisabled", stamp, (adminKey, guard) => [
-        sql`UPDATE auth_clients SET disabled_at = ${at}, updated_at = ${at} WHERE id = ${key} AND ${guard}`,
-        changedClientEvent(key, adminKey, { clientId, stamp, action: "client-disabled" }),
-        sql`DELETE FROM auth_client_sessions WHERE client_id = ${key} AND ${guard}`
-      ]);
-      return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : outcome;
+      return updateClient(
+        db,
+        operation,
+        { clientId, stamp, action: "client-disabled" },
+        { set: sql`disabled_at = ${stamp.at}`, differs: sql`disabled_at IS NULL` },
+        (key, guard) => [sql`DELETE FROM auth_client_sessions WHERE client_id = ${key} AND ${guard}`]
+      );
     },
     setAccess(clientId, access, stamp) {
       const columns = accessColumns(access);
@@ -582,7 +589,10 @@ function createAuthClientStore(db) {
         db,
         "clients.setAccess",
         { clientId, stamp, action: "client-access-changed" },
-        sql`access_policy = ${columns.access_policy}, default_role = ${columns.default_role}, updated_at = ${stamp.at}`
+        {
+          set: sql`access_policy = ${columns.access_policy}, default_role = ${columns.default_role}`,
+          differs: sql`(access_policy != ${columns.access_policy} OR default_role IS NOT ${columns.default_role})`
+        }
       );
     }
   };
@@ -651,9 +661,10 @@ function resolveToJson(item, index) {
   const resolved = typeof toJson === "function" ? toJson.call(item, String(index)) : item;
   return Array.isArray(resolved) ? resolved.map(resolveToJson) : resolved;
 }
-function urlNarrowing(key, value) {
+function logReplacer(key, value) {
   const held = this?.[key];
   if (held instanceof URL) return logSafeUrl(held);
+  if (typeof value === "bigint") return value.toString();
   if (Array.isArray(value) && isUrlKey(key)) return narrowUrlItems(value.map(resolveToJson));
   return typeof value === "string" ? logSafeUrlString(key, value) : value;
 }
@@ -669,7 +680,7 @@ function createConsoleChannel() {
   return {
     write(record) {
       const { data, ...rest } = record;
-      console.log(JSON.stringify({ ...data, ...rest }, urlNarrowing));
+      console.log(JSON.stringify({ ...data, ...rest }, logReplacer));
     }
   };
 }
@@ -681,6 +692,7 @@ var LOG_REDACTION_FAILED = "redactionFailed";
 function cloneLogValue(value, decide) {
   const openPath = /* @__PURE__ */ new WeakSet();
   function walk(input) {
+    if (typeof input === "bigint") return input.toString();
     if (input === null || typeof input !== "object") return input;
     if (input instanceof Date) return Number.isNaN(input.getTime()) ? null : input.toISOString();
     if (input instanceof URL) return logSafeUrl(input);
@@ -1028,9 +1040,12 @@ function findOversizedFragment(fragments) {
 }
 var SELECT = /^\s*SELECT\b/i;
 var PROSE = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
-function hasOwnLimit(text) {
+function maskProse(text) {
+  return text.replace(PROSE, (prose) => (/^(?:--|\/\*)/.test(prose) ? " " : ".").repeat(prose.length));
+}
+function hasOwnLimit(masked) {
   let depth = 0;
-  for (const [token] of text.replace(PROSE, (prose) => " ".repeat(prose.length)).matchAll(/[()]|\bLIMIT\b/gi)) {
+  for (const [token] of masked.matchAll(/[()]|\bLIMIT\b/gi)) {
     if (token === "(") depth += 1;
     else if (token === ")") depth -= 1;
     else if (depth === 0) return true;
@@ -1038,8 +1053,12 @@ function hasOwnLimit(text) {
   return false;
 }
 function limitToFirstRow(fragment) {
-  if (!SELECT.test(fragment.text) || hasOwnLimit(fragment.text)) return fragment;
-  return { ...fragment, text: `${stripTrailingTerminators(fragment.text)}
+  if (!SELECT.test(fragment.text)) return fragment;
+  const masked = maskProse(fragment.text);
+  if (hasOwnLimit(masked)) return fragment;
+  const { length } = stripTrailingTerminators(masked);
+  const terminated = masked.includes(";", length);
+  return { ...fragment, text: `${terminated ? fragment.text.slice(0, length) : stripTrailingTerminators(fragment.text)}
 LIMIT 1` };
 }
 async function call(op, fragments, retry, context, run) {
@@ -1136,7 +1155,7 @@ function describeUrisRefusal(field, uris, refusal) {
     "too-many": `${field} names ${uris.length} URIs; name at most ${CLIENT_URIS_MAX}`,
     "too-long": `${field} URI ${uri} is longer than ${CLIENT_URI_MAX} characters`,
     "not-https": `${field} URI ${uri} is not https`,
-    malformed: `${field} URI ${uri} is not an absolute URI without a fragment or userinfo, or its host holds a character such as * or ;`,
+    malformed: `${field} URI ${uri} is not written as https://host/path with no fragment, userinfo, space or backslash, or its host holds a character such as * or ;`,
     repeated: `${field} URI ${uri} is named twice`
   };
   return refusals[refusal.reason];

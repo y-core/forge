@@ -6,7 +6,7 @@ function encodeMap(m: Record<string, string>): string | undefined {
   return JSON.stringify(m);
 }
 
-/** Converts a typed `HxAttrsProps` object into a flat `hx-*` attribute map, omitting undefined and empty values and any value htmx would evaluate as script. @public */
+/** Converts a typed `HxAttrsProps` object into a flat `hx-*` attribute map, omitting undefined and empty values, any request URL or `confirm` htmx would evaluate as script, and any `trigger` that holds a `[`. @public */
 export function createHxAttrs(p: HxAttrsProps): HxAttrs {
   const out: HxAttrs = {};
   const add = (key: string, val: string | undefined) => {

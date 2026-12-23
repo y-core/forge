@@ -45,6 +45,10 @@ URL. **`_headers` claims `immutable` only for a hashed file.** A copied file, ra
 year-long `immutable` would pin a changed logo in every browser that fetched it. **The rule path is `paths.publicPrefix`, normalized as
 `createManifest` normalizes it**, because a disagreement between the cache rule and the runtime URL stays green and shows only as a cache-miss rate.
 
+**`paths.publicPrefix` is an absolute path or an `https://` origin, and anything else is refused at load**, because a relative prefix makes a rule
+Cloudflare discards and a URL that resolves against the page. An origin gets no asset rule: the CDN serves those files, and its host reads no
+`_headers` of this deploy.
+
 **The incremental-state helpers in `src/tooling/assets/state.ts` are published but unused by the pipeline**: `buildAll` reruns every stage, and
 forge bakes in no state path. A repeat build is cheap through the skip-if-identical write (§4b), not through stored hashes.
 

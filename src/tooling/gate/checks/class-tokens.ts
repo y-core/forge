@@ -57,6 +57,8 @@ function inClassPosition(code: string, start: number): boolean {
   return false;
 }
 
+const MARKERS: ReadonlySet<string> = new Set(["group", "peer"]);
+
 /** Reports each class token in one file that produces no CSS and near-misses a utility the design system declares; a token near no declared utility is not reported. @public */
 export function validateUnknownTokens(file: string, source: string, known: (token: string) => boolean, declared: ReadonlySet<string>): Finding[] {
   const findings: Finding[] = [];
@@ -65,7 +67,9 @@ export function validateUnknownTokens(file: string, source: string, known: (toke
 
   for (const literal of extractPlacedStringLiterals(source)) {
     const tokens = literal.text.split(/\s+/).filter(Boolean);
-    const suspect = tokens.filter((token) => !known(token)).map((token) => [token, nearMiss(utilityOf(token), declared)] as const);
+    const suspect = tokens
+      .filter((token) => !known(token) && !MARKERS.has(token))
+      .map((token) => [token, nearMiss(utilityOf(token), declared)] as const);
 
     if (suspect.some(([token]) => !CLASS_SHAPED.test(token))) continue;
     if (suspect.length === tokens.length && !inClassPosition((code ??= blankSourceLiterals(source)), literal.start)) continue;

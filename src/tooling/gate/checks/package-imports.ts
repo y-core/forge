@@ -152,7 +152,7 @@ function targetUnder(value: unknown, condition: string): string | null {
   if (Array.isArray(value)) return value.map((nested) => targetUnder(nested, condition)).find((target) => target !== null) ?? null;
   if (!isConditions(value)) return null;
   for (const [name, nested] of Object.entries(value)) {
-    const selected = name === condition ? [nested].flat().find((target): target is string => typeof target === "string") : undefined;
+    const selected = name === condition ? activeTarget(nested) : undefined;
     const target = selected ?? targetUnder(nested, condition);
     if (target !== null) return target;
   }

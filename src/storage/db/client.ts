@@ -67,9 +67,14 @@ function findOversizedFragment(fragments: readonly SqlFragment[]): D1Failure | n
 const SELECT = /^\s*SELECT\b/i;
 const PROSE = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
 
-function hasOwnLimit(text: string): boolean {
+function maskProse(text: string): string {
+  // The mask keeps the length, so an index into it is one into the text.
+  return text.replace(PROSE, (prose) => (/^(?:--|\/\*)/.test(prose) ? " " : ".").repeat(prose.length));
+}
+
+function hasOwnLimit(masked: string): boolean {
   let depth = 0;
-  for (const [token] of text.replace(PROSE, (prose) => " ".repeat(prose.length)).matchAll(/[()]|\bLIMIT\b/gi)) {
+  for (const [token] of masked.matchAll(/[()]|\bLIMIT\b/gi)) {
     if (token === "(") depth += 1;
     else if (token === ")") depth -= 1;
     else if (depth === 0) return true;
@@ -78,8 +83,12 @@ function hasOwnLimit(text: string): boolean {
 }
 
 function limitToFirstRow(fragment: SqlFragment): SqlFragment {
-  if (!SELECT.test(fragment.text) || hasOwnLimit(fragment.text)) return fragment;
-  return { ...fragment, text: `${stripTrailingTerminators(fragment.text)}\nLIMIT 1` };
+  if (!SELECT.test(fragment.text)) return fragment;
+  const masked = maskProse(fragment.text);
+  if (hasOwnLimit(masked)) return fragment;
+  const { length } = stripTrailingTerminators(masked);
+  const terminated = masked.includes(";", length);
+  return { ...fragment, text: `${terminated ? fragment.text.slice(0, length) : stripTrailingTerminators(fragment.text)}\nLIMIT 1` };
 }
 
 type CallOp = "batch" | "execute" | "query" | "queryOne";

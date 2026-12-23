@@ -152,87 +152,92 @@ export async function lintPendingMigrations(run: DbRunContext): Promise<PendingL
 
 /** Checks the history against what forge recorded and applies every pending migration under a lock, each with its own history row. @public */
 export async function runMigrate(run: DbRunContext, options: MigrateOptions): Promise<MigrateOutcome> {
+  // Taken before the first read and against this database's own home, because `lock.ts` keys on
+  // `home.dir` and a lock under `.forge/scratch/` would exclude nothing.
+  const release = options.dryRun ? () => {} : acquireApplyLock(run.io, run.home);
+  try {
+    return await migrateUnderLock(run, options);
+  } finally {
+    release();
+  }
+}
+
+/** `runMigrate` for a caller that already holds the home's apply lock. @internal */
+export async function migrateUnderLock(run: DbRunContext, options: MigrateOptions): Promise<MigrateOutcome> {
   const { config, home, io } = run;
   const remote = isRemotePlace(config.target.place);
   const say = run.json ? (line: string) => io.log(line) : run.print;
 
   const discovered = readMigrations(run);
 
-  // Taken before the first read and against this database's own home, because `lock.ts` keys on
-  // `home.dir` and a lock under `.forge/scratch/` would exclude nothing.
-  const release = options.dryRun ? () => {} : acquireApplyLock(io, home);
+  const facts = await readTargetFacts(io, home);
+  const applied = facts.recorded.map((record) => record.appliedName);
+
+  const plan = planApply({ discovered, applied, ...(options.to === undefined ? {} : { to: options.to }) });
+  if (plan.drift.length > 0) refuseDrift(run, plan.drift);
+  refuseEditedHistory(run, compareChecksums(facts.recorded, discovered));
+  refuseWranglerHistory(run, await readWranglerHistory(run, facts), applied.length > 0);
+  refuseUncomposed(run, plan.pending);
+  const drift = schemaDrift(facts.recorded, facts.inventory);
+  refuseSchemaDrift(run, drift);
+  checkStamps(run, discovered, plan.pending, new Set(applied));
+
+  enforceLint(lintAppMigrations(run, plan.pending));
+  const findings = await analyzeMigrations(run, plan.pending, facts.inventory);
+
+  const skipped = plan.skipped.map((m) => m.name);
+  const names = plan.pending.map((m) => m.name);
+
+  let rehearsed: RehearsalOutcome | undefined;
+  if (options.rehearse && plan.pending.length > 0 && !options.dryRun) {
+    rehearsed = await rehearseMigrations(run, plan.pending, options, applied);
+    say(`rehearsal ✓ ${rehearsed.applied.length} migration(s) over ${rehearsed.rows} row(s) restored from ${rehearsed.dump}`);
+  }
+
+  if (options.dryRun) {
+    const would =
+      names.length === 0
+        ? `${describeDbLocation(run)} is up to date`
+        : `would apply ${names.length} to ${describeDbLocation(run)}: ${names.join(", ")}`;
+    say(would);
+    if (options.rehearse && names.length > 0) say("--rehearse restores a dump and applies to it, so a dry run does not rehearse");
+    return { applied: [], skipped, pending: names, dryRun: true };
+  }
+
+  if (plan.pending.length === 0) {
+    await ensureCompanionTables(io, home);
+    // Never a mismatch: certifying one here would pass the drift refusal with no migration to explain it.
+    if (drift.state === "unrecorded" && applied.length > 0) {
+      await executeSql(io, home, certifyFingerprintSql(drift.actual));
+      say(`certified the schema fingerprint as ${drift.actual}`);
+    }
+    say(`${describeDbLocation(run)} is up to date — ${applied.length} migration(s) applied`);
+    return { applied: [], skipped, dryRun: false };
+  }
+
+  await confirmApply(run, plan, remote && options.bookmark, findings);
+  await ensureCompanionTables(io, home).catch((error: unknown) => {
+    throw refusedWrite(error, "Nothing was applied.");
+  });
+
+  const bookmark = remote && options.bookmark ? await captureBookmark(run) : undefined;
+  if (bookmark !== undefined) say(`undo: ${bookmark.restoreCommand}`);
   try {
-    const facts = await readTargetFacts(io, home);
-    const applied = facts.recorded.map((record) => record.appliedName);
+    await applyMigrations(run, home, plan.pending, { label: "migrate", record: true });
 
-    const plan = planApply({ discovered, applied, ...(options.to === undefined ? {} : { to: options.to }) });
-    if (plan.drift.length > 0) refuseDrift(run, plan.drift);
-    refuseEditedHistory(run, compareChecksums(facts.recorded, discovered));
-    refuseWranglerHistory(run, await readWranglerHistory(run, facts), applied.length > 0);
-    refuseUncomposed(run, plan.pending);
-    const drift = schemaDrift(facts.recorded, facts.inventory);
-    refuseSchemaDrift(run, drift);
-    checkStamps(run, discovered, plan.pending, new Set(applied));
+    const inventory = toSchemaObjects(await queryRows(io, home, INVENTORY_SELECT));
+    await executeSql(io, home, certifyFingerprintSql(schemaFingerprint(inventory)));
 
-    enforceLint(lintAppMigrations(run, plan.pending));
-    const findings = await analyzeMigrations(run, plan.pending, facts.inventory);
-
-    const skipped = plan.skipped.map((m) => m.name);
-    const names = plan.pending.map((m) => m.name);
-
-    let rehearsed: RehearsalOutcome | undefined;
-    if (options.rehearse && plan.pending.length > 0 && !options.dryRun) {
-      rehearsed = await rehearseMigrations(run, plan.pending, options, applied);
-      say(`rehearsal ✓ ${rehearsed.applied.length} migration(s) over ${rehearsed.rows} row(s) restored from ${rehearsed.dump}`);
-    }
-
-    if (options.dryRun) {
-      const would =
-        names.length === 0
-          ? `${describeDbLocation(run)} is up to date`
-          : `would apply ${names.length} to ${describeDbLocation(run)}: ${names.join(", ")}`;
-      say(would);
-      if (options.rehearse && names.length > 0) say("--rehearse restores a dump and applies to it, so a dry run does not rehearse");
-      return { applied: [], skipped, pending: names, dryRun: true };
-    }
-
-    if (plan.pending.length === 0) {
-      await ensureCompanionTables(io, home);
-      // Never a mismatch: certifying one here would pass the drift refusal with no migration to explain it.
-      if (drift.state === "unrecorded" && applied.length > 0) {
-        await executeSql(io, home, certifyFingerprintSql(drift.actual));
-        say(`certified the schema fingerprint as ${drift.actual}`);
-      }
-      say(`${describeDbLocation(run)} is up to date — ${applied.length} migration(s) applied`);
-      return { applied: [], skipped, dryRun: false };
-    }
-
-    await confirmApply(run, plan, remote && options.bookmark, findings);
-    await ensureCompanionTables(io, home).catch((error: unknown) => {
-      throw refusedWrite(error, "Nothing was applied.");
-    });
-
-    const bookmark = remote && options.bookmark ? await captureBookmark(run) : undefined;
-    if (bookmark !== undefined) say(`undo: ${bookmark.restoreCommand}`);
-    try {
-      await applyMigrations(run, home, plan.pending, { label: "migrate", record: true });
-
-      const inventory = toSchemaObjects(await queryRows(io, home, INVENTORY_SELECT));
-      await executeSql(io, home, certifyFingerprintSql(schemaFingerprint(inventory)));
-
-      return {
-        applied: names,
-        skipped,
-        ...(bookmark === undefined ? {} : { bookmark }),
-        ...(rehearsed === undefined ? {} : { rehearsed }),
-        dryRun: false,
-      };
-    } catch (error) {
-      if (bookmark !== undefined) say(`the database may be part-migrated — undo with: ${bookmark.restoreCommand}`);
-      throw refusedWrite(error, "The migrations before the refused write may be applied.");
-    }
-  } finally {
-    release();
+    return {
+      applied: names,
+      skipped,
+      ...(bookmark === undefined ? {} : { bookmark }),
+      ...(rehearsed === undefined ? {} : { rehearsed }),
+      dryRun: false,
+    };
+  } catch (error) {
+    if (bookmark !== undefined) say(`the database may be part-migrated — undo with: ${bookmark.restoreCommand}`);
+    throw refusedWrite(error, "The migrations before the refused write may be applied.");
   }
 }
 

@@ -14,6 +14,7 @@ export function cloneLogValue(value: unknown, decide: (key: string) => LogKeyVer
   const openPath = new WeakSet<object>();
 
   function walk(input: unknown): unknown {
+    if (typeof input === "bigint") return input.toString();
     if (input === null || typeof input !== "object") return input;
     // An invalid Date has no representable instant, and `toISOString` would throw on the log path.
     if (input instanceof Date) return Number.isNaN(input.getTime()) ? null : input.toISOString();

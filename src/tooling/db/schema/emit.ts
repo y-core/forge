@@ -1,8 +1,9 @@
 import { compareCodePoints } from "../../../storage/db/schema";
 import { CliError } from "../../cli/errors";
 import { quoteSqlIdentifier } from "../sql";
-import { readQualifiedObjectName, scanSql, splitCreateTableBody, sqlIdentifierKey } from "./normalize";
-import type { SchemaDiff, SchemaModel, SchemaRename, SchemaTable } from "./types";
+import { bareSqlName, readQualifiedObjectName, scanSql, splitCreateTableBody, sqlIdentifierKey } from "./normalize";
+import { closingSqlParen, isSqlName, isSqlPunct, isSqlWord, spokenSqlTokens } from "./nullability";
+import type { SchemaDiff, SchemaModel, SchemaRename, SchemaTable, SqlToken } from "./types";
 
 const REBUILD_TABLE_PREFIX = "_forge_new_";
 
@@ -79,6 +80,35 @@ function repointReferences(table: SchemaTable, body: number, rebuilt: ReadonlySe
   return out;
 }
 
+function qualifiesWith(tokens: readonly SqlToken[], i: number, key: string): boolean {
+  const token = tokens[i];
+  if (!isSqlName(token)) return false;
+  const parts = token.kind === "word" ? token.text.split(".") : [bareSqlName(token)];
+  const followed = isSqlPunct(tokens[i + 1], ".") ? parts : parts.slice(0, -1);
+  return followed.some((part) => sqlIdentifierKey(part) === key);
+}
+
+function selfNamingClause(table: SchemaTable): string | null {
+  const key = sqlIdentifierKey(table.name);
+  for (const { source } of splitCreateTableBody(table.sql).clauses) {
+    const tokens = spokenSqlTokens(source);
+    const at = tokens.findIndex((_, i) => qualifiesWith(tokens, i, key));
+    if (at === -1) continue;
+    const check = tokens.findIndex((token, i) => isSqlWord(token, "CHECK") && i < at && closingSqlParen(tokens, i + 1) > at);
+    return check === -1 ? source : source.slice(tokens[check]?.start, tokens[closingSqlParen(tokens, check + 1)]?.end);
+  }
+  return null;
+}
+
+function refuseSelfNaming(table: SchemaTable): void {
+  const clause = selfNamingClause(table);
+  if (clause === null) return;
+  throw new CliError(
+    "invalid-args",
+    `${table.name} has to be rebuilt, and ${clause} names the table itself, which SQLite cannot resolve while the copy has another name — write the column without the \`${table.name}.\` in the declared schema; nothing was written`,
+  );
+}
+
 function createStatement(sql: string): string {
   const trimmed = sql.trim();
   return trimmed.endsWith(";") ? trimmed : `${trimmed};`;
@@ -130,24 +160,27 @@ export function emitMigrationSql(diff: SchemaDiff, baseline: SchemaModel, desire
   const ordered = orderTablesByForeignKeys(
     closure.map((name) => desiredTable.get(sqlIdentifierKey(name))).filter((found): found is SchemaTable => found !== undefined),
   );
+  const replacementOf = (table: SchemaTable) => quoteSqlIdentifier(`${REBUILD_TABLE_PREFIX}${table.name}`);
+  // Every replacement exists before the first copy, since two tables that reference each other each need the other's to insert into.
   for (const table of ordered) {
+    refuseSelfNaming(table);
     const parts = splitCreateTableBody(table.sql);
-    const replacement = quoteSqlIdentifier(`${REBUILD_TABLE_PREFIX}${table.name}`);
-    out.push(createStatement(`CREATE TABLE ${replacement} ${repointReferences(table, parts.open, rebuilt)}`));
+    out.push(createStatement(`CREATE TABLE ${replacementOf(table)} ${repointReferences(table, parts.open, rebuilt)}`));
+  }
+  for (const table of ordered) {
     const was = baselineTable.get(sqlIdentifierKey(table.name));
     // A generated column reads as its computed values, which one made ordinary has to be given; only the target may not be generated.
     const before = new Set((was?.columns ?? []).map((column) => sqlIdentifierKey(column.name)));
     const columns = table.columns
       .filter((column) => column.hidden === 0 && before.has(sqlIdentifierKey(column.name)))
-      .map((column) => quoteSqlIdentifier(column.name));
-    if (columns.length > 0)
-      out.push(`INSERT INTO ${replacement} (${columns.join(", ")}) SELECT ${columns.join(", ")} FROM ${quoteSqlIdentifier(table.name)};`);
+      .map((column) => quoteSqlIdentifier(column.name))
+      .join(", ");
+    if (columns !== "") out.push(`INSERT INTO ${replacementOf(table)} (${columns}) SELECT ${columns} FROM ${quoteSqlIdentifier(table.name)};`);
   }
   for (const table of [...ordered].reverse()) out.push(`DROP TABLE ${quoteSqlIdentifier(table.name)};`);
   for (const table of orderTablesByForeignKeys(baseline.tables.filter((candidate) => dropped.has(sqlIdentifierKey(candidate.name)))).reverse())
     out.push(`DROP TABLE IF EXISTS ${quoteSqlIdentifier(table.name)};`);
-  for (const table of ordered)
-    out.push(`ALTER TABLE ${quoteSqlIdentifier(`${REBUILD_TABLE_PREFIX}${table.name}`)} RENAME TO ${quoteSqlIdentifier(table.name)};`);
+  for (const table of ordered) out.push(`ALTER TABLE ${replacementOf(table)} RENAME TO ${quoteSqlIdentifier(table.name)};`);
 
   const wantIndex = new Set([...diff.indexes.created, ...diff.indexes.changed].map(sqlIdentifierKey));
   let indexed = false;
@@ -158,16 +191,18 @@ export function emitMigrationSql(diff: SchemaDiff, baseline: SchemaModel, desire
     out.push(createStatement(index.sql));
     indexed = true;
   }
-  const wantTrigger = new Set(
-    (rebuilding ? desired.triggers.map((trigger) => trigger.name) : [...diff.triggers.created, ...diff.triggers.changed]).map(sqlIdentifierKey),
-  );
-  for (const trigger of desired.triggers) {
-    if (wantTrigger.has(sqlIdentifierKey(trigger.name)) || created.has(sqlIdentifierKey(trigger.table))) out.push(createStatement(trigger.sql));
-  }
   const wantView = new Set(
     (rebuilding ? desired.views.map((view) => view.name) : [...diff.views.created, ...diff.views.changed]).map(sqlIdentifierKey),
   );
   for (const view of desired.views) if (wantView.has(sqlIdentifierKey(view.name))) out.push(createStatement(view.sql));
+  // Dropping a view drops the INSTEAD OF triggers on it, which the diff counts as unchanged.
+  const triggerless = new Set([...created, ...diff.views.changed.map(sqlIdentifierKey)]);
+  const wantTrigger = new Set(
+    (rebuilding ? desired.triggers.map((trigger) => trigger.name) : [...diff.triggers.created, ...diff.triggers.changed]).map(sqlIdentifierKey),
+  );
+  for (const trigger of desired.triggers) {
+    if (wantTrigger.has(sqlIdentifierKey(trigger.name)) || triggerless.has(sqlIdentifierKey(trigger.table))) out.push(createStatement(trigger.sql));
+  }
 
   if (out.length === 0) return "";
   if (indexed) out.push("PRAGMA optimize;");

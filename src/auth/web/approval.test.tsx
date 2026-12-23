@@ -366,6 +366,24 @@ describe("registerApproval — the prompt page", () => {
     expect([(await app.request("/approve")).status, (await app.request("/approve", solvedPresented({ code: "" }))).status]).toEqual([404, 404]);
   });
 
+  it.each([
+    ["a trailing newline", `${FAKE_APPROVAL_CODE}\n`],
+    ["only spaces", "   "],
+    ["513 characters", "c".repeat(513)],
+  ])("answers 500 on both methods while the configured code is %s, rather than refusing the right code as wrong", async (_label, code) => {
+    const app = approvalApp(postingApproval({ code: () => code }));
+    const failures: unknown[] = [];
+    app.setOnError((error) => {
+      failures.push(error instanceof Error && error.message.startsWith("defineApproval: `code` answered a value the prompt can never accept"));
+      return new Response(null, { status: 500 });
+    });
+    const statuses = [(await app.request("/approve")).status, (await app.request("/approve", solvedPresented({ code }))).status];
+    expect([statuses, failures]).toEqual([
+      [500, 500],
+      [true, true],
+    ]);
+  });
+
   it("renders the prompt with a token for its own path and a form carrying the return-to back", async () => {
     const html = await (await approvalApp().request("/approve?next=%2Fadmin%2Fusers")).text();
     expect({

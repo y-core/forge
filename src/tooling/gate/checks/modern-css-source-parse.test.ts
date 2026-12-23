@@ -248,6 +248,13 @@ describe("findModernCssSourceViolations() — Tier C adoption", () => {
     ]);
   });
 
+  it("reads past an unquoted `https://` URL on the same line of a stylesheet", () => {
+    const sheet = (url: string) => `@layer a { .a { background: url(${url}); } } @media (min-width: 40rem) { .b { color: red; } }\n`;
+    expect(ids(sheet('"https://x.dev/y.png"'), CSS)).toEqual(["forge-ui-platform-container-query"]);
+    expect(ids(sheet("https://x.dev/y.png"), CSS)).toEqual(["forge-ui-platform-container-query"]);
+    expect(declaresCrossDocumentTransition(".a { background: url(https://x.dev/y.png); } @view-transition { navigation: auto; }")).toBe(true);
+  });
+
   it("flags a viewport media query in a stylesheet with no container query", () => {
     expect(ids("@layer base;\n@media (min-width: 40rem) {\n  .a {\n    display: grid;\n  }\n}\n", CSS)).toEqual([
       "forge-ui-platform-container-query",

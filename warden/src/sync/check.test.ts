@@ -282,9 +282,11 @@ describe("checkPlacement()", () => {
       "warden-placement-ok-",
     );
     const fenced = tree({ "CLAUDE.md": "```md\n{{CONCERN}}\n```\n" }, "warden-placement-fence-");
+    const nested = tree({ "CLAUDE.md": "````md\n```ts\n{{CONCERN}}\n````\n" }, "warden-placement-nested-");
 
     expect(checkPlacement(done)).toEqual([]);
     expect(checkPlacement(fenced)).toEqual([]);
+    expect(checkPlacement(nested)).toEqual([]);
     expect(checkPlacement(tree({ "README.md": "x" }, "warden-placement-none-"))).toEqual([]);
   });
 

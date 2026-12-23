@@ -117,13 +117,14 @@ export function mountMarkdownViewport(host: HTMLElement, options: ViewportOption
   const htmlSurface = (): HtmlSurface => (surface ??= createHtmlSurface(host, shadow, dialectHtml(options.dialect), options.onHtml));
   const showingHtml = (): HtmlSurface | null => (rendering === "html" ? surface : null);
 
+  const prepareRendering = (next: ViewportRendering): (() => void) | undefined =>
+    next === "html" ? htmlSurface().prepare(view.state.doc.toString()) : undefined;
+
   // Shown before it is written, so `onHtml` meets a laid-out container it can focus into.
-  const showRendering = (): void => {
+  const showRendering = (write: (() => void) | undefined): void => {
     view.dom.hidden = rendering === "html";
-    if (rendering !== "html") return surface?.show(false);
-    const shown = htmlSurface();
-    shown.show(true);
-    shown.render(view.state.doc.toString());
+    surface?.show(rendering === "html");
+    write?.();
   };
 
   const isLaidOut = (): boolean => showingHtml()?.laidOut() ?? view.dom.getClientRects().length > 0;
@@ -189,16 +190,30 @@ export function mountMarkdownViewport(host: HTMLElement, options: ViewportOption
   };
 
   const reconfigure = (nextMode: ViewportMode, nextRendering: ViewportRendering): void => {
+    const write = prepareRendering(nextRendering);
     const anchorBeforeSwitch = isLaidOut() ? topAnchor() : null;
     mode = nextMode;
     rendering = nextRendering;
     view.dispatch({ effects: createViewportEffects(mode, rendering) });
-    showRendering();
+    showRendering(write);
     if (anchorBeforeSwitch === null) cancelPlacement();
     else scrollTo(anchorBeforeSwitch);
   };
 
-  showRendering();
+  const destroy = (): void => {
+    cancelPlacement();
+    view.destroy();
+    shadow.replaceChildren();
+    surface?.destroy();
+    surface = null;
+  };
+
+  try {
+    showRendering(prepareRendering(rendering));
+  } catch (error) {
+    destroy();
+    throw error;
+  }
 
   return {
     setMode: (next) => {
@@ -215,15 +230,11 @@ export function mountMarkdownViewport(host: HTMLElement, options: ViewportOption
     scrollTo,
     getMarkdown: () => view.state.doc.toString(),
     replace: (markdown, replaceOptions) => {
-      view.dispatch(createReplaceTransaction(view.state, markdown, replaceOptions));
-      showingHtml()?.render(view.state.doc.toString());
+      const transaction = view.state.update(createReplaceTransaction(view.state, markdown, replaceOptions));
+      const write = showingHtml()?.prepare(transaction.newDoc.toString());
+      view.dispatch(transaction);
+      write?.();
     },
-    destroy: () => {
-      cancelPlacement();
-      view.destroy();
-      shadow.replaceChildren();
-      surface?.destroy();
-      surface = null;
-    },
+    destroy,
   };
 }

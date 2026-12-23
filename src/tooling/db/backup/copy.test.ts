@@ -149,11 +149,40 @@ describe("pullDump()", () => {
     expect([...io.files.keys()]).toEqual([]);
   });
 
-  it("refuses a file already on disk, reading nothing from the bucket", async () => {
+  it("refuses a dump and sidecar already on disk, reading nothing from the bucket", async () => {
     const { run, io } = await context("remote");
     io.files.set(`/out/${fixedFile}`, "mine");
+    io.files.set(`/out/${fixedFile.replace(/\.sql$/, ".json")}`, "{}");
     await expect(pullDump(run, source(run), fixedKey, "/out")).rejects.toThrow(`/out/${fixedFile} already exists`);
     expect([io.files.get(`/out/${fixedFile}`), io.restCalls]).toEqual(["mine", []]);
+  });
+
+  describe("a pull whose sidecar write failed", () => {
+    const sidecarFile = `/out/${fixedFile.replace(/\.sql$/, ".json")}`;
+
+    it("keeps the dump, leaves no part of a sidecar, and completes on the next pull", async () => {
+      const { run, io } = await context("remote");
+      const writeText = io.writeText;
+      io.writeText = (path, text) => {
+        io.writeText = writeText;
+        writeText(path, text.slice(0, 5));
+        throw new Error("ENOSPC");
+      };
+      await expect(pullDump(run, source(run), fixedKey, "/out")).rejects.toThrow("ENOSPC");
+      expect([...io.files.keys()]).toEqual([`/out/${fixedFile}`]);
+
+      expect((await pullDump(run, source(run), fixedKey, "/out")).sidecar).toBe(sidecarFile);
+      expect([io.files.get(`/out/${fixedFile}`), io.files.get(sidecarFile)]).toEqual([DUMP, formatSidecarText(sidecarOf(DUMP))]);
+    });
+
+    it("refuses a file whose bytes are not the dump's, keeping it", async () => {
+      const { run, io } = await context("remote");
+      io.files.set(`/out/${fixedFile}`, "mine");
+      await expect(pullDump(run, source(run), fixedKey, "/out")).rejects.toThrow(
+        `/out/${fixedFile} already exists and is 4 bytes where its sidecar records ${sidecarOf(DUMP).size} — pull never replaces a file`,
+      );
+      expect([...io.files.entries()]).toEqual([[`/out/${fixedFile}`, "mine"]]);
+    });
   });
 
   it("refuses a dump whose sidecar was never written", async () => {
@@ -262,10 +291,36 @@ describe("pushDump()", () => {
     });
   }
 
-  it("refuses a key the bucket already holds, before any PUT", async () => {
+  for (const where of ["local", "remote"] as const) {
+    it(`completes a push to a ${where} bucket whose sidecar write failed, sending the sidecar alone`, async () => {
+      const { run, bucket, path } = await pulled(where);
+      const put = bucket.put.bind(bucket);
+      bucket.put = (key, value, options) => {
+        if (!key.endsWith(".json")) return put(key, value, options);
+        return Promise.reject(new Error("R2 put failed"));
+      };
+      await expect(pushDump(run, source(run), path)).rejects.toThrow();
+      expect([...bucket.objects.keys()]).toEqual([fixedKey]);
+
+      const sent: string[] = [];
+      bucket.put = (key, value, options) => {
+        sent.push(key);
+        return put(key, value, options);
+      };
+      expect((await pushDump(run, source(run), path)).key).toBe(fixedKey);
+      expect([sent, new TextDecoder().decode(bucket.objects.get(deriveSidecarKey(fixedKey))?.bytes)]).toEqual([
+        [deriveSidecarKey(fixedKey)],
+        formatSidecarText(sidecarOf(DUMP)),
+      ]);
+    });
+  }
+
+  it("refuses a key the bucket already holds with other bytes, before any PUT", async () => {
     const { run, io, bucket, path } = await pulled("remote");
     await bucket.put(fixedKey, "already here");
-    await expect(pushDump(run, source(run), path)).rejects.toThrow(`BACKUPS already holds ${fixedKey} — push never replaces an object`);
+    await expect(pushDump(run, source(run), path)).rejects.toThrow(
+      `BACKUPS already holds ${fixedKey}, which is 12 bytes where its sidecar records ${sidecarOf(DUMP).size} — push never replaces an object`,
+    );
     expect([puts(io), new TextDecoder().decode(bucket.objects.get(fixedKey)?.bytes)]).toEqual([[], "already here"]);
   });
 

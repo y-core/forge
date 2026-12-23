@@ -183,4 +183,29 @@ describe("compareWithSidecar()", () => {
       "the migration head is none, but the sidecar recorded 0001_notes.sql",
     ]);
   });
+
+  describe("a query that fails", () => {
+    const answered = async (fail: RegExp, message: string) => {
+      const db = createFakeDatabase(DUMP);
+      const query = async (sql: string) => {
+        if (fail.test(sql)) throw new Error(message);
+        return (await db.prepare(sql).all()).results;
+      };
+      return compareWithSidecar(query, await sidecarOf(DUMP));
+    };
+
+    it("raises an error other than a missing table, recording no mismatch", async () => {
+      await expect(answered(/COUNT/, "ECONNRESET")).rejects.toThrow("ECONNRESET");
+      await expect(answered(/_forge_migrations ORDER/, "ECONNRESET")).rejects.toThrow("ECONNRESET");
+    });
+
+    it("counts a missing table as a mismatch", async () => {
+      expect(await answered(/"notes"/, "D1_ERROR: no such table: notes: SQLITE_ERROR")).toEqual([
+        "notes holds no such table, but the dump holds 2",
+      ]);
+      expect(await answered(/_forge_migrations ORDER/, "no such table: _forge_migrations")).toEqual([
+        "the migration head is none, but the sidecar recorded 0001_notes.sql",
+      ]);
+    });
+  });
 });

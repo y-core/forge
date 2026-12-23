@@ -212,6 +212,23 @@ describe("checkPatterns() — the warden:check step", () => {
     ]);
   });
 
+  it.each([
+    ["all", 'all: [{ globs: ["src/**"], reason: "" }]', "`detectorExcludes.all` holds out `src/**` with no reason"],
+    ["warn", 'warn: [{ globs: ["src/**"], reason: " " }]', "`detectorExcludes.warn` holds out `src/**` with no reason"],
+    [
+      "rules",
+      'rules: { "forge-no-todo": { globs: ["src/**"], reason: "" } }',
+      "`detectorExcludes` holds `forge-no-todo` out of `src/**` with no reason",
+    ],
+  ])("fails an exclude under `%s` that states no reason", (_, entry, message) => {
+    const file = "config/detector-excludes.config.ts";
+    const root = fixture({ ...FILES, "src/a.ts": "clean\n", [file]: `export const detectorExcludes = { ${entry} };\n` });
+
+    expect(checkPatterns({ root, kind: "libs", trees: [] }).findings).toEqual([
+      { level: "fail", message: `${message} — state why no hit there is a defect`, file },
+    ]);
+  });
+
   it("fails each file holding a NUL byte, which no pattern could read", () => {
     const result = checkPatterns({
       root: fixture({ ...FILES, "src/a.ts": "clean\n", "src/n.ts": "const nul = '\0';\n" }),

@@ -8,10 +8,13 @@ import type { FC, JSX } from "../../../render/jsx/types";
 import { readAttribute, readAttributes } from "../../../testing/markup";
 import { render } from "../../../testing/render";
 import { MENU_ITEM_CLASS } from "../../contracts/menu-contract";
+import { Breadcrumbs } from "../breadcrumbs";
 import { Button, buttonBox, resolveButtonClasses } from "../button";
+import { createIcon } from "../icon";
 import { Input } from "../input";
 import { Link } from "../link";
 import { Menu } from "../menu";
+import { Pagination } from "../pagination";
 import { Popover } from "../popover";
 import { Slider } from "../slider";
 import { Switch } from "../switch";
@@ -20,6 +23,8 @@ import { Toolbar } from "../toolbar";
 import { Tooltip } from "../tooltip";
 import { cloneAsChild, slotToken } from "./as-child";
 import { cn } from "./cn";
+
+const icon = createIcon("/sprite.svg", { "icon-chevron-left": "0 0 16 16", "icon-chevron-right": "0 0 16 16" });
 
 const MESSAGE = "test compound with asChild requires exactly one JSX element child";
 
@@ -557,5 +562,125 @@ describe("cloneAsChild — a compound's IDREF list joins the child's", () => {
     );
 
     expect(readAttribute(html, "aria-labelledby")).toBe("own compound");
+  });
+});
+
+describe("an undefined compound prop under asChild", () => {
+  const anchor = <a href='/x' aria-label='Bold' title='Tip' />;
+  const button = (
+    <button aria-label='Bold' disabled>
+      B
+    </button>
+  );
+  const cases: Array<[string, () => JSX.Element, Record<string, string>]> = [
+    [
+      "Button",
+      () => (
+        <Button asChild aria-label={undefined} title={undefined}>
+          {anchor}
+        </Button>
+      ),
+      { href: "/x", "aria-label": "Bold", title: "Tip" },
+    ],
+    [
+      "Link",
+      () => (
+        <Link asChild href={undefined} title={undefined}>
+          {anchor}
+        </Link>
+      ),
+      { href: "/x", "aria-label": "Bold", title: "Tip" },
+    ],
+    [
+      "Toolbar.Button",
+      () => (
+        <Toolbar.Button asChild disabled={undefined} aria-label={undefined}>
+          {button}
+        </Toolbar.Button>
+      ),
+      { disabled: "", "aria-label": "Bold" },
+    ],
+    [
+      "Toolbar.Link",
+      () => (
+        <Toolbar.Link asChild href={undefined}>
+          {anchor}
+        </Toolbar.Link>
+      ),
+      { href: "/x" },
+    ],
+    [
+      "Tooltip.Trigger",
+      () => (
+        <Tooltip.Trigger for='tip' asChild aria-label={undefined}>
+          {anchor}
+        </Tooltip.Trigger>
+      ),
+      { href: "/x", "aria-label": "Bold" },
+    ],
+    [
+      "Pagination.Item",
+      () => (
+        <Pagination.Item asChild href={undefined}>
+          {anchor}
+        </Pagination.Item>
+      ),
+      { href: "/x" },
+    ],
+    [
+      "Pagination.Previous",
+      () => (
+        <Pagination.Previous icon={icon} label='Back' asChild href={undefined}>
+          {anchor}
+        </Pagination.Previous>
+      ),
+      { href: "/x" },
+    ],
+    [
+      "Pagination.Next",
+      () => (
+        <Pagination.Next icon={icon} label='On' asChild href={undefined}>
+          {anchor}
+        </Pagination.Next>
+      ),
+      { href: "/x" },
+    ],
+    [
+      "Breadcrumbs.Link",
+      () => (
+        <Breadcrumbs.Link asChild href={undefined}>
+          {anchor}
+        </Breadcrumbs.Link>
+      ),
+      { href: "/x" },
+    ],
+  ];
+
+  for (const [name, element, kept] of cases) {
+    it(`leaves the child's own attributes in place on ${name}`, async () => {
+      const html = await render(element());
+      expect(readAttributes(html, "aria-label")).toMatchObject(kept);
+    });
+  }
+
+  it("still strips what a compound removes on purpose: a loading button's invoker and a tooltip trigger's disabled", async () => {
+    const loading = await render(
+      <Button asChild loading>
+        <button command='show-modal' commandfor='d'>
+          Open
+        </button>
+      </Button>,
+    );
+    const inert = await render(
+      <Tooltip.Trigger for='tip' asChild>
+        <button disabled>Save</button>
+      </Tooltip.Trigger>,
+    );
+
+    expect(["command", "commandfor"].filter((name) => name in readAttributes(loading))).toEqual([]);
+    expect({ disabled: "disabled" in readAttributes(inert), aria: readAttribute(inert, "aria-disabled") }).toEqual({
+      disabled: false,
+      aria: "true",
+    });
   });
 });

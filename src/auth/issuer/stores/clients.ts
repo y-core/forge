@@ -5,6 +5,7 @@ import { convertBytesToUuid, generateUuidv7Bytes } from "../../../storage/db/uui
 import { AuthStoreError } from "../../errors";
 import { blobBytes, pageLimit, readMaybe, readRow, storeError, uuidKey } from "../../stores/rows";
 import type { ClientRow } from "../../stores/types";
+import type { AuthStoreResult } from "../../types";
 import type { AuthClient, AuthClientAccess, AuthClientEventAction, AuthClientStore, AuthClientWriteStamp } from "../types";
 import { authClientEventStatement, runClientWrite } from "./events";
 
@@ -59,18 +60,31 @@ interface ClientWriteTarget {
   readonly action: AuthClientEventAction;
 }
 
+interface ClientChange {
+  readonly set: SqlFragment;
+  readonly differs: SqlFragment;
+}
+
 function changedClientEvent(clientKey: Uint8Array<ArrayBuffer>, adminKey: Uint8Array<ArrayBuffer> | null, target: ClientWriteTarget) {
   return authClientEventStatement({ clientKey, userKey: null, adminKey, action: target.action, at: target.stamp.at }, sql`changes() > 0`);
 }
 
-async function updateClient(db: D1Client, operation: string, target: ClientWriteTarget, change: SqlFragment) {
+async function updateClient(
+  db: D1Client,
+  operation: string,
+  target: ClientWriteTarget,
+  { set, differs }: ClientChange,
+  sweep: (key: Uint8Array<ArrayBuffer>, guard: SqlFragment) => SqlFragment[] = () => [],
+): Promise<AuthStoreResult<boolean>> {
   const key = uuidKey(target.clientId);
   if (!key) return ok(false);
   const outcome = await runClientWrite(db, operation, target.stamp, (adminKey, guard) => [
-    sql`UPDATE auth_clients SET ${change} WHERE id = ${key} AND ${guard}`,
+    sql`UPDATE auth_clients SET ${set}, updated_at = ${target.stamp.at} WHERE id = ${key} AND ${differs} AND ${guard}`,
     changedClientEvent(key, adminKey, target),
+    sql`SELECT id FROM auth_clients WHERE id = ${key}`,
+    ...sweep(key, guard),
   ]);
-  return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : outcome;
+  return outcome.ok ? ok((outcome.data[2]?.results.length ?? 0) > 0) : outcome;
 }
 
 /** Creates the `AuthClientStore` over a SQL database, recording each write's client event in the write's own batch. @public */
@@ -121,11 +135,15 @@ export function createAuthClientStore(db: D1Client): AuthClientStore {
     },
 
     setUris(clientId, uris, stamp) {
+      const [redirectUris, postLogoutUris] = [JSON.stringify(uris.redirectUris), JSON.stringify(uris.postLogoutUris)];
       return updateClient(
         db,
         "clients.setUris",
         { clientId, stamp, action: "client-updated" },
-        sql`redirect_uris = ${JSON.stringify(uris.redirectUris)}, post_logout_uris = ${JSON.stringify(uris.postLogoutUris)}, updated_at = ${stamp.at}`,
+        {
+          set: sql`redirect_uris = ${redirectUris}, post_logout_uris = ${postLogoutUris}`,
+          differs: sql`(redirect_uris != ${redirectUris} OR post_logout_uris != ${postLogoutUris})`,
+        },
       );
     },
 
@@ -148,23 +166,23 @@ export function createAuthClientStore(db: D1Client): AuthClientStore {
         db,
         "clients.retirePreviousSecret",
         { clientId, stamp, action: "secret-retired" },
-        sql`previous_secret_hash = NULL, updated_at = ${stamp.at}`,
+        { set: sql`previous_secret_hash = NULL`, differs: sql`previous_secret_hash IS NOT NULL` },
       );
     },
 
-    async setDisabled(clientId, disabled, stamp) {
-      const { at } = stamp;
+    setDisabled(clientId, disabled, stamp) {
+      const operation = "clients.setDisabled";
       if (!disabled) {
-        return updateClient(db, "clients.setDisabled", { clientId, stamp, action: "client-enabled" }, sql`disabled_at = NULL, updated_at = ${at}`);
+        const enabling = { set: sql`disabled_at = NULL`, differs: sql`disabled_at IS NOT NULL` };
+        return updateClient(db, operation, { clientId, stamp, action: "client-enabled" }, enabling);
       }
-      const key = uuidKey(clientId);
-      if (!key) return ok(false);
-      const outcome = await runClientWrite(db, "clients.setDisabled", stamp, (adminKey, guard) => [
-        sql`UPDATE auth_clients SET disabled_at = ${at}, updated_at = ${at} WHERE id = ${key} AND ${guard}`,
-        changedClientEvent(key, adminKey, { clientId, stamp, action: "client-disabled" }),
-        sql`DELETE FROM auth_client_sessions WHERE client_id = ${key} AND ${guard}`,
-      ]);
-      return outcome.ok ? ok((outcome.data[0]?.rowsWritten ?? 0) > 0) : outcome;
+      return updateClient(
+        db,
+        operation,
+        { clientId, stamp, action: "client-disabled" },
+        { set: sql`disabled_at = ${stamp.at}`, differs: sql`disabled_at IS NULL` },
+        (key, guard) => [sql`DELETE FROM auth_client_sessions WHERE client_id = ${key} AND ${guard}`],
+      );
     },
 
     setAccess(clientId, access, stamp) {
@@ -173,7 +191,10 @@ export function createAuthClientStore(db: D1Client): AuthClientStore {
         db,
         "clients.setAccess",
         { clientId, stamp, action: "client-access-changed" },
-        sql`access_policy = ${columns.access_policy}, default_role = ${columns.default_role}, updated_at = ${stamp.at}`,
+        {
+          set: sql`access_policy = ${columns.access_policy}, default_role = ${columns.default_role}`,
+          differs: sql`(access_policy != ${columns.access_policy} OR default_role IS NOT ${columns.default_role})`,
+        },
       );
     },
   };

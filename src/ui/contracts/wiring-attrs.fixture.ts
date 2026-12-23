@@ -29,7 +29,6 @@ export const WIRING_ATTRS: Record<string, string> = {
   [TOGGLE_GROUP_MULTIPLE_ATTR]: "whether a toggle group is checkboxes or radios",
   [TABS_ACTIVATION_ATTR]: "whether a tab set activates on focus or on click",
   "data-value": "the value a bound control publishes to its scope",
-  "data-compact": "whether a toolbar flyout drops its width floor",
 
   [TURNSTILE_ATTRS.sitekey]: "Cloudflare's, passed to the Turnstile widget verbatim",
   [TURNSTILE_ATTRS.load]: "when the Turnstile script is fetched",

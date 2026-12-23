@@ -166,6 +166,8 @@ export interface R2BucketConfig {
   binding: string;
   bucket_name?: string;
   preview_bucket_name?: string;
+  /** Where the bucket's data stays; forge reaches only a bucket that declares none. */
+  jurisdiction?: string;
 }
 
 /** A queue producer binding as the wrangler config declares it. @internal */

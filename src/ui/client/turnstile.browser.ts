@@ -1154,6 +1154,29 @@ test.describe("mountTurnstile — fails visible", () => {
     await expect(page.locator("[data-ref='turnstile-fallback']")).toBeVisible();
   });
 
+  test("requests the script again on the next mount after a failed load, whether the first controller saw the failure or not", async ({ page }) => {
+    let requests = 0;
+    await page.route(`${TURNSTILE_SCRIPT_SRC}**`, (route) => {
+      requests += 1;
+      return requests < 3 ? route.abort() : route.fulfill({ contentType: "text/javascript", body: FAKE_SCRIPT });
+    });
+    await mount(page, await formMarkup("eager"), EXPOSE);
+
+    await mountController(page);
+    await expect(page.locator("[data-ref='turnstile-fallback']")).toBeVisible();
+    await page.evaluate(() => {
+      const { mountTurnstile } = window.forgeTurnstile;
+      const form = document.querySelector<HTMLElement>("#form") as HTMLElement;
+      window.turnstileCleanup?.();
+      mountTurnstile(form)();
+    });
+    await expect.poll(() => scriptCount(page)).toBe(0);
+    await mountController(page);
+
+    await expect.poll(() => page.evaluate(() => window.turnstileCalls?.renders.length ?? 0)).toBe(1);
+    expect(requests).toBe(3);
+  });
+
   test("reveals the fallback when the script never answers within the timeout budget", async ({ page }) => {
     await page.clock.install();
     await serveScript(page, "hang");

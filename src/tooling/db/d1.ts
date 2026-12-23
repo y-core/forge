@@ -43,12 +43,18 @@ export async function queryOne(io: DbIo, home: Home, statement: string): Promise
 
 const NO_SUCH_TABLE = /no such table/i;
 
+/** Whether `error` is SQLite's answer that a table does not exist, rather than a query that did not run. @internal */
+export function isNoSuchTable(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  return NO_SUCH_TABLE.test(error.cause instanceof CfApiClientError ? error.cause.message : error.message);
+}
+
 /** The rows `statement` reads, or null when its table does not exist, which is how an unmigrated database answers. @internal */
 export async function queryRowsIfTable(io: DbIo, home: Home, statement: string): Promise<Record<string, unknown>[] | null> {
   try {
     return await queryRows(io, home, statement);
   } catch (error) {
-    if (error instanceof CliError && NO_SUCH_TABLE.test(error.cause instanceof CfApiClientError ? error.cause.message : error.message)) return null;
+    if (error instanceof CliError && isNoSuchTable(error)) return null;
     throw error;
   }
 }

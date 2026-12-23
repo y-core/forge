@@ -76,6 +76,17 @@ describe("collectBindings", () => {
     expect(byName.get("ASSETS")).toBe(`v.pipe(v.custom<Fetcher>(() => true), createVouchedCheck(${CHECK}, "must be a Fetcher binding"))`);
   });
 
+  it("types each federated credential by its own provider", () => {
+    const federated_credentials = [
+      { binding: "S3", provider: "aws" },
+      { binding: "CLAUDE", provider: "anthropic" },
+    ];
+    expect(collectBindings({ federated_credentials }, OPTIONS).map((e) => /v\.custom<(\w+)>/.exec(e.expr)?.[1])).toEqual([
+      "AwsCredentialBinding",
+      "AnthropicCredentialBinding",
+    ]);
+  });
+
   it("types analytics, pipelines and k2 as wrangler types them", () => {
     const byName = new Map(collectBindings(cfg, OPTIONS).map((e) => [e.name, e.expr]));
     expect(byName.get("ANALYTICS")).toBe(

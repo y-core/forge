@@ -350,7 +350,7 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
       }
 
       const files = worktreeFiles(cwd);
-      const standing = keepsReceipt ? readStamps(cwd) : undefined;
+      const standing = keepsReceipt ? readStamps(cwd, resolve(cwd)) : undefined;
       const tierStamped = affected && keepsReceipt ? await stampSteps(table.data[tier]?.steps ?? [], cwd, standing) : undefined;
       const selection = selectStepRuns(table.data, {
         tier,

@@ -50,6 +50,11 @@ export function mountTabs(root: HTMLElement, options: TabsOptions = {}): () => v
 
   const disposeFocus = mountRovingFocus(list, { items: TAB_SELECTOR, orientation: vertical ? "vertical" : "horizontal", loop: true });
 
+  const selectAsStop = (tab: HTMLElement) => {
+    select(list, tab);
+    for (const other of tabsIn(list)) other.tabIndex = other === tab ? 0 : -1;
+  };
+
   const onActivate = (event: Event) => {
     const tab = findClosestAcross(readEventTarget(event) as Node | null, TAB_SELECTOR);
     if (!tab || !list.contains(tab)) return;
@@ -61,7 +66,10 @@ export function mountTabs(root: HTMLElement, options: TabsOptions = {}): () => v
   // the fragment must not be followed: it would push a history entry and scroll the panel into view.
   const onClick = (event: Event) => {
     const tab = findClosestAcross(readEventTarget(event) as Node | null, TAB_SELECTOR);
-    if (tab && list.contains(tab)) event.preventDefault();
+    if (!tab || !list.contains(tab)) return;
+    event.preventDefault();
+    // In both modes: a click on the focused tab, or one from script, moves no focus for `focusin` to report.
+    if (tab.getAttribute("aria-disabled") !== "true") selectAsStop(tab);
   };
 
   // Under manual activation the keyboard has to say so, and a tab is an `<a href>`: the platform
@@ -85,20 +93,17 @@ export function mountTabs(root: HTMLElement, options: TabsOptions = {}): () => v
     for (const tab of tabs) tab.tabIndex = tab === entry ? 0 : -1;
   };
 
-  const activateOn = activation === "automatic" ? "focusin" : "click";
   const lifetime = new AbortController();
   const { signal } = lifetime;
-  list.addEventListener(activateOn, onActivate, { signal });
   list.addEventListener("click", onClick, { signal });
   if (activation === "manual") list.addEventListener("keydown", onKeyDown, { signal });
+  else list.addEventListener("focusin", onActivate, { signal });
   list.addEventListener("focusout", onFocusOut, { signal });
   for (const tab of tabsIn(list)) {
     panelFor(tab)?.addEventListener(
       "beforematch",
       () => {
-        if (isDisabled(tab)) return;
-        select(list, tab);
-        for (const other of tabsIn(list)) other.tabIndex = other === tab ? 0 : -1;
+        if (!isDisabled(tab)) selectAsStop(tab);
       },
       { signal },
     );

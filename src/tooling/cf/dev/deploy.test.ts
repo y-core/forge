@@ -1106,6 +1106,17 @@ describe("each deploy verb — WRANGLER_CI_OVERRIDE_NAME", () => {
     expect([exits, err, calls()]).toEqual([[1], [elsewhere("t", "t-staging"), DETAIL, refusal(1)], []]);
   });
 
+  it.each([
+    ["the top level for an empty CLOUDFLARE_ENV", "", [], "t"],
+    ["the environment CLOUDFLARE_ENV selects under an empty --env", "staging", ["--env", ""], "t-staging"],
+  ])("matches the override against %s, as wrangler does", async (_what, variable, argv, worker) => {
+    write(config({ env: { staging: {} } }));
+    process.env.CLOUDFLARE_ENV = variable;
+    process.env.WRANGLER_CI_OVERRIDE_NAME = worker;
+    const { exits, err } = await run(argv);
+    expect([exits, err, calls().length]).toEqual([[], [], 2]);
+  });
+
   it("refuses an override it cannot match, since the config declares no such environment", async () => {
     write(config({ env: { staging: {} } }));
     process.env.WRANGLER_CI_OVERRIDE_NAME = "x";

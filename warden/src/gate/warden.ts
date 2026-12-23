@@ -6,6 +6,7 @@ import { createCheckResult, createFailure, createEmptyScanResult, createWarning 
 import type { CheckResult, Finding } from "../../../src/tooling/gate/types";
 import { renderCanon } from "../catalogue/render";
 import { type DependencyOptions, resolveDependencyRoot } from "../corpus/dependency";
+import { deriveSourceId } from "../corpus/ident";
 import { listCanonSources, discoverCorpusSources, deriveRepoRelativePath } from "../corpus/source";
 import { type BuildReport, buildCorpusIndex, loadCorpusDocuments } from "../index/build";
 import { openDatabase } from "../index/db";
@@ -54,7 +55,7 @@ export function checkWarden(config: WardenCheckOptions): CheckResult {
       report = buildCorpusIndex(db, sources, readPackageName(root), statements);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      const collision = findDuplicateChunkId(sources, statements);
+      const collision = findDuplicateChunkId(root, sources, statements);
       return createCheckResult(
         [
           collision === undefined
@@ -64,10 +65,11 @@ export function checkWarden(config: WardenCheckOptions): CheckResult {
         "the build failed.",
       );
     }
+    const pathOf = new Map(sources.map((doc) => [deriveSourceId(doc.corpus, doc.path), deriveRepoRelativePath(root, doc.file)]));
     const findings: Finding[] = [
-      ...findEmptyDocuments(db),
-      ...findUnresolvedRelations(db, config.canonRoot ?? canonDir),
-      ...findAmbiguousCitations(report),
+      ...findEmptyDocuments(db, pathOf),
+      ...findUnresolvedRelations(db, report, config.canonRoot ?? canonDir),
+      ...findAmbiguousCitations(report, pathOf),
       ...findFilenameCollisions(root, listCollisionSources(config, sources)),
       ...(config.catalogue === undefined ? [] : checkCatalogueDrift(root, config.catalogue, config.canonRoot ?? canonDir)),
     ];
@@ -89,12 +91,16 @@ function countPerCorpus(db: Database): string {
     .join(", ");
 }
 
-function findDuplicateChunkId(sources: readonly SourceDoc[], statements: ReadonlyMap<string, string>): { id: string; file: string } | undefined {
+function findDuplicateChunkId(
+  root: string,
+  sources: readonly SourceDoc[],
+  statements: ReadonlyMap<string, string>,
+): { id: string; file: string } | undefined {
   try {
     const seen = new Set<string>();
     for (const entry of loadCorpusDocuments(sources, undefined, statements)) {
       for (const chunk of entry.chunks) {
-        if (seen.has(chunk.id)) return { id: chunk.id, file: entry.doc.path };
+        if (seen.has(chunk.id)) return { id: chunk.id, file: deriveRepoRelativePath(root, entry.doc.file) };
         seen.add(chunk.id);
       }
     }
@@ -106,14 +112,18 @@ function findDuplicateChunkId(sources: readonly SourceDoc[], statements: Readonl
 
 const OWNED: readonly Corpus[] = ["canon", "project"];
 
-function findEmptyDocuments(db: Database): Finding[] {
+function findEmptyDocuments(db: Database, pathOf: ReadonlyMap<string, string>): Finding[] {
   return db
-    .query<{ path: string }, string[]>(
-      `SELECT path FROM source WHERE corpus IN (${OWNED.map(() => "?").join(", ")})
+    .query<{ corpus: Corpus; path: string }, string[]>(
+      `SELECT corpus, path FROM source WHERE corpus IN (${OWNED.map(() => "?").join(", ")})
          AND id NOT IN (SELECT source_id FROM chunk) ORDER BY path`,
     )
     .all(...OWNED)
-    .map((row) => createFailure("produced no chunk — the document has no section to cite", { file: row.path }));
+    .map((row) =>
+      createFailure("produced no chunk — the document has no section to cite", {
+        file: pathOf.get(deriveSourceId(row.corpus, row.path)) ?? row.path,
+      }),
+    );
 }
 
 function isOutOfIndex(raw: string, canonRoot: string): boolean {
@@ -121,8 +131,11 @@ function isOutOfIndex(raw: string, canonRoot: string): boolean {
   return cited.includes("/") && existsSync(resolve(canonRoot, cited));
 }
 
-function findUnresolvedRelations(db: Database, canonRoot: string): Finding[] {
-  const rows = listUnresolvedRelations(db, OWNED).filter((row) => !isOutOfIndex(row.raw, canonRoot));
+function findUnresolvedRelations(db: Database, report: BuildReport, canonRoot: string): Finding[] {
+  const ambiguous = new Set(report.ambiguous.map((entry) => `${entry.from} ${entry.raw}`));
+  const rows = listUnresolvedRelations(db, OWNED).filter(
+    (row) => !ambiguous.has(`${row.id ?? ""} ${row.raw}`) && !isOutOfIndex(row.raw, canonRoot),
+  );
   if (rows.length === 0) return [];
   const sample = rows.slice(0, 5).map((row) => `${row.id ?? ""} → ${row.raw}`);
   return [
@@ -133,14 +146,15 @@ function findUnresolvedRelations(db: Database, canonRoot: string): Finding[] {
   ];
 }
 
-function findAmbiguousCitations(report: BuildReport): Finding[] {
+function findAmbiguousCitations(report: BuildReport, pathOf: ReadonlyMap<string, string>): Finding[] {
   return report.ambiguous
     .filter((entry) => OWNED.some((corpus) => entry.from.startsWith(`${corpus}:`)))
-    .map((entry) =>
-      createWarning(`\`${entry.raw}\` is ambiguous — ${entry.ids.join(" and ")} both match; cite the path`, {
-        file: entry.from.split("#")[0] ?? entry.from,
-      }),
-    );
+    .map((entry) => {
+      const source = entry.from.split("#")[0] ?? entry.from;
+      return createWarning(`\`${entry.raw}\` is ambiguous — ${entry.ids.join(" and ")} both match; cite the path`, {
+        file: pathOf.get(source) ?? source,
+      });
+    });
 }
 
 function nameAddressed(doc: SourceDoc): boolean {

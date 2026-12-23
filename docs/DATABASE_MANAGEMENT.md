@@ -130,6 +130,9 @@ The lock is per checkout, so two machines applying to the same deployed database
 **A seed takes the same lock, on every place, before its first read of the target.** Without it, rows a seed writes during a rebuild, after the copy
 and before the drop, are lost while the seed is recorded as applied.
 
+**`forge db standby reset` holds it from before it removes the state until its last seed ran**, so no run finds the standby half built. **A
+rehearsal locks its scratch database** (§6f), which a second rehearsal would clear.
+
 ### 6c. `status --check` exit conditions
 
 A database holds an applied history that no apply ever certified after a restore over the migrations route, or after an apply whose certifying
@@ -142,7 +145,7 @@ write failed; one `forge db migrate` clears it. A Worker reads the same clause a
 the same refusals.
 
 **A migration's body and its history row reach the database together**, staged as one file and loaded as one call, so there is one record of what
-ran. Seeds take the same path.
+ran. Seeds take the same path. A file that ends inside an unclosed block comment is refused before it runs, because the comment would hide that row.
 
 **Against a deployed target this is the one place an apply can tear.** D1's API runs a multi-statement body as a batch and documents no rollback, so
 the body can commit without its history row. The recovery is the bookmark the run printed (§3). No verb reconstructs the missing row, because a row

@@ -79,7 +79,7 @@ describe("readReceipt()", () => {
     ["a non-array labels", JSON.stringify({ tree: TREE, tier: "unit", ...PLACE, labels: "lint" })],
     ["stamps as an array", JSON.stringify({ tree: TREE, tier: "unit", ...PLACE, labels: [], stamps: ["1.0.0"] })],
     ["a stamp that is not a string", JSON.stringify({ tree: TREE, tier: "unit", ...PLACE, labels: [], stamps: { db: 1 } })],
-    ["a withdrawn receipt, its stamps alone", JSON.stringify({ stamps: { db: "1.0.0" } })],
+    ["a withdrawn receipt, its stamps alone", JSON.stringify({ root: ROOT, stamps: { db: "1.0.0" } })],
     ["a receipt naming no root", JSON.stringify({ tree: TREE, tier: "unit", table: TABLE, labels: [] })],
     ["a receipt naming no table digest", JSON.stringify({ tree: TREE, tier: "unit", root: ROOT, labels: [] })],
     ["a non-hex table digest", JSON.stringify({ tree: TREE, tier: "unit", root: ROOT, table: "z".repeat(64), labels: [] })],
@@ -185,6 +185,17 @@ describe("recordReceipt()", () => {
     expect(readReceipt(root)).toEqual(receipt({ stamps: { "db:lint": "0.7.8", "db:schema:digests": "0.7.9" } }));
   });
 
+  it("carries forward no stamp another gate root recorded, standing or withdrawn", () => {
+    const root = worktreeClone();
+    recordReceipt(root, receipt({ stamps: { "db:lint": "0.7.8" } }));
+    recordReceipt(root, receipt({ root: "/repo/apps/b", stamps: { digests: "0.7.8" } }));
+    expect(readReceipt(root)?.stamps).toEqual({ digests: "0.7.8" });
+
+    withdrawReceipt(root);
+    recordReceipt(root, receipt());
+    expect(readReceipt(root)?.stamps).toBeUndefined();
+  });
+
   it("carries forward the stamps of a receipt for another tree that the new one does not record", () => {
     const root = worktreeClone();
     recordReceipt(root, receipt({ tier: "runtime", base: OTHER, stamps: { "db:lint": "0.7.8", "db:schema:digests": "0.7.8" } }));
@@ -262,7 +273,7 @@ describe("withdrawReceipt()", () => {
     withdrawReceipt(root);
 
     expect(readReceipt(root)).toBeUndefined();
-    expect(readStamps(root)).toEqual({ "db:lint": "0.7.8" });
+    expect(readStamps(root, ROOT)).toEqual({ "db:lint": "0.7.8" });
   });
 
   it("keeps the stamps through a second withdrawal", () => {
@@ -271,7 +282,7 @@ describe("withdrawReceipt()", () => {
     withdrawReceipt(root);
     withdrawReceipt(root);
 
-    expect(readStamps(root)).toEqual({ "db:lint": "0.7.8" });
+    expect(readStamps(root, ROOT)).toEqual({ "db:lint": "0.7.8" });
   });
 
   it("removes a stamped receipt it cannot rewrite, so the red tree's verdict is withdrawn at the cost of the stamps", () => {
@@ -303,21 +314,31 @@ describe("readStamps()", () => {
     const root = worktreeClone();
     recordReceipt(root, receipt({ stamps: { db: "1.0.0" } }));
 
-    expect(readStamps(root)).toEqual({ db: "1.0.0" });
+    expect(readStamps(root, ROOT)).toEqual({ db: "1.0.0" });
+  });
+
+  it("answers undefined for another gate root, from a standing receipt and from a withdrawn one", () => {
+    const root = worktreeClone();
+    recordReceipt(root, receipt({ stamps: { db: "1.0.0" } }));
+    expect(readStamps(root, "/repo/apps/b")).toBeUndefined();
+
+    withdrawReceipt(root);
+    expect(readStamps(root, "/repo/apps/b")).toBeUndefined();
+    expect(readStamps(root, ROOT)).toEqual({ db: "1.0.0" });
   });
 
   it("answers undefined with no receipt, a receipt without stamps, or a file that is neither shape", () => {
     const root = worktreeClone();
-    expect(readStamps(root)).toBeUndefined();
+    expect(readStamps(root, ROOT)).toBeUndefined();
 
     recordReceipt(root, receipt());
-    expect(readStamps(root)).toBeUndefined();
+    expect(readStamps(root, ROOT)).toBeUndefined();
 
-    writeFileSync(join(root, RECEIPT_PATH), `${JSON.stringify({ stamps: { db: "1.0.0" }, tier: "nope" })}\n`);
-    expect(readStamps(root)).toBeUndefined();
+    writeFileSync(join(root, RECEIPT_PATH), `${JSON.stringify({ root: ROOT, stamps: { db: "1.0.0" }, tier: "nope" })}\n`);
+    expect(readStamps(root, ROOT)).toBeUndefined();
 
-    writeFileSync(join(root, RECEIPT_PATH), `${JSON.stringify({ stamps: { db: 1 } })}\n`);
-    expect(readStamps(root)).toBeUndefined();
+    writeFileSync(join(root, RECEIPT_PATH), `${JSON.stringify({ root: ROOT, stamps: { db: 1 } })}\n`);
+    expect(readStamps(root, ROOT)).toBeUndefined();
   });
 });
 

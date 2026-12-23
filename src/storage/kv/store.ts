@@ -108,7 +108,11 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
         if (raw !== null) return decode(raw);
         logger.debug("kv.miss");
         const value = await factory();
-        await kv.put(prefixKey(key), codec.encode(value), buildPutOptions(opts));
+        try {
+          await kv.put(prefixKey(key), codec.encode(value), buildPutOptions(opts));
+        } catch (err) {
+          logger.warn("kv.write-error", { thrown: err instanceof Error ? err.name : typeof err });
+        }
         return value;
       });
     },

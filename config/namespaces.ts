@@ -24,6 +24,33 @@ export const LEAF: readonly string[] = [
   "validation",
 ];
 
+/** Source files no namespace owns. An edge through one is unseen, so a new file belongs in a namespace. */
+export const OWNERLESS: readonly string[] = [
+  "src/tooling/auth/client.ts",
+  "src/tooling/auth/commands.ts",
+  "src/tooling/auth/d1.ts",
+  "src/tooling/auth/deliver.ts",
+  "src/tooling/auth/ring.ts",
+  "src/tooling/auth/types.ts",
+  "src/tooling/auth/user.ts",
+  "src/tooling/config/build-time.d.ts",
+  "src/tooling/config/types/@y-core/forge/tooling/build-time/index.d.ts",
+  "src/tooling/config/types/node/index.d.ts",
+  "src/tooling/dev/d1-baseline.ts",
+  "src/tooling/dev/sync.ts",
+  "src/tooling/playwright/config.ts",
+  "src/tooling/playwright/local-origins.ts",
+  "src/tooling/playwright/loopback.ts",
+  "src/tooling/playwright/node-domain.ts",
+  "src/tooling/playwright/probe.ts",
+  "src/tooling/playwright/registry.ts",
+  "src/tooling/playwright/servers.ts",
+  "src/tooling/playwright/types.ts",
+  "src/tooling/root/bin.ts",
+  "src/tooling/root/root.ts",
+  "src/ui/design/rules.ts",
+];
+
 /** Every declared cross-namespace edge: source → target → whether it survives type erasure. */
 export const EDGES: Record<string, Record<string, EdgeKind>> = {
   app: {

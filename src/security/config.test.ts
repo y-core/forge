@@ -7,13 +7,14 @@ import { v } from "../validation/validation";
 import { parseWebhookSecrets, WebhookSecretSchema } from "./config";
 import { createWebhookSigning } from "./webhook";
 
-const SCHEMA_MESSAGE = "must be comma-separated secrets, each whsec_ followed by base64 of at least 32 bytes";
+const SCHEMA_MESSAGE = "must be comma-separated secrets, each whsec_ followed by base64 of at least 32 random bytes";
 const NEWER_SECRET = `whsec_${base64Encode(randomBytes(32))}`;
 const OLDER_SECRET = `whsec_${base64Encode(randomBytes(48))}`;
 const SHORT_SECRET = `whsec_${base64Encode(randomBytes(31))}`;
 const STRANGER_SECRET = `whsec_${base64Encode(randomBytes(32))}`;
-// 33 bytes of 0xfb 0xff 0xbf encode to "+/+/" repeated, so the base64url form is "-_-_" repeated.
-const plusSlashPayload = base64Encode(new Uint8Array(33).map((_, i) => [0xfb, 0xff, 0xbf][i % 3] ?? 0));
+const counting = (length: number): string => base64Encode(new Uint8Array(length).map((_, i) => i));
+// Three 0xfb 0xff 0xbf bytes encode to "+/+/", so the base64url form opens "-_-_".
+const plusSlashPayload = base64Encode(new Uint8Array(33).map((_, i) => [0xfb, 0xff, 0xbf][i] ?? i));
 const NOW = 1_700_000_000_000;
 const now = () => NOW;
 const ENDPOINT = "https://receiver.example.com/webhooks";
@@ -81,7 +82,7 @@ describe("WebhookSecretSchema", () => {
   });
 
   it("accepts a payload of exactly 32 bytes", () => {
-    expect(v.safeParse(WebhookSecretSchema, `whsec_${base64Encode(new Uint8Array(32))}`).success).toBe(true);
+    expect(v.safeParse(WebhookSecretSchema, `whsec_${counting(32)}`).success).toBe(true);
   });
 
   it("accepts standard base64 carrying + and /", () => {
@@ -96,7 +97,7 @@ describe("WebhookSecretSchema", () => {
     `${NEWER_SECRET},`,
     `${NEWER_SECRET},,${OLDER_SECRET}`,
     `${NEWER_SECRET},${SHORT_SECRET}`,
-    `whsec_${base64Encode(new Uint8Array(31))}`,
+    `whsec_${counting(31)}`,
     "whsec_",
     `WHSEC_${NEWER_SECRET.slice("whsec_".length)}`,
     `Whsec_${NEWER_SECRET.slice("whsec_".length)}`,
@@ -112,6 +113,21 @@ describe("WebhookSecretSchema", () => {
       expect(result.issues?.[0]?.message).toBe(SCHEMA_MESSAGE);
     });
   }
+
+  it.each([
+    ["32 equal bytes", new Uint8Array(32)],
+    ["seven distinct byte values", new Uint8Array(32).map((_, i) => i % 7)],
+  ])("refuses a secret of %s, as createWebhookSigning does", (_name, bytes) => {
+    const secret = `whsec_${base64Encode(bytes)}`;
+    expect(v.safeParse(WebhookSecretSchema, secret).issues?.[0]?.message).toBe(SCHEMA_MESSAGE);
+    expect(() => createWebhookSigning({ secrets: [secret] })).toThrow("a secret");
+  });
+
+  it("accepts eight distinct byte values, the fewest createWebhookSigning takes", () => {
+    const secret = `whsec_${base64Encode(new Uint8Array(32).map((_, i) => i % 8))}`;
+    expect(v.safeParse(WebhookSecretSchema, secret).success).toBe(true);
+    expect(() => createWebhookSigning({ secrets: [secret] })).not.toThrow();
+  });
 
   it("fails env validation naming the variable when a rotation entry is short", () => {
     const EnvSchema = v.object({ WEBHOOK_SECRETS: WebhookSecretSchema });

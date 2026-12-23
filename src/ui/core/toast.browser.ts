@@ -97,6 +97,35 @@ test.describe("toast scope — focus rehomed by a dismiss", () => {
   });
 });
 
+test.describe("Toast.Container — more toasts than fit", { tag: "@cross-engine" }, () => {
+  test.use({ viewport: { width: 800, height: 400 } });
+
+  for (const position of ["top-right", "bottom-right"] as const) {
+    test(`scrolls the ${position} stack to its last toast, and takes the pointer only while it overflows`, async ({ page }) => {
+      const html = await render(
+        Toast.Container({ position, children: Array.from({ length: 12 }, (_, i) => Toast({ id: `t${i}`, dismissible: true, children: "Saved" })) }),
+      );
+      await mount(page, `<style>${await compiledCss(renderedClasses(html))}</style>${html}`, EXPOSE);
+      await page.evaluate(() => window.forgeResume.resume());
+      const pointerEvents = () =>
+        page.evaluate(() => getComputedStyle(document.querySelector("[data-slot='toast-container']") as Element).pointerEvents);
+      await expect.poll(pointerEvents).toBe("auto");
+      const bottomOf = (id: string) => page.evaluate((sel) => document.querySelector(sel)?.getBoundingClientRect().bottom ?? Number.NaN, id);
+      expect(await bottomOf("#t11")).toBeGreaterThan(400);
+
+      const first = await page.locator("#t2").boundingBox();
+      await page.mouse.move((first?.x ?? 0) + 20, (first?.y ?? 0) + 10);
+      await page.mouse.wheel(0, 5000);
+
+      await expect.poll(() => bottomOf("#t11")).toBeLessThanOrEqual(400);
+      await page.evaluate(() => {
+        for (const toast of document.querySelectorAll("#t0 ~ *")) toast.remove();
+      });
+      await expect.poll(pointerEvents).toBe("none");
+    });
+  }
+});
+
 test.describe("Toast — arrival motion", { tag: "@cross-engine" }, () => {
   async function insertAndRead(page: import("@playwright/test").Page): Promise<{ transitions: string[]; opacity: number }> {
     const html = await render(Toast({ id: "saved", dismissible: true, children: "Saved" }));

@@ -6,10 +6,11 @@ import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
-import { AUTH_OTP_GUESS_CEILING } from "../config";
+import { AUTH_FACTOR_GUESS_CEILING, AUTH_OTP_GUESS_CEILING } from "../config";
 import type { AdminUserStore } from "../types";
 import { createAdminUserStore } from "./admin-users";
 import { eventParams, securityEventText, squashSql } from "./events.fixture";
+import { createFactorStore } from "./factors";
 import { openAuthSqlite } from "./schema.fixture";
 import type { AuthSqlite } from "./schema.fixture";
 
@@ -212,8 +213,9 @@ describe("createAdminUserStore — resetFactors", () => {
 });
 
 describe("createAdminUserStore — clearLocks", () => {
-  const LOCKED =
-    "(EXISTS (SELECT 1 FROM auth_factors WHERE user_id = ? AND locked_at IS NOT NULL) OR EXISTS (SELECT 1 FROM auth_otp_budget WHERE user_id = ? AND (locked_at IS NOT NULL OR failed_total >= ?)))";
+  const APP_LOCKED = "(locked_at IS NOT NULL OR (kind = ? AND confirmed_at IS NOT NULL AND failed_total >= ?))";
+  const LOCKED = `(EXISTS (SELECT 1 FROM auth_factors WHERE user_id = ? AND ${APP_LOCKED}) OR EXISTS (SELECT 1 FROM auth_otp_budget WHERE user_id = ? AND (locked_at IS NOT NULL OR failed_total >= ?)))`;
+  const APP_PARAMS = ["totp-app", AUTH_FACTOR_GUESS_CEILING];
 
   function clearerOf(present: number, recorded: number): [D1Client, FakeDb] {
     return clientOf((sql) => (sql.includes("AS present") ? [{ present }] : []), {
@@ -233,11 +235,11 @@ describe("createAdminUserStore — clearLocks", () => {
       { sql: PROBE, params: [admin, key] },
       {
         sql: securityEventText({ guard: `${LOCKED} AND ${ACTING}` }),
-        params: ["event-id", key, "locks-cleared", null, admin, 9_000, key, key, AUTH_OTP_GUESS_CEILING, admin],
+        params: ["event-id", key, "locks-cleared", null, admin, 9_000, key, ...APP_PARAMS, key, AUTH_OTP_GUESS_CEILING, admin],
       },
       {
-        sql: `UPDATE auth_factors SET failed_total = 0, locked_at = NULL WHERE user_id = ? AND locked_at IS NOT NULL AND ${ACTING}`,
-        params: [key, admin],
+        sql: `UPDATE auth_factors SET failed_total = 0, locked_at = NULL WHERE user_id = ? AND ${APP_LOCKED} AND ${ACTING}`,
+        params: [key, ...APP_PARAMS, admin],
       },
       {
         sql: `UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ? AND (locked_at IS NOT NULL OR failed_total >= ?) AND ${ACTING}`,
@@ -917,6 +919,52 @@ describe("createAdminUserStore — clearLocks against SQLite", () => {
       totp: { failed_attempts: 2, failed_total: 12, locked_at: null },
       budget: { failed_total: 0, locked_at: null },
       events: [{ type: "locks-cleared", factor_kind: null, admin_id: [...convertUuidToBytes(admin)], at: 9_000 }],
+    });
+  });
+
+  it("clears an authenticator app whose count reached the ceiling before any attempt stamped the lock, so the next attempt is counted", async () => {
+    await sqlite.d1.reset();
+    const [owner, admin] = [generateUuidv7(), generateUuidv7()];
+    await sqlite.signUpAdmin(admin);
+    await seed(owner, { failed: AUTH_FACTOR_GUESS_CEILING, lockedAt: null }, { failed: 12, lockedAt: null });
+    const outcome = await createAdminUserStore(sqlite.client).clearLocks({ id: owner, at: 9_000, adminId: admin });
+    const after = await stateOf(owner);
+    const budget = { maxAttempts: 5, lockoutMs: 60_000, ceiling: AUTH_FACTOR_GUESS_CEILING };
+    const next = await createFactorStore(sqlite.client).countAttempt(owner, "totp-app", 9_001, budget, { sessionTokenHash: null });
+    expect({
+      outcome,
+      totp: after.totp,
+      budget: after.budget,
+      events: after.events,
+      next: next.ok && [next.data.factor?.failedTotal, next.data.lockStarted],
+    }).toEqual({
+      outcome: { ok: true, data: "changed" },
+      totp: { failed_attempts: 2, failed_total: 0, locked_at: null },
+      budget: { failed_total: 12, locked_at: null },
+      events: [{ type: "locks-cleared", factor_kind: null, admin_id: [...convertUuidToBytes(admin)], at: 9_000 }],
+      next: [1, false],
+    });
+  });
+
+  it("writes nothing for an authenticator app one guess below the ceiling, or at it while unconfirmed", async () => {
+    await sqlite.d1.reset();
+    const [below, unconfirmed, admin] = [generateUuidv7(), generateUuidv7(), generateUuidv7()];
+    await sqlite.signUpAdmin(admin);
+    await seed(below, { failed: AUTH_FACTOR_GUESS_CEILING - 1, lockedAt: null }, { failed: 0, lockedAt: null });
+    await seed(unconfirmed, { failed: AUTH_FACTOR_GUESS_CEILING, lockedAt: null }, { failed: 0, lockedAt: null });
+    await sqlite.d1.binding.prepare("UPDATE auth_factors SET confirmed_at = NULL WHERE user_id = ?").bind(convertUuidToBytes(unconfirmed)).run();
+    const before = [await stateOf(below), await stateOf(unconfirmed)];
+    const store = createAdminUserStore(sqlite.client);
+    const outcomes = [
+      await store.clearLocks({ id: below, at: 9_000, adminId: admin }),
+      await store.clearLocks({ id: unconfirmed, at: 9_000, adminId: admin }),
+    ];
+    expect({ outcomes, after: [await stateOf(below), await stateOf(unconfirmed)] }).toEqual({
+      outcomes: [
+        { ok: true, data: "unchanged" },
+        { ok: true, data: "unchanged" },
+      ],
+      after: before,
     });
   });
 

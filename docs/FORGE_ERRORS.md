@@ -145,7 +145,10 @@ The router installs an error boundary at two depths, so a route needs no `try/ca
 - **The `404` and an advertised `405`** are not errors, but they carry the same baseline
   ([`ROUTING_AND_MIDDLEWARE.md`](./ROUTING_AND_MIDDLEWARE.md#1e-the-unmatched-url) §1e).
 - **A canceled request** is not an error. Once the running handler settles, the boundary answers a bodyless `499`, calls no `onError` and logs
-  nothing, because no client is left to read a page. The router waits for that handler, so pass `request.signal` to work that should stop.
+  nothing, because no client is left to read a page. The router waits for that handler, so pass `request.signal` to work that should stop. A form
+  body that stops arriving counts as a canceled request even where the runtime leaves `request.signal` unaborted, so the CSRF check refuses nothing.
+- **A body `parseFormData` refuses** is the submission's fault. Thrown past a handler that catches nothing, it answers a plain `400`, or `413` over
+  the cap, calls no `onError` and writes no error record. No other error's `status` is read.
 
 **The client never receives a stack trace.** The error message reaches the page only in an armed Worker, through `#relax/error-page`
 ([`NAMESPACES.md`](./NAMESPACES.md#5i-dev-only-relaxations-live-in-relax) §5i). Both error pages quote the request id where
@@ -153,7 +156,9 @@ The router installs an error boundary at two depths, so a route needs no `try/ca
 [`ERROR_HANDLING.md`](../warden/canon/libs/ERROR_HANDLING.md#3b-what-a-client-never-receives) §3b permits.
 
 **The boundary records; a `createApp` `onError` renders.** The boundary writes its `Unhandled error` record before it calls the override, so a log
-call in the override records the error a second time.
+call in the override records the error a second time. Forge's own `500` page answers when the override throws or returns no usable `Response`, and
+a second record names why. A `Response` kept at module scope is unusable from its second use, because its body was already sent. A supplied logger
+that throws moves the record to the console and never replaces the answer.
 
 ### 5c. Infrastructure errors — log and fail closed
 

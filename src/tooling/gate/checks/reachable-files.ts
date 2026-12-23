@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { posix, resolve } from "node:path";
+import { dirname, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { findWranglerConfig, WRANGLER_CONFIG_NAMES } from "../../cf/config/locate";
@@ -9,6 +9,7 @@ import { captureStreams } from "../../cli/proc";
 import { PLAYWRIGHT_PROBE_VAR } from "../../playwright/probe";
 import { createCheckResult, createEmptyScanResult, createFailure } from "../finding";
 import type { CheckResult, Finding } from "../types";
+import { programPatterns } from "./config-files";
 import { resolveModuleResolution } from "./module-resolution";
 import { findSpecifierPrefixFiles, parseImportBindings, parseModuleUrls, resolveSpecifierFiles } from "./namespace-graph-parse";
 import { readPackageSelf } from "./package-imports";
@@ -42,6 +43,15 @@ const PLAYWRIGHT_PROBE_MAX_BUFFER = 64 * 1024 * 1024;
 const TSCONFIG = /^tsconfig.*\.json$/;
 
 const isTsconfig = (name: string): boolean => TSCONFIG.test(name);
+
+function withInheritedPatterns(root: string, file: string, tsconfig: unknown): unknown {
+  if (typeof tsconfig !== "object" || tsconfig === null || "include" in tsconfig || "files" in tsconfig) return tsconfig;
+  const path = resolve(root, file);
+  const patterns = programPatterns(path);
+  if (patterns === undefined) return tsconfig;
+  const fromConfig = (pattern: string): string => relative(dirname(path), resolve(patterns.dir, pattern));
+  return { files: patterns.files.map(fromConfig), include: patterns.include.map(fromConfig) };
+}
 
 const isAppMarker = (name: string): boolean => name === "package.json" || WRANGLER_CONFIG_NAMES.some((config) => config === name);
 
@@ -183,7 +193,7 @@ export async function resolveEntryPoints(
   const tsconfigs = [...new Set([...listFiles(resolve(root), isTsconfig), ...nested])].sort();
   for (const file of tsconfigs) {
     const tsconfig = readDeclaration(root, file, (text): unknown => JSON.parse(stripJsonc(text)), findings);
-    entries.push(...findTsconfigEntries(file, tsconfig, files));
+    entries.push(...findTsconfigEntries(file, withInheritedPatterns(root, file, tsconfig), files));
   }
 
   return { entries, findings };

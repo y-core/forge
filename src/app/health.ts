@@ -53,8 +53,8 @@ export function createHealthCheck<Bindings = Record<string, unknown>>(
   const access = options.access;
   const held = new WeakMap<object, { at: number; result: Promise<HealthCheckResult> }>();
 
-  const runAndHold = (c: AppContext<Bindings>, env: object, at: number): Promise<HealthCheckResult> => {
-    const fresh = { at, result: runHealthChecks(checks, c, timeoutMs) };
+  const runAndHold = (c: AppContext<Bindings>, env: object): Promise<HealthCheckResult> => {
+    const fresh = { at: Date.now(), result: runHealthChecks(checks, c, timeoutMs) };
     held.set(env, fresh);
     return fresh.result;
   };
@@ -64,10 +64,10 @@ export function createHealthCheck<Bindings = Record<string, unknown>>(
     if (!env || typeof env !== "object") return runHealthChecks(checks, c, timeoutMs);
     const at = Date.now();
     const entry = held.get(env);
-    if (entry === undefined || at - entry.at >= HEALTH_RESULT_HOLD_MS) return runAndHold(c, env, at);
+    if (entry === undefined || at - entry.at >= HEALTH_RESULT_HOLD_MS) return runAndHold(c, env);
     const rerun = (): Promise<HealthCheckResult> => {
-      if (held.get(env) === entry) held.delete(env);
-      return runAndHold(c, env, at);
+      // The first waiter to lose the run starts the next one, and every other waiter joins that.
+      return held.get(env) === entry ? runAndHold(c, env) : heldResult(c);
     };
     // A held run belongs to the request that started it; once that request is gone, workerd may reject it or leave it unsettled.
     return settleWithin(entry.result, Math.max(1, entry.at + 2 * timeoutMs - at)).then((result) => result ?? rerun(), rerun);

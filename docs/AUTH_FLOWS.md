@@ -135,7 +135,8 @@ after `lockoutMs`, so a run of typos is not a permanent lock; `MAX_LOCKOUT_MS` c
 **Wrong codes also add up across windows, and a confirmed factor locks at `AUTH_FACTOR_GUESS_CEILING`.** The window bounds how fast a factor is
 guessed, not for how long. The ceiling is a constant, because it is the bound that keeps the configurable budget safe. **The lock starts on the
 first guess refused at the ceiling, never on the last one admitted**, because that guess may carry the right code. The lock does not lapse; the user
-steps up another way (§9).
+steps up another way (§9). An administrator's `clearLocks` counts a confirmed factor at the ceiling as locked, though no guess has started the lock
+yet, because the user's next code would.
 
 ## 5. Email change takes two links
 
@@ -184,6 +185,10 @@ clears it. Ending a sign-in from elsewhere ends the approval only where the rout
 **A session row is keyed by the SHA-256 of its token**, so a read of the table or a backup opens no session. Revoking a session deletes the row,
 which is how a change reaches a device the current request cannot see. The device is a coarse label from a fixed table; neither the user agent nor
 an IP address is stored.
+
+**A token that names no live row leaves the session cookie as it is**, and every request carrying it is anonymous. A step-up moves the row onto a
+new token, so a request that overlapped it arrives with the old one. An answer that cleared that token would replace the cookie of the session just
+verified. The dead token goes at the next sign-in or sign-out.
 
 **Each sign-in, step-up and security change writes one `auth_security_events` row, in the batch of the change**, so a row exists exactly where its
 change landed. It never holds an address, an IP address, a user agent, a code or a token. `AuthSecurityEventType` in

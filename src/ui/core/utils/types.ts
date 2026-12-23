@@ -4,7 +4,10 @@ import type { JSXNode } from "../../../render/jsx/types";
 export interface AsChildOptions {
   slot: string;
   class: string;
+  /** An `undefined` value leaves the child's own attribute in place; name an attribute in `remove` to take it off. */
   props: Record<string, unknown>;
+  /** Attributes taken off the child whatever it sets. */
+  remove?: readonly string[] | undefined;
   type?: string | undefined;
   disabled?: boolean | undefined;
   /** Rendered inside the cloned child, before its own children. */

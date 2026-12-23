@@ -124,6 +124,10 @@ describe("createHxAttrs drops what htmx evaluates as script", () => {
     expect(createHxAttrs({ get: "/a", trigger: "load, keyup[ctrlKey] delay:1s" })).toEqual({ "hx-get": "/a" });
   });
 
+  it("drops a trigger whose only bracket is an attribute selector, since any bracket drops it", () => {
+    expect(createHxAttrs({ get: "/s", trigger: "input changed delay:300ms from:[name=q]" })).toEqual({ "hx-get": "/s" });
+  });
+
   it("keeps a trigger with modifiers and no filter", () => {
     expect(createHxAttrs({ trigger: "input changed delay:300ms, search" })).toEqual({ "hx-trigger": "input changed delay:300ms, search" });
   });

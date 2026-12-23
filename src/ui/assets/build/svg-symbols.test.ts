@@ -89,6 +89,21 @@ describe("convertSvgToSymbol()", () => {
     );
   });
 
+  it("carries every inherited presentation attribute and opacity, and drops the rest of the root's", () => {
+    const kept = `fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" stroke-miterlimit="2" stroke-dasharray="4 2" paint-order="stroke" color="red" opacity=".5"`;
+    const svg = `<svg viewBox="0 0 24 24" ${kept} width="24" class="icon" role="img"><path d="M1 1"/></svg>`;
+    const symbol = convertSvgToSymbol(svg, "holes", "icon-")?.symbol ?? "";
+
+    const group = /<g ([^>]*)>/.exec(symbol)?.[1] ?? "";
+    expect((group.match(/[\w-]+="[^"]*"/g) ?? []).toSorted()).toEqual((kept.match(/[\w-]+="[^"]*"/g) ?? []).toSorted());
+  });
+
+  it("rewrites a root marker reference to the symbol's own prefixed id", () => {
+    const svg = `<svg viewBox="0 0 24 24" marker-end="url(#tip)"><defs><marker id="tip"/></defs><path d="M1 1"/></svg>`;
+
+    expect(convertSvgToSymbol(svg, "arrow", "icon-")?.symbol).toContain(`<g marker-end="url(#icon-arrow__tip)">`);
+  });
+
   it("lets a child's own fill win over the root fill by inheritance", () => {
     const svg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 12" fill="red"/></svg>`;
     expect(convertSvgToSymbol(svg, "icon", "icon-")?.symbol).toBe(

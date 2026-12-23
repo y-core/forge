@@ -52,7 +52,8 @@ obligation is §7's.
 evaluation, not a misrouted swap. `createHxAttrs` and the renderer drop most of these forms, and the tests in `src/render/htmx/htmx-attrs.test.ts`
 and `src/render/jsx/render-to-string.test.ts` pin each drop. Neither drops a hand-written `js:` `hx-vals` or `hx-headers`, or a bracketed trigger
 filter written in markup. [`FORGE_REVIEW.md` §6](./FORGE_REVIEW.md#6-valid-patterns--do-not-flag) records that residual. A trigger built from
-request data therefore goes through `createHxAttrs`, never into a hand-written `hx-trigger`.
+request data therefore goes through `createHxAttrs`, never into a hand-written `hx-trigger`. That drop covers any `[`, an attribute selector such as
+`from:[name=q]` included, because telling a selector from a filter would mean parsing the trigger as htmx does.
 
 **The renderer drops every `hx-on` spelling by name, as it drops a bare `on*`.** htmx reads the attribute after the parser decodes entities, so
 escaping cannot make one safe. Markup written through `markSafeHtml` or `SafeHtml` is the trusted bypass, and an `hx-on` there answers to the rule

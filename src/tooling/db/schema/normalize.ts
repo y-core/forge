@@ -104,6 +104,11 @@ export function sqlIdentifierEquals(a: string, b: string): boolean {
   return sqlIdentifierKey(a) === sqlIdentifierKey(b);
 }
 
+function createsIndex(spoken: readonly SqlToken[]): boolean {
+  const lead = spoken.slice(0, 3).map((token) => (token.kind === "word" ? token.text.toUpperCase() : ""));
+  return lead[0] === "CREATE" && (lead[1] === "INDEX" || (lead[1] === "UNIQUE" && lead[2] === "INDEX"));
+}
+
 function literalQuotedTokens(tokens: readonly SqlToken[], literals: SqlLiteralRule): Set<number> {
   const found = new Set<number>();
   const quoted = (token: SqlToken) => token.kind === "identifier" && token.text.startsWith('"');
@@ -116,6 +121,15 @@ function literalQuotedTokens(tokens: readonly SqlToken[], literals: SqlLiteralRu
     return found;
   }
   const spoken = [...tokens.entries()].filter(([, token]) => token.kind !== "comment" && token.kind !== "space");
+  if (createsIndex(spoken.map(([, token]) => token))) {
+    const open = spoken.findIndex(([, token]) => token.text === "(");
+    for (const [at, [index, token]] of spoken.entries()) {
+      const next = spoken[at + 1]?.[1].text;
+      // A name before `.` or `(` is a table's or a function's, and one after COLLATE is a collation's; SQLite reads none of them as a string.
+      if (at > open && next !== "." && next !== "(" && spoken[at - 1]?.[1].text.toUpperCase() !== "COLLATE") mark(index, token);
+    }
+    return found;
+  }
   for (const [at, entry] of spoken.entries()) {
     const word = entry[1].text.toUpperCase();
     if (entry[1].kind !== "word" || (word !== "DEFAULT" && word !== "CHECK")) continue;

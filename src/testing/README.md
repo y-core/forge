@@ -105,8 +105,8 @@ await createD1Client(db, { logger: nullLogger }).query(sql`SELECT * FROM users W
 expect(db.calls[0]).toEqual({ sql: "SELECT * FROM users WHERE id = ?", params: [1] });
 ```
 
-Return an `Error` from the `failOn` option to reach an error path. A write reports zero rows by default, so a batch behind a
-`requireRowsWritten()` guard sets `rowsWritten`.
+Return an `Error` from the `failOn` option to reach an error path. An empty `batch` is refused, as on D1. A write reports zero rows by default, so a
+batch behind a `requireRowsWritten()` guard sets `rowsWritten`.
 
 ## Running queries against real D1 in tests
 
@@ -129,7 +129,17 @@ test("deleting a user removes their posts", async () => {
 
 Open one handle per test file. The spec runs under node, in the workerd set
 ([`TEST_RUNNERS.md`][tr-7f] §7f). Under `bun test`, `openBunD1()` from `@y-core/forge/testing/d1/bun` returns the same `TestD1` on
-`bun:sqlite`. The app's `config/db.config.ts` imports `defineDbConfig` from `@y-core/forge/tooling/db/host` ([declaring what forge
+`bun:sqlite`. It binds a number as `REAL`, runs every statement of one text, and refuses what D1 refuses: an empty batch, a wrong count of bound
+values, D1's size limits, transaction statements, temporary and `_cf_` objects, and most pragmas. It still differs from D1 in these ways:
+
+- An error SQLite raises carries SQLite's message, without D1's `D1_ERROR:` prefix. `classifyD1Error` reads both.
+- A `LIKE` or `GLOB` pattern is measured only where literals and bound values spell it, and is refused even where no row reaches it.
+- SQLite's own limits hold for expression depth, function arguments and `ORDER BY` terms, and a function D1 denies, such as
+  `sqlite_version()`, runs.
+- `exec` takes a statement that spans lines, which D1 cuts at each line.
+- The binding has no `withSession`, and `rows_read` counts the rows answered, not the rows scanned.
+
+The app's `config/db.config.ts` imports `defineDbConfig` from `@y-core/forge/tooling/db/host` ([declaring what forge
 reads][db-host-config]).
 
 To fail a test when a query loses its index, assert on its plan. Pass `hasTableScan` the name the query reads the table by, such as an alias:
@@ -145,7 +155,7 @@ expect(hasTableScan(plan, "posts")).toBe(false);
 ## Seeding an account for an auth test
 
 `createFakeAuthD1` is `createFakeD1` with forge's auth schema modeled. Only `id` and `email` are required; every other field defaults to a
-verified, active, non-admin account with no factors:
+verified, active, non-admin account with no factors. A write that breaks a unique index or names an unknown user fails as it does on D1:
 
 ```ts
 import { createFakeAuthD1 } from "@y-core/forge/testing";
@@ -405,7 +415,8 @@ Every program references `./testing/bun`, and `tests/` references `./testing/nod
 
 - `app.request` takes a `RequestInit` and silently loses a `Request`'s body. Pass a `buildRequest` result to `createTestContext` or `app.fetch`.
 - `createFakeD1` records a call at `bind`, so a statement you `prepare` and never bind is not on `calls`.
-- A statement `createFakeAuthD1` does not model answers no rows, which reads as "absent", not "failed".
+- A `SELECT` that `createFakeAuthD1` does not model answers no rows, which reads as "absent", not "failed". A write it does not model throws, and
+  a store answers that as `unavailable`: count the write through `rowsWritten`, or run the test on `openBunD1`.
 - A Worker under `serveWorker` carries `FORGE_HARNESS_GENERATION` in its env; allow it when comparing a whole `getEnv()` result.
 - A workerd or Playwright spec imports only forge's `forge.node` subpaths, so a shared helper importing `@y-core/forge/testing` breaks it.
 - A program that loads both `@y-core/forge/testing/node` and `@types/node` sees two conflicting `Buffer` types. Reference one of them.

@@ -944,14 +944,22 @@ describe("forge cf secret rotate --env — refused before any write, in order", 
       case: "a committed selector that is neither A nor B",
       argv: ["APP_KEY", "--env", "staging"],
       app: () => freshApp({ wrangler: wranglerSource(selectors("A", "A", "C")) }),
-      message: 'Error: `env.staging` does not set the var `APP_KEY_ACTIVE` to "A" or "B"; run `forge cf sync --commit`',
+      message:
+        'Error: `env.staging` does not set the var `APP_KEY_ACTIVE` to "A" or "B": set `env.staging`\'s var `APP_KEY_ACTIVE` to "A" or "B"; nothing was written',
+    },
+    {
+      case: "a committed selector that is absent",
+      argv: ["APP_KEY", "--env", "staging"],
+      app: () => freshApp({ wrangler: wranglerSource(selectors("A", "A", null)) }),
+      message:
+        'Error: `env.staging` does not set the var `APP_KEY_ACTIVE` to "A" or "B": run `forge cf sync --commit`, which sets it; nothing was written',
     },
     {
       case: "a slot missing from secrets.required",
       argv: ["APP_KEY", "--env", "staging"],
       app: () => freshApp({ wrangler: wranglerSource(selectors("A", "A", "A"), ["APP_KEY_A", "API_KEY"]) }),
       message:
-        "Error: `env.staging` does not list `APP_KEY_B`, a slot of the key root `APP_KEY`, in `secrets.required`; run `forge cf sync --commit`",
+        "Error: `env.staging` does not list `APP_KEY_B`, a slot of the key root `APP_KEY`, in `secrets.required`: run `forge cf sync --commit`, which sets it; nothing was written",
     },
     {
       case: "the local test environment, before any credential read",
@@ -1295,7 +1303,7 @@ describe("forge cf secret rotate — local", () => {
     ]);
   });
 
-  const BAD_DEV_SELECTOR = 'Error: `env.dev` does not set the var `APP_KEY_ACTIVE` to "A" or "B"; run `forge cf sync --commit`';
+  const UNSET_DEV_SELECTOR = 'Error: `env.dev` does not set the var `APP_KEY_ACTIVE` to "A" or "B"';
   const NO_DEV_BLOCK =
     "Error: wrangler.jsonc declares no `env.dev`, the block a local rotation flips: declare `env.dev` in wrangler.jsonc, then run `forge cf sync --commit` to set its `APP_KEY_ACTIVE`";
   const required = JSON.stringify({ required: APP_SLOTS });
@@ -1312,12 +1320,17 @@ describe("forge cf secret rotate — local", () => {
       message: "Error: --check judges a deployed Worker; pass --env X, or --remote for the top level",
     },
     { case: "an undeclared root", argv: ["NOPE"], message: "Error: NOPE is not a key root the declaration holds; it declares APP_KEY" },
-    { case: "an env.dev with no selector", argv: ["APP_KEY"], wrangler: wranglerSource(selectors("A", null, "A")), message: BAD_DEV_SELECTOR },
+    {
+      case: "an env.dev with no selector",
+      argv: ["APP_KEY"],
+      wrangler: wranglerSource(selectors("A", null, "A")),
+      message: `${UNSET_DEV_SELECTOR}: run \`forge cf sync --commit\`, which sets it; nothing was written`,
+    },
     {
       case: "an env.dev selector that is neither A nor B",
       argv: ["APP_KEY"],
       wrangler: wranglerSource(selectors("A", "C", "A")),
-      message: BAD_DEV_SELECTOR,
+      message: `${UNSET_DEV_SELECTOR}: set \`env.dev\`'s var \`APP_KEY_ACTIVE\` to "A" or "B"; nothing was written`,
     },
     {
       case: "a config with no env.dev block",

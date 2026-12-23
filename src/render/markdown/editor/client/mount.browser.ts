@@ -11,6 +11,8 @@ declare global {
     viewport: ViewportController;
     changes: number;
     htmlCalls: boolean[];
+    htmlFailing: boolean;
+    openFailing: () => string;
   }
 }
 
@@ -105,6 +107,84 @@ test("continues a list on Enter, ends it on an empty item, and breaks a line pla
   await page.keyboard.press("Enter");
   await page.keyboard.type("b");
   expect(await markdownOf(page)).toBe("1. one\n2. two\n\na\nb");
+});
+
+async function mountFailing(page: Page, rendering: ViewportRendering): Promise<string> {
+  await mount(page, FIXTURE, { expose: EXPOSE });
+  return page.evaluate((opened) => {
+    window.htmlFailing = opened === "html";
+    const html = (markdown: string): string => {
+      if (window.htmlFailing) throw new Error("no handler for a tag node");
+      return window.forgeViewportDialect.testDialectHtml(markdown);
+    };
+    window.openFailing = () => {
+      try {
+        window.viewport = window.forgeViewport.mountMarkdownViewport(document.getElementById("host") as HTMLElement, {
+          markdown: "# One",
+          mode: "edit",
+          rendering: opened,
+          label: "Body",
+          scroller: document.getElementById("scroller") as HTMLElement,
+          onChange: () => undefined,
+          dialect: { calloutKinds: [], spans: () => [], html },
+        });
+        return "mounted";
+      } catch (error) {
+        return (error as Error).message;
+      }
+    };
+    return window.openFailing();
+  }, rendering);
+}
+
+const attempt = (page: Page, act: "html" | "replace"): Promise<string> =>
+  page.evaluate((action) => {
+    try {
+      if (action === "html") window.viewport.setRendering("html");
+      else window.viewport.replace("# Two");
+      return "done";
+    } catch (error) {
+      return (error as Error).message;
+    }
+  }, act);
+
+test("keeps the editor on screen when the dialect's html throws, and renders when asked again", async ({ page }) => {
+  await mountFailing(page, "raw");
+  await page.evaluate(() => (window.htmlFailing = true));
+
+  expect(await attempt(page, "html")).toBe("no handler for a tag node");
+  await expect(content(page)).toBeVisible();
+  await expect(content(page)).toHaveAttribute("contenteditable", "true");
+
+  await page.evaluate(() => (window.htmlFailing = false));
+  expect(await attempt(page, "html")).toBe("done");
+  await expect(htmlContainer(page).locator("h1")).toHaveText("One");
+  await expect(content(page)).toBeHidden();
+});
+
+test("keeps the text and its html together when the dialect's html throws on replaced text", async ({ page }) => {
+  await mountFailing(page, "raw");
+  await attempt(page, "html");
+  await page.evaluate(() => (window.htmlFailing = true));
+
+  expect(await attempt(page, "replace")).toBe("no handler for a tag node");
+  expect(await markdownOf(page)).toBe("# One");
+  await expect(htmlContainer(page).locator("h1")).toHaveText("One");
+
+  await page.evaluate(() => (window.htmlFailing = false));
+  expect(await attempt(page, "replace")).toBe("done");
+  expect(await markdownOf(page)).toBe("# Two");
+  await expect(htmlContainer(page).locator("h1")).toHaveText("Two");
+});
+
+test("leaves the host empty when the dialect's html throws at mount, so a second mount starts clean", async ({ page }) => {
+  expect(await mountFailing(page, "html")).toBe("no handler for a tag node");
+  await expect(page.locator("#host .cm-editor")).toHaveCount(0);
+  await expect(htmlContainer(page)).toHaveCount(0);
+
+  expect(await page.evaluate(() => ((window.htmlFailing = false), window.openFailing()))).toBe("mounted");
+  await expect(page.locator("#host .cm-editor")).toHaveCount(1);
+  await expect(htmlContainer(page).locator("h1")).toHaveText("One");
 });
 
 test("wraps the selection on Mod-B, Mod-I and Mod-E and unwraps it on a second press, and selects the url Mod-K writes", async ({ page }) => {
@@ -420,8 +500,8 @@ for (const [name, takeOver] of [
   ["a touch", `document.getElementById("scroller").dispatchEvent(new Event("touchstart"))`],
   ["a press", `document.getElementById("scroller").dispatchEvent(new Event("pointerdown"))`],
   ["a scrolling key", `document.dispatchEvent(new KeyboardEvent("keydown", { key: "PageDown" }))`],
-] as const)
-  test(`gives a placement way to ${name}, ending it where the reader took over`, async ({ page }) => {
+] as const) {
+  test(`gives a placement way to ${name}, ending it where the reader took over`, { tag: "@cross-engine" }, async ({ page }) => {
     await mountViewport(page, long, "view", "raw");
 
     await page.evaluate(`window.viewport.scrollTo(${lineAtTop(301)}); ${takeOver};`);
@@ -429,6 +509,7 @@ for (const [name, takeOver] of [
 
     expect(await page.evaluate(() => (document.getElementById("scroller") as HTMLElement).scrollTop)).toBe(0);
   });
+}
 
 test("mounts again on the same host once destroyed, holding only the new text", async ({ page }) => {
   await mountViewport(page, "a", "edit", "styled");

@@ -76,6 +76,27 @@ describe("r2Handler.reconcile()", () => {
   });
 });
 
+describe("r2Handler.reconcile() — an entry that declares a jurisdiction", () => {
+  const entry = { binding: "EU", bucket_name: "eu-data", jurisdiction: "eu" };
+
+  it.each([true, false])("is refused with the wrangler command, creating nothing, when dryRun is %p", async (dryRun) => {
+    const { fetchFn, puts } = pagedFetch({ "": { buckets: [] } });
+    const res = await r2Handler.reconcile([entry, { binding: "LOGS", bucket_name: "logs" }], makeCtx({ fetch: fetchFn, dryRun }));
+    expect(res.results.map((row) => [row.binding, row.action])).toEqual([
+      ["EU", "refused"],
+      ["LOGS", dryRun ? "would-create" : "created"],
+    ]);
+    expect(res.results[0]?.detail).toContain("`wrangler r2 bucket create eu-data --jurisdiction eu`");
+    expect(puts.filter((url) => url.includes("eu-data"))).toEqual([]);
+    expect(res.entries[0]).toEqual(entry);
+  });
+
+  it("is not read as the bucket of the same name in the default jurisdiction", async () => {
+    const res = await r2Handler.reconcile([entry], makeCtx({ fetch: makeFetch(["eu-data"]) }));
+    expect(res.results[0]?.action).toBe("refused");
+  });
+});
+
 describe("r2Handler.reconcile() — an explicit bucket_name is the identity", () => {
   it("uses bucket_name even when a prefix is in force", async () => {
     const fetchFn = makeFetch(["existing-bucket"]);

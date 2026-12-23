@@ -20,15 +20,17 @@ import { deriveRouteKeySuffix } from "../../security/rate-limit";
 import { composeRefuseHooks, createRefusalAnswer } from "../../security/refusal";
 import type { RateLimitOptions, RefusalAnswer } from "../../security/types";
 import { sessionCtx } from "../../session/session";
+import { v } from "../../validation/validation";
 import { AUTH_FRESH_STEP_UP_MS, AUTH_SESSION_MAX_MS, AUTH_STEP_UP_MAX_MS } from "../config";
 import type { AuthFactorResolution } from "../factors/types";
 import { resolveAuthLimit } from "../limits";
 import type { AuthAccessToken, AuthFactorKind } from "../types";
-import { authCtx, hasAuthSessionToken, NO_SESSION, resolveApprovalMark, resolveAuthIdentity } from "./identity";
+import { AUTH_SESSION_TOKEN_KEY, authCtx, hasAuthSessionToken, NO_SESSION, resolveApprovalMark, resolveAuthIdentity } from "./identity";
 import { authReturnParam } from "./options";
 import { APPROVAL_RETURN_PARAM, authEnrollTarget } from "./paths";
 import { createAuthRedirect } from "./redirect";
 import { AUTH_ROUTE_GROUPS } from "./routes";
+import { createApprovalSchema } from "./schemas";
 import type { AccessTokenGuardOptions, Approval, AuthIdentity } from "./types";
 import type { AuthGuardName, AuthMedium, AuthRouteGroup } from "./types";
 import type {
@@ -57,6 +59,8 @@ const APPROVAL_OWED = "This needs an administrator's approval.";
 
 const MIN_STEP_UP_MAX_AGE_MS = 1_000;
 
+const deadSessionTokenCtx = createContextVar<unknown>("auth.deadSessionToken");
+
 const authDemandCtx = createContextVar<AuthFactorResolution>("auth.demand");
 
 function refuse(medium: AuthMedium | undefined, message: string, status: number, html: () => Response): Response {
@@ -75,8 +79,11 @@ async function establishIdentity<Bindings>(
   const session = sessionCtx.getOptional(context);
   if (session === undefined) throw new Error(NO_SESSION);
 
-  if (!hasAuthSessionToken(session)) return null;
+  const token = session.get(AUTH_SESSION_TOKEN_KEY);
+  // A token the store refused stays on the session, so an earlier guard's refusal is what spares the next one the lookup.
+  if (!hasAuthSessionToken(session) || deadSessionTokenCtx.getOptional(context) === token) return null;
   const resolved = await resolveAuthIdentity(session, await options.services.sessions(getAppContext<Bindings>(context)), guardNow(options));
+  if (resolved.ok && resolved.data === null) deadSessionTokenCtx.set(context, token);
   return resolved.ok ? resolved.data : undefined;
 }
 
@@ -275,10 +282,21 @@ function withAuthCsrfRecovery<Bindings>(
   return composeRefuseHooks(signoutRecovery, signinRecovery, signupRecovery, onRefuse);
 }
 
-/** The administrator code `approval` reads for this request, or `undefined` when none is configured. @internal */
+const UNENTERABLE_CODE =
+  "defineApproval: `code` answered a value the prompt can never accept — configure 1 to 512 characters with no line break and no space at either end; a secret read from a file often ends in a newline.";
+
+function promptAccepts(code: string): boolean {
+  // A browser drops line breaks from the prompt's field, so the schema alone would pass a code holding one inside it.
+  const entered = v.safeParse(createApprovalSchema(), { code });
+  return entered.success && entered.output.code === code && !/[\r\n]/.test(code);
+}
+
+/** The administrator code `approval` reads for this request, or `undefined` when none is configured; throws on one the prompt can never accept. @internal */
 export function approvalCode<Bindings>(context: Parameters<Middleware>[0], approval: Approval<Bindings>): string | undefined {
   const code = approval.code(getAppContext<Bindings>(context));
-  return code === undefined || code === "" ? undefined : code;
+  if (code === undefined || code === "") return undefined;
+  if (!promptAccepts(code)) throw new Error(UNENTERABLE_CODE);
+  return code;
 }
 
 const APPROVAL_PURPOSE = "approval";

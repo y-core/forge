@@ -11,7 +11,7 @@ import { err, ok } from "../result/result";
 import { CSRF_MAX_AGE_MS_DEFAULT } from "./config";
 import { CSRF_FIELD_DEFAULT, CSRF_HEADER_DEFAULT } from "./constants";
 import { csrfFieldCtx, csrfHeaderCtx } from "./csrf-context";
-import { assertFormMaxBytes, isFormCapConflict, parseFormData } from "./parse-form-data";
+import { assertFormMaxBytes, isFormBodyLost, isFormCapConflict, parseFormData } from "./parse-form-data";
 import type {
   CsrfMintStageOptions,
   CsrfPolicyOptions,
@@ -36,7 +36,6 @@ export async function createCsrfToken(ring: KeyRing, path: string, options: Csrf
   const kid = ring.activeKeyId;
   const subject = options.subject ?? "";
   if (subject.includes("|")) throw new Error("CSRF subject must not contain '|'");
-  if (path.includes("|")) throw new Error("CSRF path must not contain '|'");
   const timestamp = (options.at ?? Date.now()).toString();
   const nonce = bytesToHex(randomBytes(16));
   const payload = `${kid}|${path}|${subject}|${timestamp}|${nonce}`;
@@ -63,10 +62,11 @@ export function parseCsrfToken(token: string): CsrfWireToken | null {
     return null;
   }
 
+  // The path alone may hold a "|", so the key id is read from the front and the other fields from the back.
   const parts = payload.split("|");
-  if (parts.length !== 5) return null;
-  const [kid, path, subject, timestamp] = parts as [string, string, string, string, string];
-  return { payload, signature, kid, path, subject, timestamp };
+  if (parts.length < 5) return null;
+  const [subject, timestamp] = parts.slice(-3) as [string, string, string];
+  return { payload, signature, kid: parts[0] as string, path: parts.slice(1, -3).join("|"), subject, timestamp };
 }
 
 /** @public */
@@ -166,6 +166,11 @@ const isCsrfExempt = (method: string, headers: Headers): boolean => {
   return CSRF_EXEMPT_METHODS.has(upper) || isCorsPreflight(upper, headers);
 };
 
+function targetUrl(path: string, base: URL): URL {
+  // Resolved as a reference, "//a" would name a host rather than the path a request to "//a" carries.
+  return path.startsWith("/") ? new URL(`${base.origin}${path}`) : new URL(path, base);
+}
+
 function csrfRequests<Bindings>(
   options: CsrfPolicyOptions<Bindings>,
   isUnbound: (target: URL) => boolean,
@@ -206,7 +211,7 @@ function csrfRequests<Bindings>(
       publish() {
         csrfMinterCtx.set(context, async (path: string) => {
           const ring = await resolveRing(context);
-          const subject = isUnbound(new URL(path, context.url)) ? undefined : subjectOf();
+          const subject = isUnbound(targetUrl(path, context.url)) ? undefined : subjectOf();
           return createCsrfToken(ring, path, { ...(subject !== undefined ? { subject } : {}), at: now() });
         });
         csrfFieldCtx.set(context, tokenField);
@@ -227,7 +232,7 @@ function csrfRequests<Bindings>(
             const formData = await parseFormData(context, parseOptions);
             token = formData.get(tokenField)?.toString() ?? undefined;
           } catch (error) {
-            if (isFormCapConflict(error)) throw error;
+            if (isFormCapConflict(error) || isFormBodyLost(error)) throw error;
             if ((error as { status?: number }).status === 413) return { guard: "csrf", status: 413, reason: "too-large" };
             return { guard: "csrf", status: 400, reason: "unreadable-body" };
           }
@@ -292,7 +297,14 @@ export function csrfVerifyStage(
     }
     if (armed.verify === null) return next();
     csrfArmedCtx.set(context, { mintedMethod: armed.mintedMethod, verify: null });
-    const refusal = await armed.verify();
+    let refusal: Refusal | null;
+    try {
+      refusal = await armed.verify();
+    } catch (error) {
+      // Thrown past a request logger that sees no aborted signal, a departed client would be recorded as a failure.
+      if (!isFormBodyLost(error) || context.request.signal.aborted) throw error;
+      return new Response(null, { status: 499 });
+    }
     return refusal === null ? next() : answer(context, refusal);
   };
 }

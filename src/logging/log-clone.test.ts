@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { cloneLogValue, LOG_REDACTED } from "./log-clone";
-import { urlNarrowing } from "./log-value";
+import { logReplacer } from "./log-value";
 import type { LogKeyVerdict } from "./types";
 
 const keepEveryKey = (): LogKeyVerdict => "keep";
@@ -13,6 +13,18 @@ function verdicts(map: Record<string, LogKeyVerdict>): (key: string) => LogKeyVe
 describe("cloneLogValue — JSON-stable shapes", () => {
   it("renders a Date as its ISO instant", () => {
     expect(cloneLogValue({ at: new Date("2026-05-31T10:00:00.000Z") }, keepEveryKey)).toStrictEqual({ at: "2026-05-31T10:00:00.000Z" });
+  });
+
+  it("renders a BigInt as its digits wherever one sits, so JSON.stringify never throws on the record", () => {
+    const cloned = cloneLogValue({ rows: 5n, list: [6n], map: new Map([[7n, 8n]]), set: new Set([9n]), json: { toJSON: () => 10n } }, keepEveryKey);
+    expect(cloned).toStrictEqual({
+      rows: "5",
+      list: ["6"],
+      map: { type: "Map", entries: [["7", "8"]] },
+      set: { type: "Set", values: ["9"] },
+      json: "10",
+    });
+    expect(cloneLogValue(11n, keepEveryKey)).toBe("11");
   });
 
   it("renders an invalid Date as null rather than throwing on the log path", () => {
@@ -55,21 +67,21 @@ describe("cloneLogValue — JSON-stable shapes", () => {
       hrefs: ["https://d.example/four", "/a/b", "https://e.example/five", 7, ["//f.example/six"]],
     };
     expect(cloneLogValue(fixture, keepEveryKey)).toStrictEqual(expected);
-    expect(JSON.parse(JSON.stringify(fixture, urlNarrowing))).toStrictEqual(expected);
+    expect(JSON.parse(JSON.stringify(fixture, logReplacer))).toStrictEqual(expected);
   });
 
   it("narrows a URL two arrays deep and leaves an object in a URL array to its own keys, as the console replacer does", () => {
     const fixture = { urls: [[new URL("https://a.example/x?k=SECRET")], { note: "https://b.example/y?k=keep", url: "/a?b=1" }] };
     const expected = { urls: [["https://a.example/x"], { note: "https://b.example/y?k=keep", url: "/a" }] };
     expect(cloneLogValue(fixture, keepEveryKey)).toStrictEqual(expected);
-    expect(JSON.parse(JSON.stringify(fixture, urlNarrowing))).toStrictEqual(expected);
+    expect(JSON.parse(JSON.stringify(fixture, logReplacer))).toStrictEqual(expected);
   });
 
   it("narrows the URL string an array item's toJSON returns under a URL key, as the console replacer does", () => {
     const fixture = { hrefs: [{ toJSON: () => "https://a.example/x?k=SECRET" }, [{ toJSON: () => "/a?t=1" }]] };
     const expected = { hrefs: ["https://a.example/x", ["/a"]] };
     expect(cloneLogValue(fixture, keepEveryKey)).toStrictEqual(expected);
-    expect(JSON.parse(JSON.stringify(fixture, urlNarrowing))).toStrictEqual(expected);
+    expect(JSON.parse(JSON.stringify(fixture, logReplacer))).toStrictEqual(expected);
   });
 
   it("narrows the URL array a value's toJSON returns under a URL key", () => {

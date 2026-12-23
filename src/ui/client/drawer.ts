@@ -78,6 +78,27 @@ function releaseScrollLock(doc: Document): void {
   else doc.documentElement.style.setProperty("overflow", lock.saved);
 }
 
+const inertHolds = new WeakMap<HTMLElement, number>();
+
+function holdInert(node: HTMLElement): boolean {
+  const holders = inertHolds.get(node) ?? 0;
+  // Inert with no holder is the page's own, and stays the page's to undo.
+  if (node.inert && holders === 0) return false;
+  inertHolds.set(node, holders + 1);
+  node.inert = true;
+  return true;
+}
+
+function releaseInert(node: HTMLElement): void {
+  const holders = (inertHolds.get(node) ?? 1) - 1;
+  if (holders > 0) {
+    inertHolds.set(node, holders);
+    return;
+  }
+  inertHolds.delete(node);
+  node.inert = false;
+}
+
 /** Gives an open off-canvas disclosure its modal behavior — Escape, scroll lock, focus trap, close on a followed link — while `query` matches, and returns a disposer. @public */
 export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
   const el = resolveDisclosure("mountNavDrawer", options);
@@ -121,7 +142,7 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
 
   // The Tab trap below is keyboard-only, and a screen reader's swipe navigation is not a Tab keydown:
   // without `inert` a reader swipes straight past the last link into the page under the backdrop.
-  let inerted: HTMLElement[] = [];
+  const inerted: HTMLElement[] = [];
 
   const inertAllBut = (candidate: HTMLElement, announcers: readonly HTMLElement[]) => {
     if (announcers.includes(candidate)) return;
@@ -129,13 +150,15 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
       for (const child of candidate.children) inertAllBut(child as HTMLElement, announcers);
       return;
     }
-    if (candidate.inert) return;
-    candidate.inert = true;
-    inerted.push(candidate);
+    if (holdInert(candidate)) inerted.push(candidate);
+  };
+
+  const release = () => {
+    for (const node of inerted.splice(0)) releaseInert(node);
   };
 
   const isolate = () => {
-    if (inerted.length > 0) return;
+    release();
     const announcers = [...doc.querySelectorAll<HTMLElement>(`[data-scope="${ANNOUNCER_SCOPE}"]`)];
     let node: HTMLElement = el;
     while (node !== doc.body) {
@@ -146,11 +169,6 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
       }
       node = parent;
     }
-  };
-
-  const release = () => {
-    for (const node of inerted) node.inert = false;
-    inerted = [];
   };
 
   let pendingFocus = 0;
@@ -291,6 +309,14 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
     "resize",
     () => {
       if (isActive()) measureClearance();
+    },
+    { signal },
+  );
+  // What a swap put beside the open drawer was not there to be made inert when it opened.
+  doc.addEventListener(
+    "htmx:finally:swap",
+    () => {
+      if (isActive()) isolate();
     },
     { signal },
   );

@@ -1,7 +1,7 @@
 import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
 import type { D1Client, SqlFragment } from "../../storage/db/types";
-import { AUTH_OTP_GUESS_CEILING } from "../config";
+import { AUTH_FACTOR_GUESS_CEILING, AUTH_OTP_GUESS_CEILING } from "../config";
 import type { AdminUserOutcome, AdminUserStore, AuthStoreResult, AuthUserPage } from "../types";
 import { accessTokenRevocation } from "./access-tokens";
 import { normalizeEmail } from "./email";
@@ -224,7 +224,10 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
       if (!admin) return ok("actor-not-admin");
       const acting = actingAdmin(admin);
       const otpLocked = sql`(locked_at IS NOT NULL OR failed_total >= ${AUTH_OTP_GUESS_CEILING})`;
-      const locked = sql`(EXISTS (SELECT 1 FROM auth_factors WHERE user_id = ${key} AND locked_at IS NOT NULL)
+      // The lock is stamped by the attempt after the one that reached the ceiling, so an app at the ceiling is locked already.
+      const appLocked = sql`(locked_at IS NOT NULL
+        OR (kind = ${"totp-app"} AND confirmed_at IS NOT NULL AND failed_total >= ${AUTH_FACTOR_GUESS_CEILING}))`;
+      const locked = sql`(EXISTS (SELECT 1 FROM auth_factors WHERE user_id = ${key} AND ${appLocked})
         OR EXISTS (SELECT 1 FROM auth_otp_budget WHERE user_id = ${key} AND ${otpLocked}))`;
       const outcome = await db.batch<{ acting: number; present: number }>([
         sql`SELECT ${acting} AS acting, (SELECT COUNT(*) FROM auth_users WHERE id = ${key}) AS present`,
@@ -232,7 +235,7 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
           { userKey: key, type: "locks-cleared", factorKind: null, sessionTokenHash: null, adminKey: admin, at },
           sql`${locked} AND ${acting}`,
         ),
-        sql`UPDATE auth_factors SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND locked_at IS NOT NULL AND ${acting}`,
+        sql`UPDATE auth_factors SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND ${appLocked} AND ${acting}`,
         sql`UPDATE auth_otp_budget SET failed_total = 0, locked_at = NULL WHERE user_id = ${key} AND ${otpLocked} AND ${acting}`,
       ]);
       if (!outcome.ok) return err(storeError("adminUsers.clearLocks", outcome.error));

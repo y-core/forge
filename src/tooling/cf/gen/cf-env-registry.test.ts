@@ -56,7 +56,7 @@ const NOT_A_BINDING = [
 
 const COVERED_BY_VARS = ["vars", "secrets"];
 
-const UNCOVERED = ["logfwdr", "unsafe", "federated_credentials", "oidc_tokens", "otlp", "realtimekit"];
+const UNCOVERED = ["logfwdr", "unsafe"];
 
 const FIXTURE: Record<string, Record<string, unknown>> = {
   kv_namespaces: { id: "kv-one" },
@@ -74,10 +74,13 @@ const FIXTURE: Record<string, Record<string, unknown>> = {
   artifacts: { namespace: "namespace-one" },
   unsafe_hello_world: {},
   flagship: {},
+  realtimekit: { app_id: "app-one" },
   ratelimits: { namespace_id: "1", simple: { limit: 1, period: 60 } },
   worker_loaders: {},
   vpc_services: { service_id: "service-one" },
   vpc_networks: { network_id: "network-one" },
+  oidc_tokens: { audience: "https://example.com" },
+  federated_credentials: { provider: "aws", role_arn: "arn:aws:iam::123456789012:role/one", region: "eu-west-1" },
   ai_search_namespaces: { namespace: "namespace-one" },
   ai_search: { instance_name: "instance-one" },
   agent_memory: { namespace: "namespace-one" },
@@ -87,6 +90,7 @@ const FIXTURE: Record<string, Record<string, unknown>> = {
   images: {},
   stream: {},
   media: {},
+  otlp: {},
   version_metadata: {},
   assets: { directory: "./public" },
   pipelines: { stream: "stream-one" },
@@ -149,6 +153,15 @@ function writeFixtureWorker(defs: readonly BindingDef[]): string {
   return join(dir, "wrangler.json");
 }
 
+const FEDERATED: Record<string, unknown>[] = [
+  { provider: "aws", role_arn: "arn:aws:iam::123456789012:role/one", region: "eu-west-1" },
+  { provider: "gcp", workload_identity_provider: "projects/1/locations/global/workloadIdentityPools/p/providers/w" },
+  { provider: "anthropic", organization_id: "org-one", federation_rule_id: "rule-one" },
+  { provider: "openai", identity_provider_id: "idp-one", service_account_id: "sa-one" },
+];
+
+const typeOf = (def: BindingDef, entry = FIXTURE[def.configKey] ?? {}) => baseType(typeof def.tsType === "string" ? def.tsType : def.tsType(entry));
+
 function envMembers(env: string): [string, string][] {
   return [...env.matchAll(/^\t(B_\d{2}): (.*?);\n(?=\tB_|\})/gms)].map((match) => [match[1]!, baseType(match[2]!)]);
 }
@@ -169,8 +182,32 @@ describe("bindingRegistry", () => {
     const result = await experimental_generateTypes({ config: writeFixtureWorker(defs), includeRuntime: false });
 
     expect(result.runtime).toBeNull();
-    expect(envMembers(result.env ?? "")).toEqual(defs.map((def, index) => [memberName(index), baseType(def.tsType)]));
+    expect(envMembers(result.env ?? "")).toEqual(defs.map((def, index) => [memberName(index), typeOf(def)]));
   }, 30_000);
+});
+
+describe("the federated_credentials row", () => {
+  const def = bindingRegistry.find((candidate) => candidate.configKey === "federated_credentials") as BindingDef;
+
+  it("types each provider as wrangler does", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "forge-cf-env-federated-"));
+    tempDirs.push(dir);
+    const federated_credentials = FEDERATED.map((entry, index) => ({ binding: memberName(index), ...entry }));
+    writeFileSync(join(dir, "index.ts"), "export default {};\n");
+    writeFileSync(
+      join(dir, "wrangler.json"),
+      JSON.stringify({ name: "drift", main: "index.ts", compatibility_date: "2025-01-01", secrets: { required: [] }, federated_credentials }),
+    );
+    const result = await experimental_generateTypes({ config: join(dir, "wrangler.json"), includeRuntime: false });
+
+    expect(envMembers(result.env ?? "")).toEqual(FEDERATED.map((entry, index) => [memberName(index), typeOf(def, entry)]));
+  }, 30_000);
+
+  it("refuses a provider it does not know, naming the binding and the providers", () => {
+    expect(() => typeOf(def, { binding: "CLOUD", provider: "azure" })).toThrow(
+      'federated_credentials "CLOUD": provider must be one of "aws", "gcp", "anthropic", "openai", got "azure"',
+    );
+  });
 });
 
 describe("DEFAULT_OPTIONS", () => {

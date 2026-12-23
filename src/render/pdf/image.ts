@@ -20,6 +20,7 @@ const MAX_PALETTE_ENTRIES = 256;
 const JPEG_SPACES: Readonly<Record<number, string>> = { 1: "/DeviceGray", 3: "/DeviceRGB", 4: "/DeviceCMYK" };
 const ADOBE_ID = [0x41, 0x64, 0x6f, 0x62, 0x65];
 const INVERTED_CMYK = "[1 0 1 0 1 0 1 0]";
+const JPEG_SCAN_START = 0xda;
 const JPEG_PRECISION = 8;
 
 function refuse(message: string): PdfResult<never> {
@@ -237,39 +238,51 @@ function isAdobeSegment(bytes: Uint8Array, at: number): boolean {
   return bytes[at + 1] === 0xee && ADOBE_ID.every((byte, offset) => bytes[at + 4 + offset] === byte);
 }
 
+function readJpegFrame(bytes: Uint8Array, at: number): PdfResult<PdfImage> {
+  const components = bytes[at + 9] ?? 0;
+  const space = JPEG_SPACES[components];
+  if (space === undefined) return refuse(`jpeg: a frame of ${components} components is not one PDF names a color space for`);
+  const width = ((bytes[at + 7] ?? 0) << 8) | (bytes[at + 8] ?? 0);
+  const height = ((bytes[at + 5] ?? 0) << 8) | (bytes[at + 6] ?? 0);
+  if (width < 1 || height < 1) return refuse(`jpeg: the frame header declares ${width}×${height}, and an image needs at least one pixel`);
+  const precision = bytes[at + 4] ?? 0;
+  if (precision !== JPEG_PRECISION)
+    return refuse(`jpeg: a frame of ${precision}-bit samples is not one DCTDecode carries — re-save the JPEG with 8-bit samples`);
+  return ok({ width, height, bytes, bitsPerComponent: JPEG_PRECISION, colorSpace: space, filter: "DCTDecode" });
+}
+
 function readJpeg(bytes: Uint8Array): PdfResult<PdfImage> {
   let at = 2;
   let adobe = false;
-  while (at + 9 < bytes.length) {
+  let frame: PdfImage | undefined;
+  while (at + 3 < bytes.length) {
     if (bytes[at] !== 0xff) return refuse("jpeg: the file's marker segments do not line up, so its frame header cannot be read");
     const marker = bytes[at + 1] ?? 0;
+    // Any number of 0xFF bytes may pad a marker.
+    if (marker === 0xff) {
+      at += 1;
+      continue;
+    }
+    const next = at + 2 + (((bytes[at + 2] ?? 0) << 8) | (bytes[at + 3] ?? 0));
+    if (marker === JPEG_SCAN_START) {
+      if (frame === undefined) return refuse("jpeg: the image data has no frame header before it, so its size is unknown");
+      if (next >= bytes.length) break;
+      return ok(adobe && frame.colorSpace === JPEG_SPACES[4] ? { ...frame, decode: INVERTED_CMYK } : frame);
+    }
     adobe ||= isAdobeSegment(bytes, at);
     if (marker === 0xc0 || marker === 0xc1) {
-      const components = bytes[at + 9] ?? 0;
-      const space = JPEG_SPACES[components];
-      if (space === undefined) return refuse(`jpeg: a frame of ${components} components is not one PDF names a color space for`);
-      const width = ((bytes[at + 7] ?? 0) << 8) | (bytes[at + 8] ?? 0);
-      const height = ((bytes[at + 5] ?? 0) << 8) | (bytes[at + 6] ?? 0);
-      if (width < 1 || height < 1) return refuse(`jpeg: the frame header declares ${width}×${height}, and an image needs at least one pixel`);
-      const precision = bytes[at + 4] ?? 0;
-      if (precision !== JPEG_PRECISION)
-        return refuse(`jpeg: a frame of ${precision}-bit samples is not one DCTDecode carries — re-save the JPEG with 8-bit samples`);
-      return ok({
-        width,
-        height,
-        bytes,
-        bitsPerComponent: JPEG_PRECISION,
-        colorSpace: space,
-        filter: "DCTDecode",
-        ...(adobe && components === 4 ? { decode: INVERTED_CMYK } : {}),
-      });
+      if (at + 9 >= bytes.length) break;
+      const read = readJpegFrame(bytes, at);
+      if (!read.ok) return read;
+      frame = read.data;
     }
     if (marker >= 0xc2 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
       return refuse("jpeg: only a baseline or extended sequential frame is embedded — re-save a progressive JPEG as baseline");
     }
-    at += 2 + (((bytes[at + 2] ?? 0) << 8) | (bytes[at + 3] ?? 0));
+    at = next;
   }
-  return refuse("jpeg: the file ends before a frame header, so it carries no image");
+  if (frame === undefined) return refuse("jpeg: the file ends before a frame header, so it carries no image");
+  return refuse("jpeg: the file ends before its image data — it was cut off, so load the whole file");
 }
 
 /** Prepares an image for embedding, decoding only what PDF cannot carry as it stands. @public */

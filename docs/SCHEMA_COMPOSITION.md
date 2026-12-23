@@ -60,6 +60,13 @@ Compose rebuilds the closure of tables that reference the table, transitively, a
 library's table into an app table is ordinary, because the app owns every file it emits. No `PRAGMA foreign_key_check` ends the rebuild: D1 refuses
 to commit a violation at all, so on D1 the check can only return nothing.
 
+**Every replacement table exists before the first row is copied**, so tables that reference each other in a cycle can be rebuilt. **Views are
+created before triggers**, because an `INSTEAD OF` trigger needs its view, and a changed view brings the triggers on it back with it.
+
+**Compose refuses a rebuild of a table whose own body qualifies a column with the table's name**, such as `CHECK (o.a > 0)`. SQLite cannot resolve
+that name while the copy is called something else, and forge does not edit an author's expression. The refusal names the clause; written without the
+qualifier, it means the same.
+
 **Compose refuses a rebuild whose repointed references are not the table's foreign keys.** It finds each `REFERENCES` by reading the DDL, while
 the keys come from SQLite itself, so a spelling the reader misses stops the migration instead of emptying the child.
 
@@ -68,9 +75,15 @@ needs some row but no particular value. That covers a stale deferred foreign-key
 empties a kept table, and a value the copy loses. **When a constraint refuses the seed itself, the proof runs without rows and compose warns**,
 because a seed failure is the seed's limit, not the migration's.
 
-**A rebuild that depends on particular values is warned, not refused.** The seed holds only a row both schemas accept. It cannot show a step one
-schema accepts and the other refuses: a new `CHECK`, a move to `STRICT`, or a column that becomes `NOT NULL`. Nor can it show a value the copy
-converts, as a `STRICT` change from `TEXT` to `INTEGER` turns `'007'` into `7`. The proof against real rows is
+**A step that depends on particular values is warned, not refused.** The seed holds only a row both schemas accept. It cannot show a step one
+schema accepts and the other refuses:
+
+- a new `CHECK`, or an added column whose `CHECK` names another column
+- a new `UNIQUE`, `PRIMARY KEY`, unique index or foreign key
+- a changed collation under a key
+- a move to `STRICT`, or a column that becomes `NOT NULL`
+
+Nor can it show a value the copy converts, as a `STRICT` change from `TEXT` to `INTEGER` turns `'007'` into `7`. The proof against real rows is
 `forge db migrate --rehearse` ([`DATABASE_MANAGEMENT.md` §6f](./DATABASE_MANAGEMENT.md#6f-rehearsing-against-real-rows)).
 
 **Identifier case is not a change**: SQLite resolves `Email` and `email` as one name, and so does every comparison compose makes. Renaming for real

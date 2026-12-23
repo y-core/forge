@@ -26,7 +26,7 @@ Run this pass over the files you changed before you report a UI surface done, an
 12. **Grep** `rg 'style='`. Expect 0. `forge-ui-no-inline-style`
 13. **Grep** `rg -o '\b([pm][xytblrse]?|gap|space|inset|top|right|bottom|left|size|basis|[wh]|translate)(-[xy])?-\[-?[0-9.]+(px|rem)\]'` and divide
     each length by `0.25rem`. Expect 0 hits whose quotient is a scale step. `forge-ui-spacing-scale-only`
-14. **Grep** `rg -P '(?<![\w-])(?:min-)?h-screen\b'`. Expect 0. `forge-ui-no-h-screen`
+14. **Grep** `rg -P '(?<![\w-])(?:min-)?h-(?:screen\b|\[100[ls]?vh\])'`. Expect 0. `forge-ui-no-h-screen`
 15. **Count** `Card`s with a `Card` ancestor. Expect 0. `forge-ui-no-nested-card`
 16. **Count** background tokens and their paired foregrounds; grep `rg 'text-white/|text-black/'`. Expect equal, and 0 hits.
     `forge-ui-foreground-pairing`

@@ -7,6 +7,7 @@ import type { FakeDbIo } from "./db.fixture";
 import { resolveHome } from "./home";
 import { RECORDED_CHECKSUM_SELECT } from "./migrate/checksum";
 import { migrationChecksum } from "./migrate/files";
+import { acquireApplyLock, applyLockPath } from "./migrate/lock";
 import { runStandbyReset } from "./standby";
 import type { DbConfig, DbRunContext, Place } from "./types";
 
@@ -88,6 +89,42 @@ describe("runStandbyReset()", () => {
     expect(io.exists(STATE)).toBe(false);
     expect(staged(io)).toEqual(["migrate/0001_init.sql", "seed/seeds/0001_users.sql"]);
     expect(outcome).toEqual({ database: "app-db-standby", applied: ["0001_init"], seeded: ["seeds:0001_users"], excluded: [] });
+  });
+
+  for (const empty of [false, true]) {
+    it(`refuses while another run holds the standby's lock, before anything is removed, under empty: ${empty}`, async () => {
+      const { run, io } = context();
+      wire(io);
+      acquireApplyLock(io, run.home);
+
+      await expect(runStandbyReset(run, { ...OPTIONS, empty })).rejects.toThrow(`Another standby reset holds ${applyLockPath(run.home)}`);
+      expect([io.exists(STATE), io.closed, io.d1Calls]).toEqual([true, [], []]);
+    });
+  }
+
+  it("holds one lock from before the state is removed until the last seed ran, and then gives it back", async () => {
+    const { run, io } = context();
+    wire(io);
+    const lock = applyLockPath(run.home);
+    const claims: string[] = [];
+    const held: boolean[] = [];
+    const [createExclusive, remove, d1] = [io.createExclusive, io.remove, io.d1];
+    io.createExclusive = (path, text) => {
+      if (path === lock) claims.push(path);
+      return createExclusive(path, text);
+    };
+    io.remove = (path) => {
+      if (path.endsWith("miniflare-D1DatabaseObject")) held.push(io.exists(lock));
+      remove(path);
+    };
+    io.d1 = (home, statements) => {
+      if (home === run.home) held.push(io.exists(lock));
+      return d1(home, statements);
+    };
+
+    await runStandbyReset(run, OPTIONS);
+
+    expect([claims, new Set(held), io.exists(lock)]).toEqual([[lock], new Set([true]), false]);
   });
 
   it("stops after the migrations under seed: false", async () => {

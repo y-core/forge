@@ -133,6 +133,45 @@ describe("mountTabs", () => {
     });
   });
 
+  it("brings a focused tab's panel back on a click, after find-in-page revealed another", () => {
+    const { root, tabs: list, panels } = tabs();
+    mountTabs(root as never);
+    fire(list[0] as FakeElement, "focusin");
+    fire(panels[1] as FakeElement, "beforematch");
+
+    fire(list[0] as FakeElement, "click");
+
+    expect({ selection: selection(list), hidden: hiddenOf(panels) }).toEqual({
+      selection: ["true", "false", "false"],
+      hidden: [null, "until-found", "until-found"],
+    });
+  });
+
+  it("selects on a click that moves no focus, handing the tab the tab stop", () => {
+    const { root, tabs: list } = tabs();
+    mountTabs(root as never);
+
+    fire(list[2] as FakeElement, "click");
+
+    expect({ selection: selection(list), tabIndex: list.map((tab) => tab.tabIndex) }).toEqual({
+      selection: ["false", "false", "true"],
+      tabIndex: [-1, -1, 0],
+    });
+  });
+
+  it("leaves the selection and the tab stop alone on a click on an aria-disabled tab", () => {
+    const { root, tabs: list } = tabs();
+    list[2]?.setAttribute("aria-disabled", "true");
+    mountTabs(root as never);
+
+    fire(list[2] as FakeElement, "click");
+
+    expect({ selection: selection(list), tabIndex: list.map((tab) => tab.tabIndex) }).toEqual({
+      selection: ["true", "false", "false"],
+      tabIndex: [0, -1, -1],
+    });
+  });
+
   it("keeps a disabled tab's panel out of find-in-page, and ignores a beforematch dispatched on it", () => {
     const { root, tabs: list, panels } = tabs();
     list[2]?.setAttribute("aria-disabled", "true");

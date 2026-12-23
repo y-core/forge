@@ -192,6 +192,19 @@ describe("findPublicSymbols() — TSDoc block extent", () => {
     expect(findPublicSymbols(source)).toEqual(["buildConfig"]);
   });
 
+  it("reads the export list, default export and later list a tag belongs to, never the next export in the file", () => {
+    expect(findPublicSymbols("/** A. @public */\nconst a = 1;\nexport const other = 2;\nexport { a, other as b };\n")).toEqual(["a"]);
+    expect(findPublicSymbols("/** A. @public */\nconst a = 1;\nexport { a as renamed };\n")).toEqual(["renamed"]);
+    expect(findPublicSymbols("/** A. @public */\nexport default function a() {}\n")).toEqual(["a"]);
+    expect(findPublicSymbols("/** A. @public */\nexport default class {}\n")).toEqual(["default"]);
+    expect(findPublicSymbols("/** A. @public */\nexport {\n  a,\n  type B as C,\n} from './a';\nexport const z = 1;\n")).toEqual(["a", "C"]);
+    expect(findPublicSymbols("interface P {\n  /** A. @public */\n  a: string;\n}\nexport const z = 1;\n")).toEqual([]);
+  });
+
+  it("reads no tag from a string or a line comment", () => {
+    expect(findPublicSymbols('const s = "/** @public */ export const x = 1;";\n// @public\nexport const z = 1;\n')).toEqual([]);
+  });
+
   it("finds nothing in a file with no @public tag", () => {
     const source = ["/**", " * Reads a field.", " */", 'export const readField = (): string => "";', ""].join("\n");
 
@@ -407,6 +420,29 @@ describe("barrel-parse — every declaration form an export can lead", () => {
       "walk",
       "Shape",
     ]);
+  });
+});
+
+describe("parseBarrelExports() and parseCallableExports() — unusual export forms", () => {
+  it("counts no export a string holds, and reads a member's `type` across a line break", () => {
+    expect(parseBarrelExports('const s = `export { ghost } from "./g"`;\nexport { a } from "./a";').values).toEqual(["a"]);
+    expect(parseBarrelExports('export { type\n  B, c } from "./b";').values).toEqual(["c"]);
+    expect(sorted(parseConsumerExportNames('export{x}from"./x";export type{ Y }from"./y";'))).toEqual(["Y", "x"]);
+  });
+
+  for (const [form, name] of [
+    ["export const f = (a = g(), b: number) => a;", "f"],
+    ["export const h = ({ a = g(1) }: P) => a;", "h"],
+    ["export const $a$b = () => 1;", "$a$b"],
+    ["export const n = (a: number,\n  b: Map<string, () => void>) => 1;", "n"],
+  ] as const) {
+    it(`reads \`${form.replace("\n", " ")}\` as callable`, () => {
+      expect([...parseCallableExports(form)]).toEqual([name]);
+    });
+  }
+
+  it("reads a record and a parenthesized sum as no callable", () => {
+    expect([...parseCallableExports("export const w: Record<string, string> = {};\nexport const o = (a + b) * c;")]).toEqual([]);
   });
 });
 

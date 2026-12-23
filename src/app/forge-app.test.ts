@@ -11,16 +11,18 @@ import { setPendingHeader } from "../context/pending-headers";
 import { matchedRoutePattern } from "../context/route-pattern";
 import type { AppContext } from "../context/types";
 import { createLogger } from "../logging/logger";
-import { createRequestLogger } from "../logging/request-logger";
+import { createRequestLogger, requestLog } from "../logging/request-logger";
 import { serializeError } from "../logging/serialize-error";
 import type { LogChannel, LogRecord, Logger } from "../logging/types";
 import { isPartial, readHxRequest } from "../render/htmx/htmx-headers";
 import { isHxRequest } from "../render/htmx/hx-request";
 import { createCors } from "../security/cors";
+import { createSecurityHeaders } from "../security/headers";
 import { createRateLimiter, deriveRouteKeySuffix } from "../security/rate-limit";
 import { cfHeadersTrustedCtx } from "../security/request-id";
 import type { RateLimit } from "../security/types";
 import { collectExecutionContext, createFakeExecutionContext } from "../testing/context";
+import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
 import { Forge } from "./forge-app";
 import { createHandlerFactory } from "./handler-factory";
@@ -1592,5 +1594,148 @@ describe("Forge — a Vary the pending headers extend", () => {
 
     const res = await app.request("/");
     expect({ probe: res.headers.get("x-probe"), vary: res.headers.get("vary") }).toEqual({ probe: "1", vary: "Origin" });
+  });
+});
+
+describe("Forge — an onError answer it cannot use", () => {
+  const shared = (body: BodyInit | null = "app error", init: ResponseInit = { status: 503 }) => new Response(body, init);
+
+  async function twoFailures(onError: () => Response, secured: boolean) {
+    const { logger, records } = captureLogs();
+    const app = new Forge(logger);
+    let calls = 0;
+    app.setOnError(() => {
+      calls += 1;
+      return onError();
+    });
+    if (secured) app.use("*", createSecurityHeaders());
+    mapHandler(app, "GET", "/boom", () => {
+      throw new Error("handler exploded");
+    });
+    const first = await app.fetch(new Request("http://test/boom"), {}, ctx());
+    const second = await app.fetch(new Request("http://test/boom"), {}, ctx());
+    const answers = [first, second].map(async (res) => ({
+      status: res.status,
+      own: (await res.text()) === "app error",
+      csp: res.headers.has("content-security-policy"),
+    }));
+    return { answers: await Promise.all(answers), calls, records: records.map((record) => record.message) };
+  }
+
+  const own = { status: 503, own: true, csp: true };
+  const fallback = { status: 500, own: false, csp: true };
+  const refused = ["Unhandled error", "onError override answered no usable Response"];
+
+  for (const secured of [false, true]) {
+    describe(secured ? "with createSecurityHeaders" : "with no middleware", () => {
+      it("answers its own 500 page for a Response onError has already returned", async () => {
+        const once = shared();
+        expect(await twoFailures(() => once, secured)).toEqual({ answers: [own, fallback], calls: 2, records: ["Unhandled error", ...refused] });
+      });
+
+      it("answers its own 500 page for a second Response over a stream already sent", async () => {
+        const { body } = shared();
+        expect(await twoFailures(() => shared(body), secured)).toEqual({
+          answers: [own, fallback],
+          calls: 2,
+          records: ["Unhandled error", ...refused],
+        });
+      });
+
+      it.each([
+        ["Response.error()", () => Response.error()],
+        ["undefined", () => undefined as unknown as Response],
+        ["a value that is no Response", () => "app error" as unknown as Response],
+      ])("answers its own 500 page for %s", async (_name, onError) => {
+        expect(await twoFailures(onError, secured)).toEqual({ answers: [fallback, fallback], calls: 2, records: [...refused, ...refused] });
+      });
+
+      it("keeps answering one bodyless Response returned on every call", async () => {
+        const once = shared(null);
+        const bodyless = { status: 503, own: false, csp: true };
+        expect(await twoFailures(() => once, secured)).toEqual({
+          answers: [bodyless, bodyless],
+          calls: 2,
+          records: ["Unhandled error", "Unhandled error"],
+        });
+      });
+    });
+  }
+
+  it("answers its own 500 page for a Response whose body was read", async () => {
+    const answers = await twoFailures(() => {
+      const read = shared();
+      void read.text();
+      return read;
+    }, false);
+    expect(answers.answers).toEqual([fallback, fallback]);
+  });
+});
+
+describe("Forge — a supplied logger that throws", () => {
+  const broken = (part: Partial<Logger>): Logger => ({ ...capturingLogger([]), ...part });
+  const fails = (): never => {
+    throw new Error("sink down");
+  };
+
+  it.each([
+    ["error() throws", () => broken({ error: fails }), ["app logger threw", "Unhandled error"]],
+    ["flush() rejects", () => broken({ flush: () => Promise.reject(new Error("sink down")) }), ["app logger threw"]],
+    ["flush() throws", () => broken({ flush: fails }), ["app logger threw"]],
+  ] as const)("still answers the 500 page when its %s, recording on the console", async (_name, logger, messages) => {
+    const lines: string[] = [];
+    const printed = spyOn(console, "log").mockImplementation((line: string) => void lines.push(line));
+    const app = new Forge(logger());
+    mapHandler(app, "GET", "/boom", () => {
+      throw new Error("handler exploded");
+    });
+    const { executionCtx, drain } = collectExecutionContext();
+    const res = await app.fetch(new Request("http://test/boom"), {}, executionCtx);
+    await drain();
+    printed.mockRestore();
+    expect([res.status, lines.map((line) => (JSON.parse(line) as LogRecord).message)]).toEqual([500, [...messages]]);
+  });
+
+  it("still answers the 500 page when a request logger's child() throws", async () => {
+    const printed = spyOn(console, "log").mockImplementation(() => {});
+    const app = new Forge();
+    app.use("*", (context, next) => {
+      requestLog.set(context, broken({ child: fails }));
+      return next();
+    });
+    mapHandler(app, "GET", "/boom", () => {
+      throw new Error("handler exploded");
+    });
+    const res = await app.fetch(new Request("http://test/boom"), {}, ctx());
+    printed.mockRestore();
+    expect(res.status).toBe(500);
+  });
+});
+
+describe("Forge — HEAD over a body that fails to cancel", () => {
+  it.each([
+    [
+      "throws",
+      () => {
+        throw new Error("cancel failed");
+      },
+    ],
+    ["rejects", () => Promise.reject(new Error("cancel failed"))],
+  ])("answers the GET's status and headers when the stream's cancel %s", async (_name, cancel) => {
+    const { logger, records } = captureLogs();
+    const app = new Forge(logger);
+    mapHandler(app, "GET", "/feed", () => new Response(new ReadableStream({ cancel }), { status: 203, headers: { "x-feed": "1" } }));
+    const res = await app.fetch(new Request("http://test/feed", { method: "HEAD" }), {}, ctx());
+    expect([res.status, res.headers.get("x-feed"), res.body, records]).toEqual([203, "1", null, []]);
+  });
+
+  it("answers the GET's status and headers when the body is already locked", async () => {
+    const app = new Forge();
+    mapHandler(app, "GET", "/feed", () => {
+      const res = new Response("feed", { status: 203 });
+      res.body?.getReader();
+      return res;
+    });
+    expect((await app.fetch(new Request("http://test/feed", { method: "HEAD" }), {}, ctx())).status).toBe(203);
   });
 });

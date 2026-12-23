@@ -96,3 +96,17 @@ describe("Link", () => {
     );
   });
 });
+
+describe("Link — aria-disabled", () => {
+  it("renders no href, which the platform would follow regardless, and stays a focus stop", async () => {
+    const attrs = readAttributes(
+      await render(
+        <Link href='/x' aria-disabled='true'>
+          Docs
+        </Link>,
+      ),
+    );
+
+    expect({ href: attrs.href, role: attrs.role, tabindex: attrs.tabindex }).toEqual({ href: undefined, role: "link", tabindex: "0" });
+  });
+});

@@ -468,7 +468,7 @@ export interface Measurement {
 export interface ClassDeclaration {
   /** The literal as written, without its quotes. */
   literal: string;
-  /** The tokens that made it read as classes — at least two, by construction. */
+  /** The tokens that made it read as classes: two or more that read as utilities, or at least one in a class position. */
   anchors: string[];
 }
 
@@ -502,7 +502,7 @@ export interface CssCoverageCheckOptions {
   root: string;
   /** The stylesheet whose `@source` declaration is read, relative to `root`. */
   stylesheet: string;
-  /** Files and directories whose class-declaring files must be covered, relative to `root`; a `!`-prefixed entry excludes a subtree. */
+  /** Files and directories whose files that name a class must be covered, relative to `root`; a `!`-prefixed entry excludes a subtree. */
   sources: readonly string[];
 }
 
@@ -1230,6 +1230,8 @@ export interface NamespaceGraphCheckOptions {
   sourceDir?: string;
   /** Unpublished barrels that are still namespaces for layering purposes. */
   sealedInternal?: readonly string[];
+  /** Source files no namespace owns, relative to `root`; any other fails, since an edge through it is unseen. */
+  ownerless?: readonly string[];
   /** Governing document guarded against a returning enumeration, relative to `root`; omit to skip the guard. */
   enumerationDoc?: string;
 }
@@ -1347,6 +1349,18 @@ export interface AppBarrelsCheckOptions {
   root: string;
   /** Files and directories to scan, relative to `root`; a `!`-prefixed entry excludes a subtree. */
   sources: readonly string[];
+}
+
+/** One shell command line of a file, its backslash continuations joined. @internal */
+export interface ShellLine {
+  command: string;
+  /** The 1-based line the command starts on. */
+  line: number;
+}
+
+/** One command line of a workflow or action file, with the key whose value holds it. @internal */
+export interface WorkflowLine extends ShellLine {
+  key: string;
 }
 
 /** What the deploy-unarmed check reads. @public */

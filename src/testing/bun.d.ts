@@ -122,8 +122,10 @@ declare module "bun:sqlite" {
 
   export class Statement<ReturnType = unknown, ParamsType extends SQLQueryBindings[] = any[]> {
     readonly columnNames: string[];
+    readonly paramsCount: number;
     all(...params: ParamsType): ReturnType[];
     get(...params: ParamsType): ReturnType | null;
+    values(...params: ParamsType): unknown[][];
     run(...params: ParamsType): Changes;
     finalize(): void;
   }

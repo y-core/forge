@@ -2,13 +2,15 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
 import { render } from "../../testing/render";
-import { mount, screenshotPixels, withCompiledCss } from "../client/browser.fixture";
+import { mount, paintedRgb, pixelAt, screenshotPixels, withCompiledCss } from "../client/browser.fixture";
 import type { ScreenshotPixels } from "../client/browser.fixture";
 import { Button } from "./button";
 import { CheckboxGroup } from "./checkbox-group";
 import { Filter } from "./filter";
 import { Link } from "./link";
 import { Menu } from "./menu";
+import { Meter } from "./meter";
+import { Progress } from "./progress";
 import { RadioGroup } from "./radio-group";
 import { Slider } from "./slider";
 import { Switch } from "./switch";
@@ -460,4 +462,23 @@ test.describe("forced colors — a checked menu row and a pressed toolbar item s
       })),
     ).toEqual({ on: "none", off: "auto" });
   });
+});
+
+test.describe("forced colors — a value bar shows how full it is", { tag: "@cross-engine" }, () => {
+  for (const [name, bar] of [
+    ["Progress", () => render(Progress({ id: "bar", label: "Upload", value: 50, max: 100 }))],
+    ["Meter.Track", () => render(Meter.Track({ id: "bar", "aria-label": "Disk", value: 0.5 }))],
+  ] as const) {
+    test(`${name} paints its filled half in Highlight against a Canvas rest`, async ({ page }) => {
+      await forced(page, `<div style="width:200px;padding:16px">${await bar()}</div>`);
+
+      const box = await page.locator("#bar").boundingBox();
+      if (box === null) throw new Error("#bar has no box");
+      const pixels = await screenshotPixels(page, box);
+      const at = (fraction: number) => pixelAt(pixels, Math.round(pixels.width * fraction), Math.floor(pixels.height / 2));
+
+      expect({ filled: at(0.25), rest: at(0.75) }).toEqual({ filled: await paintedRgb(page, "Highlight"), rest: await paintedRgb(page, "Canvas") });
+      expect(at(0.25)).not.toBe(at(0.75));
+    });
+  }
 });

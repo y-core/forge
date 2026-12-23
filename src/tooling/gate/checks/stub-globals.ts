@@ -56,6 +56,7 @@ export function checkStubGlobals(config: StubGlobalsCheckOptions): CheckResult {
   if (unresolved.length > 0) return createCheckResult(unresolved, "");
 
   const declared = new Set(stubFiles.flatMap((file) => findDeclaredStubGlobals(readFileSync(resolve(config.root, file), "utf-8"))));
+  if (declared.size === 0) return createEmptyScanResult(`\`${config.stubs.join("`, `")}\` declares no global`, "stub-globals", "judged");
   const stale: Finding[] = config.shared
     .filter((name) => !declared.has(name))
     .map((name) => createFailure(`\`shared\` entry \`${name}\` names no global a stub declares`));

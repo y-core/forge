@@ -12,7 +12,7 @@ import { mountOtpInput } from "../client/otp-input";
 import { mountExpandedState, mountExpandedStates } from "../client/popover-expanded";
 import { registerScope } from "../client/resume";
 import { mountTabs } from "../client/tabs";
-import { dismissToast, mountToastAnnouncements, scheduleToastDismissal } from "../client/toast";
+import { dismissToast, mountToastAnnouncements, mountToastScroll, scheduleToastDismissal } from "../client/toast";
 import { mountTooltip } from "../client/tooltip";
 import { mountTurnstile } from "../client/turnstile";
 import { ALERT_SCOPE } from "../contracts/alert-contract";
@@ -47,7 +47,15 @@ registerScope<"dismiss">(TOAST_SCOPE, {
   on: { dismiss: ({ root }) => dismissToast(root) },
 });
 
-registerScope(TOAST_CONTAINER_SCOPE, { eager: true, setup: ({ root }) => mountToastAnnouncements(root) });
+registerScope(TOAST_CONTAINER_SCOPE, {
+  eager: true,
+  setup: ({ root }) => {
+    const disposers = [mountToastAnnouncements(root), mountToastScroll(root)];
+    return () => {
+      for (const dispose of disposers) dispose();
+    };
+  },
+});
 
 registerScope(ANNOUNCER_SCOPE, {
   eager: true,

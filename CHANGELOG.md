@@ -94,6 +94,81 @@ All notable changes to `@y-core/forge` are documented here. The format follows
     on a production flag, on either side of the header.
   - `warden sync --check` fails when git tracks a path in `MUST_IGNORE`, or when `.gitignore` misses `.env.production` or `.dev.vars.production`. Ignore
     `.env*` and `.dev.vars*`. The synced agent settings also deny reading `.dev.vars.*`.
+- **`render` and `readPdfEmbeddedFonts` refuse two PDF fonts under one name**, with kind `font`. Text was drawn in the wrong face. Name each face
+  apart, for example by its `postScriptName`.
+- **A tagged PDF refuses a `Link` in its `header` or `footer`**, with kind `link`. Tagging is on by default when `fonts` carries a face. Move the
+  link into `content`, or set `tagged: false`.
+- **A link in a PDF footer whose scheme is outside `LINK_SCHEMES` fails the render**, as it does in a header.
+- **`createPdfImage` refuses a JPEG that ends before its image data.** Load the whole file.
+- **A client's redirect or post-logout URI must be written as `https://host/path`**, with no fragment, userinfo, space or backslash. `https:/host`
+  or a trailing space registered a URI that no request matches. Correct a stored one with `forge auth client update`; until then its sign-in is
+  refused.
+- **`defineApproval` throws on a request when `code` answers what the prompt can never accept**, such as a secret ending in a newline. Trim it.
+- **An `AuthClientStore` write that changes nothing answers `true`, moves no stamp and records no event**, and `clearLocks` also clears an
+  authenticator app at the guess ceiling. `describeAuthStoreConformance` checks both, so update a store of your own.
+- **`WebhookSecretSchema` refuses a secret with fewer than eight distinct byte values**, as `createWebhookSigning` already did. Generate a random
+  one.
+- **A form body that `parseFormData` refuses answers a plain 400, or 413 over the cap**, when the handler catches nothing. It no longer reaches
+  `onError` or answers 500. Catch the error and read its `status` to answer it yourself.
+- **A cookie's per-call `expires` or `maxAge` replaces the lifetime it was built with**, whichever of the two that was. A browser obeyed the old
+  `maxAge` over the new `expires`.
+- **`listRoutePaths` lists each path once**, where a path with two methods appeared twice.
+- **`Toolbar.Group` without an `aria-label` or `aria-labelledby` renders a `<div>`**, and its type refuses `disabled`. Name the group to keep the
+  `<fieldset>`.
+- **`Select` with `multiple` and no `rows` shows four rows** instead of one. Pass `rows` for another height.
+- **An `aria-disabled` `Link`, `Breadcrumbs.Link` or `Pagination` link renders no `href`**, because the browser followed it. Drop `aria-disabled`
+  where the link must still navigate.
+- **An `undefined` prop on an `asChild` compound leaves the child's own attribute in place** instead of erasing it. Remove the attribute from the
+  child.
+- **A `NumberField` stepper rendered `disabled` stays disabled** when its input is enabled. Enable it yourself.
+- **A toolbar flyout no longer carries `data-compact`.** Select on a class of your own.
+- **`convertSvgToMark` refuses every element and attribute it does not read**, `display` and `fill-rule` among them, where it drew the mark without
+  them. Remove it, or draw what it does into the shapes. Names are case-sensitive.
+- **The Tailwind peers start at 4.1.** `tailwindcss` and `@tailwindcss/cli` require `>=4.1.0`, which forge's stylesheet already needed. Upgrade
+  both.
+- **`warden` refuses a `warden.kind` other than `libs` or `apps`** instead of checking the project as an app. Correct it, or delete the key for
+  `apps`.
+- **`validate-changelog` fails when the `sectionsFile` its step names is missing.** Restore it from git, or drop the option.
+- **`warden:check` fails a detector exclude with no `reason`.** State one.
+- **`validate-deploy-unarmed` reads parsed workflows, composite actions and the shell scripts a command names**, so it finds a `wrangler deploy` it
+  missed. Deploy through `forge cf deploy`.
+- **`validate-namespace-graph` fails on a source file no namespace owns.** Move it into one, or list it in the new `ownerless` option of
+  `createNamespaceGraphStep`.
+- **Other gate checks fail on input they skipped**: a missing source directory, a missing target under any export condition, a second oxlint
+  `extends`, a strict `#relax` export with no dev twin, two TSDoc blocks in a row, a stub that declares no global, an empty step table, a class in a
+  file no `@source` covers, a browser test whose tag cannot be read, and `find_additional_modules`, `no_bundle` or `tsconfig` in a Worker config.
+- **More `warden` rules read ordinary spellings they missed**, such as `const { KEY } = c.env`, `import "../client/menu"`, `it.skipIf(…)` and
+  `wrangler --env production deploy`. A script that deploys before the gate, or after only part of it, is now a warning.
+- **`forge-sql-in-loop` reports a query in the header of a nested loop**, which runs once per outer item.
+- **`forge db compose` refuses to rebuild a table whose body names its own table**, as in `CHECK (users.age > 0)`, because the migration failed when
+  it ran. Write the column without the table name.
+- **`forge db migrate` and `forge db seed` refuse a file that ends inside an open block comment**, which hid the row that records it. Close the
+  comment with `*/`.
+- **`forge cf sync` reports `drift`, and `--check` exits 1, for an id or name that `--commit` would write into the config.** It read `in-sync`. Run
+  `forge cf sync --commit` and commit the file.
+- **An R2 bucket that declares a `jurisdiction` is refused** by `forge cf sync`, `forge cf apply`, the lifecycle command and deployed backups, on
+  every run. Forge looked in the wrong place and could create a second bucket without the jurisdiction. Create it with wrangler, sync the other
+  kinds with `--resources`, and deploy with `forge cf deploy`.
+- **The Workers Builds check judges every command a build runs**, in nested shells, in parentheses, behind an environment assignment and behind a
+  package runner's flags. A deploy it missed now fails; call `forge cf deploy`.
+- **A release refuses an edit hidden with `skip-worktree` or `assume-unchanged`.** Commit it, or pass `--allow-dirty`.
+- **`paths.publicPrefix` must be an absolute path or an `https://` origin**, so write `"/assets"` for `"assets"`. An origin takes no path and gets
+  no asset rule in `_headers`; set those headers at the CDN.
+- **`createFakeD1` and `openBunD1` refuse an empty `batch`**, as D1 does. Skip the call where a mapped list is empty.
+- **`openBunD1` refuses what D1 refuses**, such as a wrong count of bound values, a transaction statement, a temporary table and most pragmas. It
+  also binds a number as `REAL`, so `? / 2` with 5 bound is `2.5`. A test that now fails holds SQL that D1 refuses too; `src/testing/README.md`
+  lists what still differs.
+- **`createFakeAuthD1` fails a write that names an unknown user or repeats a unique value, and throws on a write it does not model.** Seed the
+  account, count the write through `rowsWritten`, or use `openBunD1`.
+- **`createFakeKV` refuses an object as a value, a value over 25 MiB, a list prefix over 512 bytes and an unknown read type.** It stores a number as
+  its text and metadata as its JSON.
+- **`createFakeKV` and `createFakeR2` answer an opaque list cursor instead of an offset**, so deleting a listed page no longer skips the next one.
+  Pass back the cursor you were given.
+- **`createFakeR2` pages keys and prefixes in one name order**, and answers `{}` for absent metadata and `[]` for no prefixes.
+- **`createFakeAssetsFetcher` answers 405 to any method but GET and HEAD** for a file it holds, and `addAll` of `createFakeCacheStorage` refuses a
+  206, a `Vary: *` response and a request that is no GET.
+- **A failed KV write no longer fails `KVStore.getOrSet`**, which answers the value it made and logs `kv.write-error`. Watch that record if you relied
+  on the error.
 
 ### Security
 
@@ -184,6 +259,75 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   so it hid a failing one.
 - **The boundary checks follow a tsconfig alias spelled with `${configDir}`**, in `paths` and in `baseUrl`, directly and through `extends`. They
   dropped it, so an import of a secret fixture through one passed the gate.
+- **`convertSvgToMark` reads single-quoted attributes, starts from the `viewBox` origin, and strokes at SVG's default width of 1.** A width of 0
+  strokes nothing.
+- **A `Link` in an untagged PDF footer can be followed.**
+- **A PDF `Path` or `Panel` paints a fill and a stroke of different alpha each at its own.**
+- **`orphans` and `widows` hold at every page break of a PDF run**, not only the first, and a `PageBreak` inside a `Stack` or `Box` no longer causes
+  a second, early one. Pages can break elsewhere in a document of three or more pages.
+- **A PDF `maxPages` of `NaN` is refused** instead of removing the ceiling.
+- **`readPdfAttachments` reports an encrypted PDF with object streams as encrypted**, not as corrupt.
+- **A JPEG with padded markers embeds in a PDF.**
+- **When `dialect.html` throws, the markdown viewport keeps what it showed**, and asking again retries.
+- **A late answer to a request with an old session token no longer signs the browser out.** A second tab loading during a step-up could replace the
+  new session cookie with one that held no token.
+- **A sign-in return path over 2048 characters leads to the settled page** instead of to a URL cut short.
+- **The passkey, authenticator-app and email-change forms answer 503 when the store fails**, instead of telling the visitor their entry was wrong.
+- **forge's 500 page answers when `onError` returns no usable `Response`**, such as one kept at module scope and sent twice, and when the logger
+  throws.
+- **A HEAD request answers as its GET does when the unused body fails to cancel.**
+- **Readers waiting on a health check or schema read that was lost share one new run**, instead of each starting its own.
+- **A client that disconnects while its form is read gets a 499**, and no CSRF refusal is recorded.
+- **CSRF tokens work on every request path**, one holding `|` or starting with `//` included.
+- **`createCors` with `origins: ["*"]` sends its headers to a request without an `Origin`**, so a cached copy no longer blocks a later cross-origin
+  read.
+- **A fractional cookie, session, CORS or page `maxAge` is sent as whole seconds**, which browsers require.
+- **A BigInt is logged as its digits** instead of losing the whole record.
+- **Two `Field` rows around controls of one `name` can name each its own**: pass the new `scope` on each row. Both captions had one id.
+- **`Progress` and `Meter` show how full they are in forced-colors mode.**
+- **A stack of toasts taller than the screen scrolls**, so the newest and oldest stay reachable.
+- **A toolbar popover's `compact` drops its minimum width**, which it left in place.
+- **A sprite glyph keeps every inherited presentation attribute and the `opacity` of its root `<svg>`**, such as `fill-rule` and `stroke-dasharray`.
+  A glyph that lost one will look different.
+- **A forge button part passed `type={undefined}` stays `type="button"`**, so it no longer submits its form.
+- **Turnstile requests its script again after a load that failed**, and holds a press again once the widget recovers from an error.
+- **A submit button with its own htmx verb is held for its Turnstile token** in a form that has a verb too, and gets a new one afterwards. Its
+  success keeps the form's fields.
+- **Tabs, tooltips, number fields and open popups keep their state when an htmx morph swaps over them**, and a region swapped in beside an open nav
+  drawer is kept out of reach like the rest of the page.
+- **Typing several characters in a menu or toolbar stays on an item that still matches**, and accepts a space.
+- **A click on a tab that already has focus selects it.**
+- **A canceled press no longer opens a context menu at the next click.**
+- **Opening a tooltip still closes the last one after a third is removed from the page.**
+- **`disposeScopesIn` disposes every running controller at or below the element**, one whose `data-scope` a morph removed included.
+- **`createOobSwapAttrs`, `createOobAppendAttrs` and `FlashOob` work with a colon in the selector**, as in `#rows > tr:last-child`.
+- **`Meter` shows forge's own color in Firefox**, which painted its native green, yellow or red over it.
+- **`forge verify --reuse` no longer carries one gate root's result to another** in the same repository.
+- **`validate-config-files` and `validate-reachable-files` follow `${configDir}` in a tsconfig's `include` and `files`**, directly and through
+  `extends`.
+- **`validate-markdown` and its `--fix` leave underscores and asterisks in links, HTML tags and URLs alone** when they normalize emphasis.
+- **A `~~~` fence, and a longer fence around a shorter one, are read as code by the document checks.**
+- **`forge db compose` rebuilds tables that reference each other**, where the first copy failed on the missing second table.
+- **Changing a view keeps its `INSTEAD OF` triggers**, and compose creates each view before the triggers on it.
+- **Compose warns of four more steps that existing rows can fail**: a new unique or primary key, a new foreign key, a changed collation under a key,
+  and an added column whose `CHECK` names another column.
+- **Compose notices a changed double-quoted string in an index.**
+- **`forge db standby reset` and a rehearsal hold the apply lock from start to end**, so a second command cannot write to the database halfway.
+- **A dump whose trigger names a column `end` or `begin` splits into the right statements.**
+- **The backup hazard scan reads tables of up to 100 columns**, where a table past 33 was reported as unscanned.
+- **`forge db restore` prints its result even when its report cannot be stored.**
+- **`forge db backup push` and `pull` finish a copy that lacks only its sidecar** instead of refusing it.
+- **A restore check reports a query that failed** instead of calling the table missing.
+- **`forge cf gen env` types `realtimekit`, `otlp`, `oidc_tokens` and `federated_credentials`** bindings. It refuses a federated credential whose
+  `provider` it does not know.
+- **`secret rotate`, `secret status` and `loadFixtureEnv` name `forge cf sync --commit` only where it settles the problem**, and otherwise the edit
+  to make by hand.
+- **Importing `@y-core/forge/tooling/cf` in a worker thread no longer throws or keeps the thread alive.**
+- **An empty `CLOUDFLARE_ENV` selects the top-level Worker**, as wrangler reads it.
+- **A release reads a changelog over 1 MiB whole, and stops when git cannot answer.** It also creates the directory of its section digests.
+- **`applyJsoncEdits` inserts after a block comment that spans lines**, not inside it.
+- **`queryOne` accepts a `SELECT` that ends in a semicolon and a comment.**
+- **`forge db compose` refuses a reserved prefix in any case**, such as `_FORGE_audit`.
 
 ### Changed
 

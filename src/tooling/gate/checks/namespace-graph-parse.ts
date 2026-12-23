@@ -24,13 +24,18 @@ import type {
 
 const SPECIFIER_EXTENSIONS = [".ts", ".tsx", ".js"];
 
-const CLAUSE = `[A-Za-z0-9_$,{}\\s*]*?`;
+const STRING_NAME = `"[^"\\n]*"|'[^'\\n]*'`;
+
+const NAME = `[\\p{ID_Start}$_][\\p{ID_Continue}$]*`;
+
+// A string is a member's name only inside braces, so a bare `import "x"` never opens a clause.
+const CLAUSE = `(?:[\\p{ID_Continue}$,{}\\s*]|(?<=(?:[{,]|\\b(?:type|as))\\s*)(?:${STRING_NAME})(?=\\s*(?:as\\b|[,}])))*?`;
 
 const GAP = `\\s*`;
 
 const SITE_PATTERNS = [
-  new RegExp(`\\bimport\\b(${CLAUSE})\\bfrom${GAP}(["'\`])`, "gd"),
-  new RegExp(`\\bexport\\b(${CLAUSE})\\bfrom${GAP}(["'\`])`, "gd"),
+  new RegExp(`\\bimport\\b(${CLAUSE})\\bfrom${GAP}(["'\`])`, "dgu"),
+  new RegExp(`\\bexport\\b(${CLAUSE})\\bfrom${GAP}(["'\`])`, "dgu"),
   /\bimport\s+()(["'`])/dg,
   /\bimport\s*\(\s*()(["'`])/dg,
   /(?<![.\w$])require\s*\(\s*()(["'`])/dg,
@@ -41,9 +46,9 @@ const DYNAMIC_PATTERNS = new Set([3, 4]);
 const IMPORT_FROM = 0;
 const EXPORT_FROM = 1;
 const BARE_IMPORT = 2;
-const IMPORT_CLAUSE = /^(?:(type)(?:\s+|(?=[{*])))?(?:([A-Za-z_$][\w$]*)(?:\s*,\s*|$))?(?:\*\s*as\s+([A-Za-z_$][\w$]*)|\{([^{}]*)\})?$/d;
-const EXPORT_CLAUSE = /^(?:(type)\s*)?(?:\*(?:\s*as\s+([A-Za-z_$][\w$]*))?|\{([^{}]*)\})$/d;
-const CLAUSE_MEMBER = /^(?:(type)\s+(?!as(?:\s|$)))?([A-Za-z_$][\w$]*)(?:\s+as\s+([A-Za-z_$][\w$]*))?$/;
+const IMPORT_CLAUSE = new RegExp(`^(?:(type)(?:\\s+|(?=[{*])))?(?:(${NAME})(?:\\s*,\\s*|$))?(?:\\*\\s*as\\s+(${NAME})|\\{([^\\{\\}]*)\\})?$`, "du");
+const EXPORT_CLAUSE = new RegExp(`^(?:(type)\\s*)?(?:\\*(?:\\s*as\\s+(${NAME}|${STRING_NAME}))?|\\{([^\\{\\}]*)\\})$`, "du");
+const CLAUSE_MEMBER = new RegExp(`^(?:(type)\\s+(?!as(?:\\s|$)))?(${NAME}|${STRING_NAME})(?:\\s*\\bas\\s*(${NAME}|${STRING_NAME}))?$`, "u");
 const CLAUSE_PART = /[^,]+/g;
 
 interface MaskedSource {
@@ -71,7 +76,8 @@ function isTypeMember(member: string): boolean {
 function clauseKind(clause: string): EdgeKind {
   const text = clause.trim();
   // A mixed `import { type A, B }` still emits a runtime import, so only an all-type clause is a type edge.
-  if (/^type\b/.test(text)) return "type";
+  // `import type from` binds the default export to the name `type`, a value.
+  if (/^type\b(?!\s*(?:,|$))/.test(text)) return "type";
 
   const brace = text.match(/^\{([\s\S]*)\}$/);
   if (!brace) return "value";
@@ -99,6 +105,13 @@ interface ScannedSite {
   prefix: boolean;
 }
 
+function restoreNames(clause: string, clauseAt: number, literals: ReadonlyMap<number, string>): string {
+  return clause.replace(
+    /(["'])[^"'\n]*\1/g,
+    (name, quote: string, at: number) => `${quote}${literals.get(clauseAt + at) ?? name.slice(1, -1)}${quote}`,
+  );
+}
+
 function scanSites(source: string): ScannedSite[] {
   const { masked, literals, prefixes } = maskSource(source);
   const sites: ScannedSite[] = [];
@@ -112,12 +125,13 @@ function scanSites(source: string): ScannedSite[] {
       if (quoteAt === undefined) continue;
       const specifier = literals.get(quoteAt);
       if (specifier === undefined) continue;
+      const clauseAt = match.indices?.[1]?.[0] ?? match.index;
       sites.push({
         pattern: p,
         keywordAt: match.index,
-        clauseAt: match.indices?.[1]?.[0] ?? match.index,
+        clauseAt,
         quoteAt,
-        clause: match[1] ?? "",
+        clause: restoreNames(match[1] ?? "", clauseAt, literals),
         specifier,
         prefix: prefixes.has(quoteAt),
       });
@@ -161,6 +175,8 @@ function leadingSpace(text: string): number {
   return text.length - text.trimStart().length;
 }
 
+const unquoted = (name: string): string => (/^["']/.test(name) ? name.slice(1, -1) : name);
+
 function parseClauseMembers(body: string, bodyAt: number, typeOnly: boolean): PlacedName[] | null {
   const names: PlacedName[] = [];
   for (const part of body.matchAll(CLAUSE_PART)) {
@@ -169,7 +185,12 @@ function parseClauseMembers(body: string, bodyAt: number, typeOnly: boolean): Pl
     const m = text.match(CLAUSE_MEMBER);
     const name = m?.[2];
     if (m === null || name === undefined) return null;
-    names.push({ name, alias: m[3] ?? name, typeOnly: typeOnly || m[1] !== undefined, at: bodyAt + part.index + leadingSpace(part[0]) });
+    names.push({
+      name: unquoted(name),
+      alias: unquoted(m[3] ?? name),
+      typeOnly: typeOnly || m[1] !== undefined,
+      at: bodyAt + part.index + leadingSpace(part[0]),
+    });
   }
   return names;
 }
@@ -196,7 +217,7 @@ function parseExportClause(clause: string): PlacedName[] | { typeOnly: boolean }
   if (m === null) return null;
   const typeOnly = m[1] !== undefined;
   if (m[3] !== undefined) return parseClauseMembers(m[3], lead + (m.indices?.[3]?.[0] ?? 0), typeOnly);
-  if (m[2] !== undefined) return [{ name: "*", alias: m[2], typeOnly, at: lead + (m.indices?.[2]?.[0] ?? 0) }];
+  if (m[2] !== undefined) return [{ name: "*", alias: unquoted(m[2]), typeOnly, at: lead + (m.indices?.[2]?.[0] ?? 0) }];
   return { typeOnly };
 }
 

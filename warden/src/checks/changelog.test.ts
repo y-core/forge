@@ -273,8 +273,21 @@ describe("a released section is not a place to write", () => {
     expect(findingsFor(promoted.data, "1.3.0")).toEqual([]);
   });
 
-  it("says nothing at all where the project keeps no manifest, so adopting it is a choice", () => {
+  it("says nothing at all where the project names no manifest and keeps none, so adopting it is a choice", () => {
     expect(messages(VALID)).toEqual([]);
+  });
+
+  it("fails when the manifest the project names is missing", () => {
+    const sectionsFile = "config/changelog-sections.json";
+
+    expect(checkChangelog({ root: root(VALID), packageVersion: "1.2.0", sectionsFile }).findings).toEqual([
+      {
+        level: "fail",
+        message:
+          "`sectionsFile` names a section-digest manifest that does not exist, so no released section is checked — restore it from git, or drop `sectionsFile` from the step if the project records none",
+        file: sectionsFile,
+      },
+    ]);
   });
 
   it.each([

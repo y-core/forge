@@ -258,6 +258,28 @@ describe("createProvisionedHandler — dry run", () => {
     expect(created).toEqual([]);
   });
 
+  it.each([
+    ["no id", { binding: "CACHE" }, "the config names no id; --commit writes it back"],
+    ["a stale id", { binding: "CACHE", id: "ns-deleted" }, "local id ns-deleted not found on this account; --commit writes it back"],
+  ])("reads drift on a match by name whose id --commit would write back, from %s", async (_what, entry, detail) => {
+    const { handler } = harness({ list: ok([{ id: "ns-1", name: "PROJ_CACHE" }]) });
+    const res = await handler.reconcile([entry], ctx({ dryRun: true, prefix: "PROJ" }));
+    expect(res.results[0]).toMatchObject({ action: "drift", remoteName: "PROJ_CACHE", remoteId: "ns-1", local: false, remote: true, detail });
+    expect(res.entries).toEqual([entry]);
+  });
+
+  it("reads drift on a named resource whose name --commit would write into the config", async () => {
+    const { handler } = harness({ list: ok([{ name: "PROJ_CACHE" }]), withLocalId: false, withLocalName: true, hasWritableId: false });
+    const res = await handler.reconcile([{ binding: "CACHE" }], ctx({ dryRun: true, prefix: "PROJ" }));
+    expect(res.results[0]).toMatchObject({ action: "drift", detail: "the config does not name PROJ_CACHE; --commit writes it back" });
+  });
+
+  it("stays in sync on a match by name that --commit would write nothing for", async () => {
+    const { handler } = harness({ list: ok([{ name: "assets" }]), withLocalId: false, withLocalName: true, hasWritableId: false });
+    const res = await handler.reconcile([{ binding: "CACHE", name: "assets" }], ctx({ dryRun: true }));
+    expect(res.results[0]?.action).toBe("in-sync");
+  });
+
   it("still names a stale id on the row it would create", async () => {
     const { handler } = harness({ list: ok([]) });
     const res = await handler.reconcile([{ binding: "CACHE", id: "ns-deleted" }], ctx({ dryRun: true }));

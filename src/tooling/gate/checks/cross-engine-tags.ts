@@ -4,6 +4,7 @@ import { posix, resolve } from "node:path";
 import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import {
+  blankSourceLiterals,
   maskSourceComments,
   collectFiles,
   endOfRegex,
@@ -34,6 +35,8 @@ const UNIT_CALL = /^test(?:\.describe)?(?:\.(?:serial|parallel|only|skip|fixme|f
 const HOOK_CALL = /^test\.(?:beforeEach|beforeAll|afterEach|afterAll)\s*\(/;
 const LOOP_HEAD = /^for\s*\(/;
 const TAG_ARGUMENT = /^\s*,\s*(\{ tag: "@cross-engine" \})\s*,/;
+// Any call that registers a case, whatever its title or the statement around it; `.skip`, `.fixme` and `.fail` alone may annotate one instead.
+const TEST_CALL = /(?<![\w$.])test(?:\.only|\.describe(?:\.(?:serial|parallel|only|skip|fixme))*)?\s*\(/g;
 const DECLARATION = /^(?:export\s+)?(?:async\s+)?(?:function\s*\*?|const|let)\s+([A-Za-z_$][\w$]*)/;
 const FIXTURE_IMPORT = /^import\s+(?!type\s)([\w$\s,{}*]*?)\s*from\s+(["'])(\.{1,2}\/[^"']*\.fixture)\2/gm;
 const WHOLE_MODULE_BINDING = /^(?:\*\s+as\s+([A-Za-z_$][\w$]*)|([A-Za-z_$][\w$]*))\s*(?:,|$)/;
@@ -175,6 +178,17 @@ export function findEngineReaders(source: string, imported: ReadonlySet<string> 
   return readersIn(maskSourceComments(source), imported);
 }
 
+function unreadCalls(code: string, starts: readonly number[], units: readonly CrossEngineUnit[]): { line: number; text: string }[] {
+  const blanked = blankSourceLiterals(code);
+  return starts.flatMap((start, k) => {
+    const end = starts[k + 1] ?? code.length;
+    const call = [...blanked.slice(start, end).matchAll(TEST_CALL)]
+      .map((match) => start + match.index)
+      .find((index) => !units.some((unit) => index >= unit.start && index < unit.end));
+    return call === undefined ? [] : [{ line: findLineAtIndex(code, call), text: code.slice(start, end) }];
+  });
+}
+
 /** Judges one browser spec's top-level blocks against the engine reads they make and where `@cross-engine` is spelled. @public */
 export function validateCrossEngineTags(file: string, source: string, imported: ReadonlySet<string> = new Set()): Finding[] {
   const code = maskSourceComments(source);
@@ -187,11 +201,24 @@ export function validateCrossEngineTags(file: string, source: string, imported: 
     .map((start, k) => code.slice(start, starts[k + 1] ?? code.length))
     .filter((text) => HOOK_CALL.test(text))
     .flatMap((text) => [...engineReadsIn(text), ...[...readers].filter((reader) => references(text, reader))].map((name) => `${name} (in a hook)`));
+  const readsIn = (text: string): string[] => [...engineReadsIn(text), ...[...readers].filter((reader) => references(text, reader)), ...hooked];
+  const unread = unreadCalls(code, starts, units).flatMap(({ line, text }) => {
+    const names = readsIn(text);
+    if (names.length === 0) return [];
+    return [
+      createFailure("a test call reads what the engine computes, in a form this check cannot read a tag from", {
+        file,
+        line,
+        detail: [
+          `reads ${names.join(", ")} — give it a literal title and \`{ tag: "@cross-engine" }\`, at the top level or on its own line in a braced \`for…of\` there`,
+        ],
+      }),
+    ];
+  });
   const untagged = units
     .filter((unit) => unit.tag === null)
     .flatMap((unit) => {
-      const text = code.slice(unit.start, unit.end);
-      const names = [...engineReadsIn(text), ...[...readers].filter((reader) => references(text, reader)), ...hooked];
+      const names = readsIn(code.slice(unit.start, unit.end));
       if (names.length === 0) return [];
       return [
         createFailure("an untagged top-level block reads what the engine computes", {
@@ -207,7 +234,7 @@ export function validateCrossEngineTags(file: string, source: string, imported: 
     .map((index) =>
       createFailure('@cross-engine is spelled outside a top-level block\'s { tag: "@cross-engine" }', { file, line: findLineAtIndex(code, index) }),
     );
-  return [...untagged, ...misplaced];
+  return [...untagged, ...unread, ...misplaced];
 }
 
 const ENGINE_SKIP = /\btest\.skip\(\s*browserName\b/g;

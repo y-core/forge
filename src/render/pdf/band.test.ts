@@ -4,6 +4,7 @@ import { Stack, PageBreak, PageNumber, Text } from "./components";
 import { Field, Heading } from "./form";
 import { BLANK_LEAD, LINE, VALUE_SIZE } from "./geometry";
 import { DEFAULT_PDF_MAX_PAGES } from "./limits";
+import { Link } from "./link";
 import { computePdfContentBox, resolvePdfPage } from "./page";
 import { paginateWithin } from "./paginate";
 import { createPdfRenderer } from "./renderer";
@@ -213,5 +214,36 @@ describe("page furniture is a pagination artifact, outside the reading order", (
         .map((run) => run.mcid);
       expect(numbered).toEqual(numbered.map((_id, at) => at));
     }
+  });
+});
+
+describe("a link in a band is a link on every page", () => {
+  const linked = (uri: string): PdfElement => Link({ to: { uri }, children: [Text({ children: "The practice" })] });
+
+  for (const band of ["header", "footer"] as const) {
+    test(`a ${band} link writes one annotation per page, over the words it wraps`, async () => {
+      const doc = documentOf({ [band]: linked("https://band.test/") });
+      const { pages } = paginateWithin(doc);
+      expect(pages.length).toBeGreaterThan(1);
+      for (const page of pages) {
+        const words = page.nodes.find((node) => node.kind === "text" && node.run === "The practice");
+        expect(page.links).toHaveLength(1);
+        expect(words?.kind === "text" ? words.y : undefined).toBe((page.links?.[0]?.y ?? 0) + (page.links?.[0]?.height ?? 0));
+      }
+      const rendered = await createPdfRenderer({ compress: false }).render(doc);
+      if (!rendered.ok) throw new Error(rendered.error.message);
+      expect(decoder.decode(rendered.data).match(/\/URI \(https:\/\/band\.test\/\)/g)).toHaveLength(pages.length);
+    });
+
+    test(`a ${band} link outside LINK_SCHEMES is refused`, async () => {
+      const rendered = await createPdfRenderer().render(documentOf({ [band]: linked("javascript:alert(1)") }));
+      expect(rendered.ok ? undefined : rendered.error.kind).toBe("link");
+    });
+  }
+
+  test("binds a footer link's words to the footer's own link, past the ones the content placed", () => {
+    const [page] = paginateWithin(documentOf({ footer: linked("https://band.test/") }, linked("https://content.test/"))).pages;
+    const targets = (page?.nodes ?? []).flatMap((node) => (node.link === undefined ? [] : [page?.links?.[node.link]?.target]));
+    expect(targets).toEqual([{ uri: "https://content.test/" }, { uri: "https://band.test/" }]);
   });
 });

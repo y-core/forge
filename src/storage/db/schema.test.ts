@@ -30,6 +30,9 @@ describe("isManagedObject()", () => {
     ["sqlite_sequence", true],
     ["_cf_METADATA", true],
     ["d1_migrations", false],
+    ["_FORGE_audit", true],
+    ["Sqlite_x", true],
+    ["_CF_y", true],
   ];
 
   for (const [name, expected] of cases) {

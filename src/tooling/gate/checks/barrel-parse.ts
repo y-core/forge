@@ -1,11 +1,9 @@
-import { maskSourceComments } from "./source-scan";
+import { blankSourceLiterals, findComments } from "./source-scan";
 import type { ExportsMap } from "./types";
 
 const EXPORT_STAR_RE = /(?<![\w$])export\s*(?:type\s*)?\*(?:\s*as\s+[A-Za-z_$][\w$]*)?\s*from\s*["']/;
 
 const DECLARED_TYPE_EXPORT_RE = /\bexport\s+(?:declare\s+)?(?:interface\s+[A-Za-z_$]|type\s+[A-Za-z_$][\w$]*\s*[<=])/;
-
-const DECLARATION_LOOKAHEAD = 9;
 
 const VALUE_DECLARATION = String.raw`(?:(?:async\s+)?function\b\s*\*?\s*|(?:abstract\s+)?class\s+|(?:const(?!\s+enum\b)|let|var|enum)\s+)`;
 
@@ -13,31 +11,34 @@ const ANY_DECLARATION = String.raw`(?:declare\s+)?(?:(?:async\s+)?function\b\s*\
 
 const DECLARED_NAME = String.raw`([A-Za-z_$][\w$]*)`;
 
+const EXPORT_LIST = /(?<![\w$.])export\s*(type\b\s*)?\{([^}]*)\}/g;
+
+const EXPORT_MEMBER = /^(type\s+(?!as\s))?([\p{ID_Start}$_][\p{ID_Continue}$]*)(?:\s+as\s+([\p{ID_Start}$_][\p{ID_Continue}$]*))?$/u;
+
+interface ExportMember {
+  local: string;
+  name: string;
+  typeOnly: boolean;
+}
+
+function listedExports(code: string): ExportMember[] {
+  return [...code.matchAll(EXPORT_LIST)].flatMap(([, listType, body = ""]) =>
+    body.split(",").flatMap((part) => {
+      const [, memberType, local, name = local] = EXPORT_MEMBER.exec(part.trim()) ?? [];
+      if (local === undefined || name === undefined) return [];
+      return [{ local, name, typeOnly: listType !== undefined || memberType !== undefined }];
+    }),
+  );
+}
+
 /** Runtime value exports of a barrel, plus whether it uses a banned star and whether it exports any type. */
 export function parseBarrelExports(source: string): { values: string[]; hasExportStar: boolean; hasTypeExports: boolean } {
-  const stripped = maskSourceComments(source);
+  const stripped = blankSourceLiterals(source);
 
   const hasExportStar = EXPORT_STAR_RE.test(stripped);
-  const values: string[] = [];
-  let hasTypeExports = DECLARED_TYPE_EXPORT_RE.test(stripped);
-
-  const blockRe = /export\s+(type\s+)?\{([^}]+)\}/gs;
-  for (const match of stripped.matchAll(blockRe)) {
-    if (match[1]) {
-      hasTypeExports = true;
-      continue;
-    }
-    const body = match[2];
-    if (body === undefined) continue;
-    for (const part of body.split(",")) {
-      const trimmed = part.trim();
-      if (!trimmed) continue;
-      if (trimmed.startsWith("type ")) continue;
-      const asIdx = trimmed.indexOf(" as ");
-      const name = asIdx >= 0 ? trimmed.slice(asIdx + 4).trim() : trimmed;
-      if (name) values.push(name);
-    }
-  }
+  const values = listedExports(stripped).flatMap(({ name, typeOnly }) => (typeOnly ? [] : [name]));
+  const hasTypeExports =
+    DECLARED_TYPE_EXPORT_RE.test(stripped) || [...stripped.matchAll(EXPORT_LIST)].some(([, listType]) => listType !== undefined);
 
   const defRe = new RegExp(String.raw`export\s+${VALUE_DECLARATION}${DECLARED_NAME}`, "g");
   for (const match of stripped.matchAll(defRe)) {
@@ -49,36 +50,27 @@ export function parseBarrelExports(source: string): { values: string[]; hasExpor
   return { values, hasExportStar, hasTypeExports };
 }
 
-const CALLABLE_CONST = String.raw`const\s+([A-Za-z_$]\w*)\s*(?::[^=;]*(?:=>[^=;]*)*)?=\s*(?:async\s+)?(?:function\b|(?:<[^>]*>\s*)?\([^)]*\)\s*(?::[^=]*)?=>|[A-Za-z_$]\w*\s*=>)`;
+const PARAMETERS = String.raw`\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`;
+
+const CALLABLE_CONST = String.raw`const\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]*(?:=>[^=;]*)*)?=\s*(?:async\s+)?(?:function\b|(?:<[^>]*>\s*)?${PARAMETERS}\s*(?::[^=]*)?=>|[A-Za-z_$][\w$]*\s*=>)`;
 
 function blockExportedCallables(stripped: string): Set<string> {
   const local = new Set<string>();
-  const localDeclRe = /(?:^|[\s;{}])(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function|class)\b\s*\*?\s*([A-Za-z_$]\w*)/g;
+  const localDeclRe = /(?:^|[\s;{}])(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function|class)\b\s*\*?\s*([A-Za-z_$][\w$]*)/g;
   for (const match of stripped.matchAll(localDeclRe)) if (match[1] !== undefined) local.add(match[1]);
 
   const localConstRe = new RegExp(String.raw`(?:^|[\s;{}])(?:export\s+)?${CALLABLE_CONST}`, "g");
   for (const match of stripped.matchAll(localConstRe)) if (match[1] !== undefined) local.add(match[1]);
 
-  const names = new Set<string>();
-  for (const block of stripped.matchAll(/export\s+(type\s+)?\{([^}]*)\}/gs)) {
-    if (block[1]) continue;
-    for (const part of (block[2] ?? "").split(",")) {
-      const trimmed = part.trim();
-      if (trimmed === "" || trimmed.startsWith("type ")) continue;
-      const asIdx = trimmed.indexOf(" as ");
-      const source = asIdx >= 0 ? trimmed.slice(0, asIdx).trim() : trimmed;
-      if (local.has(source)) names.add(asIdx >= 0 ? trimmed.slice(asIdx + 4).trim() : source);
-    }
-  }
-  return names;
+  return new Set(listedExports(stripped).flatMap(({ local: declared, name, typeOnly }) => (!typeOnly && local.has(declared) ? [name] : [])));
 }
 
 /** Every exported binding that is callable or instantiable — a function, a class, or a const bound to either. @public */
 export function parseCallableExports(source: string): Set<string> {
-  const stripped = maskSourceComments(source);
+  const stripped = blankSourceLiterals(source);
   const names = new Set<string>();
 
-  const declRe = /export\s+(?:default\s+)?(?:async\s+)?(?:abstract\s+)?(function|class)\b\s*\*?\s*([A-Za-z_$]\w*)?/g;
+  const declRe = /export\s+(?:default\s+)?(?:async\s+)?(?:abstract\s+)?(function|class)\b\s*\*?\s*([A-Za-z_$][\w$]*)?/g;
   for (const match of stripped.matchAll(declRe)) names.add(match[2] ?? `default ${match[1]}`);
 
   const constRe = new RegExp(String.raw`export\s+${CALLABLE_CONST}`, "g");
@@ -93,26 +85,8 @@ export function parseCallableExports(source: string): Set<string> {
 
 /** Collects every identifier a barrel makes available, including re-exported types and alias names. */
 export function parseBarrelExportNames(source: string): Set<string> {
-  const stripped = maskSourceComments(source);
-  const names = new Set<string>();
-
-  const blockRe = /export\s+(?:type\s+)?\{([^}]+)\}/gs;
-  for (const match of stripped.matchAll(blockRe)) {
-    const body = match[1];
-    if (body === undefined) continue;
-    for (const part of body.split(",")) {
-      let trimmed = part.trim();
-      if (!trimmed) continue;
-      if (trimmed.startsWith("type ")) trimmed = trimmed.slice(5).trim();
-      const asIdx = trimmed.indexOf(" as ");
-      if (asIdx >= 0) {
-        names.add(trimmed.slice(0, asIdx).trim());
-        names.add(trimmed.slice(asIdx + 4).trim());
-      } else {
-        names.add(trimmed);
-      }
-    }
-  }
+  const stripped = blankSourceLiterals(source);
+  const names = new Set<string>(listedExports(stripped).flatMap(({ local, name }) => [local, name]));
 
   const defRe = new RegExp(String.raw`export\s+${ANY_DECLARATION}${DECLARED_NAME}`, "g");
   for (const match of stripped.matchAll(defRe)) {
@@ -126,21 +100,8 @@ export function parseBarrelExportNames(source: string): Set<string> {
 
 /** Collects only the identifiers a consumer can import — the exported side of each re-export, alias resolved. */
 export function parseConsumerExportNames(source: string): Set<string> {
-  const stripped = maskSourceComments(source);
-  const names = new Set<string>();
-
-  const blockRe = /export\s+(?:type\s+)?\{([^}]+)\}/gs;
-  for (const match of stripped.matchAll(blockRe)) {
-    const body = match[1];
-    if (body === undefined) continue;
-    for (const part of body.split(",")) {
-      let trimmed = part.trim();
-      if (!trimmed) continue;
-      if (trimmed.startsWith("type ")) trimmed = trimmed.slice(5).trim();
-      const asIdx = trimmed.indexOf(" as ");
-      names.add(asIdx >= 0 ? trimmed.slice(asIdx + 4).trim() : trimmed);
-    }
-  }
+  const stripped = blankSourceLiterals(source);
+  const names = new Set<string>(listedExports(stripped).map(({ name }) => name));
 
   const defRe = new RegExp(String.raw`export\s+${ANY_DECLARATION}${DECLARED_NAME}`, "g");
   for (const match of stripped.matchAll(defRe)) {
@@ -154,33 +115,8 @@ export function parseConsumerExportNames(source: string): Set<string> {
 
 /** Collects only the identifiers a barrel exports as types. */
 export function parseTypeExportNames(source: string): Set<string> {
-  const stripped = maskSourceComments(source);
-  const names = new Set<string>();
-
-  const blockRe = /export\s+type\s*\{([^}]+)\}/gs;
-  for (const match of stripped.matchAll(blockRe)) {
-    const body = match[1];
-    if (body === undefined) continue;
-    for (const part of body.split(",")) {
-      const trimmed = part.trim();
-      if (!trimmed) continue;
-      const asIdx = trimmed.indexOf(" as ");
-      names.add(asIdx >= 0 ? trimmed.slice(asIdx + 4).trim() : trimmed);
-    }
-  }
-
-  const mixedRe = /export\s*\{([^}]+)\}/gs;
-  for (const match of stripped.matchAll(mixedRe)) {
-    const body = match[1];
-    if (body === undefined) continue;
-    for (const part of body.split(",")) {
-      const trimmed = part.trim();
-      if (!trimmed.startsWith("type ")) continue;
-      const rest = trimmed.slice(5).trim();
-      const asIdx = rest.indexOf(" as ");
-      names.add(asIdx >= 0 ? rest.slice(asIdx + 4).trim() : rest);
-    }
-  }
+  const stripped = blankSourceLiterals(source);
+  const names = new Set<string>(listedExports(stripped).flatMap(({ name, typeOnly }) => (typeOnly ? [name] : [])));
 
   const defRe = /export\s+(?:interface|type)\s+([A-Za-z_$]\w*)/g;
   for (const match of stripped.matchAll(defRe)) {
@@ -192,70 +128,25 @@ export function parseTypeExportNames(source: string): Set<string> {
   return names;
 }
 
-function exportNamesFromLine(line: string): string[] | null {
-  const decl = line.match(new RegExp(String.raw`export\s+${ANY_DECLARATION}${DECLARED_NAME}`));
-  const declName = decl?.[1];
-  if (declName !== undefined) return [declName];
+const LIST_STATEMENT = /^export\s*(?:type\b\s*)?\{[^}]*\}/;
+const DEFAULT_STATEMENT = /^export\s+default\s+(?:(?:async\s+)?function\b\s*\*?|(?:abstract\s+)?class\b)\s*([A-Za-z_$][\w$]*)?/;
+const DECLARED_STATEMENT = new RegExp(String.raw`^(export\s+)?${ANY_DECLARATION}${DECLARED_NAME}`);
 
-  const block = line.match(/export\s+(?:type\s+)?\{([^}]+)\}/);
-  const blockBody = block?.[1];
-  if (blockBody !== undefined) {
-    const names = blockBody
-      .split(",")
-      .map((part) => {
-        let trimmed = part.trim();
-        if (trimmed.startsWith("type ")) trimmed = trimmed.slice(5).trim();
-        const asIdx = trimmed.indexOf(" as ");
-        return asIdx >= 0 ? trimmed.slice(asIdx + 4).trim() : trimmed;
-      })
-      .filter(Boolean);
-    return names.length > 0 ? names : null;
-  }
-  return null;
+function statementExports(statement: string, code: string): string[] {
+  const list = LIST_STATEMENT.exec(statement)?.[0];
+  if (list !== undefined) return listedExports(list).map(({ name }) => name);
+  const byDefault = DEFAULT_STATEMENT.exec(statement);
+  if (byDefault !== null) return [byDefault[1] ?? "default"];
+  const [, exported, name] = DECLARED_STATEMENT.exec(statement) ?? [];
+  if (name === undefined) return [];
+  return exported === undefined ? listedExports(code).flatMap((member) => (member.local === name ? [member.name] : [])) : [name];
 }
 
-function tsdocBlockEnd(lines: string[], index: number): number {
-  let start = -1;
-  for (let i = index; i >= 0; i--) {
-    const line = lines[i];
-    if (line === undefined) continue;
-    if (line.includes("/**")) {
-      start = i;
-      break;
-    }
-    if (i < index && line.includes("*/")) break;
-  }
-  if (start < 0) return index;
-
-  for (let i = start; i < lines.length; i++) {
-    const line = lines[i];
-    if (line === undefined) continue;
-    const from = i === start ? line.indexOf("/**") + 3 : 0;
-    if (line.indexOf("*/", from) >= 0) return i;
-  }
-  return index;
-}
-
-/** Finds every `@public`-tagged exported symbol in a source file. */
+/** Every export a `@public` TSDoc block sits on: the names the statement directly after it exports, or a later `export { … }` exports its declaration as. */
 export function findPublicSymbols(source: string): string[] {
-  const lines = source.split("\n");
-  const found: string[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (line === undefined) continue;
-    if (!line.includes("@public")) continue;
-    const blockEnd = tsdocBlockEnd(lines, i);
-    for (let j = blockEnd; j < Math.min(lines.length, blockEnd + DECLARATION_LOOKAHEAD); j++) {
-      const candidate = lines[j];
-      if (candidate === undefined) continue;
-      const names = exportNamesFromLine(candidate);
-      if (names) {
-        found.push(...names);
-        break;
-      }
-    }
-  }
-  return found;
+  const code = blankSourceLiterals(source);
+  const tagged = findComments(source).filter(({ kind, text }) => kind === "block" && text.startsWith("/**") && text.includes("@public"));
+  return [...new Set(tagged.flatMap(({ end }) => statementExports(code.slice(end).trimStart(), code)))];
 }
 
 /** The source module an `exports` entry resolves to — the first `.ts`/`.tsx` of the string, `import` or `types` target — or `undefined` when it names none. */

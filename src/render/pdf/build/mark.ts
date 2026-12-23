@@ -2,17 +2,42 @@ import { KAPPA } from "../geometry";
 import type { MarkCommandData, MarkData, MarkPathData } from "./types";
 
 const SEGMENTS = /([MmLlHhVvCcSsQqTtAaZz])([^MmLlHhVvCcSsQqTtAaZz]*)/g;
-const NUMBERS = /-?\d*\.?\d+(?:e[+-]?\d+)?/gi;
-const SHAPES = ["path", "circle", "ellipse", "rect", "polygon"];
-const ELEMENTS = new RegExp(`<(${SHAPES.join("|")})\\b([^>]*)>`, "gi");
-const TAGS = /<([a-z][\w:-]*)\b([^>]*)>/gi;
-const UNREAD_ELEMENTS = new Set(["line", "polyline", "use", "text", "image", "foreignobject", "style"]);
-const UNREAD_PAINT = ["style", "opacity", "fill-opacity", "stroke-opacity"];
+const NUMBERS = /[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi;
+const NAME = String.raw`[A-Za-z_][\w:.-]*`;
+const ATTRIBUTES = String.raw`(?:\s+${NAME}\s*=\s*(?:"[^"<]*"|'[^'<]*'))*\s*`;
+// Each alternative is one whole token, so markup inside a comment or a label is never read as a shape.
+const MARKUP = new RegExp(
+  [
+    String.raw`<!--[\s\S]*?-->`,
+    String.raw`<\?xml\s[^?]*\?>`,
+    String.raw`<!DOCTYPE[^>[]*(?:\[[^\]]*\]\s*)?>`,
+    String.raw`<(?:title|desc|metadata)${ATTRIBUTES}/>`,
+    String.raw`<(title|desc|metadata)${ATTRIBUTES}>[\s\S]*?</\1\s*>`,
+    String.raw`</${NAME}\s*>`,
+    String.raw`<(${NAME})(${ATTRIBUTES})/?>`,
+  ].join("|"),
+  "g",
+);
+const ATTRIBUTE = new RegExp(String.raw`(${NAME})\s*=\s*(?:"([^"]*)"|'([^']*)')`, "g");
+const INERT = /^(?:id|class|role|version|baseProfile|lang|xmlns(?::[\w.-]+)?|xml:(?:space|lang)|(?:aria|data)-[\w.-]+)$/;
 const PAINT = ["fill", "stroke", "stroke-width"];
+const SHAPES: ReadonlyMap<string, readonly string[]> = new Map([
+  ["path", ["d"]],
+  ["circle", ["cx", "cy", "r"]],
+  ["ellipse", ["cx", "cy", "rx", "ry"]],
+  ["rect", ["x", "y", "width", "height"]],
+  ["polygon", ["points"]],
+]);
+const ROOT = ["viewBox", "width", "height"];
+// The width SVG strokes at where none is given; a PDF pen left unset draws a hairline instead.
+const SVG_STROKE_WIDTH = 1;
 const SVG_PATH_ARITY: Readonly<Record<string, number>> = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 };
 
-function attribute(attributes: string, name: string): string | undefined {
-  return new RegExp(`(?:^|\\s)${name}\\s*=\\s*"([^"]*)"`, "i").exec(attributes)?.[1];
+type SvgAttributes = ReadonlyMap<string, string>;
+
+interface SvgElement {
+  name: string;
+  attributes: SvgAttributes;
 }
 
 function finite(text: string): number {
@@ -22,6 +47,9 @@ function finite(text: string): number {
 }
 
 function numbers(text: string): number[] {
+  if (/[^\s,]/.test(text.replace(NUMBERS, " "))) {
+    throw new Error(`convertSvgToMark: ${text.trim()} is not read as coordinates — write plain numbers, with no unit or character reference`);
+  }
   return (text.match(NUMBERS) ?? []).map(finite);
 }
 
@@ -115,6 +143,10 @@ function step(pen: Pen, letter: string, args: number[], at: number): void {
 
 /** One SVG `d` attribute as the commands a renderer draws, with every curve already cubic. @public */
 export function parseSvgPathCommands(d: string): MarkCommandData[] {
+  const data = d.trim();
+  if (data !== "" && !/^m/i.test(data)) {
+    throw new Error(`convertSvgToMark: path data begins with ${data[0]} and not a move — begin it with M, as SVG requires`);
+  }
   const pen: Pen = { commands: [], x: 0, y: 0, startX: 0, startY: 0, controlX: 0, controlY: 0, curve: undefined };
   for (const [, letter = "", body = ""] of d.matchAll(SEGMENTS)) {
     const args = numbers(body);
@@ -153,12 +185,12 @@ function polygon(points: number[]): MarkCommandData[] {
   return [...corners, { op: "close" }];
 }
 
-function commandsFor(element: string, attributes: string): MarkCommandData[] {
-  if (element === "path") return parseSvgPathCommands(attribute(attributes, "d") ?? "");
-  const at = (name: string): number => finite(attribute(attributes, name) ?? "0");
+function commandsFor(element: string, attributes: SvgAttributes): MarkCommandData[] {
+  if (element === "path") return parseSvgPathCommands(attributes.get("d") ?? "");
+  const at = (name: string): number => finite(attributes.get(name) ?? "0");
   if (element === "circle") return ellipse(at("cx"), at("cy"), at("r"), at("r"));
   if (element === "ellipse") return ellipse(at("cx"), at("cy"), at("rx"), at("ry"));
-  if (element === "polygon") return polygon(numbers(attribute(attributes, "points") ?? ""));
+  if (element === "polygon") return polygon(numbers(attributes.get("points") ?? ""));
   const [x, y, width, height] = [at("x"), at("y"), at("width"), at("height")];
   return [
     { op: "move", x, y },
@@ -169,61 +201,78 @@ function commandsFor(element: string, attributes: string): MarkCommandData[] {
   ];
 }
 
-function viewBox(svg: string): { width: number; height: number } {
-  // The root element only: a shape inside it carries a `width` of its own.
-  const root = /<svg\b([^>]*)>/i.exec(svg)?.[1] ?? "";
-  const box = numbers(attribute(root, "viewBox") ?? "");
+function movedBy(command: MarkCommandData, left: number, top: number): MarkCommandData {
+  if (command.op === "close") return command;
+  const end = { x: command.x - left, y: command.y - top };
+  if (command.op !== "curve") return { op: command.op, ...end };
+  return { op: "curve", x1: command.x1 - left, y1: command.y1 - top, x2: command.x2 - left, y2: command.y2 - top, ...end };
+}
+
+function viewBox(root: SvgAttributes): { left: number; top: number; width: number; height: number } {
+  const box = numbers(root.get("viewBox") ?? "");
   if (box.length === 4) {
-    const spanned = { width: box[2] ?? 0, height: box[3] ?? 0 };
-    if (spanned.width > 0 && spanned.height > 0) return spanned;
+    const [left = 0, top = 0, width = 0, height = 0] = box;
+    if (width > 0 && height > 0) return { left, top, width, height };
     throw new Error("convertSvgToMark: the viewBox has no area — give it a width and a height above 0");
   }
-  const [width, height] = [attribute(root, "width"), attribute(root, "height")];
+  const [width, height] = [root.get("width"), root.get("height")];
   if (width === undefined || height === undefined) {
     throw new Error("convertSvgToMark: the SVG declares neither a viewBox nor a width and height, so it has no coordinate space");
   }
-  const sized = { width: Number(width), height: Number(height) };
+  const sized = { left: 0, top: 0, width: Number(width), height: Number(height) };
   if (Number.isFinite(sized.width) && Number.isFinite(sized.height) && sized.width > 0 && sized.height > 0) return sized;
   throw new Error("convertSvgToMark: the SVG's width and height must be plain numbers above 0 — or give it a viewBox");
 }
 
-function refuseUnread(svg: string): void {
-  for (const [, tag = "", attributes = ""] of svg.matchAll(TAGS)) {
-    const element = tag.toLowerCase();
-    if (UNREAD_ELEMENTS.has(element)) {
-      throw new Error(`convertSvgToMark: a <${element}> is not converted — export the mark as path, circle, ellipse, rect and polygon only`);
+function elementsOf(svg: string): SvgElement[] {
+  const unread = /<[\s\S]{0,20}/.exec(svg.replace(MARKUP, " "))?.[0];
+  if (unread !== undefined) {
+    throw new Error(`convertSvgToMark: the markup at ${JSON.stringify(unread)} is not read — export the mark as plain, well-formed SVG`);
+  }
+  return [...svg.matchAll(MARKUP)].flatMap(([, , name, attributes = ""]) =>
+    name === undefined
+      ? []
+      : [{ name, attributes: new Map([...attributes.matchAll(ATTRIBUTE)].map(([, key = "", double, single]) => [key, double ?? single ?? ""])) }],
+  );
+}
+
+function refuseUnread({ name: element, attributes }: SvgElement, isRoot: boolean): void {
+  const geometry = isRoot ? ROOT : element === "g" ? [] : SHAPES.get(element);
+  if (geometry === undefined) {
+    throw new Error(`convertSvgToMark: a <${element}> is not converted — export the mark as path, circle, ellipse, rect and polygon only`);
+  }
+  for (const name of attributes.keys()) {
+    if (name === "transform") {
+      throw new Error("convertSvgToMark: a transform is not composited — export the mark with its transforms baked into the coordinates");
     }
-    const unread = UNREAD_PAINT.find((name) => attribute(attributes, name) !== undefined);
-    if (unread !== undefined) {
-      throw new Error(`convertSvgToMark: ${unread} on <${element}> is not read — write each shape's paint as an opaque fill and stroke`);
+    if (geometry.includes(name) || INERT.test(name)) continue;
+    if (!PAINT.includes(name)) {
+      throw new Error(`convertSvgToMark: ${name} on <${element}> is not read — remove it, and draw what it does into the shapes themselves`);
     }
-    const inherited = PAINT.find((name) => attribute(attributes, name) !== undefined);
-    if (inherited !== undefined && !SHAPES.includes(element)) {
-      throw new Error(`convertSvgToMark: ${inherited} on <${element}> is not inherited by its shapes — set it on each shape instead`);
+    if (!SHAPES.has(element)) {
+      throw new Error(`convertSvgToMark: ${name} on <${element}> is not inherited by its shapes — set it on each shape instead`);
     }
   }
 }
 
-/** An SVG as the paths a renderer draws. @public */
+/** An SVG as the paths a renderer draws, from its `viewBox` origin, refusing by name every element and attribute it does not read. @public */
 export function convertSvgToMark(svg: string): MarkData {
-  const paths: MarkPathData[] = [];
-  if (/\btransform\s*=/i.test(svg)) {
-    throw new Error("convertSvgToMark: a transform is not composited — export the mark with its transforms baked into the coordinates");
-  }
-  refuseUnread(svg);
-  for (const [, element = "", attributes = ""] of svg.matchAll(ELEMENTS)) {
-    const fill = ink(attribute(attributes, "fill"), [0, 0, 0]);
-    const stroke = ink(attribute(attributes, "stroke"), undefined);
-    const weight = strokeWeight(attribute(attributes, "stroke-width"));
+  const elements = elementsOf(svg);
+  const [root, ...shapes] = elements;
+  if (root?.name !== "svg") throw new Error("convertSvgToMark: the document's root is not an <svg> — pass one whole SVG file");
+  for (const element of elements) refuseUnread(element, element === root);
+  const { left, top, width, height } = viewBox(root.attributes);
+  const paths = shapes.flatMap(({ name, attributes }): MarkPathData[] => {
+    if (name === "g") return [];
+    const fill = ink(attributes.get("fill"), [0, 0, 0]);
+    const weight = strokeWeight(attributes.get("stroke-width"));
+    const stroke = weight === 0 ? undefined : ink(attributes.get("stroke"), undefined);
     // `fill="none"` with no stroke draws nothing in SVG, while a renderer choosing its paint mode from the stroke alone would fill it.
-    if (fill === undefined && stroke === undefined) continue;
-    paths.push({
-      commands: commandsFor(element.toLowerCase(), attributes),
-      ...(fill === undefined ? {} : { fill }),
-      ...(stroke === undefined ? {} : { stroke }),
-      ...(weight === undefined ? {} : { weight }),
-    });
-  }
+    if (fill === undefined && stroke === undefined) return [];
+    const commands = commandsFor(name, attributes).map((command) => movedBy(command, left, top));
+    if (commands.length === 0) return [];
+    return [{ commands, ...(fill === undefined ? {} : { fill }), ...(stroke === undefined ? {} : { stroke, weight: weight ?? SVG_STROKE_WIDTH }) }];
+  });
   if (paths.length === 0) throw new Error("convertSvgToMark: the SVG carries no shape this step converts");
-  return { ...viewBox(svg), paths };
+  return { width, height, paths };
 }

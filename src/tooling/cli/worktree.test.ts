@@ -232,6 +232,33 @@ describe("worktreeChanges()", () => {
     expect(worktreeChanges(root)).toEqual(["a.txt", "c.txt", "d.txt", "new.txt"]);
   });
 
+  it.each(["--skip-worktree", "--assume-unchanged"])("lists an edited file marked %s, and never an unedited one", (flag) => {
+    const root = worktreeClone();
+    gitIn(root, ["update-index", flag, "a.txt", "src/b.txt"]);
+    writeFileSync(join(root, "a.txt"), "edited\n");
+
+    expect([porcelainStatus(root), worktreeChanges(root), worktreeChanges(join(root, "src"))]).toEqual(["", ["a.txt"], ["../a.txt"]]);
+  });
+
+  it("lists a deleted file marked assume-unchanged, and not one a sparse checkout leaves out", () => {
+    const root = worktreeClone();
+    gitIn(root, ["update-index", "--assume-unchanged", "a.txt"]);
+    gitIn(root, ["update-index", "--skip-worktree", "src/b.txt"]);
+    rmSync(join(root, "a.txt"));
+    rmSync(join(root, "src/b.txt"));
+
+    expect(worktreeChanges(root)).toEqual(["a.txt"]);
+  });
+
+  it("leaves the marks in the real index as they were", () => {
+    const root = worktreeClone();
+    gitIn(root, ["update-index", "--skip-worktree", "a.txt"]);
+    writeFileSync(join(root, "a.txt"), "edited\n");
+    worktreeChanges(root);
+
+    expect(porcelainStatus(root)).toBe("");
+  });
+
   it("lists both halves of a rename", () => {
     const root = worktreeClone();
     gitIn(root, ["mv", "a.txt", "moved.txt"]);

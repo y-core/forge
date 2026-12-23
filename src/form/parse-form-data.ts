@@ -17,6 +17,8 @@ interface CachedParse {
 const parseCtx = createContextVar<CachedParse | null>("formParse");
 
 const CAP_CONFLICT_CODE = "form/body-cap-conflict";
+const REFUSED_CODE = "form/body-refused";
+const LOST_CODE = "form/body-lost";
 
 /** Throws unless `maxBytes` is a whole number of at least one byte, naming `operation` as the function the consumer called. @internal */
 export function assertFormMaxBytes(operation: string, maxBytes: number | undefined): void {
@@ -27,7 +29,20 @@ export function assertFormMaxBytes(operation: string, maxBytes: number | undefin
 }
 
 function tooLarge(maxBytes: number): Error & { status: number } {
-  return Object.assign(new Error(`Form body exceeds ${maxBytes} byte limit`), { status: 413 });
+  return Object.assign(new Error(`Form body exceeds ${maxBytes} byte limit`), { status: 413, code: REFUSED_CODE });
+}
+
+function malformed(cause: unknown): Error & { status: number } {
+  const message = "Form body is not form data its Content-Type describes — send multipart/form-data or application/x-www-form-urlencoded.";
+  return Object.assign(new Error(message, { cause }), { status: 400, code: REFUSED_CODE });
+}
+
+function bodyLost(cause: unknown): Error & { code: string } {
+  return Object.assign(new Error("Form body stopped arriving before its end, because the client left.", { cause }), { code: LOST_CODE });
+}
+
+function codeOf(error: unknown): unknown {
+  return (error as { code?: unknown } | null | undefined)?.code;
 }
 
 function capConflict(meteredAt: number, maxBytes: number): Error & { code: string } {
@@ -41,7 +56,17 @@ function capConflict(meteredAt: number, maxBytes: number): Error & { code: strin
 
 /** Whether `error` is the misconfiguration a later, larger `maxBytes` hits against an already-refused body, rather than an oversize submission. @public */
 export function isFormCapConflict(error: unknown): boolean {
-  return (error as { code?: unknown } | null | undefined)?.code === CAP_CONFLICT_CODE;
+  return codeOf(error) === CAP_CONFLICT_CODE;
+}
+
+/** Whether `error` is `parseFormData`'s for a body whose client left before it had all arrived. @internal */
+export function isFormBodyLost(error: unknown): boolean {
+  return codeOf(error) === LOST_CODE;
+}
+
+/** The status `parseFormData` refused a submission's body with, or `null` for any other error. @internal */
+export function formRefusalStatus(error: unknown): 400 | 413 | null {
+  return codeOf(error) === REFUSED_CODE ? (error as { status: 400 | 413 }).status : null;
 }
 
 function meteringCap(req: Request, maxBytes: number): number | null {
@@ -57,26 +82,38 @@ async function parseWithByteLimit(req: Request, maxBytes: number): Promise<Parse
     if (Number.isFinite(length) && length > maxBytes) throw tooLarge(maxBytes);
   }
 
-  if (!req.body) return { formData: await req.formData(), size: 0 };
+  if (!req.body) return { formData: await req.formData().catch((cause: unknown) => Promise.reject(malformed(cause))), size: 0 };
 
   // The streaming count, not `Content-Length`, is what caps a chunked body whose header is absent or lying.
   let seen = 0;
-  const counter = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      seen += chunk.byteLength;
-      if (seen > maxBytes) {
-        controller.error(tooLarge(maxBytes));
-        return;
-      }
-      controller.enqueue(chunk);
+  let failure: Error | undefined;
+  // A reader, because only the read itself tells a client that left from a body that does not parse.
+  const reader = req.body.getReader();
+  const metered = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const step = await reader.read().catch((cause: unknown) => {
+        failure = bodyLost(cause);
+        throw failure;
+      });
+      if (step.done) return controller.close();
+      seen += step.value.byteLength;
+      if (seen <= maxBytes) return controller.enqueue(step.value);
+      failure = tooLarge(maxBytes);
+      controller.error(failure);
+      await reader.cancel(failure).catch(() => {});
     },
+    cancel: (reason) => reader.cancel(reason),
   });
-  // A `Response`, not a `Request`, wraps the metered stream: no `duplex` option is needed.
-  const formData = await new Response(req.body.pipeThrough(counter), { headers: req.headers }).formData();
-  return { formData, size: seen };
+  try {
+    // A `Response`, not a `Request`, wraps the metered stream: no `duplex` option is needed.
+    const formData = await new Response(metered, { headers: req.headers }).formData();
+    return { formData, size: seen };
+  } catch (cause) {
+    throw failure ?? malformed(cause);
+  }
 }
 
-/** Reads the request body as form data once per request, capped at `maxBytes`. @public */
+/** Reads the request body as form data once per request, capped at `maxBytes`; throws an error whose `status` is `413` over the cap and `400` when the body is no form. @public */
 export function parseFormData(
   // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for form-data parsing
   context: RequestContext<any, any>,

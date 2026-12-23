@@ -355,7 +355,10 @@ describe("buildAll() — emitHeaders", () => {
     }
   });
 
-  it("writes the cache rule for a non-default publicPrefix", async () => {
+  it.each([
+    ["/static", "/static/*"],
+    ["/", "/*"],
+  ])("writes the asset rule for the publicPrefix %s as %s", async (publicPrefix, rule) => {
     const tmpDir = join(tmpdir(), `forge-pipeline-emitHeaders-prefix-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     const publicDir = join(tmpDir, "public", "assets");
     mkdirSync(publicDir, { recursive: true });
@@ -364,7 +367,7 @@ describe("buildAll() — emitHeaders", () => {
       await buildAll(
         {
           root: tmpDir,
-          paths: { sourceDir: tmpDir, publicDir, publicPrefix: "/static" },
+          paths: { sourceDir: tmpDir, publicDir, publicPrefix },
           css: [],
           js: { bundles: [], serviceWorker: null },
           copy: [],
@@ -380,7 +383,41 @@ describe("buildAll() — emitHeaders", () => {
         { minify: true, assetsPath: join(tmpDir, ".forge", "assets.ts") },
       );
 
-      expect(readFileSync(join(tmpDir, "public", "_headers"), "utf-8")).toBe(securityRule("/static/*"));
+      expect(readFileSync(join(tmpDir, "public", "_headers"), "utf-8")).toBe(securityRule(rule));
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["hashed", true],
+    ["unhashed", false],
+  ])("writes no asset rule for an https:// publicPrefix, whose host reads no _headers of this deploy, %s", async (_what, minify) => {
+    const tmpDir = join(tmpdir(), `forge-pipeline-emitHeaders-origin-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+    const publicDir = join(tmpDir, "public", "assets");
+    mkdirSync(publicDir, { recursive: true });
+
+    try {
+      await buildAll(
+        {
+          root: tmpDir,
+          paths: { sourceDir: tmpDir, publicDir, publicPrefix: "https://cdn.example.com" },
+          css: [],
+          js: { bundles: [], serviceWorker: null },
+          copy: [],
+          rasters: [],
+          sprites: {},
+          fonts: { downloads: [], subsets: [], emit: null },
+          marks: [],
+          icons: null,
+          cursors: null,
+          site: null,
+          securityHeaders: {},
+        },
+        { minify, assetsPath: join(tmpDir, ".forge", "assets.ts") },
+      );
+
+      expect(readFileSync(join(tmpDir, "public", "_headers"), "utf-8")).toBe("");
     } finally {
       rmSync(tmpDir, { recursive: true, force: true });
     }

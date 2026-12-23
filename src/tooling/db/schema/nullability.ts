@@ -28,7 +28,8 @@ export function isSqlPrimaryKeyAt(tokens: readonly SqlToken[], i: number): boole
   return isSqlWord(tokens[i], "PRIMARY") && isSqlWord(tokens[i + 1], "KEY");
 }
 
-function closingParen(tokens: readonly SqlToken[], open: number): number {
+/** The index of the `)` that closes the `(` at `tokens[open]`, or the list's length when none does. @internal */
+export function closingSqlParen(tokens: readonly SqlToken[], open: number): number {
   let depth = 0;
   for (let i = open; i < tokens.length; i += 1) {
     if (isSqlPunct(tokens[i], "(")) depth += 1;
@@ -41,7 +42,7 @@ function closingParen(tokens: readonly SqlToken[], open: number): number {
 export function sqlTokensAtDepthZero(tokens: readonly SqlToken[]): SqlToken[] {
   const out: SqlToken[] = [];
   for (let i = 0; i < tokens.length; i += 1) {
-    if (isSqlPunct(tokens[i], "(")) i = closingParen(tokens, i);
+    if (isSqlPunct(tokens[i], "(")) i = closingSqlParen(tokens, i);
     else out.push(tokens[i] as SqlToken);
   }
   return out;
@@ -53,7 +54,7 @@ export function splitSqlAtDepthZero(tokens: readonly SqlToken[], separator: stri
   for (let i = 0; i < tokens.length; i += 1) {
     if (isSqlWord(tokens[i], separator) || isSqlPunct(tokens[i], separator)) parts.push([]);
     else {
-      const end = isSqlPunct(tokens[i], "(") ? closingParen(tokens, i) : i;
+      const end = isSqlPunct(tokens[i], "(") ? closingSqlParen(tokens, i) : i;
       parts[parts.length - 1]?.push(...tokens.slice(i, end + 1));
       i = end;
     }
@@ -65,14 +66,14 @@ export function splitSqlAtDepthZero(tokens: readonly SqlToken[], separator: stri
 export function sqlCheckBodies(tokens: readonly SqlToken[]): SqlToken[][] {
   return tokens.flatMap((token, i) => {
     if (!isSqlWord(token, "CHECK") || !isSqlPunct(tokens[i + 1], "(")) return [];
-    return [tokens.slice(i + 2, closingParen(tokens, i + 1))];
+    return [tokens.slice(i + 2, closingSqlParen(tokens, i + 1))];
   });
 }
 
 /** `tokens` with every pair of parentheses that encloses the whole of it removed. @internal */
 export function unwrapSqlParens(tokens: readonly SqlToken[]): readonly SqlToken[] {
   let inner = tokens;
-  while (isSqlPunct(inner[0], "(") && closingParen(inner, 0) === inner.length - 1) inner = inner.slice(1, -1);
+  while (isSqlPunct(inner[0], "(") && closingSqlParen(inner, 0) === inner.length - 1) inner = inner.slice(1, -1);
   return inner;
 }
 

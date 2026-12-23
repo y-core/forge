@@ -27,7 +27,8 @@ exact at the export's bookmark. A `COUNT(*)` beside the export drifts while the 
 etag D1's import takes, so a restore never re-reads the dump.
 
 **A dump can leave Cloudflare and come back, and nothing is kept that does not match its sidecar's sha256.** `backup push` never replaces a key the
-bucket holds and writes the sidecar last, so a failed push leaves what a failed backup leaves (§3b).
+bucket holds and writes the sidecar last, so a failed push leaves what a failed backup leaves (§3b). **A push or pull that stored the dump and
+failed on the sidecar completes when it is run again**: the bytes already there are held to the sidecar, and only the sidecar is written.
 
 ## 2. What a dump cannot carry
 
@@ -111,7 +112,9 @@ per table and the migration head. `num_queries`, the count D1's import answers, 
 documented.
 
 **The report is kept in R2 whether or not it matches**, filed beside the dumps of the database the run targeted, under the restored database's id.
-Promotion reads it there. A listing reads only dump names directly under the database's prefix, so a report is never listed or pruned as a dump.
+Promotion reads it there, and `forge db promote --restored` refuses a restore whose report could not be stored; that restore still prints the
+database's id and name before it fails. A listing reads only dump names directly under the database's prefix, so a report is never listed or pruned
+as a dump.
 
 ## 5. Reset and rehearse rely on a local dump
 

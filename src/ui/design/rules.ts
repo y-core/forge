@@ -517,7 +517,7 @@ export const UI_DESIGN_RULES = [
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`["'\x60\s:]dark:[a-z]`,
+        pattern: String.raw`["'\x60\s:](?:(?:group|peer|in|has|not)-)?dark(?:/[\w-]+)?:[a-z]`,
         paths: ["src/"],
         include: ["*.ts", "*.tsx"],
         exclude: ["src/ui/core/utils/class-groups.ts", "src/ui/design/rules.ts", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
@@ -526,6 +526,7 @@ export const UI_DESIGN_RULES = [
           hits: [
             ["src/ui/core/alert.tsx", 'const PANEL = "bg-card dark:bg-muted";'],
             ["src/ui/core/alert.tsx", 'const PANEL = "bg-card md:dark:bg-muted";'],
+            ["src/ui/core/alert.tsx", 'const PANEL = "bg-card group-dark:bg-muted";'],
           ],
           passes: [["src/ui/core/alert.tsx", 'const PANEL = "bg-(--status-danger-subtle)";']],
         },
@@ -2081,7 +2082,7 @@ export const UI_DESIGN_RULES = [
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`(?<![\w-])(?:min-)?h-screen\b`,
+        pattern: String.raw`(?<![\w-])(?:min-)?h-(?:screen\b|\[100[ls]?vh\])`,
         paths: ["src/"],
         exclude: ["src/ui/core/utils/class-groups.ts", "src/ui/design/rules.ts", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         pcre: true,
@@ -2090,6 +2091,7 @@ export const UI_DESIGN_RULES = [
           hits: [
             ["src/ui/chrome/shell.tsx", '<main class="h-screen">'],
             ["src/ui/chrome/shell.tsx", '<main class="min-h-screen">'],
+            ["src/ui/chrome/shell.tsx", '<main class="h-[100vh]">'],
           ],
           passes: [
             ["src/ui/chrome/shell.tsx", '<main class="min-h-dvh max-h-screen">'],

@@ -8,6 +8,7 @@ export function Link(props: LinkProps): PdfElement {
   const inner = openPdfElement(Stack({ children }));
   return sealPdfElement({
     ...pdfContainer(children),
+    audit: { link: true },
     measure: (width, set) => inner.measure(width, set),
     fragments(box, set) {
       return inner.fragments(box, set).map((fragment) => ({

@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { createRouter } from "@remix-run/fetch-router";
 import type { Middleware } from "@remix-run/fetch-router";
-import { get, post, Route, route } from "@remix-run/fetch-router/routes";
+import { form, get, post, Route, route } from "@remix-run/fetch-router/routes";
 
 import { Forge } from "../app/forge-app";
 import { mapHandler } from "../testing/route";
@@ -30,6 +30,24 @@ describe("listRoutePaths", () => {
 
   it("returns every path when no filter is given", () => {
     expect(listRoutePaths(routes)).toEqual(["/", "/api/save", "/api/import", "/api/any"]);
+  });
+
+  it("lists a path two routes share once, so a loop registers its middleware once", async () => {
+    const shared = route({ contact: form("/contact"), any: new Route("ANY", "/a"), save: post("/a") });
+    expect(listRoutePaths(shared)).toEqual(["/contact", "/a"]);
+    expect(listRoutePaths(shared, { method: "POST" })).toEqual(["/contact", "/a"]);
+
+    const app = new Forge();
+    let runs = 0;
+    for (const path of listRoutePaths(shared)) {
+      app.use(path, (_context, next) => {
+        runs += 1;
+        return next();
+      });
+    }
+    mapHandler(app, "GET", "/contact", () => new Response("ok"));
+    await app.request("/contact");
+    expect(runs).toBe(1);
   });
 
   it("recurses into nested route maps", () => {

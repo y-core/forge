@@ -8,7 +8,7 @@ import { LINE, MARGIN, PAGE_WIDTH } from "./geometry";
 import { computePdfContentBox, resolvePdfPage } from "./page";
 import { paginateWithin } from "./paginate";
 import { openPdfElement, sealPdfElement } from "./tree";
-import type { PdfBox, PdfElement, PdfEmbeddedFont, PdfEmbeddedMetrics, PdfNode } from "./types";
+import type { PdfBox, PdfBreakLimits, PdfElement, PdfEmbeddedFont, PdfEmbeddedMetrics, PdfNode } from "./types";
 import { resolveTypesetting } from "./typesetting";
 
 const paper = resolvePdfPage();
@@ -307,5 +307,34 @@ describe("a container of a million children, past the argument count an engine c
     const row = openPdfElement(Row({ children }));
     expect(row.measure(MEASURE.width).height).toBe(3);
     expect(row.fragments({ ...MEASURE, height: 10 })[0]?.advance).toBe(3);
+  });
+});
+
+describe("a PageBreak lays out the same inside a container as outside it", () => {
+  const texts = (name: string, count: number): PdfElement[] => Array.from({ length: count }, (_value, at) => Text({ children: `${name}${at}` }));
+  const counts = (content: PdfElement | PdfElement[], limits: PdfBreakLimits): number[] =>
+    paginateWithin({ title: "D", content }, undefined, undefined, limits).pages.map(
+      (page) => page.nodes.filter((node) => node.kind === "text" && /^[ab]\d/.test(node.run)).length,
+    );
+
+  for (const [before, after, limits] of [
+    [1, 60, { orphans: 2, widows: 2 }],
+    [30, 1, { orphans: 2, widows: 2 }],
+    [1, 60, { orphans: 3, widows: 2 }],
+    [52, 3, { orphans: 2, widows: 6 }],
+  ] as const) {
+    const children = [...texts("a", before), PageBreak(), ...texts("b", after)];
+
+    test(`${before} lines, a break and ${after} more under orphans ${limits.orphans} and widows ${limits.widows}`, () => {
+      const flat = counts(children, limits);
+      expect(flat[0]).toBe(before);
+      expect(counts(Stack({ children }), limits)).toEqual(flat);
+      expect(counts(Box({ children }), limits)).toEqual(flat);
+    });
+  }
+
+  test("a break inside a group drawn whole starts the count of the page over", () => {
+    const group = KeepTogether({ children: [...texts("a", 1), PageBreak(), ...texts("b", 1)] });
+    expect(counts(Stack({ children: [group, ...texts("b", 59)] }), { orphans: 2, widows: 2 })).toEqual([1, 56, 4]);
   });
 });

@@ -109,7 +109,7 @@ export function createCors<Bindings = Record<string, unknown>>(options: CorsOpti
   const preflightHeaders: Record<string, string> = {
     "Access-Control-Allow-Methods": methods.join(", "),
     "Access-Control-Allow-Headers": allowedHeaders.join(", "),
-    "Access-Control-Max-Age": String(maxAge),
+    "Access-Control-Max-Age": String(Math.floor(maxAge)),
     ...(credentials ? { "Access-Control-Allow-Credentials": "true" } : {}),
     ...(variesOnOrigin ? { Vary: "Origin" } : {}),
   };
@@ -126,13 +126,13 @@ export function createCors<Bindings = Record<string, unknown>>(options: CorsOpti
     }
 
     const res = await next();
-    const allowed = origin != null && isAllowed(origin);
-    if (!allowed && !variesOnOrigin) return res;
+    // A constant `*` goes to a request with no Origin too, or a cached copy of that answer blocks a later cross-origin read.
+    const allowed = acaoConstant ?? (origin != null && isAllowed(origin) ? origin : undefined);
 
     // Rebuild rather than mutate: a downstream response's headers may be immutable.
     const headers = new Headers(res.headers);
-    if (allowed) {
-      headers.set("Access-Control-Allow-Origin", acaoConstant ?? origin);
+    if (allowed !== undefined) {
+      headers.set("Access-Control-Allow-Origin", allowed);
       if (credentials) headers.set("Access-Control-Allow-Credentials", "true");
       if (exposeHeaderValue !== undefined) headers.set("Access-Control-Expose-Headers", exposeHeaderValue);
     }

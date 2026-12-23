@@ -849,8 +849,8 @@
     border-radius: var(--radius-selector);
   }
 
-  /* Chromium ignores author `::-webkit-meter-*` rules, so the fill is a gradient over typed `attr()`,
-     guarded by `@supports`; Gecko paints `::-moz-meter-bar`. */
+  /* Chromium ignores author `::-webkit-meter-*` rules, so the fill is a gradient over typed `attr()`.
+     Gecko paints `::-moz-meter-bar`, whose own gradient would cover a `background-color`. */
   [data-slot~="meter-track"] {
     --meter-fill: var(--success);
   }
@@ -861,7 +861,7 @@
     --meter-fill: var(--destructive);
   }
   [data-slot~="meter-track"]::-moz-meter-bar {
-    background-color: var(--meter-fill);
+    background: var(--meter-fill);
   }
 
   @supports (background: linear-gradient(to right, red calc(attr(value type(<number>)) * 100%), blue 0)) {
@@ -1076,6 +1076,31 @@
     [data-slot~="slider"]:focus-visible {
       outline: 2px solid CanvasText;
       outline-offset: 2px;
+    }
+
+    [data-slot~="progress"],
+    [data-slot~="meter-track"] {
+      forced-color-adjust: none;
+      background-color: Canvas;
+      border: 1px solid CanvasText;
+    }
+    [data-slot~="progress"]::-webkit-progress-bar {
+      forced-color-adjust: none;
+      background-color: Canvas;
+    }
+    [data-slot~="progress"]::-webkit-progress-value {
+      forced-color-adjust: none;
+      background-color: Highlight;
+    }
+    [data-slot~="progress"]::-moz-progress-bar {
+      forced-color-adjust: none;
+      background-color: Highlight;
+    }
+    [data-slot~="meter-track"] {
+      --meter-fill: Highlight;
+    }
+    [data-slot~="meter-track"]::-moz-meter-bar {
+      forced-color-adjust: none;
     }
 
     /* A selected row's only signal is a tint forced colors repaints as `Canvas`, so it takes the
