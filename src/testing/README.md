@@ -164,6 +164,7 @@ describeAuthStoreConformance("the KV auth stores", async () => {
     sessionOptions: { absoluteLifetimeMs: 604_800_000, idleTimeoutMs: 86_400_000 },
     failWrites: (failing) => backend.setWritesFailing(failing),
     referenceUser: (userId) => backend.insertAppRowFor(userId),
+    ageEphemera: (ms) => backend.moveExpiriesEarlier(ms),
     dispose: () => backend.close(),
   };
 });

@@ -90,7 +90,7 @@ Each item is a seam with a contract and no implementation; [`src/auth/web/README
 
 **A store decides its own rules, each in one statement or batch, and the caller checks none of them.** Each flow relies on that, so an adapter that
 splits one reopens the race it closes. The rules are the cases of `describeAuthStoreConformance` in
-[`src/testing/auth-stores.ts`](../src/testing/auth-stores.ts); run it against your adapter
+[`src/testing/auth-stores-rules.ts`](../src/testing/auth-stores-rules.ts); run it against your adapter
 ([`src/testing/README.md`](../src/testing/README.md#holding-an-auth-store-of-your-own-to-its-rules)).
 
 ## 4. Why guards are wired separately from routes

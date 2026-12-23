@@ -33,6 +33,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **Confirming recovery codes answers `unavailable` for a caller with a `null` `sessionTokenHash`**, as the authenticator app does.
 - **A store of your own meets six more rules in `describeAuthStoreConformance`**: the acting administrator on account, client and grant writes,
   and the live session on registering a passkey, confirming, replacing or removing a factor, using a recovery code and revoking sessions.
+- **`describeAuthStoreConformance` needs `ageEphemera(ms)` on its fixture**, moving each stored challenge and nonce `ms` nearer its expiry. It also
+  fails a store that answers an expired challenge, forgets a nonce early, or answers anything but `conflict` for a taken email key, WebAuthn handle,
+  factor kind, credential id, linked identity, token hash or client slug, or a recovery-code set with a repeat.
 - **`auth_deletion_cursor` gains `last_deleted_at`, and the back channel's `deletions` answer gains `reset`.** Upgrade in this order: migrate
   each app's cursor table, deploy the auth host, then deploy the apps. A new app against an old host fails its pull at `feed` and moves nothing.
 - **`markAuthDeletionGapReconciled` moves the cursor backwards too**, and accepts an `oldest` of `0`, which a `gap` now reports for an empty feed.
