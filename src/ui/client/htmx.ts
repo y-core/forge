@@ -5,7 +5,7 @@ import { announce, announceFailure, announceFieldError, announceSpinner } from "
 import { convertToElement, readEventTarget } from "./dom";
 import { suppressesSwap } from "./failure-swap";
 import { registerHtmxSecurity } from "./htmx-security";
-import { resumeEagerScopesIn, sweepDetachedScopes } from "./resume";
+import { resumeEagerScopesIn, sweepStaleScopes } from "./resume";
 
 // The bare `window` and `document` are correct here and nowhere else in `ui/client`: a side-effect entry
 // point has no node to derive a realm from, so the realm it is imported into is the one it belongs to.
@@ -119,6 +119,6 @@ document.addEventListener("htmx:before:swap", (event) => {
   }
 });
 
-document.addEventListener("htmx:finally:swap", () => sweepDetachedScopes());
+document.addEventListener("htmx:finally:swap", () => sweepStaleScopes());
 
 export { htmx };

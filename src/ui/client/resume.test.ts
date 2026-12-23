@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { FakeDocument, FakeElement, FakeEvent, createFakeTree } from "./dom.fixture";
-import { disposeScopesIn, findScopes, hydrateState, registerScope, resume, resumeScope, scanRoot, sweepDetachedScopes } from "./resume";
+import { disposeScopesIn, findScopes, hydrateState, registerScope, resume, resumeScope, scanRoot, sweepStaleScopes } from "./resume";
 import { createEffect } from "./signal";
 
 const asParent = (el: FakeElement) => el as unknown as ParentNode;
@@ -143,7 +143,7 @@ describe("findScopes", () => {
   });
 });
 
-describe("sweepDetachedScopes", () => {
+describe("sweepStaleScopes", () => {
   it("disposes only the scopes whose root has left its document, once, leaving the connected one active", () => {
     const disposed: string[] = [];
     registerScope("sweep-probe", {
@@ -162,12 +162,79 @@ describe("sweepDetachedScopes", () => {
     resumeScope(asRoot(detached));
     detached.remove();
 
-    sweepDetachedScopes();
-    sweepDetachedScopes();
+    sweepStaleScopes();
+    sweepStaleScopes();
 
     expect(disposed).toEqual(["detached"]);
     disposeScopesIn(asRoot(connected));
     expect(disposed).toEqual(["detached", "connected"]);
+  });
+
+  describe("on a root a morph gave to other markup", () => {
+    const asRoot = (node: FakeElement) => node as unknown as HTMLElement;
+
+    function mountLogged(): { root: FakeElement; log: string[] } {
+      const log: string[] = [];
+      for (const name of ["morph-first", "morph-second"]) {
+        registerScope(name, {
+          setup: () => {
+            log.push(`${name} setup`);
+            return () => log.push(`${name} disposed`);
+          },
+        });
+      }
+      const { doc, el } = createFakeTree();
+      const root = el("DIV", { "data-scope": "morph-first", "data-island-state": '{"from":"first"}' });
+      doc.body.append(root);
+      resumeScope(asRoot(root));
+      return { root, log };
+    }
+
+    it("disposes a connected root that lost its data-scope, once", () => {
+      const { root, log } = mountLogged();
+      root.removeAttribute("data-scope");
+
+      sweepStaleScopes();
+      sweepStaleScopes();
+
+      expect(log).toEqual(["morph-first setup", "morph-first disposed"]);
+    });
+
+    it("disposes a root that names another scope and sets it up as that scope, with that scope's state", () => {
+      const { root, log } = mountLogged();
+      root.setAttribute("data-scope", "morph-second");
+      root.setAttribute("data-island-state", '{"from":"second"}');
+
+      const state = resumeScope(asRoot(root));
+      sweepStaleScopes();
+
+      expect({ log, from: state?.from?.value }).toEqual({
+        log: ["morph-first setup", "morph-first disposed", "morph-second setup"],
+        from: "second",
+      });
+      disposeScopesIn(asRoot(root));
+    });
+
+    it("keeps the controller and its signals on a root morphed onto another instance of the same scope", () => {
+      const { root, log } = mountLogged();
+      root.setAttribute("data-island-state", '{"from":"another instance"}');
+
+      sweepStaleScopes();
+      const state = resumeScope(asRoot(root));
+
+      expect({ log, from: state?.from?.value }).toEqual({ log: ["morph-first setup"], from: "first" });
+      disposeScopesIn(asRoot(root));
+    });
+
+    it("leaves an unchanged connected root active", () => {
+      const { root, log } = mountLogged();
+
+      sweepStaleScopes();
+      resumeScope(asRoot(root));
+
+      expect(log).toEqual(["morph-first setup"]);
+      disposeScopesIn(asRoot(root));
+    });
   });
 });
 
@@ -220,7 +287,7 @@ describe("the setup signal", () => {
     resumeScope(asRoot(detached));
     detached.remove();
 
-    sweepDetachedScopes();
+    sweepStaleScopes();
 
     expect({ detached: handed.get("detached")?.aborted, connected: handed.get("connected")?.aborted }).toEqual({
       detached: true,

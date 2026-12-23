@@ -8,7 +8,7 @@ import type { ScopeDefinition } from "./types";
 
 const scopes = new Map<string, ScopeDefinition>();
 const resumed = new WeakMap<HTMLElement, Record<string, Signal<unknown>>>();
-const active = new Map<HTMLElement, () => void>();
+const active = new Map<HTMLElement, { name: string; dispose: () => void }>();
 
 /** Registers a scope's setup and action handlers, keyed to a `data-scope` name, and returns a remover that unregisters this definition unless a later one replaced it. @public */
 export function registerScope<A extends string = string>(name: string, def: ScopeDefinition<A>): () => void {
@@ -101,7 +101,7 @@ export function resume(within?: Node): () => void {
   const walkRoot = scanRoot(within, doc);
   const trees = findShadowTrees(walkRoot as ScopeTree);
   delegation.listenIn(trees);
-  sweepDetachedScopes();
+  sweepStaleScopes();
   for (const el of findScopes(walkRoot, trees)) {
     const name = el.dataset.scope ?? "";
     const def = scopes.get(name);
@@ -164,7 +164,7 @@ export function findScopes(root: ParentNode, trees: readonly ScopeTree[] = findS
 
 function disposeScope(root: HTMLElement): void {
   try {
-    active.get(root)?.();
+    active.get(root)?.dispose();
   } catch (error) {
     console.error("[resume] scope disposer threw", error);
   }
@@ -172,10 +172,16 @@ function disposeScope(root: HTMLElement): void {
   resumed.delete(root);
 }
 
-/** Disposes every scope whose root has left its document. @internal */
-export function sweepDetachedScopes(): void {
+function isRenamed(root: HTMLElement): boolean {
+  const held = active.get(root);
+  // A morph can reuse a root's node for other markup, so a connected root may no longer be the scope it was resumed as.
+  return held !== undefined && held.name !== root.dataset.scope;
+}
+
+/** Disposes every scope whose root has left its document or no longer names the scope it was resumed under. @internal */
+export function sweepStaleScopes(): void {
   for (const root of [...active.keys()]) {
-    if (!root.isConnected) disposeScope(root);
+    if (!root.isConnected || isRenamed(root)) disposeScope(root);
   }
 }
 
@@ -189,8 +195,10 @@ export function disposeScopesIn(el: HTMLElement): void {
 }
 
 function ensureResumed(root: HTMLElement, def: ScopeDefinition): Record<string, Signal<unknown>> {
+  if (isRenamed(root)) disposeScope(root);
   let state = resumed.get(root);
   if (!state) {
+    const name = root.dataset.scope ?? "";
     const signals = hydrateState(root.dataset[islandStateKey]);
     state = signals;
     resumed.set(root, signals);
@@ -198,10 +206,13 @@ function ensureResumed(root: HTMLElement, def: ScopeDefinition): Record<string, 
     try {
       const owned = withOwner(() => def.setup?.({ root, state: signals, signal: lifetime.signal }));
       const setupDispose = typeof owned.result === "function" ? owned.result : null;
-      active.set(root, () => {
-        owned.dispose();
-        lifetime.abort();
-        setupDispose?.();
+      active.set(root, {
+        name,
+        dispose: () => {
+          owned.dispose();
+          lifetime.abort();
+          setupDispose?.();
+        },
       });
     } catch (error) {
       lifetime.abort();
@@ -219,7 +230,7 @@ export function resumeScope(root: HTMLElement): Record<string, Signal<unknown>> 
 }
 
 function resumeOnDemand(root: HTMLElement, def: ScopeDefinition): Record<string, Signal<unknown>> {
-  if (!resumed.has(root)) sweepDetachedScopes();
+  if (!resumed.has(root)) sweepStaleScopes();
   return ensureResumed(root, def);
 }
 

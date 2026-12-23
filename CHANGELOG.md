@@ -100,8 +100,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **A local backup restores after the database dropped its last `AUTOINCREMENT` table.** `forge db restore` and a rehearsal failed with
   `no such table: sqlite_sequence`. Backups already taken load too.
 - **Turnstile keeps its widget and token field when a refused submission is morphed over the form.** The morph emptied the frame, so every later
-  submission was refused until the page was reloaded. One case remains: a response that also inserts a `<div>` without an `id` anywhere before
-  the widget can leave the old controller running, and under `challenge="submit"` that blocks the form. Insert a `<p>` instead.
+  submission was refused until the page was reloaded.
+- **A scope is disposed when a morph turns its root into other markup.** A response that inserted a `<div>` before the root left the old controller
+  running on that `<div>`, which under Turnstile's `challenge="submit"` blocked the form. A root that now names another scope is set up as that one.
 
 ### Changed
 

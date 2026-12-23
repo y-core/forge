@@ -1125,6 +1125,32 @@ test.describe("resume — disposal on a remove-only htmx swap", () => {
     expect(result, "the nested scope was never htmx-powered, and its disposer did not run").toEqual({ log: ["disposed"], fresh: "fresh" });
   });
 
+  test("a morph that turns one scope's root into another's disposes the first and sets up the second", async ({ page }) => {
+    await mount(page, `<div id="host"><div data-scope="first">x</div></div>`, HTMX_EXPOSE);
+    await page.route("http://forge.test/page", (route) => route.fulfill({ contentType: "text/html", body: '<div data-scope="second">y</div>' }));
+
+    const result = await page.evaluate(async () => {
+      const log: string[] = [];
+      for (const name of ["first", "second"]) {
+        window.forgeResume.registerScope(name, {
+          eager: true,
+          setup: () => {
+            log.push(`${name} setup`);
+            return () => log.push(`${name} disposed`);
+          },
+        });
+      }
+      window.forgeResume.resume();
+      const root = document.querySelector("[data-scope]");
+
+      await window.forgeHtmx.htmx.ajax("get", "/page", { target: "#host", swap: "innerMorph" });
+
+      return { log, sameNode: root === document.querySelector("[data-scope='second']") };
+    });
+
+    expect(result).toEqual({ log: ["first setup", "first disposed", "second setup"], sameNode: true });
+  });
+
   test("disposeScopesIn takes the scope out of the active set, so a re-resume sets it up afresh", async ({ page }) => {
     await mount(page, `<div id="host"><div data-scope="demo"></div></div>`, EXPOSE);
 

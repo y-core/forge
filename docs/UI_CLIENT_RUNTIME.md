@@ -220,8 +220,10 @@ resume lazily, so it is eager.
 **One scope's `setup` cannot take the page down**: its throw is reported and the loop continues. `hydrateState` still throws on a malformed payload,
 because that markup is server-authored and a silent `{}` would leave every signal missing.
 
-**The htmx entry disposes detached scopes after every swap**, because a swap that only removes markup never reaches `resume()`'s sweep. Call
-`disposeScopesIn` for an app's own removals.
+**The htmx entry disposes stale scopes after every swap.** A swap that only removes markup never reaches `resume()`'s sweep, so its detached roots
+wait for this one. A morph can also give a connected root to other markup, so a root whose `data-scope` differs from the name it was resumed under
+is stale too. A root morphed onto another instance of the same scope keeps its controller, so a refused form keeps the widget it already
+rendered. Call `disposeScopesIn` for an app's own removals.
 
 **The delegated event vocabulary, `src/ui/contracts/scope-events.ts`, has no `keydown`.** A composite owns `keydown` at its own root; a page-level
 delegation would have to pick a widget for every keystroke.
@@ -261,7 +263,7 @@ full error page. `src/ui/client/failure-swap.test.ts` pins the matrix, and an el
 ### 4b. Why the entry listens on `document`
 
 <!-- rule:forge-htmx-listeners-on-document --> A control that swaps itself away is detached by the time the swap ends, so htmx dispatches its
-`htmx:finally:swap`, and a later `htmx:error`, on `document` itself. A listener on `<body>` would miss the disposal of detached scopes (§3c) and the
+`htmx:finally:swap`, and a later `htmx:error`, on `document` itself. A listener on `<body>` would miss the disposal of stale scopes (§3c) and the
 busy channel's cancel (§2m).
 
 ## 5. Never use `ui/client` in an SSR context
