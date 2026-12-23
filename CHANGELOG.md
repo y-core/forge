@@ -64,6 +64,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`createFakeR2` refuses what R2 refuses, and every `ReadableStream`.** A test that reads one object twice now fails, as does one that stores a
   stream; for the latter, pass the new `streamsHaveKnownLength` if R2 would take it (`FakeR2Options`). See
   [`src/testing/README.md`](src/testing/README.md#standing-in-for-a-workers-binding).
+- **`validate-contrast` refuses a theme token in a `:root` under an at-rule**, such as `@layer base { :root { … } }` or `@media print`, and in every
+  other at-rule but `@theme`. A theme token is one a top-level `:root` declares or the audit measures; move it to a top-level `:root`.
+- **`validate-contrast` holds a `tokenFiles` entry outside `cssDir` to every declaration-site rule**, so a `.dark` block there that declares a
+  custom property fails. Declare it once in a top-level `:root`. Only a role step such as `--app-3` takes `light-dark()`; any other property that
+  differs by mode points at one with `var()`.
 - **`createFakeCacheStorage` ignores a URL's fragment, as a real `Cache` does**, so `addAll` refuses two URLs that differ only in theirs.
 
 ### Security
@@ -132,6 +137,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **A session kept in KV renews its cookie on every change**, so an active visitor is no longer signed out when the first cookie's `maxAge` runs
   out. Each response that changes the session now carries a `Set-Cookie`, and so does the one that consumes a flash value.
 - **`createFakeR2` no longer passes a test for an upload that fails on R2**, such as a body piped through a transform.
+- **`validate-contrast` measures the palette every visitor sees.** A passing `:root` inside `@media print` or `prefers-contrast` was read last,
+  so it hid a failing one.
+- **The boundary checks follow a tsconfig alias spelled with `${configDir}`**, in `paths` and in `baseUrl`, directly and through `extends`. They
+  dropped it, so an import of a secret fixture through one passed the gate.
 
 ### Changed
 

@@ -75,6 +75,32 @@ describe("readTsconfigPaths()", () => {
       expected: (root) => ({ root, paths: { "@a/*": ["./a/*"] }, pathsBase: join(root, "lib"), baseUrl: join(root, "lib") }),
     },
     {
+      name: "resolves a `${configDir}` target against the root's directory, and leaves another spelling as written",
+      files: { "tsconfig.json": config({ compilerOptions: { paths: { "@a/*": ["${configDir}/a/*", "${CONFIGDIR}/b/*", "./c/*"] } } }) },
+      expected: (root) => ({ root, paths: { "@a/*": [join(root, "a/*"), "${CONFIGDIR}/b/*", "./c/*"] }, pathsBase: root, baseUrl: null }),
+    },
+    {
+      name: "resolves a parent's `${configDir}` target against the root's directory, not the parent's",
+      files: {
+        "tsconfig.json": config({ extends: "./config/base.json" }),
+        "config/base.json": config({ compilerOptions: { paths: { "@a/*": ["${configDir}/a/*"] } } }),
+      },
+      expected: (root) => ({ root, paths: { "@a/*": [join(root, "a/*")] }, pathsBase: join(root, "config"), baseUrl: null }),
+    },
+    {
+      name: "resolves a `${configDir}` baseUrl against the root's directory",
+      files: { "tsconfig.json": config({ compilerOptions: { baseUrl: "${configDir}/src" } }) },
+      expected: (root) => ({ root, paths: {}, pathsBase: join(root, "src"), baseUrl: join(root, "src") }),
+    },
+    {
+      name: "resolves a parent's `${configDir}` baseUrl against the root's directory, not the parent's",
+      files: {
+        "tsconfig.json": config({ extends: "./config/base.json" }),
+        "config/base.json": config({ compilerOptions: { baseUrl: "${configDir}/src" } }),
+      },
+      expected: (root) => ({ root, paths: {}, pathsBase: join(root, "src"), baseUrl: join(root, "src") }),
+    },
+    {
       name: "terminates on an extends cycle, keeping what the configs on it declare",
       files: {
         "tsconfig.json": config({ extends: "./a.json" }),

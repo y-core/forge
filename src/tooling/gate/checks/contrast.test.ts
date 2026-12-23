@@ -95,9 +95,73 @@ describe("checkContrast() — the `.dark` declaration-site rule", () => {
       const result = checkContrast(fixture("#000000", { extra: `${selector} {\n  --ink: #777777;\n}` }));
 
       expect(result.findings.map((finding) => finding.message)).toEqual([
-        `declares --ink under \`${selector}\`, which the audit never measures — declare a theme token only in \`:root\``,
+        `declares --ink under \`${selector}\`, which the audit never measures — declare a theme token only in a top-level \`:root\``,
       ]);
     }
+  });
+
+  const HIDING_BLOCKS: readonly { name: string; extra: string; selector: string; line: number }[] = [
+    { name: "a print query", extra: "@media print {\n  :root {\n    --gray-12: #000000;\n  }\n}", selector: "@media print :root", line: 8 },
+    {
+      name: "a contrast query",
+      extra: "@media (prefers-contrast: more) {\n  :root { --gray-12: #000000; }\n}",
+      selector: "@media (prefers-contrast: more) :root",
+      line: 8,
+    },
+    { name: "a layer", extra: "@layer base {\n  :root { --gray-12: #000000; }\n}", selector: "@layer base :root", line: 8 },
+    {
+      name: "a layer within a query",
+      extra: "@supports (color: red) {\n  @layer base {\n    :root { --gray-12: #000000; }\n  }\n}",
+      selector: "@supports (color: red) @layer base :root",
+      line: 9,
+    },
+    { name: "a utility", extra: "@utility card {\n  --gray-12: #000000;\n}", selector: "@utility card", line: 7 },
+    { name: "a scope", extra: "@scope (.card) {\n  --gray-12: #000000;\n}", selector: "@scope (.card)", line: 7 },
+    {
+      name: "a query nested inside `:root`",
+      extra: ":root {\n  @media print {\n    --gray-12: #000000;\n  }\n}",
+      selector: ":root @media print",
+      line: 8,
+    },
+    {
+      name: "a query nested inside another block",
+      extra: ".card {\n  @media print {\n    --gray-12: #000000;\n  }\n}",
+      selector: ".card @media print",
+      line: 8,
+    },
+  ];
+
+  for (const { name, extra, selector, line } of HIDING_BLOCKS) {
+    it(`fails a failing palette whose passing value sits in ${name}`, () => {
+      const result = checkContrast(fixture("#cccccc", { extra }));
+
+      expect(result.findings.map((finding) => [finding.line, finding.message])).toEqual([
+        [line, `declares --gray-12 under \`${selector}\`, which the audit never measures — declare a theme token only in a top-level \`:root\``],
+      ]);
+    });
+  }
+
+  it("fails a nested `:root` in a token file outside `cssDir`", () => {
+    const options = fixture("#cccccc", { extra: "@media print { :root { --gray-12: #000000; } }" });
+    const result = checkContrast({ ...options, cssDir: "styles" });
+
+    expect(result.findings.map((finding) => [finding.file, finding.message.split(",")[0]])).toEqual([
+      ["theme.css", "declares --gray-12 under `@media print :root`"],
+    ]);
+  });
+
+  it("names the block of an audited token no top-level `:root` declares", () => {
+    const options = fixture("#767676", { files: { "layered.css": "@layer base { :root { --ink: #000000; --surface: #ffffff; } }" } });
+    const result = checkContrast({ ...options, tokenFiles: ["layered.css"] });
+
+    expect(result.findings.filter(({ file }) => file === "layered.css").map(({ message }) => message.split(",")[0])).toEqual(["declares --ink"]);
+    expect(result.findings.map(({ message }) => message.split(" — ")[0])).toContain("no light values parsed from any top-level `:root` block");
+  });
+
+  it("leaves `@theme`, in a query or not, and a nested `:root` declaring no theme token alone", () => {
+    const extra =
+      "@theme inline { --ink: var(--ink); }\n@media screen { @theme { --ink: #000000; } }\n@media print { :root { --page-gap: 0; } }\n:root { @media print { --page-gap: 0; } }";
+    expect(checkContrast(fixture("#767676", { extra })).findings).toEqual([]);
   });
 
   it("leaves a block alone that declares only a custom property `:root` does not", () => {

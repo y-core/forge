@@ -2,7 +2,7 @@ import { splitLightDark } from "../../../ui/contracts/theme/theme-contract";
 import { createFailure } from "../finding";
 import type { Finding } from "../types";
 import { maskComments, findLineAtIndex } from "./source-scan";
-import type { AcceptedRow, Declaration, Mode, ParsedTheme } from "./types";
+import type { AcceptedRow, CssRule, Declaration, Mode, ParsedTheme } from "./types";
 
 function describeMeasured(measured: AcceptedRow["measured"]): string {
   return (["light", "dark"] as const)
@@ -13,43 +13,58 @@ function describeMeasured(measured: AcceptedRow["measured"]): string {
     .join("; ");
 }
 
-function blockBodies(css: string, selector: string): { body: string; offset: number }[] {
-  const re = new RegExp(`(?:^|\\})\\s*${selector.replace(/[.*+?^$()[\]{}|\\]/g, "\\$&")}\\s*\\{`, "gm");
-  const out: { body: string; offset: number }[] = [];
-
-  for (const match of css.matchAll(re)) {
-    const start = match.index + match[0].length;
-    let depth = 1;
-    for (let i = start; i < css.length; i++) {
-      const ch = css[i];
-      if (ch === "{") depth++;
-      else if (ch === "}") {
-        depth--;
-        if (depth === 0) {
-          out.push({ body: css.slice(start, i), offset: start });
-          break;
-        }
-      }
-    }
+/** Every rule of a comment-masked stylesheet in source order, braces in strings and escapes left uncounted. @internal */
+export function scanCssRules(css: string): CssRule[] {
+  const rules: CssRule[] = [];
+  const open: CssRule[] = [];
+  let prelude = 0;
+  for (const token of css.matchAll(/\\[^]|"(?:\\[^]|[^"\\\n])*"?|'(?:\\[^]|[^'\\\n])*'?|[{};]/g)) {
+    const next = token.index + 1;
+    if (token[0] === "{") {
+      const written = css.slice(prelude, token.index);
+      const from = prelude + Math.max(0, written.search(/\S/));
+      const rule: CssRule = { selector: written.trim(), at: from, start: next, end: css.length, ancestors: [...open] };
+      rules.push(rule);
+      open.push(rule);
+    } else if (token[0] === "}") {
+      const closed = open.pop();
+      if (closed !== undefined) closed.end = token.index;
+    } else if (token[0] !== ";") continue;
+    prelude = next;
   }
-  return out;
+  return rules;
 }
 
-/** Every custom-property declaration in the `:root` block of a stylesheet, split per mode. */
+/** The body of `rule` with every rule nested in it blanked space-for-space, so what is left is its own declarations at their own lines. @internal */
+export function readOwnDeclarations(css: string, rule: CssRule, rules: readonly CssRule[]): string {
+  let body = css.slice(rule.start, rule.end);
+  for (const nested of rules) {
+    if (nested.ancestors.at(-1) !== rule) continue;
+    const from = nested.at - rule.start;
+    const to = nested.end + 1 - rule.start;
+    body = body.slice(0, from) + body.slice(from, to).replace(/[^\n]/g, " ") + body.slice(to);
+  }
+  return body;
+}
+
+/** Every custom property a top-level `:root` block of a stylesheet declares itself, split per mode. */
 export function parseThemeDeclarations(css: string): ParsedTheme {
   const source = maskComments(css);
   const parsed: ParsedTheme = { light: new Map(), dark: new Map() };
 
-  // Only `:root`, and every `:root`: `@theme inline` re-declares these names as `var(--token)`
-  // aliases, and a later block overwrites an earlier one, which is what the cascade paints.
-  for (const block of blockBodies(source, ":root")) {
-    const lineBase = findLineAtIndex(source, block.offset);
-    for (const match of block.body.matchAll(/(--[a-z0-9]+(?:-[a-z0-9]+)*)\s*:\s*([^;}]+)[;}]?/g)) {
+  // Only `:root`, and every top-level `:root`: `@theme inline` re-declares these names as `var(--token)` aliases, a block
+  // under an at-rule paints only where its condition holds, and a later block overwrites an earlier one, as the cascade does.
+  const rules = scanCssRules(source);
+  for (const rule of rules) {
+    if (rule.selector !== ":root" || rule.ancestors.length > 0) continue;
+    const body = readOwnDeclarations(source, rule, rules);
+    const lineBase = findLineAtIndex(source, rule.start);
+    for (const match of body.matchAll(/(--[a-z0-9]+(?:-[a-z0-9]+)*)\s*:\s*([^;}]+)[;}]?/g)) {
       const property = match[1];
       const raw = match[2];
       if (property === undefined || raw === undefined) continue;
       const value = raw.trim().replace(/\s+/g, " ");
-      const line = lineBase + findLineAtIndex(block.body, match.index) - 1;
+      const line = lineBase + findLineAtIndex(body, match.index) - 1;
       const branches = splitLightDark(value);
       parsed.light.set(property, { value: branches?.[0] ?? value, line });
       if (branches !== undefined) parsed.dark.set(property, { value: branches[1], line });

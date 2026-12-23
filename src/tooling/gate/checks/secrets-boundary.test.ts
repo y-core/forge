@@ -174,6 +174,25 @@ describe("checkSecretsBoundary — what it fails", () => {
       expected: [crossing("src/app/keys.ts", 1, "~tooling/cli/mod")],
     },
     {
+      name: "a `${configDir}` tsconfig `paths` alias to the fixtures module",
+      files: {
+        ...FIXTURES,
+        "tsconfig.json": tsconfigPaths({ "@fx": ["${configDir}/src/app/secrets.fixtures.ts"] }),
+        "src/app/keys.ts": 'import { f } from "@fx";\n',
+      },
+      expected: [crossing("src/app/keys.ts", 1, "@fx")],
+    },
+    {
+      name: "a `${configDir}` tsconfig `paths` alias inherited through `extends`",
+      files: {
+        ...FIXTURES,
+        "tsconfig.json": JSON.stringify({ extends: "./config/base.json" }),
+        "config/base.json": tsconfigPaths({ "@fx": ["${configDir}/src/app/secrets.fixtures.ts"] }),
+        "src/app/keys.ts": 'import { f } from "@fx";\n',
+      },
+      expected: [crossing("src/app/keys.ts", 1, "@fx")],
+    },
+    {
       name: "a bare specifier resolved through tsconfig `baseUrl` alone",
       files: {
         ...TOOLING,

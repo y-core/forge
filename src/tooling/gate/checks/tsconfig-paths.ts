@@ -9,6 +9,7 @@ import { extendedConfigs } from "./tsconfig-extends";
 import type { TsconfigPaths } from "./types";
 
 const TSCONFIG = "tsconfig.json";
+const CONFIG_DIR = "${configDir}";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -27,11 +28,19 @@ interface ChainOptions {
   baseUrl?: string;
 }
 
-function pathsMap(value: unknown): Record<string, readonly string[]> | undefined {
+function expandConfigDir(root: string, value: string): string {
+  // TypeScript reads the template at the start of a value alone, and as the root config's directory in an extended config too.
+  if (!value.startsWith(CONFIG_DIR)) return value;
+  return resolve(root, `./${value.slice(CONFIG_DIR.length)}`);
+}
+
+function pathsMap(root: string, value: unknown): Record<string, readonly string[]> | undefined {
   if (!isRecord(value)) return undefined;
   return Object.fromEntries(
     Object.entries(value).flatMap(([key, targets]) =>
-      Array.isArray(targets) ? [[key, targets.filter((target): target is string => typeof target === "string")]] : [],
+      Array.isArray(targets)
+        ? [[key, targets.filter((target): target is string => typeof target === "string").map((target) => expandConfigDir(root, target))]]
+        : [],
     ),
   );
 }
@@ -55,10 +64,10 @@ function readChain(root: string, path: string, ancestors: readonly string[]): Re
   }
   const options = config["compilerOptions"];
   if (isRecord(options)) {
-    const map = pathsMap(options["paths"]);
+    const map = pathsMap(root, options["paths"]);
     if (map !== undefined) merged = { ...merged, paths: { map, dir: dirname(path) } };
     const baseUrl = options["baseUrl"];
-    if (typeof baseUrl === "string") merged = { ...merged, baseUrl: resolve(dirname(path), baseUrl) };
+    if (typeof baseUrl === "string") merged = { ...merged, baseUrl: resolve(dirname(path), expandConfigDir(root, baseUrl)) };
   }
   return ok(merged);
 }

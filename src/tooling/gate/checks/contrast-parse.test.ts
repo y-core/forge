@@ -49,6 +49,34 @@ describe("parseThemeDeclarations", () => {
     expect(resolveRoleStepDeclaration(parsed, "dark", "--gray-6")?.value).toBe("oklch(50% 0 0)");
   });
 
+  it("reads nothing from a `:root` inside an at-rule, and the top-level one after it", () => {
+    const parsed = parseThemeDeclarations(
+      `@media print {\n  :root { --gray-9: #000; }\n  .a { color: red; }\n  :root { --gray-9: #111; }\n}\n:root { --accent: #222; }`,
+    );
+    expect([...parsed.light]).toEqual([["--accent", { value: "#222", line: 6 }]]);
+  });
+
+  it("reads only a block's own declarations, keeping the line of one written after a nested block", () => {
+    const parsed = parseThemeDeclarations(
+      ":root {\n  --a: #111;\n  @container style(--b: 1) {\n    --a: #222;\n    & .x { --a: #333; }\n  }\n  --c: #444;\n}",
+    );
+    expect([...parsed.light]).toEqual([
+      ["--a", { value: "#111", line: 2 }],
+      ["--c", { value: "#444", line: 7 }],
+    ]);
+  });
+
+  it("counts no brace written inside a string or escaped in a selector", () => {
+    const parsed = parseThemeDeclarations(
+      `.q::before { content: "{"; }\n.q::after { content: '\\'{'; }\n.b\\{ { color: red; }\n:root { --a: #111; }`,
+    );
+    expect([...parsed.light]).toEqual([["--a", { value: "#111", line: 4 }]]);
+  });
+
+  it("reads a `:root` that follows a statement on its own line", () => {
+    expect([...parseThemeDeclarations('@import "x.css"; :root { --a: #111; }').light.keys()]).toEqual(["--a"]);
+  });
+
   it("reads nothing from a .dark block, which is no longer a declaration site", () => {
     const parsed = parseThemeDeclarations(`${css}\n.dark { --gray-6: oklch(11.11% 0 0); --gray-9: oklch(22.22% 0 0); }`);
     expect(parsed.dark.get("--gray-6")?.value).toBe("oklch(34.85% 0 0)");

@@ -5,9 +5,16 @@ import { computeContrastRatio } from "../../../ui/contracts/theme/color";
 import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { computeCompositeColor, convertOklchToPaintedHex, parseOklch } from "./color";
-import { mergeThemes, parseThemeDeclarations, validateAcceptedRows, validateDarkModeDeclarations } from "./contrast-parse";
+import {
+  mergeThemes,
+  parseThemeDeclarations,
+  readOwnDeclarations,
+  scanCssRules,
+  validateAcceptedRows,
+  validateDarkModeDeclarations,
+} from "./contrast-parse";
 import { maskComments, findLineAtIndex, listFiles } from "./source-scan";
-import type { Mode, ParsedTheme } from "./types";
+import type { CssRule, Mode, ParsedTheme } from "./types";
 import type { ContrastCheckOptions, ContrastCriterion, ContrastPairInput, ContrastSideInput, Measurement, Unresolved } from "./types";
 
 /** Reads `--color-*` declarations out of an upstream palette stylesheet. @public */
@@ -103,52 +110,38 @@ export function measurePairs(
 
 const DARK_SELECTOR = /\.dark(?![\w-])|\[data-[\w-]*theme[\w-]*\s*[~|^$*]?=\s*["']?dark["']?\s*\]|@media[^{]*prefers-color-scheme\s*:\s*dark/;
 
-function directBody(block: string): string {
-  let out = "";
-  let depth = 0;
-  for (const ch of block) {
-    if (ch === "{") depth++;
-    else if (ch === "}") depth--;
-    else if (depth === 0) out += ch;
-  }
-  return out;
+function isAllowedSite(rule: CssRule): boolean {
+  // Tailwind reads `@theme` at build time. Any other at-rule can paint what it declares, as `@utility` and `@scope` do.
+  if (/^@theme(?![\w-])/.test(rule.selector)) return rule.ancestors.every(({ selector }) => selector.startsWith("@"));
+  return rule.selector === ":root" && rule.ancestors.length === 0;
 }
 
-function checkDeclarationSites(root: string, cssDir: string, themed: ReadonlySet<string>): Finding[] {
+function checkDeclarationSites(root: string, files: readonly string[], themed: ReadonlySet<string>): Finding[] {
   const findings: Finding[] = [];
-  const files = listFiles(resolve(root, cssDir), (name) => name.endsWith(".css"));
 
-  for (const name of files) {
-    const source = maskComments(readFileSync(resolve(root, cssDir, name), "utf-8"));
-    for (const match of source.matchAll(/([^;{}]*)\{/g)) {
-      const selector = (match[1] ?? "").trim();
-      const dark = DARK_SELECTOR.test(selector);
-      if (!dark && (selector === ":root" || selector.startsWith("@"))) continue;
-      const block = blockAt(source, match.index + match[0].length);
-      const properties = [...(dark ? block : directBody(block)).matchAll(/(--[a-z0-9]+(?:-[a-z0-9]+)*)\s*:/g)].map((property) => property[1] ?? "");
+  for (const file of files) {
+    const source = maskComments(readFileSync(resolve(root, file), "utf-8"));
+    const rules = scanCssRules(source);
+    for (const rule of rules) {
+      if (rule.ancestors.some((ancestor) => DARK_SELECTOR.test(ancestor.selector))) continue;
+      const dark = DARK_SELECTOR.test(rule.selector);
+      if (!dark && isAllowedSite(rule)) continue;
+      const block = dark ? source.slice(rule.start, rule.end) : readOwnDeclarations(source, rule, rules);
+      const properties = [...block.matchAll(/(--[a-z0-9]+(?:-[a-z0-9]+)*)\s*:/g)].map((property) => property[1] ?? "");
       const declared = dark ? properties : properties.filter((property) => themed.has(property));
       if (declared.length === 0) continue;
-      const line = findLineAtIndex(source, match.index + Math.max(0, (match[1] ?? "").search(/\S/)));
+      const path = [...rule.ancestors, rule].map(({ selector }) => selector).join(" ");
       findings.push(
         createFailure(
           dark
-            ? `declares ${declared.join(", ")} under \`${selector}\` — every step is declared once, in \`:root\`, and one that differs by mode is written with \`light-dark()\`. A second block cannot be supplied safely: it weighs the same 0-1-0 as \`:root\`, so a consumer's scheme replaces one half and silently keeps forge's other one`
-            : `declares ${declared.join(", ")} under \`${selector}\`, which the audit never measures — declare a theme token only in \`:root\``,
-          { file: `${cssDir}/${name}`, line },
+            ? `declares ${declared.join(", ")} under \`${rule.selector}\` — every step is declared once, in \`:root\`, and one that differs by mode is written with \`light-dark()\`. A second block cannot be supplied safely: it weighs the same 0-1-0 as \`:root\`, so a consumer's scheme replaces one half and silently keeps forge's other one`
+            : `declares ${declared.join(", ")} under \`${path}\`, which the audit never measures — declare a theme token only in a top-level \`:root\``,
+          { file, line: findLineAtIndex(source, rule.at) },
         ),
       );
     }
   }
   return findings;
-}
-
-function blockAt(css: string, start: number): string {
-  let depth = 1;
-  for (let i = start; i < css.length; i++) {
-    if (css[i] === "{") depth++;
-    else if (css[i] === "}" && --depth === 0) return css.slice(start, i);
-  }
-  return css.slice(start);
 }
 
 /** Measures the audit, then applies the structural rules measurement does not subsume. @public */
@@ -174,13 +167,24 @@ export function checkContrast(config: ContrastCheckOptions): CheckResult {
   for (const mode of ["light", "dark"] as const) {
     if (theme[mode].size === 0) {
       findings.push(
-        createFailure(`no ${mode} values parsed from any \`:root\` block — a scheme declares its per-mode steps with \`light-dark()\``, {
+        createFailure(`no ${mode} values parsed from any top-level \`:root\` block — a scheme declares its per-mode steps with \`light-dark()\``, {
           file: cssDir,
         }),
       );
     }
   }
-  findings.push(...checkDeclarationSites(root, cssDir, new Set(theme.light.keys())));
+  const audited = new Set([
+    ...pairs.flatMap((pair) => [pair.token, pair.foreground.token, pair.background.token]),
+    ...accepted.flatMap((row) => [row.token, row.step]),
+  ]);
+  // A token file may sit outside `cssDir`, as an app's own does beside forge's.
+  const sites = new Map(
+    [...listFiles(resolve(root, cssDir), (name) => name.endsWith(".css")).map((name) => `${cssDir}/${name}`), ...config.tokenFiles].map((file) => [
+      resolve(root, file),
+      file,
+    ]),
+  );
+  findings.push(...checkDeclarationSites(root, [...sites.values()], new Set([...theme.light.keys(), ...audited])));
   if (findings.length > 0) return createCheckResult(findings, "");
 
   const measurements = measurePairs(pairs, criteria, theme, palette);
@@ -220,10 +224,6 @@ export function checkContrast(config: ContrastCheckOptions): CheckResult {
     );
   }
 
-  const audited = new Set([
-    ...pairs.flatMap((pair) => [pair.token, pair.foreground.token, pair.background.token]),
-    ...accepted.flatMap((row) => [row.token, row.step]),
-  ]);
   const schemes = listFiles(
     resolve(root, cssDir),
     (name) => name.startsWith("theme-") && name.endsWith(".css") && !config.tokenFiles.includes(`${cssDir}/${name}`),

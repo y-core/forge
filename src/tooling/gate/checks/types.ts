@@ -329,6 +329,20 @@ export interface PackagingCheckOptions {
 /** A color scheme the theme is audited in. */
 export type Mode = "light" | "dark";
 
+/** One rule of a stylesheet, by its offsets in the source. */
+export interface CssRule {
+  /** The selector or at-rule prelude, trimmed. */
+  readonly selector: string;
+  /** Offset of the selector's first character. */
+  readonly at: number;
+  /** Offset of the body's first character. */
+  readonly start: number;
+  /** Offset of the closing brace, or the source's length where the rule is never closed. */
+  end: number;
+  /** The rules it is nested in, outermost first. */
+  readonly ancestors: readonly CssRule[];
+}
+
 /** One `--foo: bar;` declaration, with where it was written. */
 export interface Declaration {
   /** The declared value, whitespace-collapsed — e.g. `var(--gray-11)`. */
