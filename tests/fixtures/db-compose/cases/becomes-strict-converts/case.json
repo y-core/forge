@@ -1,0 +1,6 @@
+{
+  "seed": "INSERT INTO t VALUES (1, '007', 1);",
+  "expectStdout": ["t becomes STRICT — the rebuild converts each existing value its column's declared type can take, and fails on one it cannot"],
+  "query": "SELECT zip, n FROM t",
+  "rows": [{ "zip": 7, "n": 1 }]
+}

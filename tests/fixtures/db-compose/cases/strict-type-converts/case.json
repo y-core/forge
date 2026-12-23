@@ -1,0 +1,9 @@
+{
+  "seed": "INSERT INTO t VALUES (1, '007'), (2, '1e3');",
+  "expectStdout": ["so `'007'` under INTEGER becomes `7`, and fails on one that does not"],
+  "query": "SELECT id, zip, typeof(zip) AS held FROM t ORDER BY id",
+  "rows": [
+    { "id": 1, "zip": 7, "held": "integer" },
+    { "id": 2, "zip": 1000, "held": "integer" }
+  ]
+}

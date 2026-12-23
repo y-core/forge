@@ -119,6 +119,10 @@ Promotion reads it there. A listing reads only dump names directly under the dat
 
 **A count cannot see an update that leaves it unchanged**; that is the price of a dump forge does not read row by row.
 
+**A reset refuses while the state directory holds a second database file.** It removes the whole directory but counts one database.
+The refusal names the target's own file, but forge cannot tell whether the other, often left by an earlier `database_id`, is still needed. The
+developer moves or deletes it.
+
 **`forge db migrate --rehearse` loads a dump into a scratch database before it applies anything**
 ([`DATABASE_MANAGEMENT.md` §6f](./DATABASE_MANAGEMENT.md#6f-rehearsing-against-real-rows)). The load is held to the sidecar as a restore is (§4b).
 

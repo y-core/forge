@@ -1,0 +1,26 @@
+{
+  "seed": "INSERT INTO p VALUES (1, 1), (2, 2); INSERT INTO café VALUES (1, 1), (2, 2); INSERT INTO über VALUES (1, 1), (2, 2); INSERT INTO bare_cascade VALUES (1, 1), (2, 2); INSERT INTO bare_set_null VALUES (1, 1), (2, 2); INSERT INTO quoted_cascade VALUES (1, 1), (2, 2); INSERT INTO quoted_set_null VALUES (1, 1), (2, 2); INSERT INTO backquoted_cascade VALUES (1, 1), (2, 2); INSERT INTO backquoted_set_null VALUES (1, 1), (2, 2); INSERT INTO bracketed_cascade VALUES (1, 1), (2, 2); INSERT INTO bracketed_set_null VALUES (1, 1), (2, 2); INSERT INTO single_cascade VALUES (1, 1), (2, 2); INSERT INTO single_set_null VALUES (1, 1), (2, 2); INSERT INTO commented_cascade VALUES (1, 1), (2, 2); INSERT INTO commented_set_null VALUES (1, 1), (2, 2); INSERT INTO accented_cascade VALUES (1, 1), (2, 2); INSERT INTO accented_set_null VALUES (1, 1), (2, 2); INSERT INTO accented_single_cascade VALUES (1, 1), (2, 2); INSERT INTO accented_single_set_null VALUES (1, 1), (2, 2); INSERT INTO umlaut_cascade VALUES (1, 1), (2, 2); INSERT INTO umlaut_set_null VALUES (1, 1), (2, 2);",
+  "query": "SELECT (SELECT count(p_id) FROM bare_cascade) AS bare_cascade, (SELECT count(p_id) FROM bare_set_null) AS bare_set_null, (SELECT count(p_id) FROM quoted_cascade) AS quoted_cascade, (SELECT count(p_id) FROM quoted_set_null) AS quoted_set_null, (SELECT count(p_id) FROM backquoted_cascade) AS backquoted_cascade, (SELECT count(p_id) FROM backquoted_set_null) AS backquoted_set_null, (SELECT count(p_id) FROM bracketed_cascade) AS bracketed_cascade, (SELECT count(p_id) FROM bracketed_set_null) AS bracketed_set_null, (SELECT count(p_id) FROM single_cascade) AS single_cascade, (SELECT count(p_id) FROM single_set_null) AS single_set_null, (SELECT count(p_id) FROM commented_cascade) AS commented_cascade, (SELECT count(p_id) FROM commented_set_null) AS commented_set_null, (SELECT count(p_id) FROM accented_cascade) AS accented_cascade, (SELECT count(p_id) FROM accented_set_null) AS accented_set_null, (SELECT count(p_id) FROM accented_single_cascade) AS accented_single_cascade, (SELECT count(p_id) FROM accented_single_set_null) AS accented_single_set_null, (SELECT count(p_id) FROM umlaut_cascade) AS umlaut_cascade, (SELECT count(p_id) FROM umlaut_set_null) AS umlaut_set_null",
+  "rows": [
+    {
+      "bare_cascade": 2,
+      "bare_set_null": 2,
+      "quoted_cascade": 2,
+      "quoted_set_null": 2,
+      "backquoted_cascade": 2,
+      "backquoted_set_null": 2,
+      "bracketed_cascade": 2,
+      "bracketed_set_null": 2,
+      "single_cascade": 2,
+      "single_set_null": 2,
+      "commented_cascade": 2,
+      "commented_set_null": 2,
+      "accented_cascade": 2,
+      "accented_set_null": 2,
+      "accented_single_cascade": 2,
+      "accented_single_set_null": 2,
+      "umlaut_cascade": 2,
+      "umlaut_set_null": 2
+    }
+  ]
+}

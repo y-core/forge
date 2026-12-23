@@ -115,7 +115,7 @@ export interface SchemaModel {
 }
 
 /** Bumped when the model's shape or normalization changes. @internal */
-export const SCHEMA_MODEL_VERSION = 3;
+export const SCHEMA_MODEL_VERSION = 4;
 
 /** One `--rename`: a table, or a column of one. @internal */
 export type SchemaRename =

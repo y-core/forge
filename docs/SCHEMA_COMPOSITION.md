@@ -60,13 +60,17 @@ Compose rebuilds the closure of tables that reference the table, transitively, a
 library's table into an app table is ordinary, because the app owns every file it emits. No `PRAGMA foreign_key_check` ends the rebuild: D1 refuses
 to commit a violation at all, so on D1 the check can only return nothing.
 
+**Compose refuses a rebuild whose repointed references are not the table's foreign keys.** It finds each `REFERENCES` by reading the DDL, while
+the keys come from SQLite itself, so a spelling the reader misses stops the migration instead of emptying the child.
+
 **The proof runs over one seeded row per table, so a migration that loses a row or changes a kept value is refused as a forge bug.** It catches what
 needs some row but no particular value. That covers a stale deferred foreign-key counter after a parent rebuild, a cascade or trigger that
 empties a kept table, and a value the copy loses. **When a constraint refuses the seed itself, the proof runs without rows and compose warns**,
 because a seed failure is the seed's limit, not the migration's.
 
 **A rebuild that depends on particular values is warned, not refused.** The seed holds only a row both schemas accept. It cannot show a step one
-schema accepts and the other refuses: a new `CHECK`, a move to `STRICT`, or a column that becomes `NOT NULL`. The proof against real rows is
+schema accepts and the other refuses: a new `CHECK`, a move to `STRICT`, or a column that becomes `NOT NULL`. Nor can it show a value the copy
+converts, as a `STRICT` change from `TEXT` to `INTEGER` turns `'007'` into `7`. The proof against real rows is
 `forge db migrate --rehearse` ([`DATABASE_MANAGEMENT.md` §6f](./DATABASE_MANAGEMENT.md#6f-rehearsing-against-real-rows)).
 
 **Identifier case is not a change**: SQLite resolves `Email` and `email` as one name, and so does every comparison compose makes. Renaming for real

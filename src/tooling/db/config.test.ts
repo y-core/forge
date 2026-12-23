@@ -92,13 +92,31 @@ describe("sharedD1Databases()", () => {
     expect(sharedD1Databases(config)).toEqual(["DB", "reports-db"]);
   });
 
-  it("counts the same database_name once however many environments declare it", () => {
+  it("counts one database once however many environments declare it, and one name under two ids as two, naming each id", () => {
     const config = {
       name: "app",
       d1_databases: [DB],
       env: { staging: { d1_databases: [{ ...DB, database_id: "id-staging" }] }, prod: { d1_databases: [DB] } },
     } as unknown as WranglerConfig;
-    expect(sharedD1Databases(config)).toEqual(["app-db"]);
+    expect(sharedD1Databases(config)).toEqual([`app-db (${DB.database_id})`, "app-db (id-staging)"]);
+    expect(sharedD1Databases({ name: "app", d1_databases: [DB], env: { prod: { d1_databases: [DB] } } } as unknown as WranglerConfig)).toEqual([
+      "app-db",
+    ]);
+  });
+
+  it("tells two databases apart by the id wrangler keeps local state under: the preview id, else the id, else the binding", () => {
+    const names = (staging: Record<string, unknown>) =>
+      sharedD1Databases({ name: "app", d1_databases: [DB], env: { staging: { d1_databases: [staging] } } } as unknown as WranglerConfig).length;
+    expect([names({ ...DB, preview_database_id: "p" }), names({ ...DB, database_id: undefined }), names({ ...DB })]).toEqual([2, 2, 1]);
+  });
+
+  it("leaves env.test out, whose state directory is its own, and reads it alone for a tests run", () => {
+    const config = {
+      name: "app",
+      d1_databases: [DB],
+      env: { test: { d1_databases: [{ ...DB, database_id: "id-test" }] } },
+    } as unknown as WranglerConfig;
+    expect([sharedD1Databases(config), sharedD1Databases(config, true)]).toEqual([["app-db"], ["app-db"]]);
   });
 
   it("is empty for a config declaring no database anywhere", () => {

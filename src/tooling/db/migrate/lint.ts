@@ -118,23 +118,21 @@ function leadingKeywordAt(statement: string, pattern: RegExp): number {
   return match.index + match[0].length - (match[1]?.length ?? 0);
 }
 
-function namedTable(raw: string, pattern: RegExp): string | null {
-  const match = pattern.exec(raw);
-  const token = match?.[1];
-  if (token === undefined) return null;
-  return sqlIdentifierKey(token.replace(/^["`[]|["`\]]$/g, ""));
+function namedTable(raw: string, verb: "CREATE" | "DROP"): string | null {
+  const tokens = spokenSqlTokens(raw);
+  const table = tokens.findIndex((token) => isSqlWord(token, "TABLE"));
+  if (table === -1 || !isSqlWord(tokens[0], verb)) return null;
+  const name = readQualifiedObjectName(tokens, afterExistsClause(tokens, table + 1))?.name;
+  return name === undefined ? null : sqlIdentifierKey(name);
+}
+
+function afterExistsClause(tokens: readonly SqlToken[], at: number): number {
+  if (!isSqlWord(tokens[at], "IF")) return at;
+  return at + (isSqlWord(tokens[at + 1], "NOT") ? 3 : 2);
 }
 
 function createdTables(statements: readonly SqlStatement[]): Set<string> {
-  const names = new Set<string>();
-  for (const statement of statements) {
-    const name = namedTable(
-      statement.raw,
-      /\bCREATE\s+(?:TEMP\s+|TEMPORARY\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?("[^"]+"|`[^`]+`|\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_]*)/i,
-    );
-    if (name !== null) names.add(name);
-  }
-  return names;
+  return new Set(statements.flatMap((statement) => namedTable(statement.raw, "CREATE") ?? []));
 }
 
 const DROP_TABLE = /^\s*DROP\s+TABLE\b/i;
@@ -143,7 +141,7 @@ function droppedTables(sql: string): Set<string> {
   const names = new Set<string>();
   for (const statement of splitSqlStatements(sql)) {
     if (!DROP_TABLE.test(statement.masked)) continue;
-    const name = namedTable(statement.raw, /\bDROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?("[^"]+"|`[^`]+`|\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_]*)/i);
+    const name = namedTable(statement.raw, "DROP");
     if (name !== null) names.add(name);
   }
   return names;
@@ -220,7 +218,7 @@ function listedColumns(tokens: readonly SqlToken[], open: number): string[] {
   const close = tokens.findIndex((token, i) => i > open && token.kind === "punct" && token.text === ")");
   return tokens
     .slice(open + 1, close === -1 ? tokens.length : close)
-    .filter(isSqlName)
+    .filter((token) => token.kind === "string" || isSqlName(token))
     .map(bareSqlName);
 }
 
@@ -254,8 +252,7 @@ function addColumnRefusingNullAt(raw: string): number {
 
 function alteredOrCreatedTable(tokens: readonly SqlToken[]): string {
   const table = tokens.findIndex((token) => isSqlWord(token, "TABLE"));
-  const exists = isSqlWord(tokens[table + 1], "IF") && isSqlWord(tokens[table + 2], "NOT") && isSqlWord(tokens[table + 3], "EXISTS");
-  const name = readQualifiedObjectName(tokens, table + (exists ? 4 : 1))?.name ?? "";
+  const name = readQualifiedObjectName(tokens, afterExistsClause(tokens, table + 1))?.name ?? "";
   return name.replace(REBUILD_PREFIX, "");
 }
 
@@ -345,7 +342,7 @@ const CHECKS: readonly (Check | DetailedCheck)[] = [
       const at = statement.masked.search(/\bDROP\s+(TABLE|INDEX|VIEW|TRIGGER)\b(?!\s+IF\s+EXISTS\b)/i);
       if (at === -1) return -1;
       // A rebuild drops the table it has just copied into `_forge_new_<name>`, and that table is known to be there.
-      const dropped = namedTable(statement.raw, /\bDROP\s+TABLE\s+("[^"]+"|`[^`]+`|\[[^\]]+\]|[A-Za-z_][A-Za-z0-9_]*)/i);
+      const dropped = namedTable(statement.raw, "DROP");
       if (dropped !== null && [...createdTables(before)].some((name) => REBUILD_PREFIX.test(name) && name.replace(REBUILD_PREFIX, "") === dropped))
         return -1;
       return at;

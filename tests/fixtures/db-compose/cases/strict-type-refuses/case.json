@@ -1,0 +1,6 @@
+{
+  "seed": "INSERT INTO t VALUES (1, '7a');",
+  "migrateFails": "cannot store TEXT value in INTEGER column",
+  "query": "SELECT id, zip FROM t",
+  "rows": [{ "id": 1, "zip": "7a" }]
+}

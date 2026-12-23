@@ -1,4 +1,5 @@
 import { compareCodePoints } from "../../../storage/db/schema";
+import { CliError } from "../../cli/errors";
 import { quoteSqlIdentifier } from "../sql";
 import { readQualifiedObjectName, scanSql, splitCreateTableBody, sqlIdentifierKey } from "./normalize";
 import type { SchemaDiff, SchemaModel, SchemaRename, SchemaTable } from "./types";
@@ -46,16 +47,32 @@ export function rebuildClosure(baseline: SchemaModel, roots: readonly string[]):
   return [...closure.values()];
 }
 
-function repointReferences(sql: string, rebuilt: ReadonlySet<string>): string {
+function describeParents(names: readonly string[]): string {
+  return names.length === 0 ? "no table" : names.join(", ");
+}
+
+function repointReferences(table: SchemaTable, body: number, rebuilt: ReadonlySet<string>): string {
+  const sql = table.sql.slice(body);
   const tokens = scanSql(sql).filter((token) => token.kind !== "comment" && token.kind !== "space");
   const edits: { start: number; end: number; text: string }[] = [];
+  const repointed: string[] = [];
   for (let i = 0; i + 1 < tokens.length; i += 1) {
     const word = tokens[i];
     if (word === undefined || word.kind !== "word" || word.text.toUpperCase() !== "REFERENCES") continue;
     const target = readQualifiedObjectName(tokens, i + 1);
     if (target === null) continue;
     const name = [...rebuilt].find((candidate) => sqlIdentifierKey(candidate) === sqlIdentifierKey(target.name));
-    if (name !== undefined) edits.push({ start: target.start, end: target.end, text: quoteSqlIdentifier(`${REBUILD_TABLE_PREFIX}${name}`) });
+    if (name === undefined) continue;
+    edits.push({ start: target.start, end: target.end, text: quoteSqlIdentifier(`${REBUILD_TABLE_PREFIX}${name}`) });
+    repointed.push(name);
+  }
+  // SQLite read the model's keys itself, so a spelling this scan misses shows here: a child left on the old parent is emptied when that is dropped.
+  const owed = table.foreignKeys.map((fk) => sqlIdentifierKey(fk.table)).filter((name) => rebuilt.has(name));
+  if (repointed.sort(compareCodePoints).join("\0") !== owed.sort(compareCodePoints).join("\0")) {
+    throw new CliError(
+      "invalid-args",
+      `the rebuild of ${table.name} repoints references to ${describeParents(repointed)} where its foreign keys name ${describeParents(owed)} — this is a forge bug, and nothing was written`,
+    );
   }
   let out = sql;
   for (const edit of edits.reverse()) out = `${out.slice(0, edit.start)}${edit.text}${out.slice(edit.end)}`;
@@ -116,9 +133,10 @@ export function emitMigrationSql(diff: SchemaDiff, baseline: SchemaModel, desire
   for (const table of ordered) {
     const parts = splitCreateTableBody(table.sql);
     const replacement = quoteSqlIdentifier(`${REBUILD_TABLE_PREFIX}${table.name}`);
-    out.push(createStatement(`CREATE TABLE ${replacement} ${repointReferences(table.sql.slice(parts.open), rebuilt)}`));
+    out.push(createStatement(`CREATE TABLE ${replacement} ${repointReferences(table, parts.open, rebuilt)}`));
     const was = baselineTable.get(sqlIdentifierKey(table.name));
-    const before = new Set((was?.columns ?? []).filter((column) => column.hidden === 0).map((column) => sqlIdentifierKey(column.name)));
+    // A generated column reads as its computed values, which one made ordinary has to be given; only the target may not be generated.
+    const before = new Set((was?.columns ?? []).map((column) => sqlIdentifierKey(column.name)));
     const columns = table.columns
       .filter((column) => column.hidden === 0 && before.has(sqlIdentifierKey(column.name)))
       .map((column) => quoteSqlIdentifier(column.name));

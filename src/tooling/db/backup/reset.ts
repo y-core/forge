@@ -1,5 +1,7 @@
 import { join } from "node:path";
 
+import { bytesToHex, utf8Encode } from "../../../crypto/primitives/bytes";
+import { hmacSign, importHmacKey } from "../../../crypto/primitives/hmac";
 import { CliError } from "../../cli/errors";
 import { sharedD1Databases } from "../config";
 import { persistRoot } from "../home";
@@ -17,6 +19,37 @@ function appRowTotal(counts: ReadonlyMap<string, number>): number {
   return [...counts].filter(([name]) => classifyTable(name) === "app").reduce((total, [, count]) => total + count, 0);
 }
 
+// Miniflare's own index of the directory, which holds no app rows.
+const MINIFLARE_METADATA = "metadata.sqlite";
+
+const MINIFLARE_D1_KEY = "miniflare-D1DatabaseObject";
+
+/** The file miniflare keeps the local database `id` in, named as workerd names a Durable Object's. @internal */
+export async function localDatabaseFile(id: string): Promise<string> {
+  const key = await importHmacKey(new Uint8Array(await crypto.subtle.digest("SHA-256", utf8Encode(MINIFLARE_D1_KEY))));
+  const name = (await hmacSign(key, id)).slice(0, 16);
+  const check = (await hmacSign(key, name)).slice(0, 16);
+  return `${bytesToHex(name)}${bytesToHex(check)}.sqlite`;
+}
+
+function countedFile({ config: { entry }, home }: DbRunContext): Promise<string> {
+  return localDatabaseFile(entry.previewDatabaseId ?? entry.databaseId ?? (home.synthesized ? `${home.database}-local` : entry.binding));
+}
+
+function refuseUncountedFiles(run: DbRunContext, state: string, counted: string): void {
+  const files = run.io.exists(state) ? run.io.readDir(state).filter((name) => name.endsWith(".sqlite") && name !== MINIFLARE_METADATA) : [];
+  if (files.length < 2) return;
+  const { database } = run.home;
+  const others = files.filter((name) => name !== counted).sort();
+  const which = files.includes(counted)
+    ? `${counted} is ${database}, and the rest may hold rows, such as those of an earlier database_id: move or delete ${others.join(", ")}`
+    : `none of them has the name expected for ${database}, so check what each holds before you move or delete one: ${others.join(", ")}`;
+  throw new CliError(
+    "invalid-args",
+    `${state} holds ${files.length} database files, and a reset removes them all though only ${database} was counted, so nothing was removed — ${which}. Then run \`forge db reset\` again`,
+  );
+}
+
 /** Checks a reset before it asks, through to the R2 dump that proves its rows recoverable. @public */
 export async function prepareReset(run: DbRunContext, options: ResetOptions): Promise<ResetPlan> {
   const { io, home, config } = run;
@@ -27,7 +60,7 @@ export async function prepareReset(run: DbRunContext, options: ResetOptions): Pr
     );
   }
 
-  const declared = sharedD1Databases(config.config);
+  const declared = sharedD1Databases(config.config, home.label === "tests");
   if (config.target.place === "local" && declared.length > 1) {
     throw new CliError(
       "invalid-args",
@@ -39,10 +72,12 @@ export async function prepareReset(run: DbRunContext, options: ResetOptions): Pr
     throw new CliError("invalid-args", `--expect ${options.expect} does not name this target, which is ${home.database}`);
   }
 
-  const state = join(persistRoot(home), "d1", "miniflare-D1DatabaseObject");
+  const state = join(persistRoot(home), "d1", MINIFLARE_D1_KEY);
   if (!io.exists(state)) return { database: home.database, state: null, rows: 0, backedUpBy: null };
 
   const counts = await liveRowCounts(run, home);
+  // After the count, because opening the database creates its file when a changed `database_id` left only the old one.
+  refuseUncountedFiles(run, state, await countedFile(run));
   const rows = appRowTotal(counts);
 
   let backedUpBy: string | null = null;
@@ -83,7 +118,10 @@ async function removeUnchangedState(run: DbRunContext, plan: ResetPlan, state: s
         `${plan.database} holds ${rows} rows where ${plan.rows} were checked before the confirmation, so nothing was removed — run \`forge db reset\` again`,
       );
     }
+    const counted = await countedFile(run);
     await run.io.closeD1(run.home);
+    // Nothing is awaited between this check and the removal, so no file can appear between them in this process.
+    refuseUncountedFiles(run, state, counted);
     run.io.remove(state);
   } finally {
     release();

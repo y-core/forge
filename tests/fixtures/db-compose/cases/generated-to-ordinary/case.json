@@ -1,0 +1,10 @@
+{
+  "seed": "INSERT INTO t (id, a) VALUES (1, 5), (2, 7); INSERT INTO u (id, a) VALUES (1, 'kept');",
+  "expectSql": ["INSERT INTO \"_forge_new_t\" (\"id\", \"a\", \"stored\", \"stored_filled\", \"virtual\", \"virtual_filled\") SELECT"],
+  "query": "SELECT t.*, (SELECT x FROM u) AS x FROM t ORDER BY id",
+  "rows": [
+    { "id": 1, "a": 5, "stored": 10, "stored_filled": 10, "virtual": 15, "virtual_filled": 15, "x": "kept" },
+    { "id": 2, "a": 7, "stored": 14, "stored_filled": 14, "virtual": 21, "virtual_filled": 21, "x": "kept" }
+  ],
+  "expectStdout": ["u.x becomes NOT NULL"]
+}

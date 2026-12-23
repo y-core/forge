@@ -59,8 +59,17 @@ function leftOutTables(baseline: SchemaModel, steps: readonly DataDependentStep[
   const blocked = new Set(steps.filter((step) => step.kind !== "not-null" && step.kind !== "affinity").map((step) => sqlIdentifierKey(step.table)));
   const tightened = tightenedColumns(steps);
   const present = new Set(baseline.tables.map((table) => sqlIdentifierKey(table.name)));
+  // The seed cannot write a generated column, so nothing keeps its expression from giving the NULL a tightening refuses.
+  const computesTightened = (table: SchemaTable) =>
+    table.columns.some(
+      (column) =>
+        column.hidden !== 0 &&
+        tightened.has(`${sqlIdentifierKey(renamed.table(table.name))}\0${sqlIdentifierKey(renamed.column(table.name, column.name))}`),
+    );
   const left = new Set(
-    baseline.tables.filter((table) => blocked.has(sqlIdentifierKey(renamed.table(table.name)))).map((table) => sqlIdentifierKey(table.name)),
+    baseline.tables
+      .filter((table) => blocked.has(sqlIdentifierKey(renamed.table(table.name))) || computesTightened(table))
+      .map((table) => sqlIdentifierKey(table.name)),
   );
   const required = (table: SchemaTable, name: string) => {
     const column = table.columns.find((candidate) => sqlIdentifierEquals(candidate.name, name));
@@ -323,7 +332,7 @@ function survivalChecks(tables: readonly string[], proof: ComposeProofInput): Su
     if (before === undefined || after === undefined) return [];
     const kept = before.columns.flatMap((was) => {
       const now = after.columns.find((candidate) => sqlIdentifierEquals(candidate.name, renamed.column(before.name, was.name)));
-      if (was.hidden !== 0 || now === undefined || now.hidden !== 0 || columnTypeKey(was.type) !== columnTypeKey(now.type)) return [];
+      if (now === undefined || now.hidden !== 0 || columnTypeKey(was.type) !== columnTypeKey(now.type)) return [];
       return [{ column: { before: was.name, after: now.name }, pk: was.pk }];
     });
     const keyCount = before.columns.filter((column) => column.pk > 0).length;

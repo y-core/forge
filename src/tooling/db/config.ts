@@ -56,10 +56,17 @@ export function wranglerHistoryTable(config: DbConfig): string {
   return d1Entries(config.config, config.env).find((c) => c.binding === config.entry.binding)?.migrations_table ?? "d1_migrations";
 }
 
-/** Every distinct database name the config declares across the top level and every environment — what one local state directory holds. @internal */
-export function sharedD1Databases(config: WranglerConfig): string[] {
-  const entries = listDeployments(config).flatMap((deployment) => deployment.effective.d1_databases ?? []);
-  return [...new Set(entries.map((entry) => entry.database_name ?? entry.binding))];
+/** Every distinct database one local state directory holds: those of the top level and every environment but `env.test`, or of `env.test` alone when `tests` is set. A name declared under several ids is named with each. @internal */
+export function sharedD1Databases(config: WranglerConfig, tests = false): string[] {
+  const names = new Map<string, string>();
+  for (const { env, effective } of listDeployments(config)) {
+    if ((env === TEST_ENVIRONMENT) !== tests) continue;
+    // Wrangler keeps a local database under this id, so two ids are two files whatever the names say.
+    for (const entry of effective.d1_databases ?? [])
+      names.set(entry.preview_database_id ?? entry.database_id ?? entry.binding, entry.database_name ?? entry.binding);
+  }
+  const declared = [...names.values()];
+  return [...names].map(([id, name]) => (declared.indexOf(name) === declared.lastIndexOf(name) ? name : `${name} (${id})`));
 }
 
 function listEntries(entries: readonly D1DatabaseConfig[]): string {

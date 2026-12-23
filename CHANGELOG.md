@@ -48,6 +48,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`readPdfAttachments` refuses a file holding over 100,000 parsed values.** Raise it with the new `limits.maxParsedValues`.
 - **`cf sync` no longer deletes a resource whose name another Worker's prefix also matches**, and answers `refused` for `--prune-resource`. Delete
   it by hand once no Worker uses it.
+- **`forge db reset` refuses while the local state directory holds a second database file**, and says which file is the target's. One is
+  left behind when a `database_id` changes; move or delete it by hand, since forge cannot tell whether you still need its rows. Two environments that bind one `database_name` under
+  different ids now count as two databases, and `env.test` no longer counts beside the others, because its state directory is its own.
 
 ### Security
 
@@ -66,6 +69,13 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   deleted users' rows. The pull now fails at `gap`, and `reconcileGap` recovers it.
 - **A passkey enrollment that fails halfway leaves no credential behind**, so a retry with the same authenticator works instead of answering
   that it is already registered.
+- **Rebuilding a parent table keeps its child rows however `REFERENCES` spells the parent.** A bare non-ASCII name or a single-quoted one was
+  missed, so the migration emptied the children, or their keys, and reported success. Compose now also refuses a rebuild whose repointed
+  references differ from the table's foreign keys, and `auth-key-blocks-delete` reads a single-quoted `auth_*` parent.
+- **A generated column changed to an ordinary one keeps its values** through the rebuild, instead of reading NULL or its default.
+- **The warnings for a type change on a `STRICT` table, and for a table that becomes `STRICT`, say that D1 converts each value it can**, so
+  `'007'` becomes `7`. They said every value had to match already.
+- **`forge db reset` no longer deletes local databases it did not count.**
 
 ### Changed
 

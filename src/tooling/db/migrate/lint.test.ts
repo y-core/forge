@@ -443,6 +443,11 @@ describe("lintMigration() — auth-key-blocks-delete", () => {
     ],
     ["a double-quoted parent in another case", table('user_id BLOB REFERENCES "AUTH_Users" (id)')],
     ["a bracketed parent", table("user_id BLOB REFERENCES [auth_users] (id)")],
+    ["a single-quoted parent", table("user_id BLOB REFERENCES 'auth_users' (id)")],
+    [
+      "a single-quoted column under ON DELETE SET NULL",
+      table("user_id BLOB NOT NULL, FOREIGN KEY ('user_id') REFERENCES auth_users (id) ON DELETE SET NULL"),
+    ],
     ["a backquoted parent", table("user_id BLOB REFERENCES `auth_users` (id)")],
     ["a bare parent in mixed case", table("user_id BLOB references Auth_Users (id) on delete restrict")],
     ["a quoted child table and column", 'CREATE TABLE IF NOT EXISTS "notes" ("user_id" BLOB REFERENCES auth_users (id));'],

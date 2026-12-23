@@ -145,6 +145,60 @@ describe("emitMigrationSql()", () => {
     );
   });
 
+  describe("the references a rebuild repoints", () => {
+    const spelled = (reference: string, name = "users") => {
+      const child: SchemaTable = {
+        ...posts,
+        foreignKeys: posts.foreignKeys.map((fk) => ({ ...fk, table: name })),
+        sql: posts.sql.replace("REFERENCES users(id)", `REFERENCES ${reference}(id)`),
+      };
+      const parent: SchemaTable = { ...users, name, sql: users.sql.replace("users", `"${name}"`) };
+      const before: SchemaModel = { tables: [child, parent], indexes: [], triggers: [], views: [] };
+      const after: SchemaModel = { ...before, tables: [child, { ...parent, strict: false, sql: parent.sql.replace(" STRICT", "") }] };
+      return () => emitMigrationSql(diffSchemaModels(before, after), before, after);
+    };
+
+    for (const [reference, name] of [
+      ["users", "users"],
+      ['"users"', "users"],
+      ["`users`", "users"],
+      ["[users]", "users"],
+      ["'users'", "users"],
+      ["/* p */ Users", "users"],
+      ["café", "café"],
+      ["'café'", "café"],
+    ] as const) {
+      it(`repoints REFERENCES ${reference}`, () => {
+        expect(spelled(reference, name)()).toContain(`"_forge_new_${name}"(id) ON DELETE CASCADE`);
+      });
+    }
+
+    it("refuses a table whose repointed references are not the ones its schema model holds", () => {
+      expect(spelled("elsewhere")).toThrow(
+        "the rebuild of posts repoints references to no table where its foreign keys name users — this is a forge bug, and nothing was written",
+      );
+    });
+  });
+
+  it("copies a generated column the desired schema makes ordinary, and never writes one that stays or becomes generated", () => {
+    const [id, email] = users.columns as [SchemaTable["columns"][number], SchemaTable["columns"][number]];
+    const shaped = (hidden: number): SchemaModel => ({
+      tables: [{ ...users, columns: [id, { ...email, hidden, definition: `EMAIL ${hidden}` }] }],
+      indexes: [],
+      triggers: [],
+      views: [],
+    });
+    const copy = (from: number, to: number) => {
+      const [before, after] = [shaped(from), shaped(to)];
+      const sql = emitMigrationSql({ ...diffSchemaModels(before, after), tables: [rebuiltUsers] }, before, after);
+      return /INSERT INTO "_forge_new_users" \(([^)]*)\)/.exec(sql)?.[1];
+    };
+    const rebuiltUsers = { kind: "rebuild", name: "users", reasons: ["column-changed"], dropped: [] } as const;
+
+    expect([copy(3, 0), copy(2, 0)]).toEqual(['"id", "email"', '"id", "email"']);
+    expect([copy(0, 3), copy(3, 3), copy(2, 3)]).toEqual(['"id"', '"id"', '"id"']);
+  });
+
   it("rebuilds a child without its REFERENCES before the parent it referenced is dropped, so no ON DELETE fires into it", () => {
     const userId = posts.columns[1] as SchemaTable["columns"][number];
     const freed: SchemaTable = {

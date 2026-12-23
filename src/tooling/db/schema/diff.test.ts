@@ -154,13 +154,13 @@ describe("diffSchemaModels()", () => {
       `t gains CHECK(A <> '') — every existing row must already satisfy it; ${rehearse}`,
     ]);
     expect(lines(model([table("t", [id, column("a", "a TEXT")], { strict: true })]))).toEqual([
-      `t becomes STRICT — every existing value must already match its column's declared type; ${rehearse}`,
+      `t becomes STRICT — the rebuild converts each existing value its column's declared type can take, and fails on one it cannot; ${rehearse}`,
     ]);
 
     const strictBase = model([table("t", [id, column("a", "a TEXT")], { strict: true })]);
     const retyped = model([table("t", [id, column("a", "a INTEGER", { type: "INTEGER" })], { strict: true })]);
     expect(diffSchemaModels(strictBase, retyped).dataDependent.map(formatDataDependentStep)).toEqual([
-      `t.a changes type from TEXT to INTEGER on a STRICT table — every existing value must already be INTEGER; ${rehearse}`,
+      `t.a changes type from TEXT to INTEGER on a STRICT table — the rebuild converts each existing value that converts, so \`'007'\` under INTEGER becomes \`7\`, and fails on one that does not; ${rehearse}`,
     ]);
     expect(lines(model([table("t", [id, column("a", "a INTEGER", { type: "INTEGER" })])]))).toEqual([
       `t.a changes affinity from TEXT to INTEGER — the rebuild converts each existing value that affinity can take, so \`'007'\` under INTEGER becomes \`7\`; ${rehearse}`,

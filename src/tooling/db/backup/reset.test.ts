@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,7 +11,7 @@ import { resolveDbContext } from "../context";
 import { createFakeDbIo, minimalWranglerConfig } from "../db.fixture";
 import type { FakeDbIo } from "../db.fixture";
 import type { DbRunContext, SharedDbFlags } from "../types";
-import { executeReset, prepareReset, RESET_DUMP_MAX_AGE_MS } from "./reset";
+import { executeReset, localDatabaseFile, prepareReset, RESET_DUMP_MAX_AGE_MS } from "./reset";
 import { backupKey, writeSidecar } from "./store";
 import type { ResetOptions, ResetOutcome } from "./types";
 
@@ -341,6 +341,98 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     expect((await refusal(async () => runReset(await context(root, io), { expect: "app-db", allowUnbacked: true }))).message).toBe(
       `${join(root, "wrangler.jsonc")} declares 2 d1 databases across its environments (app-db, app-db-staging) and the miniflare state filename is a hash — this tool cannot reset one of several`,
     );
+  });
+
+  it("refuses a local reset when an environment binds the same database_name under another id", async () => {
+    const root = appRoot({ env: { staging: { d1_databases: [{ binding: "DB", database_name: "app-db", database_id: "id-staging" }] } } });
+    const io = await database(root, LIVE);
+    expect((await refusal(async () => runReset(await context(root, io), { expect: "app-db", allowUnbacked: true }))).message).toContain(
+      `declares 2 d1 databases across its environments (app-db (${DB_ID}), app-db (id-staging))`,
+    );
+    expect(io.exists(join(root, ".wrangler", "state", ...STATE, "db.sqlite"))).toBe(true);
+  });
+
+  describe("a second database file in the state directory", () => {
+    let own = "";
+    beforeAll(async () => {
+      own = await localDatabaseFile(DB_ID);
+    });
+    const secondFile = (state: string) =>
+      `${state} holds 2 database files, and a reset removes them all though only app-db was counted, so nothing was removed — ${own} is app-db, and the rest may hold rows, such as those of an earlier database_id: move or delete old.sqlite. Then run \`forge db reset\` again`;
+
+    async function counted(rows: Readonly<Record<string, number>>, dumps: readonly D1BackupSidecar[] = []) {
+      const root = appRoot();
+      const state = join(root, ".wrangler", "state", ...STATE);
+      const io = await database(root, rows, dumps);
+      io.remove(join(state, "db.sqlite"));
+      io.writeText(join(state, own), "");
+      return { root, state, io };
+    }
+
+    it("names a local database's file as miniflare does", async () => {
+      expect([await localDatabaseFile("id-one"), await localDatabaseFile("id-two")].sort()).toEqual([
+        "1c3be7c85ef908bfeef9e993a2fffb51ae482fce70a0c55ed69ef247c939ab55.sqlite",
+        "d92668aa867c2e7bec579e57c1100bdd49aa1567912e5a5c0bf85eb6cd99776a.sqlite",
+      ]);
+    });
+
+    it("says it cannot tell the files apart when none has the expected name", async () => {
+      const root = appRoot();
+      const io = await database(root, {});
+      io.writeText(join(root, ".wrangler", "state", ...STATE, "old.sqlite"), "");
+      expect((await refusal(async () => prepareReset(await context(root, io), { expect: "app-db", allowUnbacked: true }))).message).toContain(
+        "none of them has the name expected for app-db, so check what each holds before you move or delete one: db.sqlite, old.sqlite",
+      );
+    });
+
+    it("refuses before the prompt, whatever --allow-unbacked says, naming the files and removing none", async () => {
+      const { root, state, io } = await counted({});
+      io.writeText(join(state, "old.sqlite"), "");
+      const run = await context(root, io);
+
+      expect(await refusal(() => prepareReset(run, { expect: "app-db", allowUnbacked: true }))).toEqual({
+        kind: "invalid-args",
+        message: secondFile(state),
+      });
+      expect(io.exists(join(state, "old.sqlite"))).toBe(true);
+    });
+
+    it("sees the file the count itself creates for a changed database_id beside the old one", async () => {
+      const { root, state, io } = await counted({});
+      io.remove(join(state, own));
+      io.writeText(join(state, "old.sqlite"), "");
+      io.d1Rules.unshift({
+        match: (statement) => {
+          if (statement.includes("sqlite_master")) io.writeText(join(state, own), "");
+          return false;
+        },
+        reply: [],
+      });
+      const run = await context(root, io);
+      expect((await refusal(() => prepareReset(run, { expect: "app-db", allowUnbacked: false }))).message).toBe(secondFile(state));
+    });
+
+    it("refuses under the lock when the file appears after the check, removing nothing and giving the lock back", async () => {
+      const { root, state, io } = await counted(LIVE, [sidecar()]);
+      const run = await context(root, io);
+      const plan = await prepareReset(run, { expect: "app-db", allowUnbacked: false });
+      io.writeText(join(state, "old.sqlite"), "");
+
+      expect((await refusal(() => executeReset(run, plan))).message).toBe(secondFile(state));
+      expect([io.exists(join(state, own)), io.exists(join(state, "old.sqlite")), io.exists(join(root, ".forge", "db-apply.lock"))]).toEqual([
+        true,
+        true,
+        false,
+      ]);
+    });
+
+    it("counts neither miniflare's own metadata file nor a database's -wal and -shm files", async () => {
+      const root = appRoot();
+      const state = join(root, ".wrangler", "state", ...STATE);
+      const io = await database(root, {});
+      for (const name of ["db.sqlite-wal", "db.sqlite-shm", "metadata.sqlite", "metadata.sqlite-wal"]) io.writeText(join(state, name), "");
+      expect((await runReset(await context(root, io), { expect: "app-db", allowUnbacked: false })).removed).toBe(state);
+    });
   });
 
   it("refuses to remove the state when the row count moved after the check, between the pair, removing nothing", async () => {

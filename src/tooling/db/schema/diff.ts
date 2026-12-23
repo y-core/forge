@@ -160,13 +160,13 @@ export function formatDataDependentStep(step: DataDependentStep): string {
     case "column-check":
       return `${step.table}.${step.column} gains ${step.check} — every existing value must already satisfy it; ${REHEARSE}`;
     case "strict-type":
-      return `${step.table}.${step.column} changes type from ${step.from} to ${step.to} on a STRICT table — every existing value must already be ${step.to}; ${REHEARSE}`;
+      return `${step.table}.${step.column} changes type from ${step.from} to ${step.to} on a STRICT table — the rebuild converts each existing value that converts, so \`'007'\` under INTEGER becomes \`7\`, and fails on one that does not; ${REHEARSE}`;
     case "affinity":
       return `${step.table}.${step.column} changes affinity from ${step.from} to ${step.to} — the rebuild converts each existing value that affinity can take, so \`'007'\` under INTEGER becomes \`7\`; ${REHEARSE}`;
     case "table-check":
       return `${step.table} gains ${step.check} — every existing row must already satisfy it; ${REHEARSE}`;
     case "becomes-strict":
-      return `${step.table} becomes STRICT — every existing value must already match its column's declared type; ${REHEARSE}`;
+      return `${step.table} becomes STRICT — the rebuild converts each existing value its column's declared type can take, and fails on one it cannot; ${REHEARSE}`;
   }
 }
 

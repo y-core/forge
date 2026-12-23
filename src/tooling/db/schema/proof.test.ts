@@ -505,6 +505,14 @@ describe("seedRows()", () => {
       expect(seededTables(baseline, [{ kind: "not-null", table: "t", column: "a", defaulted: false }])).toEqual(["other", "t"]);
     });
 
+    it("leaves out a table whose tightened column was generated, whose value the seed cannot choose, under a rename too", () => {
+      const computed = model([table("t", [key("id"), column("a", "TEXT", { hidden: 3 })]), other]);
+      const step = (name: string): DataDependentStep => ({ kind: "not-null", table: name, column: "a", defaulted: true });
+
+      expect(seededTables(computed, [step("t")])).toEqual(["other"]);
+      expect(seededTables(computed, [step("renamed")], [{ kind: "table", from: "t", to: "renamed" }])).toEqual(["other"]);
+    });
+
     it("keeps a table whose only step is an affinity change, which converts the seeded value rather than refusing it", () => {
       expect(seededTables(baseline, [{ kind: "affinity", table: "t", column: "a", from: "TEXT", to: "INTEGER" }])).toEqual(["other", "t"]);
     });
@@ -1026,6 +1034,23 @@ describe("proveComposed()", () => {
         lost(["a row seeded into child is gone: id = 1, parent_id = 1, note = NULL"]),
       );
     });
+
+    for (const [kind, hidden] of [
+      ["VIRTUAL", 2],
+      ["STORED", 3],
+    ] as const) {
+      it(`refuses a ${kind} generated column made ordinary whose computed value reads back changed`, async () => {
+        const generated: SchemaModel = {
+          ...family,
+          tables: family.tables.map((held) => ({ ...held, columns: held.columns.map((c) => (c.name === "a" ? { ...c, hidden } : c)) })),
+        };
+        const { run } = proving({ after: fixedFamily, stored: { ...SEEDED_FAMILY, parent: [{ id: "1", a: "NULL" }] } });
+
+        await expect(proveComposed(run, INPUTS, proof(generated, family))).rejects.toThrow(
+          lost(["parent.a was seeded 'forge-seed' and reads NULL"]),
+        );
+      });
+    }
 
     it("skips a column whose declared type changed", async () => {
       const retyped = introspected([

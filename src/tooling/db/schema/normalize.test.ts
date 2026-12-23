@@ -48,6 +48,29 @@ describe("scanSql()", () => {
   });
 });
 
+describe("scanSql() over names outside ASCII", () => {
+  const spoken = (sql: string) =>
+    scanSql(sql)
+      .filter((token) => token.kind !== "space")
+      .map((token) => [token.kind, token.text]);
+
+  it("reads every code point above 0x7F as part of a bare name, a no-break space and an astral letter included", () => {
+    for (const name of ["café", "über", "表", "a\u00A0b", "t\u{1F600}"]) {
+      expect([name, spoken(`REFERENCES ${name}(id)`).slice(0, 2)]).toEqual([
+        name,
+        [
+          ["word", "REFERENCES"],
+          ["word", name],
+        ],
+      ]);
+    }
+  });
+
+  it("reads a byte order mark before a token as space, as SQLite does", () => {
+    expect(spoken("\uFEFFCREATE TABLE t")[0]).toEqual(["word", "CREATE"]);
+  });
+});
+
 describe("maskSqlProse()", () => {
   it("blanks comments and literals and keeps every newline", () => {
     expect(maskSqlProse("DROP 'x'\n-- DELETE FROM t\nSELECT")).toBe("DROP    \n                \nSELECT");
@@ -95,6 +118,16 @@ describe("normalizeDdlText()", () => {
     expect(normalizeDdlText('"Two Words" INT')).toBe(normalizeDdlText('"two words" INT'));
   });
 
+  it("spells a bare non-ASCII name as its quoted form, folding ASCII case alone", () => {
+    expect(normalizeDdlText("p INT REFERENCES café(id)")).toBe(normalizeDdlText('p INT REFERENCES "Café"(id)'));
+    expect(normalizeDdlText("café INT")).not.toBe(normalizeDdlText("cafÉ INT"));
+  });
+
+  it("reads a single-quoted name after REFERENCES as the name, and a string anywhere else as a string", () => {
+    expect(normalizeDdlText("p INT REFERENCES 'P'(id)")).toBe(normalizeDdlText('p INT REFERENCES "p"(id)'));
+    expect(normalizeDdlText("p TEXT DEFAULT 'p'")).toBe("P TEXT DEFAULT 'p'");
+  });
+
   it("reads the three quoting styles as one identifier", () => {
     expect(normalizeDdlText('"a"')).toBe(normalizeDdlText("`a`"));
     expect(normalizeDdlText("[a]")).toBe("A");
@@ -107,6 +140,7 @@ describe("identifiers", () => {
     expect(unquoteSqlIdentifier("`x`")).toBe("x");
     expect(unquoteSqlIdentifier("[y]")).toBe("y");
     expect(unquoteSqlIdentifier("z")).toBe("z");
+    expect(unquoteSqlIdentifier("'a''b'")).toBe("a'b");
   });
 
   it("reads the bare name a word or a quoted token carries, its qualifier dropped", () => {
@@ -203,6 +237,15 @@ describe("readQualifiedObjectName()", () => {
       { name: "users", start: 0, end: 10 },
       { name: "users", start: 0, end: 12 },
       { name: "users", start: 0, end: 12 },
+    ]);
+  });
+
+  it("reads a string as a name, bare or on either side of a qualifier, since SQLite takes one", () => {
+    expect(["'users' x", "main.'users' x", "'main'.'users' x", "'main'.users x"].map(read).map((found) => found?.name)).toEqual([
+      "users",
+      "users",
+      "users",
+      "users",
     ]);
   });
 });

@@ -2,8 +2,11 @@ import { CliError } from "../../cli/errors";
 import type { CreateTableParts, SqlLiteralRule, SqlToken, SqlTokenKind, TableBodyClause } from "./types";
 
 const SIMPLE_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const WORD_START = /[A-Za-z_0-9$]/;
-const WORD_CHAR = /[A-Za-z0-9_$.]/;
+// SQLite reads every code point above 0x7F as part of a name, a no-break space included, and a byte order mark that starts a token as space.
+const SPACE = /[ \t\n\v\f\r\uFEFF]/;
+const WORD_START = /[A-Za-z_0-9$\u0080-\uFFFF]/;
+const WORD_CHAR = /[A-Za-z0-9_$.\u0080-\uFFFF]/;
+const NON_ASCII = /[\u0080-\uFFFF]/;
 const TWO_CHAR_OPERATORS = new Set(["||", "<=", ">=", "<>", "!=", "==", "<<", ">>"]);
 
 function closingQuote(sql: string, from: number, quote: string): number {
@@ -46,9 +49,9 @@ export function scanSql(sql: string): SqlToken[] {
     } else if (c === "[") {
       const close = sql.indexOf("]", i + 1);
       push("identifier", close === -1 ? sql.length : close + 1);
-    } else if (/\s/.test(c)) {
+    } else if (SPACE.test(c)) {
       let j = i + 1;
-      while (j < sql.length && /\s/.test(sql[j] ?? "")) j += 1;
+      while (j < sql.length && SPACE.test(sql[j] ?? "")) j += 1;
       push("space", j);
     } else if (WORD_START.test(c)) {
       let j = i + 1;
@@ -73,10 +76,10 @@ export function maskSqlProse(sql: string, options: { identifiers?: boolean } = {
   return out.join("");
 }
 
-/** The name a quoted or bare identifier token denotes. @internal */
+/** The name a quoted or bare name token denotes, a string included where SQLite takes one as a name. @internal */
 export function unquoteSqlIdentifier(token: string): string {
   const first = token[0];
-  if (first === '"' || first === "`") {
+  if (first === '"' || first === "`" || first === "'") {
     const inner = token.endsWith(first) && token.length > 1 ? token.slice(1, -1) : token.slice(1);
     return inner.replaceAll(first + first, first);
   }
@@ -136,6 +139,14 @@ function literalQuotedTokens(tokens: readonly SqlToken[], literals: SqlLiteralRu
   return found;
 }
 
+function normalizeWord(word: string): string {
+  if (!NON_ASCII.test(word)) return word.toUpperCase();
+  return word
+    .split(".")
+    .map((part) => (NON_ASCII.test(part) ? normalizeSqlIdentifier(part) : part.toUpperCase()))
+    .join(".");
+}
+
 function normalizedTokens(tokens: readonly SqlToken[], literals: SqlLiteralRule): string[] {
   const out: string[] = [];
   const literal = literalQuotedTokens(tokens, literals);
@@ -143,7 +154,8 @@ function normalizedTokens(tokens: readonly SqlToken[], literals: SqlLiteralRule)
     if (token.kind === "comment" || token.kind === "space") continue;
     if (token.kind === "identifier" && literal.has(index)) out.push(token.text);
     else if (token.kind === "identifier") out.push(normalizeSqlIdentifier(unquoteSqlIdentifier(token.text)));
-    else if (token.kind === "word") out.push(token.text.toUpperCase());
+    else if (token.kind === "word") out.push(normalizeWord(token.text));
+    else if (token.kind === "string" && out.at(-1) === "REFERENCES") out.push(normalizeSqlIdentifier(unquoteSqlIdentifier(token.text)));
     else out.push(token.text);
   }
   // `IF NOT EXISTS` is what SQLite itself drops from `sqlite_master`, so a file that writes it and a database that stored it agree.
@@ -231,15 +243,18 @@ export function bareSqlName(token: SqlToken): string {
   return token.kind === "word" ? (token.text.split(".").pop() ?? token.text) : unquoteSqlIdentifier(token.text);
 }
 
-/** The object a possibly schema-qualified name at `index` denotes, with the text span the whole name covers. @internal */
+function canNameObject(token: SqlToken | undefined): token is SqlToken {
+  return token?.kind === "word" || token?.kind === "identifier" || token?.kind === "string";
+}
+
+/** The object a possibly schema-qualified name at `index` denotes, with the text span the whole name covers; a string is a name here, as SQLite takes `'p'` for one. @internal */
 export function readQualifiedObjectName(tokens: readonly SqlToken[], index: number): { name: string; start: number; end: number } | null {
   const first = tokens[index];
-  if (first === undefined || (first.kind !== "word" && first.kind !== "identifier")) return null;
+  if (!canNameObject(first)) return null;
   const trailing = first.kind === "word" && first.text.endsWith(".");
   const after = tokens[index + (trailing ? 1 : 2)];
-  const qualified = trailing || (first.kind === "identifier" && tokens[index + 1]?.text === ".");
-  if (qualified && after !== undefined && (after.kind === "word" || after.kind === "identifier"))
-    return { name: bareSqlName(after), start: first.start, end: after.end };
+  const qualified = trailing || (first.kind !== "word" && tokens[index + 1]?.text === ".");
+  if (qualified && canNameObject(after)) return { name: bareSqlName(after), start: first.start, end: after.end };
   if (trailing) return null;
   return { name: bareSqlName(first), start: first.start, end: first.end };
 }
