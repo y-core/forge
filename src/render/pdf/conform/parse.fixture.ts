@@ -1,4 +1,4 @@
-import { decodePdfBytes, decodedPayloadOf, indexPdfObjects, topLevelObjects } from "../attachments/parse";
+import { decodePdfBytes, decodedPayloadOf, indexPdfObjects, scanPdfFile } from "../attachments/parse";
 import type { PdfParsedFile } from "./types.fixture";
 
 /** Every object a file carries, found by scanning object headers and unpacking each `/ObjStm`. @internal */
@@ -6,7 +6,7 @@ export async function parsePdfObjects(bytes: Uint8Array<ArrayBuffer>): Promise<P
   const text = decodePdfBytes(bytes);
   const budget = { perStream: Number.POSITIVE_INFINITY, total: Number.POSITIVE_INFINITY, spent: 0 };
   const top = await Promise.all(
-    topLevelObjects(bytes, text).map(async (object) =>
+    scanPdfFile(bytes, text).objects.map(async (object) =>
       object.stream === undefined ? object : { ...object, stream: await decodedPayloadOf(object.dict, object.stream, budget) },
     ),
   );

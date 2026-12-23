@@ -6,6 +6,7 @@ import { computePdfContentBox, resolvePdfPage } from "./page";
 import { capitals } from "./text";
 import { convertToPdfElements, openPdfElement } from "./tree";
 import type {
+  Ink,
   PdfBand,
   PdfBox,
   PdfBreakLimits,
@@ -19,36 +20,51 @@ import type {
 } from "./types";
 import { BASE14_TYPESETTING } from "./typesetting";
 
-function drawFrontMatter(cursor: PdfCursor, doc: PdfDocument, measure: PdfBox): void {
+function drawFrontMatter(cursor: PdfCursor, doc: PdfDocument, measure: PdfBox, bottom: number): void {
   const set = cursor.typesetting;
-  cursor.tagged("title", () => {
-    cursor.painted(cursor.channel.heading, () => {
-      for (const line of set.wrap(capitals(doc.title), TITLE_SIZE, measure.width, HEADED)) {
-        cursor.y += TITLE_SIZE + 4;
-        cursor.text(line, measure.x, cursor.y, "bold", TITLE_SIZE, HEADING_TRACKING);
-      }
-    });
+  const drawLines = (
+    tag: "title" | "intro" | "subtitle",
+    lines: readonly string[],
+    advance: number,
+    ink: Ink | undefined,
+    draw: (line: string) => void,
+  ): void => {
+    const total = lines.length * advance;
+    if (lines.length > 0 && advance > measure.height) throw new PdfOverflow(advance, measure.height);
+    if (tag !== "intro" && total <= measure.height) cursor.reserve(total);
+    let from = 0;
+    do {
+      if (lines.length > 0) cursor.reserve(advance);
+      const to = from + Math.max(1, Math.floor((bottom - cursor.y) / advance));
+      // A heading's later pages are body copy: a heading tag on each would announce, and bookmark, one section per page.
+      cursor.tagged(from === 0 || tag === "intro" ? tag : "value", () => {
+        // Painted a page at a time: ink does not carry onto a new page, and left open it would color the footer drawn later on this one.
+        cursor.painted(ink, () => {
+          for (const line of lines.slice(from, to)) {
+            cursor.y += advance;
+            draw(line);
+          }
+        });
+      });
+      from = to;
+    } while (from < lines.length);
+  };
+  drawLines("title", set.wrap(capitals(doc.title), TITLE_SIZE, measure.width, HEADED), TITLE_SIZE + 4, cursor.channel.heading, (line) => {
+    cursor.text(line, measure.x, cursor.y, "bold", TITLE_SIZE, HEADING_TRACKING);
   });
   if (doc.intro !== undefined) {
     cursor.y += 4;
-    cursor.tagged("intro", () => {
-      cursor.painted(cursor.channel.intro, () => {
-        for (const line of set.wrap(doc.intro ?? "", INTRO_SIZE, measure.width)) {
-          cursor.y += INTRO_LINE;
-          cursor.text(line, measure.x, cursor.y, "regular", INTRO_SIZE);
-        }
-      });
+    drawLines("intro", set.wrap(doc.intro, INTRO_SIZE, measure.width), INTRO_LINE, cursor.channel.intro, (line) => {
+      cursor.text(line, measure.x, cursor.y, "regular", INTRO_SIZE);
     });
     cursor.y += 4;
   }
   if (doc.subtitle !== undefined) {
-    cursor.tagged("subtitle", () => {
-      for (const line of set.wrap(doc.subtitle ?? "", SUBTITLE_SIZE, measure.width)) {
-        cursor.y += LINE;
-        cursor.text(line, measure.x, cursor.y, "regular", SUBTITLE_SIZE);
-      }
+    drawLines("subtitle", set.wrap(doc.subtitle, SUBTITLE_SIZE, measure.width), LINE, undefined, (line) => {
+      cursor.text(line, measure.x, cursor.y, "regular", SUBTITLE_SIZE);
     });
   }
+  cursor.reserve(8);
   cursor.y += 8;
   cursor.tagged("rule", () => {
     cursor.stroked(cursor.channel.rule, () => {
@@ -78,7 +94,8 @@ function bandOf(content: PdfContentOrUndefined, box: PdfBox, set?: PdfTypesettin
 type PdfContentOrUndefined = Parameters<typeof convertToPdfElements>[0] | undefined;
 
 function paintBand(page: PdfPage, band: PdfBand, box: PdfBox, y: number, channel: PdfChannel, paper: PdfResolvedPage, set: PdfTypesetting): void {
-  const scratch = createCursor(undefined, { channel, paper, typesetting: set });
+  // The band's room is already out of the content box, so nothing here may break: rounding would open a second page that is never copied.
+  const scratch = createCursor(undefined, { channel, paper, typesetting: set, bottom: Number.POSITIVE_INFINITY });
   scratch.newPage();
   scratch.y = y;
   scratch.furniture("pagination", () => {
@@ -115,7 +132,7 @@ export function paginateWithin(
   });
   try {
     cursor.newPage();
-    drawFrontMatter(cursor, doc, measure);
+    drawFrontMatter(cursor, doc, measure, bottom);
 
     for (const elements of sections(convertToPdfElements(doc.content))) {
       if (elements[0] !== undefined && openPdfElement(elements[0]).startsSection === true && !cursor.empty) {

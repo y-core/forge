@@ -111,6 +111,14 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **A focused `Link` shows an outline in forced-colors mode**, where its ring is not painted.
 - **`cn` reads an arbitrary value as Tailwind does**, so `text-[clamp(1rem,2vw,3rem)] text-red-500` keeps both classes. Math functions, newer
   units, named colors, keywords and type hints were misread, and an unrelated class was dropped.
+- **A PDF footer keeps every line when its height is fractional.** With a `gap` such as 0.1, the last line was missing from every page.
+- **A PDF table row nearly as tall as the page stays above the bottom margin**, splitting when it does not fit under the header. As the first
+  row it was refused, and as a later one it printed into the margin. A cell that opens a row, cannot break and does not fit under the header
+  now fails with kind `overflow` in every row, not only the first.
+- **A PDF title, intro or subtitle longer than its page continues on the next page.** The lines past the page's edge were lost without an error.
+  Bookmarks and the structure tree show a title or subtitle that spans pages as one heading.
+- **`readPdfAttachments` reads PDFs written with compact syntax**, such as `1 0 obj<<`, `>>endobj`, CR line ends and `/Type/ObjStm`. It also
+  reads a description whole when it holds a PDF keyword such as `endobj`.
 
 ### Changed
 

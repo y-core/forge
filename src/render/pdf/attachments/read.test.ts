@@ -122,6 +122,12 @@ function noteFile(spec = SPEC, stream: PdfTestBody = embedded(), trailer?: strin
   );
 }
 
+function replaced(file: Uint8Array, from: string, to: string): Uint8Array<ArrayBuffer> {
+  const text = new TextDecoder("latin1").decode(file);
+  expect(text).toContain(from);
+  return latin1(text.replace(from, to));
+}
+
 const truncatedDeflate = (await deflate(Uint8Array.from({ length: MiB }, (_unused, at) => (at * 7) % 256))).subarray(0, 4096);
 
 const NOTE: PdfAttachment = {
@@ -511,6 +517,147 @@ describe("readPdfAttachments reads what a file declares", () => {
   });
 });
 
+describe("readPdfAttachments reads compact syntax, comments and any PDF whitespace", () => {
+  // Payloads stay byte for byte, or their declared lengths would no longer hold.
+  function respaced(file: Uint8Array, rewrite: (syntax: string) => string): Uint8Array<ArrayBuffer> {
+    const text = new TextDecoder("latin1").decode(file);
+    const parts: Uint8Array[] = [];
+    const opening = /\/Length (\d+)[^\n]*\n?[^\n]*stream\n/g;
+    let at = 0;
+    for (let found = opening.exec(text); found !== null; found = opening.exec(text)) {
+      const start = found.index + found[0].length;
+      const end = start + Number(found[1]);
+      parts.push(latin1(rewrite(String.fromCharCode(...file.subarray(at, start)))), file.subarray(start, end));
+      at = end;
+      opening.lastIndex = end;
+    }
+    parts.push(latin1(rewrite(String.fromCharCode(...file.subarray(at)))));
+    return new Uint8Array(parts.flatMap((part) => [...part]));
+  }
+
+  for (const { form, compress, rewrite, writes } of [
+    { form: "`obj<<`", compress: false, rewrite: (syntax: string) => syntax.replace(/ obj\n/g, " obj"), writes: " obj<<" },
+    { form: "`obj <<`", compress: false, rewrite: (syntax: string) => syntax.replace(/ obj\n/g, " obj "), writes: " obj <<" },
+    { form: "`>>endobj`", compress: false, rewrite: (syntax: string) => syntax.replace(/>>\nendobj/g, ">>endobj"), writes: ">>endobj" },
+    {
+      form: "CR line ends",
+      compress: false,
+      rewrite: (syntax: string) => syntax.replace(/(?<!stream)\n|(?<=endstream)\n/g, "\r"),
+      writes: "\rendobj\r",
+    },
+    {
+      form: "`/Type/ObjStm` and `/Type/XRef`",
+      compress: true,
+      rewrite: (syntax: string) => syntax.replace(/\/Type \/(ObjStm|XRef)/g, "/Type/$1"),
+      writes: "/Type/ObjStm",
+    },
+    {
+      form: "NUL as the whitespace inside a reference",
+      compress: false,
+      rewrite: (syntax: string) => syntax.replace(/(\d) 0 R\b/g, "$1\0\u{30}\0R"),
+      writes: "\0R",
+    },
+    {
+      form: "comments between a dictionary and its stream",
+      compress: false,
+      rewrite: (syntax: string) => syntax.replace(/>>\s*stream\n$/, ">> % one (\n  % two endobj\r\nstream\n"),
+      writes: "% two endobj\r\nstream\n",
+    },
+    {
+      form: "a line end before each /Length, /N and /First number",
+      compress: true,
+      rewrite: (syntax: string) => syntax.replace(/\/(Length|N|First) (?=\d)/g, "/$1\r\n"),
+      writes: "/First\r\n",
+    },
+  ]) {
+    test(`reads a rendered file rewritten with ${form}`, async () => {
+      const file = respaced(await rendered({ ...ARCHIVAL, compress, attachments: WRITTEN }), rewrite);
+      expect(new TextDecoder("latin1").decode(file)).toContain(writes);
+      const read = await readPdfAttachments(file);
+      if (!read.ok) throw read.error;
+      expect(byName(read.data)).toEqual(byName(READ_BACK));
+    });
+  }
+
+  for (const description of ["ends at endobj here", "a >> stream\nof words", "one (nested endobj) 50% \nendobj\n more"]) {
+    test(`reads a description holding PDF keywords whole: ${JSON.stringify(description)}`, async () => {
+      const file = noteFile(SPEC.replace("/EF", `/Desc (${description}) /EF`));
+      await expect(readPdfAttachments(file)).resolves.toEqual({ ok: true, data: [{ ...NOTE, description }] });
+    });
+  }
+
+  test("reads past a comment holding a keyword or an open parenthesis", async () => {
+    const file = noteFile(SPEC.replace("/EF", "% not the endobj (yet\n/EF"));
+    await expect(readPdfAttachments(file)).resolves.toEqual({ ok: true, data: [NOTE] });
+  });
+
+  for (const { place, file } of [
+    { place: "a comment before an object naming another", file: replaced(noteFile(), "3 0 obj\n", "% 9 0 obj is unused\n3 0 obj\n") },
+    { place: "a comment before the trailer", file: replaced(noteFile(), "trailer\n", "% the trailer (follows endobj\ntrailer\n") },
+    {
+      place: "a comment after the trailer's dictionary",
+      file: noteFile(SPEC, embedded(), "trailer\n<< /Root 1 0 R >> % trailer after the last endobj\n"),
+    },
+    { place: "a string of the trailer", file: noteFile(SPEC, embedded(), "trailer\n<< /Root 1 0 R /X (an endobj, 9 0 obj or trailer) >>\n") },
+  ]) {
+    test(`reads past PDF keywords in ${place}`, async () => {
+      await expect(readPdfAttachments(file)).resolves.toEqual({ ok: true, data: [NOTE] });
+    });
+  }
+
+  for (const description of ["see endobj xref", "the endobj trailer", "endobj 12 0 obj", "endobj\n12 0 obj", "endobj\nstartxref"]) {
+    test(`reads back a rendered description holding an object's end and what follows one: ${JSON.stringify(description)}`, async () => {
+      const file = await rendered({ ...ARCHIVAL, compress: false, attachments: [{ ...INVOICE, description }] });
+      await expect(readPdfAttachments(file)).resolves.toEqual({ ok: true, data: [{ ...INVOICE, description }] });
+    });
+  }
+
+  test("reads the trailer after a last object that has no endobj", async () => {
+    const file = replaced(noteFile(SPEC, embedded(), "9 0 obj\n<< >>\ntrailer\n<< /Root 1 0 R >>\n"), "%%EOF", "");
+    await expect(readPdfAttachments(file)).resolves.toEqual({ ok: true, data: [NOTE] });
+  });
+
+  test("reads an update appended straight after %%EOF, with no line end between", async () => {
+    const update = `4 0 obj\n<< ${PLAIN} /Length 5 >>\nstream\nworld\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n`;
+    const file = replaced(noteFile(), "%%EOF\n", `%%EOF${update}`);
+    await expect(readPdfAttachments(file)).resolves.toEqual({ ok: true, data: [{ ...NOTE, bytes: latin1("world") }] });
+  });
+
+  test("does not take a longer name for /ObjStm or /XRef", async () => {
+    const file = fileOf([
+      [1, CATALOG],
+      [2, "<< /Names [(note.txt) 3 0 R] >>"],
+      [3, SPEC],
+      [4, embedded()],
+      [5, { entries: "/Type /ObjStmX /N 1 /First 4", payload: latin1("3 0 null") }],
+      [6, { entries: "/Type /XRefX /Root 9 0 R", payload: new Uint8Array() }],
+    ]);
+    await expect(readPdfAttachments(file)).resolves.toEqual({ ok: true, data: [NOTE] });
+  });
+
+  test("reads the objects after one whose string never closes, though a later payload holds a parenthesis that would close it", async () => {
+    const file = fileOf([
+      [9, "(never closed"],
+      [1, CATALOG],
+      [2, "<< /Names [(note.txt) 3 0 R] >>"],
+      [3, SPEC],
+      [4, embedded(PLAIN, latin1("a) b"))],
+    ]);
+    await expect(readPdfAttachments(file)).resolves.toEqual({ ok: true, data: [{ ...NOTE, bytes: latin1("a) b") }] });
+  });
+
+  test("reads a file whose string never closes and which holds no closing parenthesis at all", async () => {
+    const file = fileOf([
+      [9, "(never closed"],
+      [1, CATALOG],
+      [2, "<< /Names [<6E6F74652E747874> 3 0 R] >>"],
+      [3, SPEC.replace("/F (note.txt) /UF (note.txt)", "")],
+      [4, embedded(PLAIN.replace("(D:20261014085507Z)", "<443A32303236313031343038353530375A>"))],
+    ]);
+    await expect(readPdfAttachments(file)).resolves.toEqual({ ok: true, data: [NOTE] });
+  });
+});
+
 describe("readPdfAttachments leaves the caller's bytes as they were", () => {
   test("neither writes to the input nor returns a stored stream that shares its memory", async () => {
     const file = noteFile();
@@ -604,6 +751,11 @@ describe("readPdfAttachments scans a file in time linear in its size", () => {
     { padding: "spaces", tail: " ".repeat(256 * 1024) },
     { padding: "digits", tail: "7".repeat(256 * 1024) },
     { padding: "spaces after a dictionary's close", tail: `>>${" ".repeat(256 * 1024)}` },
+    { padding: "spaces after a number", tail: `7${" ".repeat(256 * 1024)}` },
+    { padding: "strings that never close, no object header following their endobj", tail: "7 0 obj\n(\nendobj x\n".repeat(16 * 1024) },
+    { padding: "comments and open parentheses outside any object", tail: "% 7 0 obj (\n(\n".repeat(32 * 1024) },
+    { padding: "comments after a dictionary's close", tail: `7 0 obj\n${">>%\n".repeat(64 * 1024)}` },
+    { padding: "strings that never close", tail: "7 0 obj\n(\nendobj\n".repeat(16 * 1024) },
   ]) {
     test(`reads 50,000 objects and 256 KiB of trailing ${padding} inside two seconds`, async () => {
       const file = new TextEncoder().encode(`%PDF-1.7\n${objects}${tail}`);

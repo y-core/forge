@@ -57,6 +57,20 @@ describe("a band is laid out once and repeated on every page", () => {
     expect(lowestLabel(withFooter)).toBeLessThan(lowestLabel(without));
   });
 
+  for (const { gap, called } of [
+    { gap: 0.1, called: "a tenth of a point" },
+    { gap: 72 / 25.4, called: "a millimeter" },
+  ]) {
+    test(`a five-line footer whose gap is ${called} keeps every line on every page`, () => {
+      const lines = ["one", "two", "three", "four", "five"];
+      const footer = Stack({ gap, children: lines.map((line) => Text({ children: `footer ${line}` })) });
+      const pages = paginateWithin(documentOf({ footer })).pages;
+      expect(pages.length).toBeGreaterThan(1);
+      for (const page of pages)
+        expect(runsOf(page.nodes).filter((run) => run.startsWith("footer "))).toEqual(lines.map((line) => `footer ${line}`));
+    });
+  }
+
   test("a document with no bands is unchanged by the feature", () => {
     expect(paginateWithin(documentOf({})).pages).toHaveLength(paginateWithin(documentOf({ header: null, footer: null })).pages.length);
   });

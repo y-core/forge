@@ -3,13 +3,13 @@ import { describe, expect, test } from "bun:test";
 import { captureResult } from "../../../result/result";
 import { deflate } from "../writer/deflate";
 import { inflatedDuring } from "./inflate.fixture";
-import { decodePdfBytes, decodePdfDocText, decodedPayloadOf, indexPdfObjects, parsePdfValue, topLevelObjects, unpackObjectStream } from "./parse";
+import { decodePdfBytes, decodePdfDocText, decodedPayloadOf, indexPdfObjects, parsePdfValue, scanPdfFile, unpackObjectStream } from "./parse";
 import type { PdfDecodeBudget, PdfParsedObject } from "./types";
 
 const latin1 = (text: string): Uint8Array<ArrayBuffer> => Uint8Array.from(text, (character) => character.charCodeAt(0));
 
-function objectsIn(text: string, limits?: Parameters<typeof topLevelObjects>[2]): PdfParsedObject[] {
-  return topLevelObjects(latin1(text), text, limits);
+function objectsIn(text: string, limits?: Parameters<typeof scanPdfFile>[2]): PdfParsedObject[] {
+  return scanPdfFile(latin1(text), text, limits).objects;
 }
 
 const MiB = 1024 * 1024;
@@ -58,7 +58,7 @@ describe("decodedPayloadOf", () => {
   });
 });
 
-describe("topLevelObjects", () => {
+describe("scanPdfFile", () => {
   test("reads a dictionary object and a stream object, the payload ending at its /Length", () => {
     const text = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n2 0 obj\n<< /Length 19 >>\nstream\nab\nendobj\nendstream\nendstream\nendobj\n";
     expect(objectsIn(text)).toEqual([
@@ -71,7 +71,7 @@ describe("topLevelObjects", () => {
     const deflated = await deflate(new Uint8Array(4 * MiB));
     const head = latin1(`%PDF-1.7\n1 0 obj\n<< /Filter /FlateDecode /Length ${deflated.length} >>\nstream\n`);
     const bytes = new Uint8Array([...head, ...deflated, ...latin1("\nendstream\nendobj\n")]);
-    const { settled, produced } = await inflatedDuring(async () => topLevelObjects(bytes, decodePdfBytes(bytes)));
+    const { settled, produced } = await inflatedDuring(async () => scanPdfFile(bytes, decodePdfBytes(bytes)).objects);
     expect(settled.map((object) => object.stream)).toEqual([deflated]);
     expect(produced).toBe(0);
   });
@@ -116,6 +116,11 @@ describe("unpackObjectStream", () => {
       { id: 4, dict: "<< /A 1 >>\n", container: 9 },
       { id: 5, dict: "(second)", container: 9 },
     ]);
+  });
+
+  test("reads a pair table whose fields are separated by NUL", () => {
+    const packed = container("<< /Type /ObjStm /N 2 /First 9 >>", ["4", "0", "5", "11\n<< /A 1 >>\n(second)"].join("\0"));
+    expect(unpackObjectStream(packed).map((object) => object.id)).toEqual([4, 5]);
   });
 
   test("unpacks nothing from a container with no payload", () => {

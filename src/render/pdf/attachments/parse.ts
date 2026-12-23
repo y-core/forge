@@ -3,15 +3,26 @@ import type { PdfAttachmentLimits, PdfDecodeBudget, PdfParsedObject, PdfParsedVa
 
 const TEXT_CHUNK = 0x8000;
 
-const HEADER = /(?<!\d)(\d+) (\d+) obj\r?\n/g;
-const ENDOBJ = "\nendobj";
-// The keyword and not the bare word: a name such as `/application#2foctet-stream` carries it too.
-const STREAM = />>\s*(stream\r?\n)/g;
+// `%%EOF` ends itself: an update can be appended with no line end after it.
+const OUTSIDE =
+  /\(|%%EOF|%|(?<![^\0\t\n\f\r ()<>[\]{}%])(?:endobj|trailer)|(?<!\d)(\d+)[\0\t\n\f\r ]+(\d+)[\0\t\n\f\r ]+obj(?:[\0\t\n\f\r ]+|(?=[()<>[\]{}/%]))/g;
+// Keywords and not the bare words: a name such as `/application#2foctet-stream` carries one too.
+const BOUNDARY = /[(%]|(?<![^\0\t\n\f\r ()<>[\]{}%])endobj|>>[\0\t\n\f\r ]*(?:(stream\r?\n)|(%))/g;
+const AFTER_COMMENT = /[\0\t\n\f\r ]*(?:(stream\r?\n)|%)/y;
+const NEXT_OBJECT = /[\r\n]endobj[\0\t\n\f\r ]*(?:\d+[\0\t\n\f\r ]+\d+[\0\t\n\f\r ]+obj|xref|trailer|startxref)/g;
+const LINE_END = /[\r\n]/g;
+const LENGTH = /\/Length[\0\t\n\f\r ]+(\d+)(?![\d.]|[\0\t\n\f\r ]+\d+[\0\t\n\f\r ]+R)/;
+const PACKED_COUNT = /\/N[\0\t\n\f\r ]+(\d+)/;
+const FIRST_OFFSET = /\/First[\0\t\n\f\r ]+(\d+)/;
+const TYPES = {
+  ObjStm: /\/Type[\0\t\n\f\r ]*\/ObjStm(?![^\0\t\n\f\r ()<>[\]{}/%])/,
+  XRef: /\/Type[\0\t\n\f\r ]*\/XRef(?![^\0\t\n\f\r ()<>[\]{}/%])/,
+};
 const WHITESPACE = "\0\t\n\f\r ";
 const DELIMITERS = "()<>[]{}/%";
 const HEX_DIGITS = "0123456789abcdef";
 const NUMBER = /[+-]?(\d+\.?\d*|\.\d+)/y;
-const REFERENCE = /\s+(\d+)\s+R(?![^\0\t\n\f\r ()<>[\]{}/%])/y;
+const REFERENCE = /[\0\t\n\f\r ]+(\d+)[\0\t\n\f\r ]+R(?![^\0\t\n\f\r ()<>[\]{}/%])/y;
 const DEEPEST = 64;
 const PDF_DOC_DEPARTURES = new Map([
   [0x18, 0x02d8],
@@ -90,36 +101,120 @@ export async function decodedPayloadOf(dict: string, raw: Uint8Array<ArrayBuffer
   }
 }
 
-/** Every top-level object of a file, each ended by its declared length or by its `endobj`, its payload left as the file carries it. @internal */
-export function topLevelObjects(bytes: Uint8Array<ArrayBuffer>, text: string, limits: PdfAttachmentLimits = {}): PdfParsedObject[] {
+/** Whether a dictionary's text declares the `/Type`, with or without whitespace before its value. @internal */
+export function declaresPdfType(dict: string, type: keyof typeof TYPES): boolean {
+  return TYPES[type].test(dict);
+}
+
+function closingParenthesis(text: string, from: number, to = text.length): number {
+  let depth = 0;
+  for (let index = from; index < to; index += 1) {
+    const character = text[index];
+    if (character === "\\") index += 1;
+    else if (character === "(") depth += 1;
+    else if (character === ")") {
+      if (depth === 0) return index;
+      depth -= 1;
+    }
+  }
+  return -1;
+}
+
+function lineEndFrom(text: string, from: number): number {
+  LINE_END.lastIndex = from;
+  return LINE_END.exec(text)?.index ?? text.length;
+}
+
+interface Scanner {
+  skip(opener: string, past: number): number;
+  boundary(from: number): { at: number; stream?: number } | undefined;
+}
+
+function scannerOf(text: string): Scanner {
+  // A string running past a line that ends its object never closed. Up to there nothing is skipped, so each stretch is searched once.
+  let damagedTo = 0;
+  let next = -1;
+  const nextObjectFrom = (from: number): number => {
+    if (next < from) {
+      NEXT_OBJECT.lastIndex = from;
+      next = NEXT_OBJECT.exec(text)?.index ?? text.length;
+    }
+    return next;
+  };
+  const skip = (opener: string, past: number): number => {
+    if (past <= damagedTo) return past;
+    if (opener !== "(") return lineEndFrom(text, past);
+    const limit = nextObjectFrom(past);
+    const close = closingParenthesis(text, past, limit);
+    if (close !== -1) return close + 1;
+    damagedTo = limit;
+    return past;
+  };
+  return {
+    skip,
+    boundary(from) {
+      BOUNDARY.lastIndex = from;
+      for (let found = BOUNDARY.exec(text); found !== null; found = BOUNDARY.exec(text)) {
+        const past = BOUNDARY.lastIndex;
+        if (found[1] !== undefined) return { at: past - found[1].length, stream: past };
+        if (found[0] === "endobj") return { at: found.index };
+        let resume = skip(found[0], past);
+        // Comments count as whitespace, so a stream may still follow a dictionary's close past any number of them.
+        while (found[2] !== undefined && past > damagedTo) {
+          AFTER_COMMENT.lastIndex = resume;
+          const after = AFTER_COMMENT.exec(text);
+          if (after === null) break;
+          if (after[1] !== undefined) return { at: AFTER_COMMENT.lastIndex - after[1].length, stream: AFTER_COMMENT.lastIndex };
+          resume = lineEndFrom(text, AFTER_COMMENT.lastIndex);
+        }
+        BOUNDARY.lastIndex = resume;
+      }
+      return undefined;
+    },
+  };
+}
+
+/** Every top-level object, ended by its declared length or its `endobj`, its payload as stored, and the text after a `trailer` past the last. @internal */
+export function scanPdfFile(
+  bytes: Uint8Array<ArrayBuffer>,
+  text: string,
+  limits: PdfAttachmentLimits = {},
+): { objects: PdfParsedObject[]; trailer?: string } {
   const most = limits.maxObjects ?? Number.POSITIVE_INFINITY;
   const objects: PdfParsedObject[] = [];
-  // A font file or a deflate payload can carry `endobj`, so a stream ends at its `/Length`, never at the keyword.
-  let closed = text.indexOf(ENDOBJ);
-  STREAM.lastIndex = 0;
-  let keyword = STREAM.exec(text);
+  const scanner = scannerOf(text);
   let at = 0;
+  let trailer = -1;
+  let unended = false;
   for (;;) {
-    HEADER.lastIndex = at;
-    const found = HEADER.exec(text);
-    if (found === null) return objects;
+    OUTSIDE.lastIndex = at;
+    const found = OUTSIDE.exec(text);
+    if (found === null) return { objects, ...(trailer === -1 ? {} : { trailer: text.slice(trailer) }) };
+    const from = OUTSIDE.lastIndex;
+    at = from;
+    if (found[0] === "trailer") trailer = from;
+    else if (found[0] === "endobj") trailer = -1;
+    else if (found[0] === "(" || found[0] === "%") at = scanner.skip(found[0], from);
+    if (found[1] === undefined || unended) continue;
     if (objects.length >= most) throw new Error(`the file carries more than ${most} objects`);
+    trailer = -1;
     const id = Number(found[1]);
-    const from = found.index + found[0].length;
-    if (closed !== -1 && closed < from) closed = text.indexOf(ENDOBJ, from);
-    if (keyword !== null && keyword.index < from) {
-      STREAM.lastIndex = from;
-      keyword = STREAM.exec(text);
-    }
-    const start = keyword === null ? -1 : keyword.index + keyword[0].length;
-    const opened = keyword === null ? -1 : start - (keyword[1]?.length ?? 0);
-    if (opened === -1 || (closed !== -1 && closed < opened)) {
-      objects.push({ id, dict: text.slice(from, closed === -1 ? undefined : closed) });
-      at = closed === -1 ? text.length : closed + ENDOBJ.length;
+    const boundary = scanner.boundary(from);
+    if (boundary === undefined) {
+      // Nothing after it ends an object, so what is left can hold a trailer and no further object.
+      objects.push({ id, dict: text.slice(from) });
+      unended = true;
       continue;
     }
-    const dict = text.slice(from, opened);
-    const declared = /\/Length (\d+)(?![\d.]|\s+\d+\s+R)/.exec(dict)?.[1];
+    const dict = text.slice(from, boundary.at);
+    // A font file or a deflate payload can carry `endobj`, so a stream ends at its `/Length`, never at the keyword.
+    const start = boundary.stream;
+    if (start === undefined) {
+      objects.push({ id, dict: dict.replace(/\r?\n$|\r$/, "") });
+      at = boundary.at;
+      continue;
+    }
+    const declared = LENGTH.exec(dict)?.[1];
     if (declared === undefined) throw new Error(`object ${id} declares no direct /Length for its stream`);
     const length = Number(declared);
     if (start + length > bytes.length) throw new Error(`object ${id} declares a stream running past the end of the file`);
@@ -132,12 +227,12 @@ export function topLevelObjects(bytes: Uint8Array<ArrayBuffer>, text: string, li
 export function unpackObjectStream(container: PdfParsedObject, limit = Number.POSITIVE_INFINITY): PdfParsedObject[] {
   if (container.stream === undefined) return [];
   const text = decodePdfBytes(container.stream);
-  const count = Number(/\/N (\d+)/.exec(container.dict)?.[1] ?? 0);
-  const first = Number(/\/First (\d+)/.exec(container.dict)?.[1] ?? 0);
+  const count = Number(PACKED_COUNT.exec(container.dict)?.[1] ?? 0);
+  const first = Number(FIRST_OFFSET.exec(container.dict)?.[1] ?? 0);
   if (count > limit) throw new Error(`object stream ${container.id} packs more objects than the ${limit} left to read`);
   const pairs: number[] = [];
   // Only the declared pairs are read: a small file can inflate to a table of millions of fields.
-  for (const [field] of text.slice(0, first).matchAll(/\S+/g)) {
+  for (const [field] of text.slice(0, first).matchAll(/[^\0\t\n\f\r ]+/g)) {
     if (pairs.length >= count * 2) break;
     pairs.push(Number(field));
   }
@@ -163,7 +258,7 @@ export async function indexPdfObjects(
   let count = top.length;
   for (const object of top) {
     objects.set(object.id, object);
-    if (!object.dict.includes("/Type /ObjStm") || object.stream === undefined) continue;
+    if (!declaresPdfType(object.dict, "ObjStm") || object.stream === undefined) continue;
     const stream = await containerPayload({ ...object, stream: object.stream });
     const packed = unpackObjectStream({ ...object, stream }, maxObjects - count);
     count += packed.length;
@@ -242,22 +337,10 @@ export function parsePdfValue(text: string, budget: PdfValueBudget = { most: Num
     at = close + 1;
     return { kind: "string", bytes: bytes.slice(0, Math.ceil(digits / 2)) };
   };
-  const closingParenthesis = (from: number): number => {
-    let depth = 0;
-    for (let index = from; index < text.length; index += 1) {
-      const character = text[index];
-      if (character === "\\") index += 1;
-      else if (character === "(") depth += 1;
-      else if (character === ")") {
-        if (depth === 0) return index;
-        depth -= 1;
-      }
-    }
-    return fail("an unterminated string");
-  };
   const literalString = (): PdfParsedValue => {
     at += 1;
-    const close = closingParenthesis(at);
+    const close = closingParenthesis(text, at);
+    if (close === -1) fail("an unterminated string");
     const bytes = new Uint8Array(close - at);
     let length = 0;
     while (at < close) {

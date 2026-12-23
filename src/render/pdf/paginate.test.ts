@@ -2,8 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import { Stack } from "./components";
 import { Field, Heading } from "./form";
+import { outlineItems } from "./outline";
+import { computePdfContentBox, resolvePdfPage } from "./page";
 import { paginateWithin } from "./paginate";
-import type { PdfDocument, PdfElement, PdfLetterhead, PdfNode } from "./types";
+import { structureTreeOf } from "./structure";
+import type { Ink, PdfDocument, PdfElement, PdfLetterhead, PdfNode } from "./types";
 
 const MARK: PdfLetterhead = { name: "Meridian", tagline: "Practice", email: "a@b.example", phone: "+27 21 555 0143" };
 
@@ -37,6 +40,73 @@ describe("front matter", () => {
       [0.3, 0.3, 0.4],
       [0, 0, 0],
     ]);
+  });
+});
+
+describe("front matter longer than a page", () => {
+  const { bottom } = computePdfContentBox(resolvePdfPage());
+  const words = Array.from({ length: 2400 }, (_value, at) => `WORD${at}`);
+  const long = words.join(" ");
+  const INTRO_INK: Ink = [0.3, 0.3, 0.4];
+
+  for (const { part, doc } of [
+    { part: "title", doc: { title: long, content: [] } },
+    { part: "intro", doc: { title: "Declaration", intro: long, content: [] } },
+    { part: "subtitle", doc: { title: "Declaration", subtitle: long, content: [] } },
+  ]) {
+    test(`carries a long ${part} onto the next page, keeping every word above the bottom margin`, () => {
+      const { pages, overflow } = paginateWithin(doc);
+      expect(overflow).toBeUndefined();
+      expect(pages.length).toBeGreaterThan(1);
+      const texts = pages.flatMap((page) => page.nodes.filter((node) => node.kind === "text"));
+      const set = texts.flatMap((node) => node.run.split(" ")).filter((word) => word.startsWith("WORD"));
+      expect(set).toEqual(words);
+      expect(Math.max(...texts.map((node) => node.y))).toBeLessThanOrEqual(bottom);
+    });
+  }
+
+  test("sets the intro's ink again on each page it continues onto, and closes it on each", () => {
+    const { pages } = paginateWithin({ title: "Declaration", intro: long, content: [] }, { intro: INTRO_INK });
+    expect(pages.length).toBeGreaterThan(1);
+    for (const page of pages) {
+      const intro = page.nodes.filter((node) => node.tag === "intro");
+      expect(intro.flatMap((node) => (node.kind === "ink" ? [node.ink] : []))).toEqual([INTRO_INK, [0, 0, 0]]);
+      expect([intro[0]?.kind, intro.at(-1)?.kind]).toEqual(["ink", "ink"]);
+    }
+  });
+
+  test("keeps a subtitle that fits on one page together, so it stays one heading", () => {
+    const subtitle = "first line\nsecond line";
+    for (let count = 50; count < 80; count += 1) {
+      const intro = Array.from({ length: count }, () => "word").join("\n");
+      const { pages } = paginateWithin({ title: "Declaration", intro, subtitle, content: [] });
+      const [title] = outlineItems(structureTreeOf(pages));
+      expect(title?.children.map((item) => item.title)).toEqual(["first line second line"]);
+    }
+  });
+
+  test("declares one heading for a title or a subtitle that spans pages", () => {
+    const titled = outlineItems(structureTreeOf(paginateWithin({ title: long, content: [] }).pages));
+    expect(titled.map((item) => [item.page, item.children.length])).toEqual([[0, 0]]);
+    const [title] = outlineItems(structureTreeOf(paginateWithin({ title: "Declaration", subtitle: long, content: [] }).pages));
+    expect(title?.children).toHaveLength(1);
+  });
+
+  test("moves the rule under the front matter to the next page rather than into the bottom margin", () => {
+    const depthOf = (count: number): number[] => {
+      const intro = Array.from({ length: count }, () => "word").join("\n");
+      return paginateWithin({ title: "Declaration", intro, content: [] }).pages.flatMap((page) =>
+        page.nodes.flatMap((node) =>
+          node.tag === "rule" && node.kind === "path" ? node.commands.map((command) => ("y" in command ? command.y : 0)) : [],
+        ),
+      );
+    };
+    for (let count = 50; count < 80; count += 1) expect(Math.max(...depthOf(count))).toBeLessThanOrEqual(bottom);
+  });
+
+  test("answers overflow on a page too short for one line of the title", () => {
+    const { overflow } = paginateWithin({ title: "Declaration", content: [] }, {}, resolvePdfPage({ points: [595, 122] }));
+    expect(overflow).toMatchObject({ height: 18, room: 10 });
   });
 });
 

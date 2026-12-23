@@ -105,7 +105,7 @@ createPdfRenderer({
 - **Paper**: a named size from `pdfPageSizes`, or `points: [width, height]` in portrait. `resolvePdfPage` settles a page spec into points.
 - **Page count**: a document longer than `maxPages` fails with kind `"max-pages"` and produces no bytes. The default is `DEFAULT_PDF_MAX_PAGES`.
 - **Page breaks**: `orphans` and `widows` default to `DEFAULT_ORPHANS` and `DEFAULT_WIDOWS`. A word wider than its column overflows; pass
-  `Text({ breakWord: true })` to let that run be cut.
+  `Text({ breakWord: true })` to let that run be cut. A title, intro or subtitle too long for its page continues on the next one.
 - **Compression**: on by default. `compress: false` writes a `%PDF-1.4` file that you can read in a text editor. In a test, assert what a stream
   inflates to, not its compressed bytes.
 - **Metadata**: `"standard"` writes `/Info`, `/ID`, an XMP packet and an outline built from the headings.
@@ -127,7 +127,9 @@ If your `maxPages` has more digits than `DEFAULT_PDF_MAX_PAGES`, pass a matching
 
 ## Laying out a table
 
-Use a `Table` when columns must agree across rows. Its header row repeats on each page that the table continues onto.
+Use a `Table` when columns must agree across rows. Its header row repeats on each page that the table continues onto,
+except where a split row continues. A row splits only when it does not fit on one page under the header. It then sets its cells one below another.
+A cell that cannot break, such as an image, fails with kind `"overflow"` when it opens a row and does not fit under the header.
 
 ```ts
 import { Table, Text } from "@y-core/forge/render/pdf";

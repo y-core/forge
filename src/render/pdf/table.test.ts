@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
-import { Spacer, Text } from "./components";
+import { KeepTogether, Row, Spacer, Stack, Text } from "./components";
 import { createCursor } from "./cursor";
 import { place } from "./elements";
-import { MARGIN, PAGE_WIDTH } from "./geometry";
+import { LINE, MARGIN, PAGE_WIDTH } from "./geometry";
 import { computePdfContentBox, resolvePdfPage } from "./page";
 import { paginateWithin } from "./paginate";
 import { createPdfRenderer } from "./renderer";
@@ -243,6 +243,62 @@ describe("a row no page could hold", () => {
     const short = Table({ rows: [[cell("a"), cell("b")]] });
     expect(openPdfElement(short).fragments(MEASURE)).toHaveLength(1);
   });
+});
+
+describe("a row about as tall as the page less the repeated header", () => {
+  const PAGE_LINES = 20;
+  const paper = resolvePdfPage({ points: [PAGE_WIDTH, MARGIN * 2 + LINE * PAGE_LINES] });
+  const { bottom } = computePdfContentBox(paper);
+  const header = [cell("Clause"), cell("Text")];
+  const short = [cell("short"), cell("row")];
+  const places = [
+    { position: "first", rowsWith: (row: PdfElement[]) => [row, short] },
+    { position: "second", rowsWith: (row: PdfElement[]) => [short, row] },
+  ];
+
+  for (const { position, rowsWith } of places) {
+    for (const { size, count } of [
+      { size: "one line under", count: PAGE_LINES - 2 },
+      { size: "exactly", count: PAGE_LINES - 1 },
+      { size: "one line over", count: PAGE_LINES },
+    ]) {
+      test(`renders whole and above the bottom margin, ${size} that height and ${position} in the table`, () => {
+        const lines = Array.from({ length: count }, (_value, at) => `line ${at}`);
+        const rows = rowsWith([cell("tall"), Stack({ children: lines.map(cell) })]);
+        const { pages, overflow } = paginateWithin({ title: "Schedule", content: [Table({ header, rows })] }, {}, paper);
+        expect(overflow).toBeUndefined();
+        const nodes = pages.flatMap((page) => textOf(page.nodes));
+        expect(nodes.map((node) => node.run).filter((run) => run.startsWith("line "))).toEqual(lines);
+        expect(nodes.map((node) => node.run)).toEqual(expect.arrayContaining(["tall", "short", "row"]));
+        expect(Math.max(...nodes.map((node) => node.y))).toBeLessThanOrEqual(bottom);
+      });
+    }
+
+    for (const { container, holding } of [
+      { container: "KeepTogether", holding: (children: PdfElement[]) => KeepTogether({ children }) },
+      { container: "Row", holding: (children: PdfElement[]) => Row({ children: [Stack({ children })] }) },
+      { container: "nested Table", holding: (children: PdfElement[]) => Table({ rows: [[Stack({ children })]] }) },
+    ]) {
+      test(`breaks a ${container} that opens the row and does not fit under the header, ${position} in the table`, () => {
+        for (const count of [PAGE_LINES - 2, PAGE_LINES - 1, PAGE_LINES, PAGE_LINES + 1]) {
+          const lines = Array.from({ length: count }, (_value, at) => `line ${at}`);
+          const rows = rowsWith([holding(lines.map(cell)), cell("beside")]);
+          const { pages, overflow } = paginateWithin({ title: "Schedule", content: [Table({ header, rows })] }, {}, paper);
+          expect(overflow).toBeUndefined();
+          const nodes = pages.flatMap((page) => textOf(page.nodes));
+          expect(nodes.map((node) => node.run).filter((run) => run.startsWith("line "))).toEqual(lines);
+          expect(Math.max(...nodes.map((node) => node.y))).toBeLessThanOrEqual(bottom);
+        }
+      });
+    }
+
+    test(`answers overflow for a cell that cannot break and does not fit under the header, ${position} in the table`, () => {
+      const height = LINE * PAGE_LINES - LINE / 2;
+      const table = Table({ header, rows: rowsWith([Spacer({ height }), cell("beside")]) });
+      const { overflow } = paginateWithin({ title: "Schedule", content: [table] }, {}, paper);
+      expect(overflow).toMatchObject({ height: LINE + height, room: LINE * PAGE_LINES });
+    });
+  }
 });
 
 describe("a table past the argument count an engine can spread", () => {

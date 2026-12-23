@@ -7,7 +7,7 @@ interface Laid {
   boxes: PdfBox[];
   rowHeight(cells: readonly PdfElement[]): number;
   paintRow(cursor: PdfCursor, cells: readonly PdfElement[], header?: boolean): void;
-  splitRow(cells: readonly PdfElement[]): PdfFragment[];
+  splitRow(cells: readonly PdfElement[], headerHeight: number): PdfFragment[];
 }
 
 function lay(box: PdfBox, tracks: readonly PdfTrack[], gap: number, set?: PdfTypesetting): Laid {
@@ -33,25 +33,27 @@ function lay(box: PdfBox, tracks: readonly PdfTrack[], gap: number, set?: PdfTyp
       });
       cursor.y = top + rowHeight(cells);
     },
-    splitRow(cells) {
+    splitRow(cells, headerHeight) {
       const row: PdfScopeFrame = { kind: "row" };
+      let opened = false;
       return cells.flatMap((cell, index) => {
         const own = boxes[index];
         if (own === undefined) return [];
         const frame: PdfScopeFrame = { kind: "cell" };
-        return openPdfElement(cell)
-          .fragments(own, set)
-          .map((fragment) => ({
-            reserve: fragment.reserve,
-            advance: fragment.advance,
-            paint(cursor: PdfCursor) {
-              cursor.grouped(row, () => {
-                cursor.grouped(frame, () => {
-                  fragment.paint(cursor);
-                });
+        // The cell that opens the row shares its page with the header, so a container breaks at the room left under it.
+        const fragments = openPdfElement(cell).fragments(opened ? own : { ...own, height: own.height - headerHeight }, set);
+        opened ||= fragments.length > 0;
+        return fragments.map((fragment) => ({
+          reserve: fragment.reserve,
+          advance: fragment.advance,
+          paint(cursor: PdfCursor) {
+            cursor.grouped(row, () => {
+              cursor.grouped(frame, () => {
+                fragment.paint(cursor);
               });
-            },
-          }));
+            });
+          },
+        }));
       });
     },
   };
@@ -63,7 +65,7 @@ function lowerTableCell(content: PdfContent): PdfElement {
   return elements.length === 1 && only !== undefined ? only : Stack({ children: elements });
 }
 
-/** A grid whose columns agree across every row, whose header repeats, and whose rows split only where no page could hold one. @public */
+/** A grid whose columns agree across every row, whose header repeats, and whose rows split only where no page could hold one under the header. @public */
 export function Table(props: TableProps): PdfElement {
   const gap = props.gap ?? 0;
   const header = props.header?.map(lowerTableCell);
@@ -99,7 +101,7 @@ export function Table(props: TableProps): PdfElement {
       };
       const body = rows.map((row): PdfFragment[] => {
         const advance = laid.rowHeight(row);
-        if (advance > box.height) return laid.splitRow(row);
+        if (headerHeight + advance > box.height) return laid.splitRow(row, headerHeight);
         return [{ reserve: advance, advance, paint: (cursor) => laid.paintRow(cursor, row) }];
       });
 
@@ -118,8 +120,10 @@ export function Table(props: TableProps): PdfElement {
 
       for (const row of body) {
         for (const [index, fragment] of row.entries()) {
+          const headed = headerHeight + fragment.reserve;
           fragments.push({
-            reserve: fragment.reserve,
+            // Past the page only for a row's first fragment that cannot break, which `place` then refuses rather than print into the margin.
+            reserve: index === 0 && headed > box.height ? headed : fragment.reserve,
             advance: fragment.advance,
             paint(cursor) {
               cursor.grouped(table, () => {

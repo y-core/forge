@@ -2,7 +2,7 @@ import { err, captureResult } from "../../../result/result";
 import type { Result } from "../../../result/types";
 import { ATTACHMENT_RELATIONSHIPS } from "../limits";
 import type { PdfAttachment, PdfAttachmentRelationship } from "../types";
-import { decodedPayloadOf, decodePdfBytes, decodePdfDocText, indexPdfObjects, parsePdfValue, topLevelObjects } from "./parse";
+import { declaresPdfType, decodedPayloadOf, decodePdfBytes, decodePdfDocText, indexPdfObjects, parsePdfValue, scanPdfFile } from "./parse";
 import type { PdfAttachmentLimits, PdfDecodeBudget, PdfParsedObject, PdfParsedValue, PdfValueBudget } from "./types";
 
 const DEFAULT_MAX_INPUT_BYTES = 6 * 1024 * 1024;
@@ -66,10 +66,10 @@ async function objectsOf(
   text: string,
   limits: PdfBoundedLimits,
   budget: PdfDecodeBudget,
-): Promise<{ objects: Map<number, PdfParsedObject>; top: PdfParsedObject[] }> {
-  const top = topLevelObjects(bytes, text, limits);
+): Promise<{ objects: Map<number, PdfParsedObject>; trailer: string | undefined }> {
+  const { objects: top, trailer } = scanPdfFile(bytes, text, limits);
   const objects = await indexPdfObjects(top, (object) => decodedPayloadOf(object.dict, object.stream, budget), limits.maxObjects);
-  return { objects, top };
+  return { objects, trailer: trailer ?? top.findLast((object) => declaresPdfType(object.dict, "XRef"))?.dict };
 }
 
 function readerOf(objects: ReadonlyMap<number, PdfParsedObject>, maxParsedValues: number): PdfObjectReader {
@@ -121,16 +121,10 @@ async function attachmentsOf(bytes: Uint8Array<ArrayBuffer>, limits: PdfBoundedL
   const text = decodePdfBytes(bytes);
   if (!text.slice(0, HEADER_WINDOW).includes("%PDF-")) throw new Error("the input carries no %PDF- header");
   const budget: PdfDecodeBudget = { perStream: limits.maxInflatedBytes, total: limits.maxTotalDecodedBytes, spent: 0 };
-  const { objects, top } = await objectsOf(bytes, text, limits, budget);
+  const { objects, trailer: trailerText } = await objectsOf(bytes, text, limits, budget);
   const reader = readerOf(objects, limits.maxParsedValues);
   const { resolve } = reader;
 
-  // Every object ends at its own `endobj`, its payload included, so only a keyword past the last one is outside a stream.
-  const at = text.lastIndexOf("trailer");
-  const trailerText =
-    at === -1 || at < text.lastIndexOf("\nendobj")
-      ? top.findLast((object) => object.dict.includes("/Type /XRef"))?.dict
-      : text.slice(at + "trailer".length);
   if (trailerText === undefined) throw new Error("the file carries no trailer");
   const trailer = dictionaryOf(reader.parse(trailerText));
   if (trailer === undefined) throw new Error("the file's trailer is not a dictionary");
