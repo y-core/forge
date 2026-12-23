@@ -170,7 +170,7 @@ declare module "node:child_process" {
     maxBuffer?: number;
     timeout?: number;
     killSignal?: string;
-    input?: string;
+    input?: string | Uint8Array;
   }
   interface SpawnSyncReturns {
     status: number | null;

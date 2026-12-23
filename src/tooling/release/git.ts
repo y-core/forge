@@ -6,7 +6,7 @@ import { captureStreams } from "../cli/proc";
 import type { SpawnSync, StreamCapture } from "../cli/types";
 import { worktreeGitEnv } from "../cli/worktree";
 import { parseSemVer } from "../gate/semver";
-import { ReleaseError } from "./types";
+import { ReleaseError, StaleIndexError } from "./types";
 
 function failureDetail(r: StreamCapture): string {
   return r.stderr.trim() || r.stdout.trim() || `exit ${r.code}`;
@@ -107,6 +107,11 @@ export function readFileAtRef(cwd: string, ref: string, path: string, spawn?: Sp
   return null;
 }
 
+/** The commit sha `ref` names, throwing a {@link ReleaseError} when git cannot resolve it. */
+export function resolveCommit(cwd: string, ref: string, spawn?: SpawnSync): string {
+  return gitExec(cwd, ["rev-parse", "--verify", `${ref}^{commit}`], spawn);
+}
+
 /** The tree sha `ref` names, throwing a {@link ReleaseError} when git cannot resolve it. */
 export function resolveTree(cwd: string, ref: string, spawn?: SpawnSync): string {
   return gitExec(cwd, ["rev-parse", "--verify", `${ref}^{tree}`], spawn);
@@ -122,54 +127,53 @@ export function getLastCommitMessage(cwd: string, spawn?: SpawnSync): string {
   return gitExec(cwd, ["log", "-1", "--format=%s"], spawn);
 }
 
-/** Commits `files` on HEAD through a private index; `false`, without error, when nothing changed. */
-export function commit(cwd: string, message: string, files: string[], spawn?: SpawnSync): boolean {
+/** Commits `files` on `parent`, the sha HEAD must still name, through a private index: the commit's sha, or `null`, without error, when nothing changed. */
+export function commit(cwd: string, message: string, files: string[], parent: string, spawn?: SpawnSync): string | null {
   const env = worktreeGitEnv();
-  const head = gitExec(cwd, ["rev-parse", "--verify", "HEAD"], spawn, env);
   const dir = mkdtempSync(join(tmpdir(), "forge-release-"));
   let next: string;
   try {
     // A private index, so a missing `.git/index` cannot empty the commit.
     const indexed = { ...env, GIT_INDEX_FILE: join(dir, "index") };
-    gitExec(cwd, ["read-tree", head], spawn, indexed);
+    gitExec(cwd, ["read-tree", parent], spawn, indexed);
     gitExec(cwd, ["add", "--", ...files], spawn, indexed);
-    const diff = captureStreams("git", ["diff", "--cached", "--quiet", head], { cwd, env: indexed }, spawn);
-    if (diff.exited && diff.code === 0) return false;
+    const diff = captureStreams("git", ["diff", "--cached", "--quiet", parent], { cwd, env: indexed }, spawn);
+    if (diff.exited && diff.code === 0) return null;
     if (!diff.exited || diff.code !== 1) throw new ReleaseError("git-error", `git diff failed: ${failureDetail(diff)}`);
     const tree = gitExec(cwd, ["write-tree"], spawn, indexed);
     // `git commit` signs under `commit.gpgsign`; `commit-tree` is told explicitly so the release commit keeps that.
     const signed = captureStreams("git", ["config", "--bool", "commit.gpgsign"], { cwd, env }, spawn).stdout.trim() === "true";
-    next = gitExec(cwd, ["commit-tree", tree, "-p", head, ...(signed ? ["-S"] : []), "-m", message], spawn, env);
+    next = gitExec(cwd, ["commit-tree", tree, "-p", parent, ...(signed ? ["-S"] : []), "-m", message], spawn, env);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-  gitExec(cwd, ["update-ref", "-m", `commit: ${message}`, "HEAD", next, head], spawn, env);
+  gitExec(cwd, ["update-ref", "-m", `commit: ${message}`, "HEAD", next, parent], spawn, env);
   try {
     gitExec(cwd, ["reset", "-q", "--", ...files], spawn, env);
   } catch (err) {
-    throw new ReleaseError(
-      "index-stale",
+    throw new StaleIndexError(
       `${next.slice(0, 8)} "${message}" landed, but the index still holds the old ${files.join(" ")}: ${err instanceof Error ? err.message : String(err)}\n` +
         `The user brings it in line with:\n  git reset -q -- ${files.join(" ")}`,
+      next,
     );
   }
   // A reset that read `.git/index` as missing exits 0 having written back the release paths alone.
-  const strays = gitExec(cwd, ["diff", "--cached", "--name-only", "HEAD"], spawn, env).split("\n").filter(Boolean);
+  const strays = gitExec(cwd, ["diff", "--cached", "--name-only", next], spawn, env).split("\n").filter(Boolean);
   if (strays.length > 0) {
-    throw new ReleaseError(
-      "index-stale",
+    throw new StaleIndexError(
       `${next.slice(0, 8)} "${message}" landed, but the index no longer matches it at ${strays.length} path(s), ${strays.slice(0, 3).join(", ")} among them.\n` +
         "Unless the user staged those, they restore it from the commit with:\n  git reset -q",
+      next,
     );
   }
-  return true;
+  return next;
 }
 
-/** Every path the HEAD commit changed against its parent, relative to `cwd`. */
-export function committedPaths(cwd: string, spawn?: SpawnSync): string[] {
+/** Every path the commit `sha` changed against its parent, relative to `cwd`. */
+export function committedPaths(cwd: string, sha: string, spawn?: SpawnSync): string[] {
   const env = worktreeGitEnv();
   const prefix = gitExec(cwd, ["rev-parse", "--show-prefix"], spawn, env);
-  const names = gitExec(cwd, ["diff", "--name-only", "--no-renames", "-z", "HEAD^", "HEAD"], spawn, env);
+  const names = gitExec(cwd, ["diff", "--name-only", "--no-renames", "-z", `${sha}^`, sha], spawn, env);
   return names
     .split("\0")
     .filter(Boolean)
@@ -181,8 +185,8 @@ export function tagExists(cwd: string, tag: string, spawn?: SpawnSync): boolean 
   return gitExec(cwd, ["tag", "--list", tag], spawn) !== "";
 }
 
-/** Creates a git tag named `tag` on HEAD: under `tag.gpgSign`, a signed tag whose message is its name, since git asks an editor for one otherwise. */
-export function createTag(cwd: string, tag: string, spawn?: SpawnSync): void {
+/** Creates a git tag named `tag` on the commit `sha`: under `tag.gpgSign`, a signed tag whose message is its name, since git asks an editor for one otherwise. */
+export function createTag(cwd: string, tag: string, sha: string, spawn?: SpawnSync): void {
   const signed = captureStreams("git", ["config", "--bool", "tag.gpgSign"], { cwd }, spawn).stdout.trim() === "true";
-  gitExec(cwd, ["tag", ...(signed ? ["-s", "-m", tag] : []), tag], spawn);
+  gitExec(cwd, ["tag", ...(signed ? ["-s", "-m", tag] : []), tag, sha], spawn);
 }

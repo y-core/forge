@@ -7,7 +7,7 @@ import type { SpawnOutcome, SpawnSync } from "../cli/types";
 import { worktreeGitEnv } from "../cli/worktree";
 import { worktreeFixture } from "../cli/worktree.fixture";
 import * as git from "./git";
-import { ReleaseError } from "./types";
+import { ReleaseError, StaleIndexError } from "./types";
 
 const mockSpawnSync = mock<SpawnSync>(() => answered(""));
 
@@ -23,8 +23,8 @@ const gitExec = (cwd: string, args: string[]) => git.gitExec(cwd, args, mockSpaw
 const getLatestTag = (cwd: string, prefix: string) => git.getLatestTag(cwd, prefix, mockSpawnSync);
 const getCommitsSinceTag = (cwd: string, tag: string) => git.getCommitsSinceTag(cwd, tag, mockSpawnSync);
 const getLastCommitMessage = (cwd: string) => git.getLastCommitMessage(cwd, mockSpawnSync);
-const createTag = (cwd: string, tag: string) => git.createTag(cwd, tag, mockSpawnSync);
-const commit = (cwd: string, message: string, files: string[]) => git.commit(cwd, message, files, mockSpawnSync);
+const createTag = (cwd: string, tag: string) => git.createTag(cwd, tag, "sha00000", mockSpawnSync);
+const commit = (cwd: string, message: string, files: string[]) => git.commit(cwd, message, files, "head0000", mockSpawnSync);
 const tagExists = (cwd: string, tag: string) => git.tagExists(cwd, tag, mockSpawnSync);
 const readFileAtRef = (cwd: string, ref: string, path: string) => git.readFileAtRef(cwd, ref, path, mockSpawnSync);
 const tagIsAncestorOfHead = (cwd: string, tag: string) => git.tagIsAncestorOfHead(cwd, tag, mockSpawnSync);
@@ -336,7 +336,7 @@ describe("createTag()", () => {
     createTag("/cwd", "v1.2.3");
     expect(mockSpawnSync.mock.calls.map((call) => [call[0], call[1]])).toEqual([
       ["git", ["config", "--bool", "tag.gpgSign"]],
-      ["git", ["tag", "v1.2.3"]],
+      ["git", ["tag", "v1.2.3", "sha00000"]],
     ]);
   });
 
@@ -344,14 +344,14 @@ describe("createTag()", () => {
     mockSpawnSync.mockClear();
     mockSpawnSync.mockReturnValueOnce(answered("true\n")).mockReturnValue(answered(""));
     createTag("/cwd", "v1.2.3");
-    expect(mockSpawnSync.mock.calls[1]![1]).toEqual(["tag", "-s", "-m", "v1.2.3", "v1.2.3"]);
+    expect(mockSpawnSync.mock.calls[1]![1]).toEqual(["tag", "-s", "-m", "v1.2.3", "v1.2.3", "sha00000"]);
   });
 
   it("passes shell metacharacters in tag names as-is without interpretation", () => {
     mockSpawnSync.mockReturnValue(answered(""));
     mockSpawnSync.mockClear();
     createTag("/cwd", "v1.0.0; rm -rf /");
-    expect(mockSpawnSync.mock.calls[1]![1]).toEqual(["tag", "v1.0.0; rm -rf /"]);
+    expect(mockSpawnSync.mock.calls[1]![1]).toEqual(["tag", "v1.0.0; rm -rf /", "sha00000"]);
   });
 });
 
@@ -370,7 +370,6 @@ describe("commit()", () => {
 
   function answerPlumbing(diffStatus: number, ...rest: SpawnOutcome[]): void {
     mockSpawnSync.mockClear();
-    mockSpawnSync.mockReturnValueOnce(answered("head0000\n"));
     mockSpawnSync.mockReturnValueOnce(answered(""));
     mockSpawnSync.mockReturnValueOnce(answered(""));
     mockSpawnSync.mockReturnValueOnce(diffStatus === 0 ? answered("") : failed(diffStatus, ""));
@@ -391,12 +390,11 @@ describe("commit()", () => {
     return mockSpawnSync.mock.calls[call]![2].env?.GIT_INDEX_FILE;
   }
 
-  it("builds the commit with plumbing on HEAD, compare-and-swaps the ref and checks the index it leaves", () => {
+  it("builds the commit with plumbing on the parent it is given, compare-and-swaps the ref and checks the index it leaves", () => {
     answerCommit(UNSET, answered(""), answered(""), answered(""));
 
-    expect(commit("/cwd", "chore: release 1.0.0", RELEASE)).toBe(true);
+    expect(commit("/cwd", "chore: release 1.0.0", RELEASE)).toBe("next00001234");
     expect(callArgs()).toEqual([
-      ["rev-parse", "--verify", "HEAD"],
       ["read-tree", "head0000"],
       ["add", "--", "package.json", "CHANGELOG.md"],
       ["diff", "--cached", "--quiet", "head0000"],
@@ -405,7 +403,7 @@ describe("commit()", () => {
       ["commit-tree", "tree0000", "-p", "head0000", "-m", "chore: release 1.0.0"],
       ["update-ref", "-m", "commit: chore: release 1.0.0", "HEAD", "next00001234", "head0000"],
       ["reset", "-q", "--", "package.json", "CHANGELOG.md"],
-      ["diff", "--cached", "--name-only", "HEAD"],
+      ["diff", "--cached", "--name-only", "next00001234"],
     ]);
     mockSpawnSync.mockReturnValue(answered(""));
   });
@@ -414,7 +412,7 @@ describe("commit()", () => {
     answerCommit(answered("true\n"), answered(""), answered(""), answered(""));
 
     commit("/cwd", "chore: release 1.0.0", RELEASE);
-    expect(callArgs()[6]).toEqual(["commit-tree", "tree0000", "-p", "head0000", "-S", "-m", "chore: release 1.0.0"]);
+    expect(callArgs()[5]).toEqual(["commit-tree", "tree0000", "-p", "head0000", "-S", "-m", "chore: release 1.0.0"]);
     mockSpawnSync.mockReturnValue(answered(""));
   });
 
@@ -422,7 +420,7 @@ describe("commit()", () => {
     answerCommit(answered("false\n"), answered(""), answered(""), answered(""));
 
     commit("/cwd", "chore: release 1.0.0", RELEASE);
-    expect(callArgs()[6]).not.toContain("-S");
+    expect(callArgs()[5]).not.toContain("-S");
     mockSpawnSync.mockReturnValue(answered(""));
   });
 
@@ -437,19 +435,19 @@ describe("commit()", () => {
       else process.env["GIT_INDEX_FILE"] = inherited;
     }
 
-    const privateIndex = indexOf(1);
+    const privateIndex = indexOf(0);
     expect(privateIndex?.startsWith(tmpdir())).toBe(true);
-    expect([indexOf(2), indexOf(3), indexOf(4)]).toEqual([privateIndex, privateIndex, privateIndex]);
-    expect([0, 5, 6, 7, 8, 9].map(indexOf)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+    expect([indexOf(1), indexOf(2), indexOf(3)]).toEqual([privateIndex, privateIndex, privateIndex]);
+    expect([4, 5, 6, 7, 8].map(indexOf)).toEqual([undefined, undefined, undefined, undefined, undefined]);
     expect(existsSync(dirname(privateIndex!))).toBe(false);
     mockSpawnSync.mockReturnValue(answered(""));
   });
 
-  it("returns false and writes nothing when none of the files changed", () => {
+  it("returns null and writes nothing when none of the files changed", () => {
     answerPlumbing(0);
 
-    expect(commit("/cwd", "chore: release 1.0.0", RELEASE)).toBe(false);
-    expect(callArgs().map((args) => args[0])).toEqual(["rev-parse", "read-tree", "add", "diff"]);
+    expect(commit("/cwd", "chore: release 1.0.0", RELEASE)).toBeNull();
+    expect(callArgs().map((args) => args[0])).toEqual(["read-tree", "add", "diff"]);
     mockSpawnSync.mockReturnValue(answered(""));
   });
 
@@ -474,7 +472,8 @@ describe("commit()", () => {
     answerCommit(UNSET, answered(""), failed(128, "fatal: index.lock exists"));
 
     const err = caught(() => commit("/cwd", "chore: release 1.0.0", RELEASE));
-    expect(err.kind).toBe("index-stale");
+    expect(err).toBeInstanceOf(StaleIndexError);
+    expect(err).toMatchObject({ kind: "index-stale", landed: "next00001234" });
     expect(err.message).toBe(
       'next0000 "chore: release 1.0.0" landed, but the index still holds the old package.json CHANGELOG.md: git reset failed: fatal: index.lock exists\n' +
         "The user brings it in line with:\n  git reset -q -- package.json CHANGELOG.md",
@@ -486,7 +485,8 @@ describe("commit()", () => {
     answerCommit(UNSET, answered(""), answered(""), answered("README.md\nsrc/a.ts\nsrc/b.ts\nsrc/c.ts\n"));
 
     const err = caught(() => commit("/cwd", "chore: release 1.0.0", RELEASE));
-    expect(err.kind).toBe("index-stale");
+    expect(err).toBeInstanceOf(StaleIndexError);
+    expect(err).toMatchObject({ kind: "index-stale", landed: "next00001234" });
     expect(err.message).toBe(
       'next0000 "chore: release 1.0.0" landed, but the index no longer matches it at 4 path(s), README.md, src/a.ts, src/b.ts among them.\n' +
         "Unless the user staged those, they restore it from the commit with:\n  git reset -q",
@@ -521,10 +521,10 @@ describe("commit() against a real repository", () => {
     try {
       rmSync(join(root, ".git", "index"));
 
-      expect(caught(() => git.commit(root, "chore: release 1.0.1", FILES)).kind).toBe("index-stale");
+      expect(caught(() => git.commit(root, "chore: release 1.0.1", FILES, git.resolveCommit(root, "HEAD"))).kind).toBe("index-stale");
       const tree = readGit(root, ["ls-tree", "-r", "--name-only", "HEAD"]).split("\n");
       expect(tree.sort()).toEqual(["CHANGELOG.md", "README.md", "config/changelog-sections.json", "package.json", "src/mod.ts"]);
-      expect(git.committedPaths(root).sort()).toEqual([...FILES].sort());
+      expect(git.committedPaths(root, "HEAD").sort()).toEqual([...FILES].sort());
       expect(git.readFileAtRef(root, "HEAD", "package.json")).toBe('{ "version": "1.0.1" }\n');
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -534,8 +534,23 @@ describe("commit() against a real repository", () => {
   it("leaves the index matching the commit when the index is intact", () => {
     const root = releaseFixture("[commit]\n\tgpgsign = false\n");
     try {
-      expect(git.commit(root, "chore: release 1.0.1", FILES)).toBe(true);
+      const landed = git.commit(root, "chore: release 1.0.1", FILES, git.resolveCommit(root, "HEAD"));
+      expect(landed).toBe(readGit(root, ["rev-parse", "HEAD"]));
       expect(readGit(root, ["diff", "--cached", "--name-only", "HEAD"])).toBe("");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("answers an earlier commit's paths while HEAD names a later one", () => {
+    const root = releaseFixture("[commit]\n\tgpgsign = false\n");
+    try {
+      const landed = git.commit(root, "chore: release 1.0.1", FILES, git.resolveCommit(root, "HEAD"));
+      if (landed === null) throw new Error("expected a commit");
+      writeFileSync(join(root, "README.md"), "# edited\n");
+      git.commit(root, "docs: edit", ["README.md"], landed);
+
+      expect(git.committedPaths(root, landed).sort()).toEqual([...FILES].sort());
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -546,7 +561,9 @@ describe("commit() against a real repository", () => {
     try {
       const before = readGit(root, ["rev-parse", "HEAD"]);
 
-      expect(caught(() => git.commit(root, "chore: release 1.0.1", FILES)).message).toStartWith("git commit-tree failed:");
+      expect(caught(() => git.commit(root, "chore: release 1.0.1", FILES, git.resolveCommit(root, "HEAD"))).message).toStartWith(
+        "git commit-tree failed:",
+      );
       expect(readGit(root, ["rev-parse", "HEAD"])).toBe(before);
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -562,10 +579,10 @@ describe("createTag() against a real repository", () => {
     return root;
   }
 
-  it("creates the tag on HEAD when tag.gpgSign is unset", () => {
+  it("creates the tag on the commit it is given when tag.gpgSign is unset", () => {
     const root = tagFixture("");
     try {
-      git.createTag(root, "v1.0.0");
+      git.createTag(root, "v1.0.0", git.resolveCommit(root, "HEAD"));
       expect(git.gitExec(root, ["tag", "--list"])).toBe("v1.0.0");
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -575,7 +592,7 @@ describe("createTag() against a real repository", () => {
   it("asks the signing program under tag.gpgSign, rather than an editor for a message, and creates no tag when it refuses", () => {
     const root = tagFixture("[tag]\n\tgpgSign = true\n[gpg]\n\tprogram = false\n");
     try {
-      const message = caught(() => git.createTag(root, "v1.0.0")).message;
+      const message = caught(() => git.createTag(root, "v1.0.0", git.resolveCommit(root, "HEAD"))).message;
       expect(message).toStartWith("git tag failed:");
       expect(message).not.toContain("no tag message");
       expect(git.gitExec(root, ["tag", "--list"])).toBe("");
@@ -594,7 +611,7 @@ describe("resolveTree() against a real repository", () => {
       readFileSync(gitConfig, "utf-8") + "[user]\n\tname = gate\n\temail = gate@fixture.invalid\n[commit]\n\tgpgsign = false\n",
     );
     writeFileSync(join(root, "package.json"), '{ "version": "1.0.1" }\n');
-    git.commit(root, "chore: release 1.0.1", ["package.json"]);
+    git.commit(root, "chore: release 1.0.1", ["package.json"], git.resolveCommit(root, "HEAD"));
     return root;
   }
 
@@ -629,13 +646,13 @@ describe("resolveTree() against a real repository", () => {
 });
 
 describe("committedPaths()", () => {
-  it("lists what HEAD changed against its parent, relative to the working directory", () => {
+  it("lists what the commit changed against its parent, relative to the working directory", () => {
     mockSpawnSync.mockClear();
     mockSpawnSync.mockReturnValueOnce(answered("pkg/\n"));
     mockSpawnSync.mockReturnValueOnce(answered("pkg/package.json\0pkg/CHANGELOG.md\0src/mod.ts\0"));
 
-    expect(git.committedPaths("/cwd/pkg", mockSpawnSync)).toEqual(["package.json", "CHANGELOG.md", "../src/mod.ts"]);
-    expect(mockSpawnSync.mock.calls[1]![1]).toEqual(["diff", "--name-only", "--no-renames", "-z", "HEAD^", "HEAD"]);
+    expect(git.committedPaths("/cwd/pkg", "sha00000", mockSpawnSync)).toEqual(["package.json", "CHANGELOG.md", "../src/mod.ts"]);
+    expect(mockSpawnSync.mock.calls[1]![1]).toEqual(["diff", "--name-only", "--no-renames", "-z", "sha00000^", "sha00000"]);
     mockSpawnSync.mockReturnValue(answered(""));
   });
 
@@ -644,7 +661,7 @@ describe("committedPaths()", () => {
     mockSpawnSync.mockReturnValueOnce(answered("\n"));
     mockSpawnSync.mockReturnValueOnce(answered(""));
 
-    expect(git.committedPaths("/cwd", mockSpawnSync)).toEqual([]);
+    expect(git.committedPaths("/cwd", "sha00000", mockSpawnSync)).toEqual([]);
     mockSpawnSync.mockReturnValue(answered(""));
   });
 });

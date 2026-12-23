@@ -19,6 +19,7 @@ export type ReleaseErrorKind =
   | "wrong-branch"
   | "gate-failed"
   | "gate-unrunnable"
+  | "gate-outdated"
   | "release-part-written"
   | "release-partial"
   | "index-stale"
@@ -32,6 +33,16 @@ export class ReleaseError extends Error {
     super(message);
     this.name = "ReleaseError";
     this.kind = kind;
+  }
+}
+
+/** Raised by `commit` when the release commit `landed` but the index could not be brought in line with it. @internal */
+export class StaleIndexError extends ReleaseError {
+  readonly landed: string;
+
+  constructor(message: string, landed: string) {
+    super("index-stale", message);
+    this.landed = landed;
   }
 }
 
@@ -90,11 +101,11 @@ export interface GateRecord {
 export interface ReleaseDeps {
   resolveVersion: (opts: { explicit?: string; cwd: string; tagPrefix: string }) => VersionResult;
   updatePackageVersion: (cwd: string, version: string) => void;
-  /** Answers `false`, without error, when none of `files` changed. */
-  commit: (cwd: string, message: string, files: string[]) => boolean;
-  committedPaths: (cwd: string) => string[];
+  /** Commits `files` on `parent` and answers the commit's sha, or `null`, without error, when none of them changed; throws when HEAD is no longer `parent`. */
+  commit: (cwd: string, message: string, files: string[], parent: string) => string | null;
+  committedPaths: (cwd: string, sha: string) => string[];
   tagExists: (cwd: string, tag: string) => boolean;
-  createTag: (cwd: string, tag: string) => void;
+  createTag: (cwd: string, tag: string, sha: string) => void;
   /** `null` when the file does not exist. */
   readChangelog: (cwd: string, file: string) => string | null;
   writeChangelog: (cwd: string, file: string, source: string) => void;
@@ -114,7 +125,10 @@ export interface ReleaseDeps {
   /** The file's exact contents at `ref`, `path` relative to `cwd`, or `null` when it did not exist there. */
   readFileAtRef: (cwd: string, ref: string, path: string) => string | null;
   lastCommitSubject: (cwd: string) => string;
+  resolveCommit: (cwd: string, ref: string) => string;
   resolveTree: (cwd: string, ref: string) => string;
+  /** The hash of every file git would track in the work tree, or `undefined` when git cannot answer. */
+  worktreeHash: (cwd: string) => string | undefined;
   /** Every path the working tree changes against HEAD, or `undefined` outside a work tree. */
   worktreeChanges: (cwd: string) => readonly string[] | undefined;
   /** `null` when the file does not exist. */

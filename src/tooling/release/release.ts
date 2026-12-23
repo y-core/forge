@@ -8,7 +8,7 @@ import { createCommand } from "../cli/command";
 import { configExportName, loadConfigModule } from "../cli/config-module";
 import { CliError } from "../cli/errors";
 import type { Command } from "../cli/types";
-import { worktreeChanges } from "../cli/worktree";
+import { worktreeChanges, worktreeHash } from "../cli/worktree";
 import { deriveChangelogSectionDigest, formatReleaseDate, parseChangelog, promoteUnreleased, reopenRelease } from "../gate/changelog";
 import { isGreaterThan, parseSemVer } from "../gate/semver";
 import type { ChangelogParse } from "../gate/types";
@@ -25,6 +25,7 @@ import {
   gitCommonDir,
   readFileAtRef,
   remoteTags,
+  resolveCommit,
   resolveTree,
   tagExists,
   tagIsAncestorOfHead,
@@ -39,7 +40,7 @@ import {
   writeChangelogSections,
 } from "./pkg-json";
 import type { BumpEvidence, GateRecord, ReleaseCommandConfig, ReleaseDeps } from "./types";
-import { ReleaseConfigSchema, ReleaseError } from "./types";
+import { ReleaseConfigSchema, ReleaseError, StaleIndexError } from "./types";
 import { resolveVersion } from "./version";
 
 const RELEASE_FLAGS = {
@@ -208,8 +209,10 @@ export function createReleaseCommand(
     now: () => new Date(),
     readFileAtRef: (cwd, ref, path) => readFileAtRef(cwd, ref, `./${path}`),
     lastCommitSubject: getLastCommitMessage,
+    resolveCommit,
     resolveTree,
     worktreeChanges,
+    worktreeHash,
     readWorkingFile: readChangelog,
     readGateRecord,
     writeGateRecord,
@@ -235,11 +238,11 @@ export function createReleaseCommand(
     throw new ReleaseError("version-mismatch", `${refusal}\nFinish ${pending} first: run the release again with ${pending}.`);
   }
 
-  function committedRelease(version: string, message: string, head: HeadRelease, working: readonly string[]): ReleaseTarget | null {
+  function committedRelease(version: string, message: string, head: HeadRelease, base: string, working: readonly string[]): ReleaseTarget | null {
     if (head.subject !== message || head.version !== version || releaseFiles.some((path) => working.includes(path))) return null;
     const promotes = head.changelog !== null;
     const written = promotes ? releaseFiles : ["package.json"];
-    if (!isReleaseCommit(deps.committedPaths(cwd), stagedFor(promotes), written)) return null;
+    if (!isReleaseCommit(deps.committedPaths(cwd, base), stagedFor(promotes), written)) return null;
     return { state: "committed", promotes, date: releasedDate(head.changelog, version), wasEmpty: false, targets: new Map(), current: new Map() };
   }
 
@@ -397,6 +400,7 @@ export function createReleaseCommand(
       const version = result.version;
       const message = `chore: release ${version}`;
       const previousVersion = result.previous === null ? null : result.previous.slice(result.previous.startsWith(tagPrefix) ? tagPrefix.length : 0);
+      const base = deps.resolveCommit(cwd, "HEAD");
       const working = deps.worktreeChanges(cwd);
       if (working === undefined) throw new ReleaseError("git-error", `Cannot list what the working tree at ${cwd} changes against HEAD.`);
 
@@ -428,7 +432,7 @@ export function createReleaseCommand(
         );
       }
 
-      const committedTarget = committedRelease(version, message, head, working);
+      const committedTarget = committedRelease(version, message, head, base, working);
 
       const releaseOwned = new Set([...releaseFiles, ...(stageFiles ?? [])]);
       const uncarried = working.filter((path) => !releaseOwned.has(path));
@@ -508,6 +512,12 @@ export function createReleaseCommand(
         return { baseTree: deps.resolveTree(cwd, state === "committed" ? "HEAD^" : "HEAD"), files };
       };
 
+      const workingHash = (): string => {
+        const hash = deps.worktreeHash(cwd);
+        if (hash === undefined) throw new ReleaseError("git-error", `Cannot hash the working tree at ${cwd}, so what the gate judges is unknown.`);
+        return hash;
+      };
+
       const partWritten = (err: unknown): ReleaseError =>
         new ReleaseError(
           "release-part-written",
@@ -528,15 +538,17 @@ export function createReleaseCommand(
 
       if (state === "open") write();
 
-      let gatePassed = false;
+      let gated: ReturnType<typeof snapshot> | null = null;
       if (!allowUnverified) {
         const spelled = gateCommand.join(" ");
+        const before = snapshot();
         const record = state === "fresh" ? null : deps.readGateRecord(cwd, tag);
-        if (record !== null && gateRecordCovers(record, { version, gateCommand, ...snapshot() })) {
+        if (record !== null && gateRecordCovers(record, { version, gateCommand, ...before })) {
           console.log(`\n\`${spelled}\` already passed on these ${tag} files — not running it again.`);
         } else {
           const nothingWritten = state === "fresh" ? " and nothing was written" : "";
           console.log(`\nRunning \`${spelled}\` before tagging ${tag}…`);
+          const hash = workingHash();
           const outcome = deps.runGate(cwd, gateCommand);
           if (outcome === "unrunnable") {
             throw new ReleaseError(
@@ -552,35 +564,47 @@ export function createReleaseCommand(
                 "Fix what it reported and run the release again, or use --allow-unverified to tag anyway.",
             );
           }
-          gatePassed = true;
+          const now = deps.resolveCommit(cwd, "HEAD");
+          const moved = [
+            ...(now === base ? [] : [`HEAD moved from ${base.slice(0, 8)} to ${now.slice(0, 8)}`]),
+            ...(workingHash() === hash ? [] : ["the working tree changed"]),
+          ];
+          if (moved.length > 0) {
+            throw new ReleaseError(
+              "gate-outdated",
+              `${moved.join(" and ")} while \`${spelled}\` ran, so it did not judge what ${tag} would name, and ${tag} was not cut${nothingWritten}.\n` +
+                "Run the release again once nothing writes to this checkout, the gate itself included: ignore the files it leaves behind.",
+            );
+          }
+          gated = before;
         }
       }
 
       if (state === "fresh") write();
 
-      if (gatePassed && uncarried.length > 0) {
+      if (gated !== null && uncarried.length > 0) {
         console.log(`  (the gate ran with ${uncarried.join(", ")} changed, which the release does not carry, so it is not recorded)`);
-      } else if (gatePassed) {
+      } else if (gated !== null) {
         try {
-          deps.writeGateRecord(cwd, tag, { version, ...snapshot(), gateCommand: [...gateCommand], passedAt: deps.now().toISOString() });
+          deps.writeGateRecord(cwd, tag, { version, ...gated, gateCommand: [...gateCommand], passedAt: deps.now().toISOString() });
         } catch (err) {
           console.log(`  (could not record the gate run, so a resumed release runs it again: ${err instanceof Error ? err.message : String(err)})`);
         }
       }
 
-      let committed = state === "committed";
+      let landed: string | null = state === "committed" ? base : null;
       if (toCommit.length > 0) {
         try {
-          committed = deps.commit(cwd, message, toCommit);
+          landed = deps.commit(cwd, message, toCommit, base);
         } catch (err) {
-          if (!(err instanceof ReleaseError && err.kind === "index-stale")) throw partWritten(err);
-          committed = true;
+          if (!(err instanceof StaleIndexError)) throw partWritten(err);
+          landed = err.landed;
           console.log(`  ${err.message}`);
         }
-        if (!committed) {
+        if (landed === null) {
           console.log(`  package.json already at ${version} — skipping commit.`);
         } else {
-          const changed = deps.committedPaths(cwd);
+          const changed = deps.committedPaths(cwd, landed);
           const strays = changed.filter((path) => !toCommit.includes(path));
           if (changed.length === 0 || strays.length > 0) {
             throw new ReleaseError(
@@ -593,10 +617,10 @@ export function createReleaseCommand(
       }
 
       try {
-        deps.createTag(cwd, tag);
+        deps.createTag(cwd, tag, landed ?? base);
       } catch (err) {
-        const landed = committed ? `Commit "${message}" landed unpushed and untagged; ` : "";
-        throw new ReleaseError("git-error", `${landed}creating tag ${tag} failed: ${err instanceof Error ? err.message : String(err)}`);
+        const untagged = landed !== null ? `Commit "${message}" landed unpushed and untagged; ` : "";
+        throw new ReleaseError("git-error", `${untagged}creating tag ${tag} failed: ${err instanceof Error ? err.message : String(err)}`);
       }
 
       console.log(`\nTagged ${tag}. Push from the host:`);

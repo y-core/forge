@@ -64,6 +64,7 @@ flag and some have none:
 | A reachable remote does not carry the previous tag | Push it from the host with `git push origin refs/tags/<previous-tag>` |
 | HEAD is detached, or not on the publishing branch | Check out the branch; `--allow-branch` for a deliberate release branch |
 | The gate failed or could not run | Fix it, or name the gate with `gateCommand`; `--allow-unverified` tags an ungated tree |
+| `gate-outdated`: HEAD or the working tree changed while the gate ran | Run the release again once nothing writes to the checkout, and ignore the files the gate leaves; `--allow-unverified` tags an ungated tree |
 | `release-partial`: `package.json` changes more than its version, or a shipped section changed | Commit your own change first, or restore the file from HEAD; no flag reaches this |
 | `version-mismatch`: another version is written, or committed and untagged | Release that version to finish it, then the next one |
 

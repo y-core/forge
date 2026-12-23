@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { gateFixtureRoot } from "../gate/checks/gate.fixture";
@@ -123,6 +123,46 @@ describe("worktreeHash()", () => {
     writeFileSync(join(root, "a.txt"), "alpha\r\nbeta\r\n");
 
     expect(worktreeHash(root)).not.toBe(clean);
+  });
+
+  it("changes on a same-length edit made in the second the index was written", () => {
+    const root = worktreeClone();
+    const clean = worktreeHash(root);
+    const second = new Date(Math.floor(Date.now() / 1000) * 1000 - 10_000);
+    utimesSync(join(root, "a.txt"), second, second);
+    gitIn(root, ["add", "-A"]);
+    gitIn(root, ["update-index", "--refresh"]);
+    writeFileSync(join(root, "a.txt"), "ALPHA\n");
+    utimesSync(join(root, "a.txt"), second, second);
+
+    expect(worktreeHash(root)).not.toBe(clean);
+  });
+
+  it("changes on an edit where core.ignoreStat marks each entry assume-unchanged", () => {
+    const root = worktreeClone();
+    gitIn(root, ["config", "core.ignoreStat", "true"]);
+    const clean = worktreeHash(root);
+    writeFileSync(join(root, "a.txt"), "edited\n");
+
+    expect(worktreeHash(root)).not.toBe(clean);
+  });
+
+  it("tells a CRLF file committed under a text attribute from its LF form", () => {
+    const root = worktreeRoot({ ".gitattributes": "*.txt text\n", "a.txt": "alpha\r\nbeta\r\n" });
+    const settled = new Date(Date.now() - 10_000);
+    utimesSync(join(root, "a.txt"), settled, settled);
+    gitIn(root, ["add", "-A"]);
+    const crlf = worktreeHash(root);
+    writeFileSync(join(root, "a.txt"), "alpha\nbeta\n");
+
+    expect(worktreeHash(root)).not.toBe(crlf);
+  });
+
+  it("hashes the whole work tree from a subdirectory", () => {
+    const root = worktreeClone();
+    writeFileSync(join(root, "a.txt"), "edited\n");
+
+    expect(worktreeHash(join(root, "src"))).toBe(worktreeHash(root));
   });
 
   it("leaves the real index byte-identical on a dirty tree", () => {

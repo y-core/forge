@@ -88,6 +88,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **The warnings for a type change on a `STRICT` table, and for a table that becomes `STRICT`, say that D1 converts each value it can**, so
   `'007'` becomes `7`. They said every value had to match already.
 - **`forge db reset` no longer deletes local databases it did not count.**
+- **`forge verify --reuse` no longer reuses a pass for a file that changed.** It missed a same-length edit made in the second git wrote its index,
+  and a line ending that `.gitattributes` normalizes.
+- **`forge release` no longer tags a commit or an edit that landed during its gate**, and answers the new `gate-outdated` `ReleaseErrorKind`
+  instead. A gate that writes files git does not ignore is refused too: add them to `.gitignore`.
 - **A user who pauses 15 minutes before enrolling a mandatory factor is no longer caught in a redirect loop** between enrollment and sign-in. Sign-in
   says that the earlier one timed out, and leads back to enrollment and the page first asked for. A `signin` view of your own receives `expired`.
 - **A user who holds one second factor and owes another is no longer caught between verify and enrollment** once the step-up is 15 minutes old. Verify

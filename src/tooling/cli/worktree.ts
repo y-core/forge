@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 
@@ -35,31 +35,26 @@ export function worktreeGitPath(cwd: string, name: string): string | undefined {
   return result.ok ? resolve(cwd, result.out.trim()) : undefined;
 }
 
-// A lowercase tag is assume-unchanged and `S` is skip-worktree, and `git add -A` reads neither entry from disk.
-const HIDDEN_ENTRY = /^(?:[a-z]|S) /;
+// Set, it marks each entry git writes assume-unchanged, and `git add -A` then skips the file.
+const READ_EVERY_FILE = ["-c", "core.ignoreStat=false"];
 
-function unhideIndexEntries(cwd: string, env: Record<string, string | undefined>): boolean {
-  const listing = git(cwd, ["ls-files", "-v", "-z"], env);
-  if (!listing.ok) return false;
-  const hidden = paths(listing.out)
-    .filter((entry) => HIDDEN_ENTRY.test(entry))
-    .map((entry) => entry.slice(2));
-  if (hidden.length === 0) return true;
-  return ["--no-assume-unchanged", "--no-skip-worktree"].every((flag) => git(cwd, ["update-index", flag, "--", ...hidden], env).ok);
+function fillIndex(cwd: string, env: Record<string, string | undefined>): boolean {
+  const options = { cwd, maxBuffer: GIT_LISTING_MAX_BYTES };
+  const entries = captureBytes("git", ["ls-files", "-s", "-z", "--full-name", ":/"], { ...options, env: worktreeGitEnv() });
+  if (entries.code !== 0) return false;
+  // No stat data or flags reach the index, so `git add -A` reads every file: a copied index vouches for a same-second edit and for bytes a filter normalized.
+  return captureBytes("git", [...READ_EVERY_FILE, "update-index", "-z", "--index-info"], { ...options, env, input: entries.stdout }).code === 0;
 }
 
 /** Hashes the working tree at `cwd` byte for byte, as `git write-tree` would after `git add -A` with no attributes, leaving the real index untouched. */
 export function worktreeHash(cwd: string): string | undefined {
-  const index = worktreeGitPath(cwd, "index");
-  if (index === undefined) return undefined;
   const dir = mkdtempSync(join(tmpdir(), "forge-receipt-"));
   try {
-    if (existsSync(index)) copyFileSync(index, join(dir, "index"));
     const env = { ...worktreeGitEnv(), GIT_INDEX_FILE: join(dir, "index") };
-    if (!unhideIndexEntries(cwd, env)) return undefined;
+    if (!fillIndex(cwd, env)) return undefined;
     const emptyTree = git(cwd, ["hash-object", "-t", "tree", "/dev/null"], env);
     if (!emptyTree.ok) return undefined;
-    const verbatim = [`--attr-source=${emptyTree.out.trim()}`, "-c", "core.autocrlf=false", "-c", "core.safecrlf=false"];
+    const verbatim = [...READ_EVERY_FILE, `--attr-source=${emptyTree.out.trim()}`, "-c", "core.autocrlf=false", "-c", "core.safecrlf=false"];
     if (!git(cwd, [...verbatim, "add", "-A"], env).ok) return undefined;
     const written = git(cwd, ["write-tree"], env);
     return written.ok ? written.out.trim() : undefined;

@@ -101,7 +101,7 @@ export function capture(
 export function captureBytes(
   cmd: string,
   args: string[],
-  opts: { cwd?: string; env?: typeof process.env; maxBuffer?: number; input?: string },
+  opts: { cwd?: string; env?: typeof process.env; maxBuffer?: number; input?: string | Uint8Array },
 ): { code: number; stdout: Uint8Array } {
   const r = spawnSync(cmd, args, {
     stdio: [opts.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],

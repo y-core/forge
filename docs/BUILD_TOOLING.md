@@ -54,6 +54,8 @@ by running it again. The README teaches the [sequence](../src/tooling/release/RE
 
 **A green gate is recorded in the git common directory**, and forge reads the record and never executes it.
 
+**A release refuses when HEAD or the working tree changes while its gate runs.** The gate runs for minutes in a checkout other sessions write to.
+
 ### 2c. Git and manifest internals
 
 **The git and `package.json` helpers in `src/tooling/release/` are unpublished**: forge publishes the release policy, not a `git` wrapper. Each

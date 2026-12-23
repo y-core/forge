@@ -11,7 +11,7 @@ import { worktreeFixture } from "../cli/worktree.fixture";
 import { createGateBinCommand, DEFAULT_STEPS_CONFIG } from "../gate/command";
 import { changelogSectionsSource, packageWithVersion } from "./pkg-json";
 import { createReleaseBinCommand, createReleaseCommand, DEFAULT_RELEASE_CONFIG, defineReleaseConfig } from "./release";
-import { ReleaseError } from "./types";
+import { ReleaseError, StaleIndexError } from "./types";
 import type { GateOutcome, GateRecord } from "./types";
 import type { VersionResult } from "./types";
 
@@ -24,10 +24,10 @@ const MALFORMED = ["# Changelog", "", "## [Unreleased]", "", "- a thing", "", "#
 interface MockDeps {
   resolveVersion: Mock<(opts: { explicit?: string; cwd: string; tagPrefix: string }) => VersionResult>;
   updatePackageVersion: Mock<(cwd: string, version: string) => void>;
-  commit: Mock<(cwd: string, message: string, files: string[]) => boolean>;
-  committedPaths: Mock<(cwd: string) => string[]>;
+  commit: Mock<(cwd: string, message: string, files: string[], parent: string) => string | null>;
+  committedPaths: Mock<(cwd: string, sha: string) => string[]>;
   tagExists: Mock<(cwd: string, tag: string) => boolean>;
-  createTag: Mock<(cwd: string, tag: string) => void>;
+  createTag: Mock<(cwd: string, tag: string, sha: string) => void>;
   readChangelog: Mock<(cwd: string, file: string) => string | null>;
   writeChangelog: Mock<(cwd: string, file: string, source: string) => void>;
   writeChangelogSections: Mock<(cwd: string, file: string, source: string) => void>;
@@ -40,18 +40,23 @@ interface MockDeps {
   now: Mock<() => Date>;
   readFileAtRef: Mock<(cwd: string, ref: string, path: string) => string | null>;
   lastCommitSubject: Mock<(cwd: string) => string>;
+  resolveCommit: Mock<(cwd: string, ref: string) => string>;
   resolveTree: Mock<(cwd: string, ref: string) => string>;
+  worktreeHash: Mock<(cwd: string) => string | undefined>;
   worktreeChanges: Mock<(cwd: string) => readonly string[] | undefined>;
   readWorkingFile: Mock<(cwd: string, path: string) => string | null>;
   readGateRecord: Mock<(cwd: string, tag: string) => GateRecord | null>;
   writeGateRecord: Mock<(cwd: string, tag: string, record: GateRecord) => void>;
 }
 
+const BASE = "b".repeat(40);
+const LANDED = "a".repeat(40);
+
 function makeDeps(overrides: Partial<MockDeps> = {}): MockDeps {
   return {
     resolveVersion: mock((_opts: unknown): VersionResult => ({ version: "1.1.0", reason: "auto-patch", previous: "v1.0.0" })),
     updatePackageVersion: mock((_cwd: string, _version: string): void => {}),
-    commit: mock((_cwd: string, _message: string, _files: string[]): boolean => true),
+    commit: mock((_cwd: string, _message: string, _files: string[], _parent: string): string | null => LANDED),
     committedPaths: mock((_cwd: string): string[] => ["package.json"]),
     tagExists: mock((_cwd: string, _tag: string): boolean => false),
     createTag: mock((_cwd: string, _tag: string): void => {}),
@@ -69,7 +74,9 @@ function makeDeps(overrides: Partial<MockDeps> = {}): MockDeps {
       path === "package.json" ? '{ "version": "1.0.0" }\n' : WRITTEN,
     ),
     lastCommitSubject: mock((_cwd: string): string => "feat: a thing"),
+    resolveCommit: mock((_cwd: string, _ref: string): string => BASE),
     resolveTree: mock((_cwd: string, ref: string): string => (ref === "HEAD" ? "c".repeat(40) : "d".repeat(40))),
+    worktreeHash: mock((_cwd: string): string | undefined => "e".repeat(40)),
     worktreeChanges: mock((_cwd: string): readonly string[] | undefined => []),
     readWorkingFile: mock((_cwd: string, path: string): string | null => (path === "package.json" ? '{ "version": "1.0.0" }\n' : null)),
     readGateRecord: mock((_cwd: string, _tag: string): GateRecord | null => null),
@@ -127,15 +134,15 @@ describe("createReleaseCommand()", () => {
     void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     expect(deps.updatePackageVersion.mock.calls).toEqual([["/project", "1.1.0"]]);
     expect(deps.commit.mock.calls).toHaveLength(1);
-    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0", LANDED]]);
   });
 
   it("commits staged files before creating the tag", () => {
     const callOrder: string[] = [];
     const deps = makeDeps({
-      commit: mock((_cwd, _msg, _files): boolean => {
+      commit: mock((_cwd, _msg, _files): string | null => {
         callOrder.push("commit");
-        return true;
+        return LANDED;
       }),
       createTag: mock((_cwd, _tag): void => {
         callOrder.push("createTag");
@@ -155,9 +162,9 @@ describe("createReleaseCommand()", () => {
       writeChangelog: mock((_cwd, _file, _source): void => {
         callOrder.push("writeChangelog");
       }),
-      commit: mock((_cwd, _msg, _files): boolean => {
+      commit: mock((_cwd, _msg, _files): string | null => {
         callOrder.push("commit");
-        return true;
+        return LANDED;
       }),
       createTag: mock((_cwd, _tag): void => {
         callOrder.push("createTag");
@@ -213,7 +220,7 @@ describe("createReleaseCommand()", () => {
     const deps = makeDeps({ worktreeChanges: mock((_cwd: string): readonly string[] | undefined => ["src/x.ts"]) });
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
-    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0", LANDED]]);
   });
 
   it("skips dirty tree check in dry-run mode", () => {
@@ -248,7 +255,7 @@ describe("createReleaseCommand()", () => {
     const logs: string[] = [];
     const origLog = console.log;
     console.log = (msg: string) => logs.push(msg);
-    const deps = makeDeps({ commit: mock((_cwd: string, _message: string, _files: string[]): boolean => false) });
+    const deps = makeDeps({ commit: mock((_cwd: string, _message: string, _files: string[]): string | null => null) });
     try {
       const cmd = createReleaseCommand({ cwd: "/project" }, deps);
       void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
@@ -257,22 +264,22 @@ describe("createReleaseCommand()", () => {
     }
     expect(deps.updatePackageVersion.mock.calls).toHaveLength(1);
     expect(deps.commit.mock.calls).toHaveLength(1);
-    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0", BASE]]);
     expect(logs.some((l) => l.includes("package.json already at 1.1.0 — skipping commit."))).toBe(true);
   });
 
-  it("normal path — commit returns true, no skip message logged", () => {
+  it("normal path — commit lands, no skip message logged", () => {
     const logs: string[] = [];
     const origLog = console.log;
     console.log = (msg: string) => logs.push(msg);
-    const deps = makeDeps({ commit: mock((_cwd: string, _message: string, _files: string[]): boolean => true) });
+    const deps = makeDeps({ commit: mock((_cwd: string, _message: string, _files: string[]): string | null => LANDED) });
     try {
       const cmd = createReleaseCommand({ cwd: "/project" }, deps);
       void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true });
     } finally {
       console.log = origLog;
     }
-    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0", LANDED]]);
     expect(logs.some((l) => l.includes("skipping commit"))).toBe(false);
   });
 });
@@ -357,7 +364,7 @@ describe("createReleaseCommand() — a tag that fails after the commit", () => {
 
   it("names no commit when nothing was staged", () => {
     const deps = makeDeps({
-      commit: mock((_cwd: string, _message: string, _files: string[]): boolean => false),
+      commit: mock((_cwd: string, _message: string, _files: string[]): string | null => null),
       createTag: mock((_cwd: string, _tag: string): void => {
         throw new ReleaseError("git-error", "git tag failed: fatal: tag exists");
       }),
@@ -373,7 +380,8 @@ describe("createReleaseCommand() — the commit it is about to tag", () => {
   it("tags a commit that changed only what it staged", () => {
     const deps = makeDeps({ committedPaths: mock((_cwd: string): string[] => ["CHANGELOG.md", "package.json"]) });
     runCapturingLogs(() => void createReleaseCommand({ cwd: "/project" }, deps).run?.([], FLAGS));
-    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
+    expect(deps.committedPaths.mock.calls).toEqual([["/project", LANDED]]);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0", LANDED]]);
   });
 
   it("refuses to tag a commit that changed paths it never staged, and names the undo", () => {
@@ -394,22 +402,22 @@ describe("createReleaseCommand() — the commit it is about to tag", () => {
   });
 
   it("does not inspect HEAD when nothing was committed", () => {
-    const deps = makeDeps({ commit: mock((_cwd: string, _message: string, _files: string[]): boolean => false) });
+    const deps = makeDeps({ commit: mock((_cwd: string, _message: string, _files: string[]): string | null => null) });
     runCapturingLogs(() => void createReleaseCommand({ cwd: "/project" }, deps).run?.([], FLAGS));
     expect(deps.committedPaths.mock.calls).toHaveLength(0);
-    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0", BASE]]);
   });
 
   it("reports an index left stale after the commit landed, and still tags it", () => {
     const deps = makeDeps({
-      commit: mock((_cwd: string, _message: string, _files: string[]): boolean => {
-        throw new ReleaseError("index-stale", "abc12345 landed, but the index still holds the old package.json");
+      commit: mock((_cwd: string, _message: string, _files: string[]): string | null => {
+        throw new StaleIndexError("abc12345 landed, but the index still holds the old package.json", LANDED);
       }),
     });
     const logs = runCapturingLogs(() => void createReleaseCommand({ cwd: "/project" }, deps).run?.([], FLAGS));
     expect(logs).toContain("  abc12345 landed, but the index still holds the old package.json");
-    expect(deps.committedPaths.mock.calls).toHaveLength(1);
-    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
+    expect(deps.committedPaths.mock.calls).toEqual([["/project", LANDED]]);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0", LANDED]]);
   });
 });
 
@@ -421,7 +429,7 @@ describe("createReleaseCommand() — amend floor preflight", () => {
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     void cmd.run?.([], FLAGS);
     expect(deps.tagIsAncestorOfHead.mock.calls[0]).toEqual(["/project", "v1.0.0"]);
-    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0", LANDED]]);
   });
 
   it("refuses when the previous tag is no longer an ancestor of HEAD, naming the tag and the recovery", () => {
@@ -458,7 +466,7 @@ describe("createReleaseCommand() — amend floor preflight", () => {
     const cmd = createReleaseCommand({ cwd: "/project" }, deps);
     const logs = runCapturingLogs(() => void cmd.run?.([], FLAGS));
     expect(logs).toContain("  (remote unreachable — could not confirm v1.0.0 is pushed)");
-    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0", LANDED]]);
   });
 
   it("asks neither question on a first release, where there is no floor", () => {
@@ -612,7 +620,7 @@ describe("createReleaseCommand() — changelog promotion", () => {
         void cmd.run?.([], { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": true }),
     );
     expect(deps.writeChangelog.mock.calls).toHaveLength(0);
-    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0", LANDED]]);
     expect(logs.some((l) => l === "  changelog: (no CHANGELOG.md — skipped)")).toBe(true);
   });
 
@@ -707,7 +715,7 @@ describe("createReleaseCommand — the derived stageFiles default", () => {
 
   it("names the digest manifest once in the recovery when the explicit list already held it", () => {
     const deps = makeDeps({
-      commit: mock((): boolean => {
+      commit: mock((): string | null => {
         throw new Error("index.lock exists");
       }),
     });
@@ -737,7 +745,7 @@ describe("createReleaseCommand — the derived stageFiles default", () => {
 
   it("names the digest manifest in the recovery a failed commit prints", () => {
     const deps = makeDeps({
-      commit: mock((): boolean => {
+      commit: mock((): string | null => {
         throw new Error("index.lock exists");
       }),
     });
@@ -823,7 +831,7 @@ describe("createReleaseCommand() — the branch and gate preflight", () => {
 
     runCapturingLogs(() => void createReleaseCommand({ cwd: "/project" }, deps).run?.([], { ...FLAGS, "allow-branch": true }));
 
-    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0", LANDED]]);
   });
 
   it("releases from another branch under --allow-branch, and skips the gate under --allow-unverified", () => {
@@ -834,7 +842,7 @@ describe("createReleaseCommand() — the branch and gate preflight", () => {
     );
 
     expect(deps.runGate).not.toHaveBeenCalled();
-    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0", LANDED]]);
   });
 
   it("runs neither check on a dry run, which writes nothing to check for", () => {
@@ -848,7 +856,7 @@ describe("createReleaseCommand() — the branch and gate preflight", () => {
 
   it("names the resume as the recovery when the commit fails with the version and changelog already written", () => {
     const deps = makeDeps({
-      commit: mock((_cwd: string, _message: string, _files: string[]): boolean => {
+      commit: mock((_cwd: string, _message: string, _files: string[]): string | null => {
         throw new Error("pre-commit hook failed");
       }),
     });
@@ -871,7 +879,7 @@ describe("createReleaseCommand() — an unanswerable branch question and a gate 
 
     const logs = runCapturingLogs(() => void createReleaseCommand({ cwd: "/project" }, deps).run?.([], FLAGS));
 
-    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0"]]);
+    expect(deps.createTag.mock.calls).toEqual([["/project", "v1.1.0", LANDED]]);
     expect(logs.join("\n")).toContain("remote names no publishing branch — could not confirm develop");
   });
 
@@ -1056,9 +1064,9 @@ function createFakeRepo(seed: Partial<Repo> = {}) {
   };
   let sequence = 1;
 
-  const land = (message: string, files: readonly string[]): boolean => {
+  const land = (message: string, files: readonly string[]): string | null => {
     const changed = files.filter((path) => repo.work[path] !== repo.head[path]);
-    if (changed.length === 0) return false;
+    if (changed.length === 0) return null;
     sequence += 1;
     repo.parentSha = repo.headSha;
     repo.headSha = String(sequence).repeat(40);
@@ -1072,7 +1080,7 @@ function createFakeRepo(seed: Partial<Repo> = {}) {
     repo.head = next;
     repo.committed = changed;
     repo.subject = message;
-    return true;
+    return repo.headSha;
   };
 
   const deps: MockDeps = {
@@ -1084,7 +1092,7 @@ function createFakeRepo(seed: Partial<Repo> = {}) {
     updatePackageVersion: mock((_cwd: string, version: string): void => {
       repo.work["package.json"] = packageWithVersion(repo.work["package.json"] ?? "{}", version);
     }),
-    commit: mock((_cwd: string, message: string, files: string[]): boolean => land(message, files)),
+    commit: mock((_cwd: string, message: string, files: string[]): string | null => land(message, files)),
     committedPaths: mock((_cwd: string): string[] => [...repo.committed]),
     tagExists: mock((_cwd: string, tag: string): boolean => repo.tags.includes(tag)),
     createTag: mock((_cwd: string, tag: string): void => {
@@ -1109,11 +1117,13 @@ function createFakeRepo(seed: Partial<Repo> = {}) {
       return repo.head[path] ?? null;
     }),
     lastCommitSubject: mock((_cwd: string): string => repo.subject),
+    resolveCommit: mock((_cwd: string, _ref: string): string => repo.headSha),
     resolveTree: mock((_cwd: string, ref: string): string => {
       if (ref === "HEAD") return treeOf(repo.head);
       if (ref === "HEAD^") return treeOf(repo.parentHead);
       throw new Error(`the fake resolves HEAD and HEAD^ only, not ${ref}`);
     }),
+    worktreeHash: mock((_cwd: string): string | undefined => treeOf(repo.work)),
     worktreeChanges: mock((_cwd: string): readonly string[] | undefined =>
       [...new Set([...differingPaths(repo.head, repo.work), ...repo.untracked])].sort(),
     ),
@@ -1168,11 +1178,11 @@ function releaseCalls(deps: MockDeps): Record<string, number> {
 
 function writtenRepo(seed: Partial<Repo> = {}, flags = RESUME_FLAGS) {
   const fake = createFakeRepo(seed);
-  fake.deps.commit.mockImplementation((): boolean => {
+  fake.deps.commit.mockImplementation((): string | null => {
     throw new ReleaseError("git-error", "git commit-tree failed: interrupted");
   });
   outcomeOf(() => fake.run([], flags));
-  fake.deps.commit.mockImplementation((_cwd: string, message: string, files: string[]): boolean => fake.land(message, files));
+  fake.deps.commit.mockImplementation((_cwd: string, message: string, files: string[]): string | null => fake.land(message, files));
   fake.clear();
   return fake;
 }
@@ -1431,7 +1441,7 @@ describe("createReleaseCommand() — a working tree holding part of a release", 
     fake.run();
 
     expect({ commits: fake.deps.commit.mock.calls, tags: fake.repo.tags }).toEqual({
-      commits: [["/project", "chore: release 1.1.0", [SECTIONS_FILE]]],
+      commits: [["/project", "chore: release 1.1.0", [SECTIONS_FILE], "2".repeat(40)]],
       tags: ["v1.0.0", "v1.1.0"],
     });
   });
@@ -1478,7 +1488,7 @@ describe("createReleaseCommand() — the clean-tree check on a written release",
 
     fake.run([], { ...RESUME_FLAGS, "allow-dirty": true });
 
-    expect(fake.deps.commit.mock.calls).toEqual([["/project", "chore: release 1.1.0", RELEASE_FILES]]);
+    expect(fake.deps.commit.mock.calls).toEqual([["/project", "chore: release 1.1.0", RELEASE_FILES, FIRST_HEAD]]);
   });
 
   it("refuses a dirty tree on a committed release", () => {
@@ -1637,7 +1647,7 @@ describe("createReleaseCommand() — the gate record", () => {
 
     expect({ gate: fake.deps.runGate.mock.calls.length, commits: fake.deps.commit.mock.calls }).toEqual({
       gate: 1,
-      commits: [["/project", "chore: release 1.1.0", ["CHANGELOG.md", SECTIONS_FILE]]],
+      commits: [["/project", "chore: release 1.1.0", ["CHANGELOG.md", SECTIONS_FILE], "2".repeat(40)]],
     });
   });
 
@@ -1681,6 +1691,86 @@ describe("createReleaseCommand() — the gate record", () => {
 
     expect({ gate: fake.deps.runGate.mock.calls.length, write: fake.deps.writeGateRecord.mock.calls.length }).toEqual({ gate: 1, write: 0 });
     expect(logs).toContain("  (the gate ran with scratch.ts changed, which the release does not carry, so it is not recorded)");
+  });
+
+  it("refuses, with no tag, record or write, when HEAD moves while the gate runs", () => {
+    const fake = createFakeRepo();
+    const work = { ...fake.repo.work };
+    fake.deps.runGate.mockImplementation((): GateOutcome => {
+      fake.repo.headSha = "9".repeat(40);
+      return "passed";
+    });
+
+    const err = errorFrom(() => fake.run());
+
+    expect({ kind: err.kind, message: err.message, tags: fake.repo.tags, records: fake.repo.records.size, work: fake.repo.work }).toEqual({
+      kind: "gate-outdated",
+      message:
+        "HEAD moved from 11111111 to 99999999 while `bun run verify` ran, so it did not judge what v1.1.0 would name, and v1.1.0 was not cut and nothing was written.\n" +
+        "Run the release again once nothing writes to this checkout, the gate itself included: ignore the files it leaves behind.",
+      tags: ["v1.0.0"],
+      records: 0,
+      work,
+    });
+  });
+
+  for (const [state, start] of [
+    ["fresh", createFakeRepo],
+    ["written", writtenRepo],
+  ] as const) {
+    it(`refuses, with no tag or record, when package.json changes while the gate runs on a ${state} release`, () => {
+      const fake = start();
+      fake.repo.records.clear();
+      fake.deps.runGate.mockImplementation((): GateOutcome => {
+        fake.repo.work["package.json"] = (fake.repo.work["package.json"] ?? "").replace("fixture", "renamed");
+        return "passed";
+      });
+
+      const err = errorFrom(() => fake.run());
+
+      expect({ kind: err.kind, tags: fake.repo.tags, records: fake.repo.records.size, commits: fake.deps.commit.mock.calls.length }).toEqual({
+        kind: "gate-outdated",
+        tags: ["v1.0.0"],
+        records: 0,
+        commits: 0,
+      });
+    });
+  }
+
+  it("refuses, with no tag, record or write, when a file the release does not carry changes while the gate runs", () => {
+    const fake = createFakeRepo();
+    fake.deps.runGate.mockImplementation((): GateOutcome => {
+      fake.repo.work["src/a.ts"] = "export const a = 2;\n";
+      return "passed";
+    });
+
+    const err = errorFrom(() => fake.run());
+
+    expect({ message: err.message.split("\n")[0], tags: fake.repo.tags, records: fake.repo.records.size, writes: writesBy(fake.deps) }).toEqual({
+      message:
+        "the working tree changed while `bun run verify` ran, so it did not judge what v1.1.0 would name, and v1.1.0 was not cut and nothing was written.",
+      tags: ["v1.0.0"],
+      records: 0,
+      writes: 0,
+    });
+  });
+
+  it("does not run the gate when git cannot hash the working tree", () => {
+    const fake = createFakeRepo();
+    fake.deps.worktreeHash.mockImplementation((): string | undefined => undefined);
+
+    expect({ kind: errorFrom(() => fake.run()).kind, gate: fake.deps.runGate.mock.calls.length }).toEqual({ kind: "git-error", gate: 0 });
+  });
+
+  it("commits on the HEAD it judged and tags the commit that landed", () => {
+    const fake = createFakeRepo();
+
+    fake.run();
+
+    expect({ parent: fake.deps.commit.mock.calls[0]?.[3], tagged: fake.deps.createTag.mock.calls }).toEqual({
+      parent: FIRST_HEAD,
+      tagged: [["/project", "v1.1.0", fake.repo.headSha]],
+    });
   });
 
   it("writes no record under --allow-unverified", () => {
