@@ -211,28 +211,73 @@ export function splitWords(text: string): string[] {
   return text.split(/[^\S\u00A0\u2007\u202F]+/).filter((word) => word !== "");
 }
 
-/** Greedy word wrap against any measurer. @internal */
+// Far above what summing rounds off, and far below a width anyone can see, in points.
+const ROUNDING = 1e-6;
+
+interface MeasuredRun {
+  readonly width: number;
+  readonly fits: boolean;
+  readonly last: string;
+}
+
+function characterAt(text: string, at: number): string {
+  return String.fromCodePoint(text.codePointAt(at) ?? 0);
+}
+
+function lastCharacter(text: string): string {
+  return (text.codePointAt(text.length - 2) ?? 0) > 0xffff ? text.slice(-2) : text.slice(-1);
+}
+
+/** Greedy word wrap against any measurer whose width for a run is the sum of its characters' and of its adjacent pairs' kerns. @internal */
 export function wrapBy(text: string, width: number, widthOf: (run: string) => number, breakWord = false): string[] {
-  const fits = (candidate: string): boolean => widthOf(candidate) <= width;
+  const empty: MeasuredRun = { width: 0, fits: 0 <= width, last: "" };
+  const measure = (run: string): MeasuredRun => {
+    const whole = widthOf(run);
+    return { width: whole, fits: whole <= width, last: lastCharacter(run) };
+  };
+  const extend = (run: MeasuredRun, added: string, whole: () => string): MeasuredRun => {
+    const gained = run.last === "" ? widthOf(added) : widthOf(run.last + added) - widthOf(run.last);
+    const sum = run.width + gained;
+    // A sum this near the edge could round to the wrong side, so the run is measured whole, unless it gained nothing since it was last judged.
+    const near = Math.abs(sum - width) <= ROUNDING;
+    const fits = !near ? sum <= width : gained === 0 ? run.fits : widthOf(whole()) <= width;
+    return { width: sum, fits, last: lastCharacter(added) };
+  };
+  const cut = (word: string, from: number): { to: number; fits: boolean } => {
+    let to = from + characterAt(word, from).length;
+    let piece = measure(word.slice(from, to));
+    while (to < word.length) {
+      const next = characterAt(word, to);
+      const longer = extend(piece, next, () => word.slice(from, to + next.length));
+      if (!longer.fits) break;
+      piece = longer;
+      to += next.length;
+    }
+    return { to, fits: piece.fits };
+  };
+
   const lines: string[] = [];
   for (const paragraph of text.split("\n")) {
     let line = "";
+    let run = empty;
     for (const word of splitWords(paragraph)) {
-      const candidate = line === "" ? word : `${line} ${word}`;
-      if (fits(candidate)) {
-        line = candidate;
+      const added = line === "" ? word : ` ${word}`;
+      const longer = extend(run, added, () => line + added);
+      if (longer.fits) {
+        line += added;
+        run = longer;
         continue;
       }
       if (line !== "") lines.push(line);
       let from = 0;
       while (breakWord && from < word.length) {
-        let to = from + 1;
-        while (to < word.length && fits(word.slice(from, to + 1))) to += 1;
-        if (to >= word.length && fits(word.slice(from))) break;
+        const { to, fits } = cut(word, from);
+        if (to === word.length && fits) break;
         lines.push(word.slice(from, to));
         from = to;
       }
       line = word.slice(from);
+      run = line === "" ? empty : measure(line);
     }
     lines.push(line);
   }

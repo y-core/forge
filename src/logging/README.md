@@ -92,6 +92,8 @@ To log requests without the ids in their URLs, pass `redact: defineLogRedaction(
 Every logger redacts every record on every channel by default: a key that matches a stem of the default set, at any depth, logs as `"[redacted]"`.
 `src/logging/redact.ts` holds the set. A bare `name` or `message` is not in it.
 
+To read `x-forwarded-host` or `x-forwarded-proto`, which are masked by default, name them in `allow`.
+
 ```ts
 import { createLogger, defineLogRedaction } from "@y-core/forge/logging";
 

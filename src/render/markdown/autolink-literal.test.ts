@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 
 import { createAutolinkLiteralScanner, mayStartAutolinkLiteral } from "./autolink-literal";
+import { parseMarkdown } from "./document";
+import { renderMarkdownHtml } from "./html";
+import { SPEC_SCHEMA } from "./spec-schema.fixture";
 
 function scanned(content: string, at = 0) {
   return createAutolinkLiteralScanner(content).scan(at);
@@ -35,6 +38,31 @@ describe("createAutolinkLiteralScanner", () => {
 
   test("leaves ftp:// to CommonMark, as micromark does", () => {
     expect(scanned("ftp://a.com")).toBeNull();
+  });
+});
+
+describe("a literal under an open bracket", () => {
+  const html = (source: string) => renderMarkdownHtml(parseMarkdown(source), { schema: SPEC_SCHEMA });
+
+  test("reads an email's leading underscore as a delimiter run and goes on, instead of parsing the same offset forever", () => {
+    expect([html("[_a@b.co"), html("![_a.b@c.de")]).toEqual(["<p>[_a@b.co</p>", "<p>![_a.b@c.de</p>"]);
+  });
+
+  test("ends for every pair of special characters before a literal and one after it", () => {
+    const special = ["", "_", "*", "~", "`", "&", "!", "\\", "<", "[", "]", "(", ".", "-", "+", " "];
+    let parsed = 0;
+    for (const literal of ["a@b.co", "www.a.b/c", "http://a.b/c"])
+      for (const first of special)
+        for (const second of special)
+          for (const after of special) {
+            parseMarkdown(`[${first}${second}${literal}${after}`);
+            parsed += 1;
+          }
+    expect(parsed).toBe(3 * special.length ** 3);
+  });
+
+  test("gives way to a construct inside it, and links whole where it holds none", () => {
+    expect([html("[www.a.b/*x*"), html("[www.a.b/c")]).toEqual(["<p>[www.a.b/<em>x</em></p>", '<p>[<a href="http://www.a.b/c">www.a.b/c</a></p>']);
   });
 });
 

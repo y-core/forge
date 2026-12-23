@@ -148,11 +148,12 @@ export function createAutolinkLiteralScanner(content: string) {
     return underscoreInLast || underscoreInLastButOne || !seen ? -1 : at;
   }
 
-  function path(start: number): number {
+  function path(start: number, stop: number): number {
     let at = start;
     let open = 0;
     let close = 0;
-    while (at < length) {
+    // Past `stop` the caller cuts the literal anyway, so where it would have ended is not worth the scan.
+    while (at < length && at <= stop) {
       const code = content.charCodeAt(at);
       if (code === OPEN_PAREN) {
         open++;
@@ -170,7 +171,7 @@ export function createAutolinkLiteralScanner(content: string) {
     return at;
   }
 
-  function www(start: number): LiteralAutolink | null {
+  function www(start: number, stop: number): LiteralAutolink | null {
     for (let index = 0; index < 3; index++) {
       const code = content.charCodeAt(start + index);
       if (code !== LOWER_W && code !== UPPER_W) return null;
@@ -178,11 +179,11 @@ export function createAutolinkLiteralScanner(content: string) {
     if (content.charCodeAt(start + 3) !== PERIOD || start + 4 >= length) return null;
     const domainEnd = domain(start);
     if (domainEnd < 0) return null;
-    const end = path(domainEnd);
+    const end = path(domainEnd, stop);
     return { end, url: "http://" + content.slice(start, end) };
   }
 
-  function protocol(start: number): LiteralAutolink | null {
+  function protocol(start: number, stop: number): LiteralAutolink | null {
     let at = start;
     while (at < length && at - start < MAX_PROTOCOL && isAsciiAlpha(content.charCodeAt(at))) at++;
     const name = content.slice(start, at).toLowerCase();
@@ -193,7 +194,7 @@ export function createAutolinkLiteralScanner(content: string) {
     if (at >= length || point < 0x20 || point === 0x7f || isUnicodeWhitespace(point) || isUnicodePunctuation(point)) return null;
     const domainEnd = domain(at);
     if (domainEnd < 0) return null;
-    const end = path(domainEnd);
+    const end = path(domainEnd, stop);
     return { end, url: content.slice(start, end) };
   }
 
@@ -219,15 +220,15 @@ export function createAutolinkLiteralScanner(content: string) {
     return { end: at, url: "mailto:" + content.slice(start, at) };
   }
 
-  function scan(at: number): LiteralAutolink | null {
+  function scan(at: number, stop = length): LiteralAutolink | null {
     const code = content.charCodeAt(at);
     const previous = at === 0 ? -1 : content.charCodeAt(at - 1);
     if (isAtext(code) && previous !== SLASH && !isAtext(previous)) {
       const found = email(at);
       if (found !== null) return found;
     }
-    if ((code === LOWER_W || code === UPPER_W) && isWwwBoundary(content, at)) return www(at);
-    if ((code === LOWER_H || code === UPPER_H) && !isAsciiAlpha(previous)) return protocol(at);
+    if ((code === LOWER_W || code === UPPER_W) && isWwwBoundary(content, at)) return www(at, stop);
+    if ((code === LOWER_H || code === UPPER_H) && !isAsciiAlpha(previous)) return protocol(at, stop);
     return null;
   }
 

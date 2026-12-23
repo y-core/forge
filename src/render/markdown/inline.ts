@@ -466,10 +466,12 @@ function createInlineParser(content: string, context: InlineContext) {
 
   function parseLiteral(): boolean {
     if (!mayStartAutolinkLiteral(content, pos)) return false;
-    const found = literals.scan(pos);
-    if (found === null) return false;
-    const stop = brackets.length > 0 ? nextActive(pos) : length;
     // Under an open bracket a literal may hold no construct, since link text that demotes it must read as if it was never scanned.
+    const stop = brackets.length > 0 ? nextActive(pos) : length;
+    // `_` opens an email and emphasis alike. Taking no text here would leave `pos` where it is, and the parse would never end.
+    if (stop === pos) return false;
+    const found = literals.scan(pos, stop);
+    if (found === null) return false;
     if (stop < found.end) {
       addText(pos, stop, content.slice(pos, stop));
       pos = stop;

@@ -1,7 +1,21 @@
 import { describe, expect, test } from "bun:test";
 
-import { minimumWidth } from "./measure";
-import { winAnsiCharacters, capitals, num, pdfName, pdfString, pdfTextString, textWidth, uncovered, winAnsiByte, wrapBy, wrapText } from "./text";
+import { embeddedWidth, minimumWidth } from "./measure";
+import {
+  winAnsiCharacters,
+  capitals,
+  num,
+  pdfName,
+  pdfString,
+  pdfTextString,
+  splitWords,
+  textWidth,
+  uncovered,
+  winAnsiByte,
+  wrapBy,
+  wrapText,
+} from "./text";
+import type { PdfEmbeddedMetrics } from "./types";
 
 const ABOVE_LATIN1 = [
   0x20ac, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039, 0x152, 0x17d, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013,
@@ -217,6 +231,32 @@ describe("the spaces a line may break at", () => {
   });
 });
 
+function wrapByWholeSlices(text: string, width: number, widthOf: (run: string) => number, breakWord: boolean): string[] {
+  const fits = (run: string): boolean => widthOf(run) <= width;
+  return text.split("\n").flatMap((paragraph) => {
+    const lines: string[] = [];
+    let line = "";
+    for (const word of splitWords(paragraph)) {
+      const candidate = line === "" ? word : `${line} ${word}`;
+      if (fits(candidate)) {
+        line = candidate;
+        continue;
+      }
+      if (line !== "") lines.push(line);
+      line = word;
+      while (breakWord && line !== "") {
+        const characters = [...line];
+        let taken = 1;
+        while (taken < characters.length && fits(characters.slice(0, taken + 1).join(""))) taken += 1;
+        if (taken === characters.length && fits(line)) break;
+        lines.push(characters.slice(0, taken).join(""));
+        line = characters.slice(taken).join("");
+      }
+    }
+    return [...lines, line];
+  });
+}
+
 describe("breaking a word wider than its column", () => {
   test("measures each piece it cuts rather than the rest of the word, so the cost grows with the word's length and not its square", () => {
     const word = "a".repeat(20_000);
@@ -233,6 +273,54 @@ describe("breaking a word wider than its column", () => {
     expect(lines.join("")).toBe(word);
     expect(lines.every((line) => line.length <= 10)).toBe(true);
     expect(measured).toBeLessThan(word.length * 20);
+  });
+
+  test("measures no slice again where most characters measure 0, in one word or in many", () => {
+    const cases = [
+      { text: `${"a".repeat(200)}${"中".repeat(20_000)}`, width: 100 },
+      { text: `aaa${" 中".repeat(20_000)}`, width: 1e9 },
+    ];
+    for (const { text, width } of cases) {
+      let measured = 0;
+      const widthOf = (run: string): number => {
+        measured += run.length;
+        return run.replaceAll("中", "").length;
+      };
+      expect(wrapBy(text, width, widthOf, true).join("")).toBe(text);
+      expect(measured).toBeLessThan(text.length * 20);
+    }
+  });
+
+  test("never cuts between the two halves of a character past U+FFFF", () => {
+    expect(wrapBy("a😀😀b", 2, (run) => [...run].length, true)).toEqual(["a😀", "😀b"]);
+    expect(wrapBy("😀😀", 0.5, (run) => [...run].length, true)).toEqual(["😀", "😀", ""]);
+  });
+
+  test("cuts where measuring each whole slice would, over kerned, tracked and zero-width characters and widths that fit exactly", () => {
+    const alphabet = [..."AVTo.i中 \n"];
+    const units = [667, 667, 611, 556, 278, 222];
+    const metrics = {
+      advances: new Map([..."AVTo.i"].map((character, at) => [character.codePointAt(0), units[at]])),
+      kerning: new Map([
+        ["65,86", -74],
+        ["86,65", -74],
+        ["84,111", -110],
+        ["111,46", -40],
+      ]),
+    } as unknown as PdfEmbeddedMetrics;
+    let seed = 7;
+    const next = (below: number): number => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return seed % below;
+    };
+    for (let round = 0; round < 3_000; round += 1) {
+      const text = Array.from({ length: 1 + next(40) }, () => alphabet[next(alphabet.length)]).join("");
+      const tracking = [0, 0.3, -0.4][next(3)] ?? 0;
+      const widthOf = (run: string): number => embeddedWidth(run, 9, metrics, { tracking });
+      const width = next(2) === 0 ? widthOf(text.slice(0, 1 + next(6))) : next(400) / 10;
+      const breakWord = next(2) === 0;
+      expect(wrapBy(text, width, widthOf, breakWord)).toEqual(wrapByWholeSlices(text, width, widthOf, breakWord));
+    }
   });
 
   test("still cuts one character at a time where not even one fits", () => {

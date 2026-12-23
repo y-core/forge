@@ -37,6 +37,34 @@ describe("defaultLogRedaction — the compound key names a bare `key` stem would
   }
 });
 
+describe("defaultLogRedaction — a header or field that names a client's address", () => {
+  const headers = ["x-forwarded-for", "forwarded", "x-original-forwarded-for", "cf-connecting-ip", "x-real-ip", "true-client-ip", "x-client-ip"];
+  const fields = [
+    "remoteAddr",
+    "remote_addr",
+    "remoteAddress",
+    "REMOTE_ADDR",
+    "clientAddress",
+    "client_addr",
+    "peerAddress",
+    "sourceAddress",
+    "ipaddr",
+  ];
+  const lowercase = ["ipaddress", "remoteip", "clientip", "userip", "realip", "peerip", "sourceip", "srcip", "visitorip", "hostip"];
+  const overCaptured = ["x-forwarded-host", "x-forwarded-proto"];
+
+  for (const key of [...headers, ...fields, ...lowercase, ...overCaptured]) {
+    it(`masks \`${key}\``, () => {
+      expect(masked({ [key]: "203.0.113.7" })).toStrictEqual({ [key]: LOG_REDACTED });
+    });
+  }
+
+  it("keeps the ordinary names that only resemble them", () => {
+    const data = { host: "a", remote: "b", remoteUrl: "c", clientId: "d", userId: "e", address: "f", forward: "g", recipe: "h", equipment: "i" };
+    expect(masked(data)).toStrictEqual(data);
+  });
+});
+
 describe("defaultLogRedaction — a long stem matches by substring over a normalized key", () => {
   const spellings = ["email", "emailAddress", "user_email", "USER-EMAIL", "userEmail", "EmailAddress"];
 

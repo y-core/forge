@@ -57,6 +57,13 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 ### Security
 
 - **A sprite glyph can no longer carry htmx or forge controller attributes.** One written inline could send requests as the viewer.
+- **Eight characters of markdown can no longer hang a Worker.** An email address starting with `_` behind an open bracket, such as `[_a@b.co`, made
+  `parseMarkdown` loop forever, in every release since v0.4.0. Upgrade if you parse markdown a user wrote.
+- **Unspaced links behind an open bracket parse in linear time.** 64 KB of `[www.a.b/` repeated took 2 s.
+- **`breakWord` cuts a PDF word in linear time** over characters its face gives no width. 64,000 of them took 15 s. It also no longer cuts a
+  character past U+FFFF, such as an emoji, in half.
+- **Default log redaction masks a client's address under more names**, among them `x-forwarded-for`, `forwarded`, `remoteAddr`, `clientAddress` and
+  `ipaddress`. Every other `x-forwarded-*` header goes with them, unless your `allow` lists it.
 - **A short svg fence can no longer hang the reader's tab** through nested references.
 - **A 6 KB PDF can no longer exhaust a Worker's memory** in `readPdfAttachments`.
 - **`cf sync --prune-resource` can no longer delete another Worker's database, namespace, bucket or queue** where two prefixes overlap.
