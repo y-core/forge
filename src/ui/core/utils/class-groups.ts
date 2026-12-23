@@ -915,11 +915,18 @@ const STATIC_GROUPS: ReadonlyMap<string, string> = new Map<string, string>([
 ]);
 
 const VALUE_SETS: readonly (readonly string[])[] = [
+  ["image", "image:", "url:"],
+  ["math", "length", "lengths", "percentage", "place", "offsets", "percentage:", "position:"],
+  ["spaced", "extent", "bg-size:", "length:", "size:"],
   ["0", "2", "4", "8"],
+  ["math", "length", "lengths", "number", "spaced", "offsets", "line", "medium", "length:", "line-width:"],
   ["0", "1", "2"],
+  ["math", "length", "percentage", "spaced", "offsets", "length:", "percentage:"],
   ["2xl", "lg", "md", "sm", "xl", "xs"],
+  ["color", "tint", "color:"],
   ["initial"],
   ["mono", "sans", "serif"],
+  ["color", "image", "place", "spaced", "offsets", "extent", "line", "medium", "step", "other", "family-name:", "generic-name:"],
   [
     "0%",
     "10%",
@@ -944,7 +951,9 @@ const VALUE_SETS: readonly (readonly string[])[] = [
     "95%",
   ],
   ["0", "1", "2", "4", "8"],
+  ["math", "length", "spaced", "offsets", "length:"],
   ["2xs", "none", "sm", "xs"],
+  ["tint", "math", "length", "lengths", "percentage", "place", "offsets", "percentage:", "position:"],
   [
     "0",
     "0%",
@@ -1002,9 +1011,12 @@ const VALUE_SETS: readonly (readonly string[])[] = [
     "95%",
     "96",
   ],
+  ["color", "color:"],
+  ["math", "length", "number", "percentage", "spaced", "offsets", "length:", "number:", "percentage:"],
   ["2xl", "2xs", "inner", "lg", "md", "none", "sm", "xl", "xs"],
   ["0", "1", "2", "3"],
   ["2xl", "3xl", "4xl", "5xl", "6xl", "7xl", "8xl", "9xl", "base", "lg", "sm", "xl", "xs"],
+  ["math", "length", "percentage", "spaced", "offsets", "medium", "step", "absolute-size:", "length:", "percentage:", "relative-size:", "size:"],
   ["2xs", "lg", "md", "none", "sm", "xs"],
   ["none"],
 ];
@@ -1066,14 +1078,11 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "background-color",
       a: "background-color",
-      k: {
-        length: "background-position",
-        percentage: "background-position",
-        url: "background-image",
-        image: "background-image",
-        size: "background-size",
-        position: "background-position",
-      },
+      k: [
+        [0, "background-image"],
+        [1, "background-position"],
+        [2, "background-size"],
+      ],
     },
   ],
   ["bg-conic", { n: "--tw-gradient-position,background-image", a: "--tw-gradient-position,background-image" }],
@@ -1094,9 +1103,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "border-color",
       i: "border-style,border-width",
-      x: [0, "border-style,border-width"],
+      x: [3, "border-style,border-width"],
       a: "border-color",
-      k: { length: "border-style,border-width", number: "border-style,border-width" },
+      k: [[4, "border-style,border-width"]],
     },
   ],
   [
@@ -1104,9 +1113,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "border-bottom-color",
       i: "border-bottom-style,border-bottom-width",
-      x: [0, "border-bottom-style,border-bottom-width"],
+      x: [3, "border-bottom-style,border-bottom-width"],
       a: "border-bottom-color",
-      k: { length: "border-bottom-style,border-bottom-width", number: "border-bottom-style,border-bottom-width" },
+      k: [[4, "border-bottom-style,border-bottom-width"]],
     },
   ],
   [
@@ -1114,9 +1123,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "border-block-end-color",
       i: "border-block-end-style,border-block-end-width",
-      x: [0, "border-block-end-style,border-block-end-width"],
+      x: [3, "border-block-end-style,border-block-end-width"],
       a: "border-block-end-color",
-      k: { length: "border-block-end-style,border-block-end-width", number: "border-block-end-style,border-block-end-width" },
+      k: [[4, "border-block-end-style,border-block-end-width"]],
     },
   ],
   [
@@ -1124,9 +1133,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "border-block-start-color",
       i: "border-block-start-style,border-block-start-width",
-      x: [0, "border-block-start-style,border-block-start-width"],
+      x: [3, "border-block-start-style,border-block-start-width"],
       a: "border-block-start-color",
-      k: { length: "border-block-start-style,border-block-start-width", number: "border-block-start-style,border-block-start-width" },
+      k: [[4, "border-block-start-style,border-block-start-width"]],
     },
   ],
   [
@@ -1134,9 +1143,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "border-inline-end-color",
       i: "border-inline-end-style,border-inline-end-width",
-      x: [0, "border-inline-end-style,border-inline-end-width"],
+      x: [3, "border-inline-end-style,border-inline-end-width"],
       a: "border-inline-end-color",
-      k: { length: "border-inline-end-style,border-inline-end-width", number: "border-inline-end-style,border-inline-end-width" },
+      k: [[4, "border-inline-end-style,border-inline-end-width"]],
     },
   ],
   [
@@ -1144,9 +1153,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "border-left-color",
       i: "border-left-style,border-left-width",
-      x: [0, "border-left-style,border-left-width"],
+      x: [3, "border-left-style,border-left-width"],
       a: "border-left-color",
-      k: { length: "border-left-style,border-left-width", number: "border-left-style,border-left-width" },
+      k: [[4, "border-left-style,border-left-width"]],
     },
   ],
   [
@@ -1154,9 +1163,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "border-right-color",
       i: "border-right-style,border-right-width",
-      x: [0, "border-right-style,border-right-width"],
+      x: [3, "border-right-style,border-right-width"],
       a: "border-right-color",
-      k: { length: "border-right-style,border-right-width", number: "border-right-style,border-right-width" },
+      k: [[4, "border-right-style,border-right-width"]],
     },
   ],
   [
@@ -1164,9 +1173,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "border-inline-start-color",
       i: "border-inline-start-style,border-inline-start-width",
-      x: [0, "border-inline-start-style,border-inline-start-width"],
+      x: [3, "border-inline-start-style,border-inline-start-width"],
       a: "border-inline-start-color",
-      k: { length: "border-inline-start-style,border-inline-start-width", number: "border-inline-start-style,border-inline-start-width" },
+      k: [[4, "border-inline-start-style,border-inline-start-width"]],
     },
   ],
   [
@@ -1180,9 +1189,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "border-top-color",
       i: "border-top-style,border-top-width",
-      x: [0, "border-top-style,border-top-width"],
+      x: [3, "border-top-style,border-top-width"],
       a: "border-top-color",
-      k: { length: "border-top-style,border-top-width", number: "border-top-style,border-top-width" },
+      k: [[4, "border-top-style,border-top-width"]],
     },
   ],
   [
@@ -1190,9 +1199,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "border-inline-color",
       i: "border-inline-style,border-inline-width",
-      x: [0, "border-inline-style,border-inline-width"],
+      x: [3, "border-inline-style,border-inline-width"],
       a: "border-inline-color",
-      k: { length: "border-inline-style,border-inline-width", number: "border-inline-style,border-inline-width" },
+      k: [[4, "border-inline-style,border-inline-width"]],
     },
   ],
   [
@@ -1200,9 +1209,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "border-block-color",
       i: "border-block-style,border-block-width",
-      x: [0, "border-block-style,border-block-width"],
+      x: [3, "border-block-style,border-block-width"],
       a: "border-block-color",
-      k: { length: "border-block-style,border-block-width", number: "border-block-style,border-block-width" },
+      k: [[4, "border-block-style,border-block-width"]],
     },
   ],
   ["bottom", { n: "bottom", a: "bottom" }],
@@ -1222,9 +1231,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "text-decoration-color",
       i: "text-decoration-thickness",
-      x: [1, "text-decoration-thickness"],
+      x: [5, "text-decoration-thickness"],
       a: "text-decoration-color",
-      k: { length: "text-decoration-thickness", percentage: "text-decoration-thickness" },
+      k: [[6, "text-decoration-thickness"]],
     },
   ],
   ["delay", { n: "transition-delay", a: "transition-delay" }],
@@ -1247,28 +1256,20 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     "drop-shadow",
     {
       n: "--tw-drop-shadow,--tw-drop-shadow-color",
-      x: [2, "--tw-drop-shadow,--tw-drop-shadow-size,filter"],
+      x: [7, "--tw-drop-shadow,--tw-drop-shadow-size,filter"],
       a: "--tw-drop-shadow,--tw-drop-shadow-size,filter",
-      k: { color: "--tw-drop-shadow,--tw-drop-shadow-color" },
+      k: [[8, "--tw-drop-shadow,--tw-drop-shadow-color"]],
     },
   ],
   ["duration", { n: "--tw-duration,transition-duration", a: "--tw-duration,transition-duration" }],
-  ["ease", { n: "--tw-ease,transition-timing-function", x: [3, "--tw-ease"], a: "--tw-ease,transition-timing-function" }],
+  ["ease", { n: "--tw-ease,transition-timing-function", x: [9, "--tw-ease"], a: "--tw-ease,transition-timing-function" }],
   ["end", { n: "inset-inline-end", a: "inset-inline-end" }],
   ["fill", { n: "fill", a: "fill" }],
   ["filter", { a: "filter" }],
   ["flex", { n: "flex", a: "flex" }],
   ["flex-grow", { n: "flex-grow", a: "flex-grow" }],
   ["flex-shrink", { n: "flex-shrink", a: "flex-shrink" }],
-  [
-    "font",
-    {
-      n: "--tw-font-weight,font-weight",
-      x: [4, "font-family"],
-      a: "--tw-font-weight,font-weight",
-      k: { color: "font-family", url: "font-family", other: "font-family" },
-    },
-  ],
+  ["font", { n: "--tw-font-weight,font-weight", x: [10, "font-family"], a: "--tw-font-weight,font-weight", k: [[11, "font-family"]] }],
   ["font-face", { n: "font-family", a: "font-family" }],
   ["font-features", { a: "font-feature-settings" }],
   ["font-stretch", { n: "font-stretch", a: "font-stretch" }],
@@ -1276,9 +1277,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     "from",
     {
       n: "--tw-gradient-from,--tw-gradient-stops",
-      x: [5, "--tw-gradient-from-position"],
+      x: [12, "--tw-gradient-from-position"],
       a: "--tw-gradient-from,--tw-gradient-stops",
-      k: { length: "--tw-gradient-from-position", percentage: "--tw-gradient-from-position" },
+      k: [[6, "--tw-gradient-from-position"]],
     },
   ],
   ["gap", { n: "gap", a: "gap" }],
@@ -1301,9 +1302,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-inset-ring-color",
       i: "--tw-inset-ring-shadow,box-shadow",
-      x: [6, "--tw-inset-ring-shadow,box-shadow"],
+      x: [13, "--tw-inset-ring-shadow,box-shadow"],
       a: "--tw-inset-ring-color",
-      k: { length: "--tw-inset-ring-shadow,box-shadow" },
+      k: [[14, "--tw-inset-ring-shadow,box-shadow"]],
     },
   ],
   ["inset-s", { n: "inset-inline-start", a: "inset-inline-start" }],
@@ -1311,9 +1312,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     "inset-shadow",
     {
       n: "--tw-inset-shadow-color",
-      x: [7, "--tw-inset-shadow,box-shadow"],
+      x: [15, "--tw-inset-shadow,box-shadow"],
       a: "--tw-inset-shadow,box-shadow",
-      k: { color: "--tw-inset-shadow-color" },
+      k: [[8, "--tw-inset-shadow-color"]],
     },
   ],
   ["inset-x", { n: "inset-inline", a: "inset-inline" }],
@@ -1325,15 +1326,24 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
   ["list", { n: "list-style-type", a: "list-style-type" }],
   ["list-image", { n: "list-style-image", a: "list-style-image" }],
   ["m", { n: "margin", a: "margin" }],
-  ["mask", { a: "mask-image", k: { length: "mask-position", percentage: "mask-position", size: "mask-size", position: "mask-position" } }],
+  [
+    "mask",
+    {
+      a: "mask-image",
+      k: [
+        [16, "mask-position"],
+        [2, "mask-size"],
+      ],
+    },
+  ],
   [
     "mask-b-from",
     {
       n: "--tw-mask-bottom,--tw-mask-bottom-from-color,--tw-mask-linear,mask-composite,mask-image",
       i: "--tw-mask-bottom,--tw-mask-bottom-from-position,--tw-mask-linear,mask-composite,mask-image",
-      x: [8, "--tw-mask-bottom,--tw-mask-bottom-from-position,--tw-mask-linear,mask-composite,mask-image"],
+      x: [17, "--tw-mask-bottom,--tw-mask-bottom-from-position,--tw-mask-linear,mask-composite,mask-image"],
       a: "--tw-mask-bottom,--tw-mask-bottom-from-position,--tw-mask-linear,mask-composite,mask-image",
-      k: { color: "--tw-mask-bottom,--tw-mask-bottom-from-color,--tw-mask-linear,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-bottom,--tw-mask-bottom-from-color,--tw-mask-linear,mask-composite,mask-image"]],
     },
   ],
   [
@@ -1341,9 +1351,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-mask-bottom,--tw-mask-bottom-to-color,--tw-mask-linear,mask-composite,mask-image",
       i: "--tw-mask-bottom,--tw-mask-bottom-to-position,--tw-mask-linear,mask-composite,mask-image",
-      x: [8, "--tw-mask-bottom,--tw-mask-bottom-to-position,--tw-mask-linear,mask-composite,mask-image"],
+      x: [17, "--tw-mask-bottom,--tw-mask-bottom-to-position,--tw-mask-linear,mask-composite,mask-image"],
       a: "--tw-mask-bottom,--tw-mask-bottom-to-position,--tw-mask-linear,mask-composite,mask-image",
-      k: { color: "--tw-mask-bottom,--tw-mask-bottom-to-color,--tw-mask-linear,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-bottom,--tw-mask-bottom-to-color,--tw-mask-linear,mask-composite,mask-image"]],
     },
   ],
   [
@@ -1358,9 +1368,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-mask-conic,--tw-mask-conic-from-color,--tw-mask-conic-stops,mask-composite,mask-image",
       i: "--tw-mask-conic,--tw-mask-conic-from-position,--tw-mask-conic-stops,mask-composite,mask-image",
-      x: [8, "--tw-mask-conic,--tw-mask-conic-from-position,--tw-mask-conic-stops,mask-composite,mask-image"],
+      x: [17, "--tw-mask-conic,--tw-mask-conic-from-position,--tw-mask-conic-stops,mask-composite,mask-image"],
       a: "--tw-mask-conic,--tw-mask-conic-from-position,--tw-mask-conic-stops,mask-composite,mask-image",
-      k: { color: "--tw-mask-conic,--tw-mask-conic-from-color,--tw-mask-conic-stops,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-conic,--tw-mask-conic-from-color,--tw-mask-conic-stops,mask-composite,mask-image"]],
     },
   ],
   [
@@ -1368,9 +1378,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-mask-conic,--tw-mask-conic-stops,--tw-mask-conic-to-color,mask-composite,mask-image",
       i: "--tw-mask-conic,--tw-mask-conic-stops,--tw-mask-conic-to-position,mask-composite,mask-image",
-      x: [8, "--tw-mask-conic,--tw-mask-conic-stops,--tw-mask-conic-to-position,mask-composite,mask-image"],
+      x: [17, "--tw-mask-conic,--tw-mask-conic-stops,--tw-mask-conic-to-position,mask-composite,mask-image"],
       a: "--tw-mask-conic,--tw-mask-conic-stops,--tw-mask-conic-to-position,mask-composite,mask-image",
-      k: { color: "--tw-mask-conic,--tw-mask-conic-stops,--tw-mask-conic-to-color,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-conic,--tw-mask-conic-stops,--tw-mask-conic-to-color,mask-composite,mask-image"]],
     },
   ],
   [
@@ -1378,9 +1388,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-mask-left,--tw-mask-left-from-color,--tw-mask-linear,mask-composite,mask-image",
       i: "--tw-mask-left,--tw-mask-left-from-position,--tw-mask-linear,mask-composite,mask-image",
-      x: [8, "--tw-mask-left,--tw-mask-left-from-position,--tw-mask-linear,mask-composite,mask-image"],
+      x: [17, "--tw-mask-left,--tw-mask-left-from-position,--tw-mask-linear,mask-composite,mask-image"],
       a: "--tw-mask-left,--tw-mask-left-from-position,--tw-mask-linear,mask-composite,mask-image",
-      k: { color: "--tw-mask-left,--tw-mask-left-from-color,--tw-mask-linear,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-left,--tw-mask-left-from-color,--tw-mask-linear,mask-composite,mask-image"]],
     },
   ],
   [
@@ -1388,9 +1398,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-mask-left,--tw-mask-left-to-color,--tw-mask-linear,mask-composite,mask-image",
       i: "--tw-mask-left,--tw-mask-left-to-position,--tw-mask-linear,mask-composite,mask-image",
-      x: [8, "--tw-mask-left,--tw-mask-left-to-position,--tw-mask-linear,mask-composite,mask-image"],
+      x: [17, "--tw-mask-left,--tw-mask-left-to-position,--tw-mask-linear,mask-composite,mask-image"],
       a: "--tw-mask-left,--tw-mask-left-to-position,--tw-mask-linear,mask-composite,mask-image",
-      k: { color: "--tw-mask-left,--tw-mask-left-to-color,--tw-mask-linear,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-left,--tw-mask-left-to-color,--tw-mask-linear,mask-composite,mask-image"]],
     },
   ],
   [
@@ -1405,9 +1415,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-mask-linear,--tw-mask-linear-from-color,--tw-mask-linear-stops,mask-composite,mask-image",
       i: "--tw-mask-linear,--tw-mask-linear-from-position,--tw-mask-linear-stops,mask-composite,mask-image",
-      x: [8, "--tw-mask-linear,--tw-mask-linear-from-position,--tw-mask-linear-stops,mask-composite,mask-image"],
+      x: [17, "--tw-mask-linear,--tw-mask-linear-from-position,--tw-mask-linear-stops,mask-composite,mask-image"],
       a: "--tw-mask-linear,--tw-mask-linear-from-position,--tw-mask-linear-stops,mask-composite,mask-image",
-      k: { color: "--tw-mask-linear,--tw-mask-linear-from-color,--tw-mask-linear-stops,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-linear,--tw-mask-linear-from-color,--tw-mask-linear-stops,mask-composite,mask-image"]],
     },
   ],
   [
@@ -1415,9 +1425,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-mask-linear,--tw-mask-linear-stops,--tw-mask-linear-to-color,mask-composite,mask-image",
       i: "--tw-mask-linear,--tw-mask-linear-stops,--tw-mask-linear-to-position,mask-composite,mask-image",
-      x: [8, "--tw-mask-linear,--tw-mask-linear-stops,--tw-mask-linear-to-position,mask-composite,mask-image"],
+      x: [17, "--tw-mask-linear,--tw-mask-linear-stops,--tw-mask-linear-to-position,mask-composite,mask-image"],
       a: "--tw-mask-linear,--tw-mask-linear-stops,--tw-mask-linear-to-position,mask-composite,mask-image",
-      k: { color: "--tw-mask-linear,--tw-mask-linear-stops,--tw-mask-linear-to-color,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-linear,--tw-mask-linear-stops,--tw-mask-linear-to-color,mask-composite,mask-image"]],
     },
   ],
   ["mask-position", { a: "mask-position" }],
@@ -1426,9 +1436,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-mask-linear,--tw-mask-right,--tw-mask-right-from-color,mask-composite,mask-image",
       i: "--tw-mask-linear,--tw-mask-right,--tw-mask-right-from-position,mask-composite,mask-image",
-      x: [8, "--tw-mask-linear,--tw-mask-right,--tw-mask-right-from-position,mask-composite,mask-image"],
+      x: [17, "--tw-mask-linear,--tw-mask-right,--tw-mask-right-from-position,mask-composite,mask-image"],
       a: "--tw-mask-linear,--tw-mask-right,--tw-mask-right-from-position,mask-composite,mask-image",
-      k: { color: "--tw-mask-linear,--tw-mask-right,--tw-mask-right-from-color,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-linear,--tw-mask-right,--tw-mask-right-from-color,mask-composite,mask-image"]],
     },
   ],
   [
@@ -1436,9 +1446,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-mask-linear,--tw-mask-right,--tw-mask-right-to-color,mask-composite,mask-image",
       i: "--tw-mask-linear,--tw-mask-right,--tw-mask-right-to-position,mask-composite,mask-image",
-      x: [8, "--tw-mask-linear,--tw-mask-right,--tw-mask-right-to-position,mask-composite,mask-image"],
+      x: [17, "--tw-mask-linear,--tw-mask-right,--tw-mask-right-to-position,mask-composite,mask-image"],
       a: "--tw-mask-linear,--tw-mask-right,--tw-mask-right-to-position,mask-composite,mask-image",
-      k: { color: "--tw-mask-linear,--tw-mask-right,--tw-mask-right-to-color,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-linear,--tw-mask-right,--tw-mask-right-to-color,mask-composite,mask-image"]],
     },
   ],
   ["mask-radial", { a: "--tw-mask-radial,--tw-mask-radial-size,mask-composite,mask-image" }],
@@ -1448,9 +1458,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-mask-radial,--tw-mask-radial-from-color,--tw-mask-radial-stops,mask-composite,mask-image",
       i: "--tw-mask-radial,--tw-mask-radial-from-position,--tw-mask-radial-stops,mask-composite,mask-image",
-      x: [8, "--tw-mask-radial,--tw-mask-radial-from-position,--tw-mask-radial-stops,mask-composite,mask-image"],
+      x: [17, "--tw-mask-radial,--tw-mask-radial-from-position,--tw-mask-radial-stops,mask-composite,mask-image"],
       a: "--tw-mask-radial,--tw-mask-radial-from-position,--tw-mask-radial-stops,mask-composite,mask-image",
-      k: { color: "--tw-mask-radial,--tw-mask-radial-from-color,--tw-mask-radial-stops,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-radial,--tw-mask-radial-from-color,--tw-mask-radial-stops,mask-composite,mask-image"]],
     },
   ],
   [
@@ -1458,9 +1468,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-mask-radial,--tw-mask-radial-stops,--tw-mask-radial-to-color,mask-composite,mask-image",
       i: "--tw-mask-radial,--tw-mask-radial-stops,--tw-mask-radial-to-position,mask-composite,mask-image",
-      x: [8, "--tw-mask-radial,--tw-mask-radial-stops,--tw-mask-radial-to-position,mask-composite,mask-image"],
+      x: [17, "--tw-mask-radial,--tw-mask-radial-stops,--tw-mask-radial-to-position,mask-composite,mask-image"],
       a: "--tw-mask-radial,--tw-mask-radial-stops,--tw-mask-radial-to-position,mask-composite,mask-image",
-      k: { color: "--tw-mask-radial,--tw-mask-radial-stops,--tw-mask-radial-to-color,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-radial,--tw-mask-radial-stops,--tw-mask-radial-to-color,mask-composite,mask-image"]],
     },
   ],
   ["mask-size", { a: "mask-size" }],
@@ -1469,9 +1479,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-mask-linear,--tw-mask-top,--tw-mask-top-from-color,mask-composite,mask-image",
       i: "--tw-mask-linear,--tw-mask-top,--tw-mask-top-from-position,mask-composite,mask-image",
-      x: [8, "--tw-mask-linear,--tw-mask-top,--tw-mask-top-from-position,mask-composite,mask-image"],
+      x: [17, "--tw-mask-linear,--tw-mask-top,--tw-mask-top-from-position,mask-composite,mask-image"],
       a: "--tw-mask-linear,--tw-mask-top,--tw-mask-top-from-position,mask-composite,mask-image",
-      k: { color: "--tw-mask-linear,--tw-mask-top,--tw-mask-top-from-color,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-linear,--tw-mask-top,--tw-mask-top-from-color,mask-composite,mask-image"]],
     },
   ],
   [
@@ -1479,9 +1489,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-mask-linear,--tw-mask-top,--tw-mask-top-to-color,mask-composite,mask-image",
       i: "--tw-mask-linear,--tw-mask-top,--tw-mask-top-to-position,mask-composite,mask-image",
-      x: [8, "--tw-mask-linear,--tw-mask-top,--tw-mask-top-to-position,mask-composite,mask-image"],
+      x: [17, "--tw-mask-linear,--tw-mask-top,--tw-mask-top-to-position,mask-composite,mask-image"],
       a: "--tw-mask-linear,--tw-mask-top,--tw-mask-top-to-position,mask-composite,mask-image",
-      k: { color: "--tw-mask-linear,--tw-mask-top,--tw-mask-top-to-color,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-linear,--tw-mask-top,--tw-mask-top-to-color,mask-composite,mask-image"]],
     },
   ],
   [
@@ -1490,13 +1500,11 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
       n: "--tw-mask-left,--tw-mask-left-from-color,--tw-mask-linear,--tw-mask-right,--tw-mask-right-from-color,mask-composite,mask-image",
       i: "--tw-mask-left,--tw-mask-left-from-position,--tw-mask-linear,--tw-mask-right,--tw-mask-right-from-position,mask-composite,mask-image",
       x: [
-        8,
+        17,
         "--tw-mask-left,--tw-mask-left-from-position,--tw-mask-linear,--tw-mask-right,--tw-mask-right-from-position,mask-composite,mask-image",
       ],
       a: "--tw-mask-left,--tw-mask-left-from-position,--tw-mask-linear,--tw-mask-right,--tw-mask-right-from-position,mask-composite,mask-image",
-      k: {
-        color: "--tw-mask-left,--tw-mask-left-from-color,--tw-mask-linear,--tw-mask-right,--tw-mask-right-from-color,mask-composite,mask-image",
-      },
+      k: [[18, "--tw-mask-left,--tw-mask-left-from-color,--tw-mask-linear,--tw-mask-right,--tw-mask-right-from-color,mask-composite,mask-image"]],
     },
   ],
   [
@@ -1504,9 +1512,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-mask-left,--tw-mask-left-to-color,--tw-mask-linear,--tw-mask-right,--tw-mask-right-to-color,mask-composite,mask-image",
       i: "--tw-mask-left,--tw-mask-left-to-position,--tw-mask-linear,--tw-mask-right,--tw-mask-right-to-position,mask-composite,mask-image",
-      x: [8, "--tw-mask-left,--tw-mask-left-to-position,--tw-mask-linear,--tw-mask-right,--tw-mask-right-to-position,mask-composite,mask-image"],
+      x: [17, "--tw-mask-left,--tw-mask-left-to-position,--tw-mask-linear,--tw-mask-right,--tw-mask-right-to-position,mask-composite,mask-image"],
       a: "--tw-mask-left,--tw-mask-left-to-position,--tw-mask-linear,--tw-mask-right,--tw-mask-right-to-position,mask-composite,mask-image",
-      k: { color: "--tw-mask-left,--tw-mask-left-to-color,--tw-mask-linear,--tw-mask-right,--tw-mask-right-to-color,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-left,--tw-mask-left-to-color,--tw-mask-linear,--tw-mask-right,--tw-mask-right-to-color,mask-composite,mask-image"]],
     },
   ],
   [
@@ -1515,13 +1523,11 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
       n: "--tw-mask-bottom,--tw-mask-bottom-from-color,--tw-mask-linear,--tw-mask-top,--tw-mask-top-from-color,mask-composite,mask-image",
       i: "--tw-mask-bottom,--tw-mask-bottom-from-position,--tw-mask-linear,--tw-mask-top,--tw-mask-top-from-position,mask-composite,mask-image",
       x: [
-        8,
+        17,
         "--tw-mask-bottom,--tw-mask-bottom-from-position,--tw-mask-linear,--tw-mask-top,--tw-mask-top-from-position,mask-composite,mask-image",
       ],
       a: "--tw-mask-bottom,--tw-mask-bottom-from-position,--tw-mask-linear,--tw-mask-top,--tw-mask-top-from-position,mask-composite,mask-image",
-      k: {
-        color: "--tw-mask-bottom,--tw-mask-bottom-from-color,--tw-mask-linear,--tw-mask-top,--tw-mask-top-from-color,mask-composite,mask-image",
-      },
+      k: [[18, "--tw-mask-bottom,--tw-mask-bottom-from-color,--tw-mask-linear,--tw-mask-top,--tw-mask-top-from-color,mask-composite,mask-image"]],
     },
   ],
   [
@@ -1529,9 +1535,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-mask-bottom,--tw-mask-bottom-to-color,--tw-mask-linear,--tw-mask-top,--tw-mask-top-to-color,mask-composite,mask-image",
       i: "--tw-mask-bottom,--tw-mask-bottom-to-position,--tw-mask-linear,--tw-mask-top,--tw-mask-top-to-position,mask-composite,mask-image",
-      x: [8, "--tw-mask-bottom,--tw-mask-bottom-to-position,--tw-mask-linear,--tw-mask-top,--tw-mask-top-to-position,mask-composite,mask-image"],
+      x: [17, "--tw-mask-bottom,--tw-mask-bottom-to-position,--tw-mask-linear,--tw-mask-top,--tw-mask-top-to-position,mask-composite,mask-image"],
       a: "--tw-mask-bottom,--tw-mask-bottom-to-position,--tw-mask-linear,--tw-mask-top,--tw-mask-top-to-position,mask-composite,mask-image",
-      k: { color: "--tw-mask-bottom,--tw-mask-bottom-to-color,--tw-mask-linear,--tw-mask-top,--tw-mask-top-to-color,mask-composite,mask-image" },
+      k: [[18, "--tw-mask-bottom,--tw-mask-bottom-to-color,--tw-mask-linear,--tw-mask-top,--tw-mask-top-to-color,mask-composite,mask-image"]],
     },
   ],
   ["max-block", { n: "max-block-size", a: "max-block-size" }],
@@ -1561,9 +1567,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "outline-color",
       i: "outline-style,outline-width",
-      x: [6, "outline-style,outline-width"],
+      x: [13, "outline-style,outline-width"],
       a: "outline-color",
-      k: { length: "outline-style,outline-width", number: "outline-style,outline-width", percentage: "outline-style,outline-width" },
+      k: [[19, "outline-style,outline-width"]],
     },
   ],
   ["outline-offset", { n: "outline-offset", a: "outline-offset" }],
@@ -1587,9 +1593,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-ring-color",
       i: "--tw-ring-shadow,box-shadow",
-      x: [6, "--tw-ring-shadow,box-shadow"],
+      x: [13, "--tw-ring-shadow,box-shadow"],
       a: "--tw-ring-color",
-      k: { length: "--tw-ring-shadow,box-shadow" },
+      k: [[14, "--tw-ring-shadow,box-shadow"]],
     },
   ],
   [
@@ -1597,9 +1603,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     {
       n: "--tw-ring-offset-color",
       i: "--tw-ring-offset-shadow,--tw-ring-offset-width",
-      x: [6, "--tw-ring-offset-shadow,--tw-ring-offset-width"],
+      x: [13, "--tw-ring-offset-shadow,--tw-ring-offset-width"],
       a: "--tw-ring-offset-color",
-      k: { length: "--tw-ring-offset-shadow,--tw-ring-offset-width" },
+      k: [[14, "--tw-ring-offset-shadow,--tw-ring-offset-width"]],
     },
   ],
   ["rotate", { n: "rotate", a: "rotate" }],
@@ -1655,7 +1661,7 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
   ["scrollbar-thumb", { n: "--tw-scrollbar-thumb,scrollbar-color", a: "--tw-scrollbar-thumb,scrollbar-color" }],
   ["scrollbar-track", { n: "--tw-scrollbar-track,scrollbar-color", a: "--tw-scrollbar-track,scrollbar-color" }],
   ["sepia", { n: "--tw-sepia,filter", a: "--tw-sepia,filter" }],
-  ["shadow", { n: "--tw-shadow-color", x: [9, "--tw-shadow,box-shadow"], a: "--tw-shadow,box-shadow", k: { color: "--tw-shadow-color" } }],
+  ["shadow", { n: "--tw-shadow-color", x: [20, "--tw-shadow,box-shadow"], a: "--tw-shadow,box-shadow", k: [[8, "--tw-shadow-color"]] }],
   ["shrink", { n: "flex-shrink", a: "flex-shrink" }],
   ["size", { n: "height,width", a: "height,width" }],
   ["skew", { n: "--tw-skew-x,--tw-skew-y,transform", a: "--tw-skew-x,--tw-skew-y,transform" }],
@@ -1676,27 +1682,18 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     },
   ],
   ["start", { n: "inset-inline-start", a: "inset-inline-start" }],
-  [
-    "stroke",
-    {
-      n: "stroke",
-      i: "stroke-width",
-      x: [10, "stroke-width"],
-      a: "stroke",
-      k: { length: "stroke-width", number: "stroke-width", percentage: "stroke-width" },
-    },
-  ],
+  ["stroke", { n: "stroke", i: "stroke-width", x: [21, "stroke-width"], a: "stroke", k: [[19, "stroke-width"]] }],
   ["tab", { n: "tab-size", a: "tab-size" }],
-  ["text", { n: "color", x: [11, "font-size,line-height"], a: "color", k: { length: "font-size", percentage: "font-size", size: "font-size" } }],
-  ["text-shadow", { n: "--tw-text-shadow-color", x: [12, "text-shadow"], a: "text-shadow", k: { color: "--tw-text-shadow-color" } }],
+  ["text", { n: "color", x: [22, "font-size,line-height"], a: "color", k: [[23, "font-size"]] }],
+  ["text-shadow", { n: "--tw-text-shadow-color", x: [24, "text-shadow"], a: "text-shadow", k: [[8, "--tw-text-shadow-color"]] }],
   ["text-size", { n: "font-size,line-height", a: "font-size" }],
   [
     "to",
     {
       n: "--tw-gradient-stops,--tw-gradient-to",
-      x: [5, "--tw-gradient-to-position"],
+      x: [12, "--tw-gradient-to-position"],
       a: "--tw-gradient-stops,--tw-gradient-to",
-      k: { length: "--tw-gradient-to-position", percentage: "--tw-gradient-to-position" },
+      k: [[6, "--tw-gradient-to-position"]],
     },
   ],
   ["top", { n: "top", a: "top" }],
@@ -1706,7 +1703,7 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     "transition",
     {
       n: "transition-duration,transition-property,transition-timing-function",
-      x: [13, "transition-property"],
+      x: [25, "transition-property"],
       a: "transition-duration,transition-property,transition-timing-function",
     },
   ],
@@ -1719,9 +1716,9 @@ const ROOT_GROUPS: ReadonlyMap<string, RootRow> = new Map<string, RootRow>([
     "via",
     {
       n: "--tw-gradient-stops,--tw-gradient-via,--tw-gradient-via-stops",
-      x: [5, "--tw-gradient-via-position"],
+      x: [12, "--tw-gradient-via-position"],
       a: "--tw-gradient-stops,--tw-gradient-via,--tw-gradient-via-stops",
-      k: { length: "--tw-gradient-via-position", percentage: "--tw-gradient-via-position" },
+      k: [[6, "--tw-gradient-via-position"]],
     },
   ],
   ["w", { n: "width", a: "width" }],
@@ -2128,34 +2125,93 @@ interface RootRow {
   readonly i?: string;
   readonly x?: readonly [number, string];
   readonly a?: string;
-  readonly k?: Readonly<Record<string, string>>;
+  readonly k?: readonly (readonly [number, string])[];
 }
 
 const valueSetLookups: readonly ReadonlySet<string>[] = VALUE_SETS.map((values) => new Set(values));
 
-const COLOR_FUNCTIONS = ["rgb(", "rgba(", "hsl(", "hsla(", "oklch(", "oklab(", "lab(", "lch(", "color(", "color-mix("];
-const LENGTH = /^-?[\d.]+(?:px|rem|em|ch|ex|vw|vh|vmin|vmax|pt|pc|in|cm|mm|q)$/;
-const NUMBER = /^-?[\d.]+$/;
-const PERCENTAGE = /^-?[\d.]+%$/;
 const INTEGER = /^\d+$/;
-const GRADIENTS = ["linear-gradient(", "radial-gradient(", "conic-gradient("];
-const TYPE_HINT = /^([a-z][a-z-]*):/;
+const COLOR_NAMES: ReadonlySet<string> = new Set(
+  (
+    "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue " +
+    "chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey " +
+    "darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray " +
+    "darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia " +
+    "gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender " +
+    "lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink " +
+    "lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta " +
+    "maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise " +
+    "mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid " +
+    "palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red " +
+    "rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow " +
+    "springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen transparent currentcolor " +
+    "canvas canvastext linktext visitedtext activetext buttonface buttontext buttonborder field fieldtext highlight highlighttext " +
+    "selecteditem selecteditemtext mark marktext graytext accentcolor accentcolortext"
+  ).split(" "),
+);
+const COLOR = /^(?:#|(?:rgba?|hsla?|hwb|color|(?:ok)?(?:lab|lch)|light-dark|color-mix|--alpha)\()/i;
+const IMAGES = /^(?:url|element|image|cross-fade|image-set|(?:repeating-)?(?:conic|linear|radial)-gradient)\(/;
+const MATH = /(?:calc|min|max|clamp|mod|rem|sin|cos|tan|atan2|pow|sqrt|hypot|log|exp|round)\(/;
+const NUMBER = /^[+-]?\d*\.?\d+(?:e[+-]?\d+)?$/i;
+const PERCENTAGE = /^[+-]?\d*\.?\d+(?:e[+-]?\d+)?%$/i;
+const LENGTH =
+  /^(?:[+-]?\d*\.?\d+(?:[eE][+-]?\d+)?(?:cm|mm|Q|in|p[ctx]|r?(?:em|ex|ch|cap|ic|lh)|[sld]?v(?:w|h|i|b|min|max)|cq(?:w|h|i|b|min|max))$|--spacing\([^ ]*$)/;
+const TYPE_HINT = /^([a-z-]+:)/;
+
+const isExtent = (part: string): boolean => LENGTH.test(part) || PERCENTAGE.test(part);
+
+function isLayeredSize(inner: string): boolean {
+  const layers = inner.split(",").map((layer) => layer.split(" "));
+  if (layers.some((parts) => parts.length > 2)) return false;
+  return layers.some((parts) => /^(?:cover|contain)$/.test(parts.join(" ")) || parts.every((part) => part === "auto" || isExtent(part)));
+}
+
+function wordsKind(inner: string): string {
+  const parts = inner.split(" ");
+  const placed = parts.every((part) => /^(?:center|top|right|bottom|left|var\(.*)$/.test(part) || isExtent(part));
+  if (inner.startsWith("--spacing(")) return placed ? "offsets" : "spaced";
+  if (inner === "medium") return "medium";
+  if (/^(?:(?:xx?-)?(?:small|large)|xxx-large|smaller|larger)$/.test(inner)) return "step";
+  if (parts.every((part) => LENGTH.test(part))) return "lengths";
+  if (placed) return "place";
+  if (isLayeredSize(inner)) return "extent";
+  if (parts.every((part) => /^(?:thin|medium|thick)$/.test(part) || NUMBER.test(part) || LENGTH.test(part))) return "line";
+  return /(?:^|,)\d/.test(inner) ? "none" : "other";
+}
+
+function joinNested(value: string): string {
+  let depth = 0;
+  let joined = "";
+  for (const ch of value) {
+    if (ch === "(") depth += 1;
+    else if (ch === ")") depth -= 1;
+    // Tailwind splits a value on top-level spaces and commas alone.
+    if (depth === 0 || (ch !== " " && ch !== ",")) joined += ch;
+  }
+  return joined;
+}
 
 function arbitraryKind(value: string): string {
-  const inner = value.slice(1, -1);
+  const inner = joinNested(value.slice(1, -1).replaceAll("_", " "));
   const hint = TYPE_HINT.exec(inner)?.[1];
   if (hint !== undefined) return hint;
-  if (inner.startsWith("#") || COLOR_FUNCTIONS.some((fn) => inner.startsWith(fn))) return "color";
-  if (inner.startsWith("url(")) return "url";
-  if (GRADIENTS.some((fn) => inner.startsWith(fn) || inner.startsWith(`repeating-${fn}`))) return "image";
+  if (value.startsWith("(") || inner.startsWith("var(")) return "none";
+  if (IMAGES.test(inner)) return "image";
+  if (COLOR.test(inner) || COLOR_NAMES.has(inner.toLowerCase())) return MATH.test(inner) ? "tint" : "color";
+  if (MATH.test(inner)) return "math";
   if (LENGTH.test(inner)) return "length";
   if (PERCENTAGE.test(inner)) return "percentage";
   if (NUMBER.test(inner)) return "number";
-  return "other";
+  return wordsKind(inner);
+}
+
+function kindGroup(row: RootRow, value: string): string | undefined {
+  const kind = arbitraryKind(value);
+  return row.k?.find(([set]) => (valueSetLookups[set] as ReadonlySet<string>).has(kind))?.[1] ?? row.a;
 }
 
 function rootGroup(row: RootRow, value: string): string | undefined {
-  if (value.startsWith("[") || value.startsWith("(")) return row.k?.[arbitraryKind(value)] ?? row.a;
+  if (value.startsWith("[") || value.startsWith("(")) return kindGroup(row, value);
   if (row.i !== undefined && INTEGER.test(value)) return row.i;
   if (row.x !== undefined && (valueSetLookups[row.x[0]] as ReadonlySet<string>).has(value)) return row.x[1];
   return row.n;

@@ -7,6 +7,7 @@ import type { ScreenshotPixels } from "../client/browser.fixture";
 import { Button } from "./button";
 import { CheckboxGroup } from "./checkbox-group";
 import { Filter } from "./filter";
+import { Link } from "./link";
 import { Menu } from "./menu";
 import { RadioGroup } from "./radio-group";
 import { Slider } from "./slider";
@@ -154,8 +155,9 @@ const BEFORE = `<button id="before" style="margin:16px">before</button>`;
 
 const pad = (html: string): string => `${BEFORE}<div style="padding:16px">${html}</div>`;
 
-async function composites(): Promise<Record<"button" | "toolbar" | "tab", string>> {
+async function composites(): Promise<Record<"button" | "link" | "toolbar" | "tab", string>> {
   return {
+    link: pad(await render(Link({ id: "l", href: "#x", children: "Docs" }))),
     button: pad(await render(Button({ id: "b", children: "Save" }))),
     toolbar: pad(await render(Toolbar({ label: "Formatting", children: Toolbar.Button({ id: "tb", children: "Bold" }) }))),
     tab: pad(
@@ -181,6 +183,23 @@ async function menuRow(page: Page): Promise<void> {
 
 test.describe("composite items keep a focus indicator under forced colors", { tag: "@cross-engine" }, () => {
   test.use({ reducedMotion: "reduce" });
+
+  test("a link gets a 2px outline back when it takes focus", async ({ page, browserName }) => {
+    test.skip(browserName === "webkit", NO_FORCED_PALETTE);
+    await forced(page, (await composites()).link);
+    await page.locator("#l").focus();
+
+    expect(await outline(page, "#l")).toEqual({ width: "2px", style: "solid" });
+  });
+
+  test("a current toolbar link paints Highlight", async ({ page }) => {
+    await forced(
+      page,
+      await render(Toolbar({ label: "Views", children: Toolbar.Link({ id: "tl", href: "/x", current: true, children: "List" }) })),
+    );
+
+    expect(await bg(page, "#tl")).toBe(await systemColor(page, "Highlight"));
+  });
 
   test("a button, a toolbar button and a tab keep forge's own ring rather than losing it to outline-none", async ({ page, browserName }) => {
     test.skip(browserName === "webkit", NO_FORCED_PALETTE);

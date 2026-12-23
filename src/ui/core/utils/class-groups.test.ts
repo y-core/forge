@@ -1,8 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import { resolve } from "node:path";
 
+import { deriveUtilitySignature } from "../../../tooling/gate/checks/class-groups-parse";
+import { loadDesignSystem } from "../../../tooling/gate/checks/design-system";
 import { resolveButtonClasses } from "../button";
 import { classGroup, GROUP_OVERRIDES } from "./class-groups";
-import { cn } from "./cn";
+import { cn, utilityOf } from "./cn";
 
 describe("classGroup static utilities", () => {
   const cases: { utility: string; expected: string }[] = [
@@ -252,5 +255,99 @@ describe("cn whitespace group", () => {
 
   it("lets a caller's whitespace-normal displace the button base's whitespace-nowrap", () => {
     expect(cn(resolveButtonClasses(), "whitespace-normal")).toBe(BUTTON_WRAPPING_NORMALLY);
+  });
+});
+
+const designSystem = await loadDesignSystem(resolve(import.meta.dir, "../../assets/css/tailwind.css"));
+
+const HINTS =
+  "absolute-size angle bg-size color family-name generic-name image integer length line-width number percentage position ratio relative-size shadow size url vector weight".split(
+    " ",
+  );
+
+const VALUES: Record<string, readonly string[]> = {
+  color: ["#fff", "red", "RED", "rebeccapurple", "transparent", "currentColor", "Canvas", "rgb(0_0_0)", "hwb(0_0%_0%)", "oklch(0.5_0.1_20)"],
+  "color function": ["light-dark(red,blue)", "color-mix(in_srgb,red,blue)", "--alpha(red/50%)", "rgb(calc(1*2)_0_0)"],
+  math: [
+    "calc(1rem+2px)",
+    "calc(1*2)",
+    "clamp(1rem,2vw,3rem)",
+    "min(1rem,2vw)",
+    "max(1rem,2vw)",
+    "round(1px,2px)",
+    "10px_calc(1px+2px)",
+    "atan2(1,2)",
+  ],
+  length: ["3px", "+3px", "-3px", ".5px", "1e3px", "12Q", "2dvh", "2svh", "2lvh", "2cqw", "2cqi", "2lh", "2rlh", "1cap", "--spacing(4)"],
+  "no length": ["10PX", "1fr", "45deg", "0.5turn", "2/3", "anchor-size(width)", "env(x)"],
+  number: ["3", "0", "+3", "-3", ".5", "1e3"],
+  percentage: ["10%", "-10%", "1e1%"],
+  image: ["url(a.png)", "url(a_b.png)", "image-set(url(a.png)_1x)", "linear-gradient(red,blue)", "cross-fade(url(a),url(b))"],
+  images: ["url(a.png),url(b.png)", "url(a.png),linear-gradient(red,blue)", "repeating-conic-gradient(red,blue)"],
+  position: [
+    "center",
+    "center_top",
+    "50%_50%",
+    "10px_20px",
+    "right_10px",
+    "10px_var(--y)",
+    "10px_var(--y,_3px)",
+    "--spacing(2),center",
+    "--spacing(2),10px",
+    "--spacing(2),50%",
+    "--spacing(2_*_3)",
+    "right_var(--x,_env(y,_0px))",
+    "--spacing(2)_var(--y,_env(x,_3px))",
+    "--spacing(var(--n,_env(x,_2)))",
+    "10px_--spacing(var(--n,_env(x,_2)))",
+  ],
+  "background size": [
+    "auto",
+    "cover",
+    "contain",
+    "auto_10px",
+    "50%_auto",
+    "cover,contain",
+    "10px,var(--x)",
+    "center,var(--x,1px,2px)",
+    "right_env(x,1px,2px)",
+    "var(--y)_10px,cover",
+    "--spacing(2)_auto",
+    "--spacing(2)_--spacing(4)",
+    "--spacing(2)_10px,20px_30px",
+    "--spacing(2)_auto,cover",
+  ],
+  "line width": ["thin", "medium", "thick", "1_2", "thin_3px"],
+  "font size": ["small", "xx-large", "smaller", "larger"],
+  family: ["Inter", "'Inter'", "Inter,sans-serif", "Open_Sans", "serif", "system-ui", "bold"],
+  shadow: ["0_0_2px_red", "inset_0_0_2px_red"],
+  variable: ["var(--x)", "var(--x,3px)"],
+  hint: HINTS.map((hint) => `${hint}:var(--x)`),
+};
+
+const roots = [...new Set(designSystem.utilities.keys("functional").map((root) => root.replace(/^-/, "")))];
+
+// CSS accepts these as neither a family nor a weight, so the group such a class lands in changes nothing on the page.
+const NO_FONT_VALUE = /^font-\[(?:[-+.]|\d.*[_,])/;
+
+function misread(values: readonly string[]): string[] {
+  const candidates = roots.flatMap((root) => values.map((value) => `${root}-${value}`));
+  const compiled = designSystem.candidatesToAst(candidates);
+  return candidates.filter((candidate, i) => {
+    const nodes = compiled[i];
+    if (!nodes || nodes.length === 0 || NO_FONT_VALUE.test(candidate)) return false;
+    return classGroup(utilityOf(candidate)) !== deriveUtilitySignature(nodes);
+  });
+}
+
+describe("classGroup reads an arbitrary value as Tailwind compiles it, under every functional root", () => {
+  for (const [kind, values] of Object.entries(VALUES)) {
+    it(kind, () => {
+      expect(misread(values.map((value) => `[${value}]`))).toEqual([]);
+    });
+  }
+
+  it("the parenthesized variable shorthand, bare and hinted", () => {
+    expect(misread(["(--x)", ...HINTS.map((hint) => `(${hint}:--x)`)])).toEqual([]);
   });
 });

@@ -297,6 +297,22 @@ describe("cn arbitrary-value discrimination", () => {
     expect(cn(LENGTH_THEN_COLOR)).toBe(LENGTH_THEN_COLOR);
   });
 
+  for (const pair of [
+    "text-[clamp(1rem,2vw,3rem)] text-red-500",
+    "text-foreground text-[calc(1rem+2px)]",
+    "border-red-500 border-[calc(1px+0.1vw)]",
+    "bg-red-500 bg-[image-set(url(a.png)_1x)]",
+    "bg-[length:200%_100%] bg-center",
+    "bg-[--spacing(2)_auto] bg-center",
+    "bg-[--spacing(2),center] bg-cover",
+    "bg-[right_var(--x,_env(y,_0px))] bg-red-500",
+    "font-[family-name:var(--f)] font-bold",
+  ]) {
+    it(`keeps both of "${pair}", which set different concerns`, () => {
+      expect(cn(pair)).toBe(pair);
+    });
+  }
+
   it("still resolves two colors under `text-` to the later one", () => {
     expect(cn(TWO_TEXT_COLORS)).toBe("text-blue-500");
   });

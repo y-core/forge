@@ -56,6 +56,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`forge db reset` refuses while the local state directory holds a second database file**, and says which file is the target's. One is
   left behind when a `database_id` changes; move or delete it by hand, since forge cannot tell whether you still need its rows. Two environments that bind one `database_name` under
   different ids now count as two databases, and `env.test` no longer counts beside the others, because its state directory is its own.
+- **`Toolbar.Link` takes `current` instead of `pressed`**, and `Toolbar.Button` with `asChild` and `pressed` throws around a link. A link has no
+  pressed state, so screen readers announced nothing. Use `<Toolbar.Link current>`, with `currentAs="location"` for a link within the page, and
+  style it by `data-selected`.
 
 ### Security
 
@@ -103,6 +106,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   submission was refused until the page was reloaded.
 - **A scope is disposed when a morph turns its root into other markup.** A response that inserted a `<div>` before the root left the old controller
   running on that `<div>`, which under Turnstile's `challenge="submit"` blocked the form. A root that now names another scope is set up as that one.
+- **Removing a toolbar, menu or tab item no longer takes focus from a field outside it.** After a click on blank background, removing the item
+  that last had focus moved the user's typing to its neighbor.
+- **A focused `Link` shows an outline in forced-colors mode**, where its ring is not painted.
+- **`cn` reads an arbitrary value as Tailwind does**, so `text-[clamp(1rem,2vw,3rem)] text-red-500` keeps both classes. Math functions, newer
+  units, named colors, keywords and type hints were misread, and an unrelated class was dropped.
 
 ### Changed
 

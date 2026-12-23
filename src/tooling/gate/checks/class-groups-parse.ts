@@ -150,16 +150,50 @@ export function expandGroupProperties(group: string): ReadonlySet<string> {
 
 const isVariableOnly = (group: string): boolean => group.split(",").every((token) => propertyOf(token).startsWith("--tw-"));
 
+const DEFAULT_KIND = "none";
+
+const TYPE_HINTS: readonly string[] = [
+  "absolute-size",
+  "angle",
+  "bg-size",
+  "color",
+  "family-name",
+  "generic-name",
+  "image",
+  "integer",
+  "length",
+  "line-width",
+  "number",
+  "percentage",
+  "position",
+  "ratio",
+  "relative-size",
+  "size",
+  "url",
+  "vector",
+];
+
+// One probe per kind the rendered `arbitraryKind` answers. A kind is a set of values Tailwind's data types never tell apart, not a data
+// type: `calc()` is a length, a number and a percentage at once, and each root's own type order decides which.
 const ARBITRARY_PROBES: readonly (readonly [string, string])[] = [
+  [DEFAULT_KIND, "[var(--x)]"],
   ["color", "[#abcdef]"],
+  ["tint", "[rgb(calc(1)_0_0)]"],
+  ["image", "[url(a.png)]"],
+  ["math", "[calc(1px)]"],
   ["length", "[3px]"],
+  ["lengths", "[3px_3px]"],
   ["number", "[3]"],
   ["percentage", "[10%]"],
-  ["url", "[url(a.png)]"],
+  ["place", "[center]"],
+  ["spaced", "[--spacing(2)_auto]"],
+  ["offsets", "[--spacing(2)_--spacing(2)]"],
+  ["extent", "[auto]"],
+  ["line", "[thin]"],
+  ["medium", "[medium]"],
+  ["step", "[small]"],
   ["other", "[foo]"],
-  ["image", "[image:url(a.png)]"],
-  ["size", "[size:10px]"],
-  ["position", "[position:center]"],
+  ...TYPE_HINTS.map((hint): readonly [string, string] => [`${hint}:`, `[${hint}:var(--x)]`]),
 ];
 
 const SR_ONLY_GROUP = "sr-only";
@@ -301,7 +335,7 @@ export function deriveClassGroups(ds: DesignSystem, stateRecipes: readonly strin
 
     const values = named.get(root) as Map<string, string>;
     const namedDefault = values.size > 0 ? modal(tally(values.values())) : scaleGroups.get(root);
-    const arbitraryDefault = modal(tally(arbitraryGroups.values()));
+    const arbitraryDefault = arbitraryGroups.get(DEFAULT_KIND) ?? modal(tally(arbitraryGroups.values()));
     const integer = integerGroups.get(root);
     const integerDefault = integer !== namedDefault ? integer : undefined;
     if (namedDefault === undefined && arbitraryDefault === undefined && integerDefault === undefined) continue;
@@ -377,8 +411,9 @@ function renderRoots(table: ClassGroupTable): { valueSets: string; roots: string
     if (row.exceptions !== undefined) parts.push(`x: [${sets.index(row.exceptions.values.join(" "))}, ${quote(row.exceptions.group)}]`);
     if (row.arbitrary !== undefined) parts.push(`a: ${quote(row.arbitrary)}`);
     if (row.kinds !== undefined) {
-      const kinds = Object.entries(row.kinds).map(([kind, group]) => `${kind}: ${quote(group)}`);
-      parts.push(`k: { ${kinds.join(", ")} }`);
+      const byGroup = Map.groupBy(Object.entries(row.kinds), ([, group]) => group);
+      const kinds = [...byGroup].map(([group, entries]) => `[${sets.index(entries.map(([kind]) => kind).join(" "))}, ${quote(group)}]`);
+      parts.push(`k: [${kinds.join(", ")}]`);
     }
     return `  [${quote(root)}, { ${parts.join(", ")} }]`;
   });
@@ -391,34 +426,93 @@ const RESOLVER = `interface RootRow {
   readonly i?: string;
   readonly x?: readonly [number, string];
   readonly a?: string;
-  readonly k?: Readonly<Record<string, string>>;
+  readonly k?: readonly (readonly [number, string])[];
 }
 
 const valueSetLookups: readonly ReadonlySet<string>[] = VALUE_SETS.map((values) => new Set(values));
 
-const COLOR_FUNCTIONS = ["rgb(", "rgba(", "hsl(", "hsla(", "oklch(", "oklab(", "lab(", "lch(", "color(", "color-mix("];
-const LENGTH = /^-?[\\d.]+(?:px|rem|em|ch|ex|vw|vh|vmin|vmax|pt|pc|in|cm|mm|q)$/;
-const NUMBER = /^-?[\\d.]+$/;
-const PERCENTAGE = /^-?[\\d.]+%$/;
 const INTEGER = /^\\d+$/;
-const GRADIENTS = ["linear-gradient(", "radial-gradient(", "conic-gradient("];
-const TYPE_HINT = /^([a-z][a-z-]*):/;
+const COLOR_NAMES: ReadonlySet<string> = new Set(
+  (
+  "aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue " +
+  "chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey " +
+  "darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray " +
+  "darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia " +
+  "gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender " +
+  "lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink " +
+  "lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta " +
+  "maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise " +
+  "mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid " +
+  "palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red " +
+  "rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow " +
+  "springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen transparent currentcolor " +
+  "canvas canvastext linktext visitedtext activetext buttonface buttontext buttonborder field fieldtext highlight highlighttext " +
+  "selecteditem selecteditemtext mark marktext graytext accentcolor accentcolortext"
+  ).split(" "),
+);
+const COLOR = /^(?:#|(?:rgba?|hsla?|hwb|color|(?:ok)?(?:lab|lch)|light-dark|color-mix|--alpha)\\()/i;
+const IMAGES = /^(?:url|element|image|cross-fade|image-set|(?:repeating-)?(?:conic|linear|radial)-gradient)\\(/;
+const MATH = /(?:calc|min|max|clamp|mod|rem|sin|cos|tan|atan2|pow|sqrt|hypot|log|exp|round)\\(/;
+const NUMBER = /^[+-]?\\d*\\.?\\d+(?:e[+-]?\\d+)?$/i;
+const PERCENTAGE = /^[+-]?\\d*\\.?\\d+(?:e[+-]?\\d+)?%$/i;
+const LENGTH =
+  /^(?:[+-]?\\d*\\.?\\d+(?:[eE][+-]?\\d+)?(?:cm|mm|Q|in|p[ctx]|r?(?:em|ex|ch|cap|ic|lh)|[sld]?v(?:w|h|i|b|min|max)|cq(?:w|h|i|b|min|max))$|--spacing\\([^ ]*$)/;
+const TYPE_HINT = /^([a-z-]+:)/;
+
+const isExtent = (part: string): boolean => LENGTH.test(part) || PERCENTAGE.test(part);
+
+function isLayeredSize(inner: string): boolean {
+  const layers = inner.split(",").map((layer) => layer.split(" "));
+  if (layers.some((parts) => parts.length > 2)) return false;
+  return layers.some((parts) => /^(?:cover|contain)$/.test(parts.join(" ")) || parts.every((part) => part === "auto" || isExtent(part)));
+}
+
+function wordsKind(inner: string): string {
+  const parts = inner.split(" ");
+  const placed = parts.every((part) => /^(?:center|top|right|bottom|left|var\\(.*)$/.test(part) || isExtent(part));
+  if (inner.startsWith("--spacing(")) return placed ? "offsets" : "spaced";
+  if (inner === "medium") return "medium";
+  if (/^(?:(?:xx?-)?(?:small|large)|xxx-large|smaller|larger)$/.test(inner)) return "step";
+  if (parts.every((part) => LENGTH.test(part))) return "lengths";
+  if (placed) return "place";
+  if (isLayeredSize(inner)) return "extent";
+  if (parts.every((part) => /^(?:thin|medium|thick)$/.test(part) || NUMBER.test(part) || LENGTH.test(part))) return "line";
+  return /(?:^|,)\\d/.test(inner) ? "none" : "other";
+}
+
+function joinNested(value: string): string {
+  let depth = 0;
+  let joined = "";
+  for (const ch of value) {
+    if (ch === "(") depth += 1;
+    else if (ch === ")") depth -= 1;
+    // Tailwind splits a value on top-level spaces and commas alone.
+    if (depth === 0 || (ch !== " " && ch !== ",")) joined += ch;
+  }
+  return joined;
+}
 
 function arbitraryKind(value: string): string {
-  const inner = value.slice(1, -1);
+  const inner = joinNested(value.slice(1, -1).replaceAll("_", " "));
   const hint = TYPE_HINT.exec(inner)?.[1];
   if (hint !== undefined) return hint;
-  if (inner.startsWith("#") || COLOR_FUNCTIONS.some((fn) => inner.startsWith(fn))) return "color";
-  if (inner.startsWith("url(")) return "url";
-  if (GRADIENTS.some((fn) => inner.startsWith(fn) || inner.startsWith(\`repeating-\${fn}\`))) return "image";
+  if (value.startsWith("(") || inner.startsWith("var(")) return "none";
+  if (IMAGES.test(inner)) return "image";
+  if (COLOR.test(inner) || COLOR_NAMES.has(inner.toLowerCase())) return MATH.test(inner) ? "tint" : "color";
+  if (MATH.test(inner)) return "math";
   if (LENGTH.test(inner)) return "length";
   if (PERCENTAGE.test(inner)) return "percentage";
   if (NUMBER.test(inner)) return "number";
-  return "other";
+  return wordsKind(inner);
+}
+
+function kindGroup(row: RootRow, value: string): string | undefined {
+  const kind = arbitraryKind(value);
+  return row.k?.find(([set]) => (valueSetLookups[set] as ReadonlySet<string>).has(kind))?.[1] ?? row.a;
 }
 
 function rootGroup(row: RootRow, value: string): string | undefined {
-  if (value.startsWith("[") || value.startsWith("(")) return row.k?.[arbitraryKind(value)] ?? row.a;
+  if (value.startsWith("[") || value.startsWith("(")) return kindGroup(row, value);
   if (row.i !== undefined && INTEGER.test(value)) return row.i;
   if (row.x !== undefined && (valueSetLookups[row.x[0]] as ReadonlySet<string>).has(value)) return row.x[1];
   return row.n;

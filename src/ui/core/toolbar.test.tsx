@@ -124,12 +124,12 @@ describe("Toolbar.Button", () => {
   it("renders onto the caller's element with asChild, carrying the marks and the recipe with it", async () => {
     const html = await render(
       <Toolbar.Button asChild pressed>
-        <a href='/x'>Go</a>
+        <button type='submit'>Go</button>
       </Toolbar.Button>,
     );
 
     expect(readAttributes(html)).toEqual({
-      href: "/x",
+      type: "submit",
       "data-toolbar-item": "",
       "aria-pressed": "true",
       "data-pressed": "",
@@ -181,6 +181,28 @@ describe("Toolbar.Button", () => {
       tabindex: "0",
       "data-slot": "toolbar-link",
     });
+  });
+
+  it("throws when asked to press an anchor through asChild, whichever way it is pressed, and names the prop to use", () => {
+    for (const pressed of [true, false]) {
+      expect(() =>
+        render(
+          <Toolbar.Button asChild pressed={pressed}>
+            <a href='/x'>Go</a>
+          </Toolbar.Button>,
+        ),
+      ).toThrow(/Toolbar\.Link with `current`/);
+    }
+  });
+
+  it("throws for a component child with an href, which renders the anchor", () => {
+    expect(() =>
+      render(
+        <Toolbar.Button asChild pressed>
+          <Link href='/x'>Go</Link>
+        </Toolbar.Button>,
+      ),
+    ).toThrow(/Toolbar\.Link with `current`/);
   });
 
   it("throws rather than degrading when asChild has no single element child", () => {
@@ -237,6 +259,65 @@ describe("Toolbar.Link", () => {
         "data-slot",
       ),
     ).toBe("toolbar-link rail-tool");
+  });
+});
+
+describe("Toolbar.Link — the current destination", () => {
+  it("announces it with aria-current and never aria-pressed, on its own element or the caller's", async () => {
+    const own = await render(
+      <Toolbar.Link href='/docs' current>
+        Docs
+      </Toolbar.Link>,
+    );
+    const callers = await render(
+      <Toolbar.Link asChild current>
+        <a href='/docs'>Docs</a>
+      </Toolbar.Link>,
+    );
+
+    const attributes = { href: "/docs", "data-slot": "toolbar-link", "data-toolbar-item": "", "aria-current": "page", "data-selected": "" };
+    expect([readAttributes(own), readAttributes(callers)]).toEqual([attributes, attributes]);
+  });
+
+  it("claims nothing when it is not current", async () => {
+    const html = await render(
+      <Toolbar.Link href='/docs' current={false}>
+        Docs
+      </Toolbar.Link>,
+    );
+
+    expect(readAttributes(html)).toEqual({ href: "/docs", "data-slot": "toolbar-link", "data-toolbar-item": "" });
+  });
+
+  it("says `location` for a link within the page, on the current link alone", async () => {
+    const link = (current: boolean) =>
+      render(
+        <Toolbar.Link href='#list' current={current} currentAs='location'>
+          List
+        </Toolbar.Link>,
+      );
+    const attributes = { href: "#list", "data-slot": "toolbar-link", "data-toolbar-item": "" };
+
+    expect([readAttributes(await link(true)), readAttributes(await link(false))]).toEqual([
+      { ...attributes, "aria-current": "location", "data-selected": "" },
+      attributes,
+    ]);
+  });
+
+  it("paints the cue a pressed button paints, keyed to its own state", async () => {
+    const cue = (html: string, state: string) =>
+      readClasses(html)
+        .filter((token) => token.startsWith(`${state}:`))
+        .map((token) => token.slice(state.length + 1));
+    const link = await render(
+      <Toolbar.Link href='/docs' current>
+        Docs
+      </Toolbar.Link>,
+    );
+    const button = await render(<Toolbar.Button pressed>Bold</Toolbar.Button>);
+
+    expect(cue(link, "data-selected")).toEqual(cue(button, "data-pressed"));
+    expect(cue(link, "data-selected")).not.toEqual([]);
   });
 });
 

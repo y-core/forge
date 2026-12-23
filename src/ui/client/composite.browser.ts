@@ -657,6 +657,150 @@ test.describe("focus restoration", () => {
     expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
   });
 
+  for (const [name, remove] of [
+    ["the last-focused item", "#b1"],
+    ["every item", "[data-item]"],
+  ] as const) {
+    test(`leaves focus in an outside input when a swap replaces ${name} after a click on blank background`, async ({ page }) => {
+      await mount(page, `${toolbar({ count: 3 })}<div id="blank" style="height:200px"></div><input id="editor">`, EXPOSE);
+      await install(page);
+
+      await page.focus("#b1");
+      await page.click("#blank");
+      await page.focus("#editor");
+      await page.evaluate(async (selector) => {
+        for (const item of document.querySelectorAll(selector)) item.replaceWith(item.cloneNode(true));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }, remove);
+
+      expect(await focusedId(page)).toBe("editor");
+    });
+  }
+
+  for (const [name, flag, replace, next] of [
+    ["disabled and then removed", "disabled", false, "b2"],
+    ["disabled and then replaced by an enabled one", "disabled", true, "b1"],
+    ["hidden and then removed", "hidden", false, "b2"],
+  ] as const) {
+    test(`hands focus on when the focused item is ${name}`, async ({ page }) => {
+      await mount(page, toolbar({ count: 3 }), EXPOSE);
+      await install(page);
+
+      await page.focus("#b1");
+      await page.evaluate((attribute) => document.querySelector("#b1")?.setAttribute(attribute, ""), flag);
+      await page.waitForTimeout(100);
+      await page.evaluate(
+        ([attribute, swap]) => {
+          const item = document.querySelector("#b1");
+          const fresh = item?.cloneNode(true) as Element;
+          fresh.removeAttribute(attribute);
+          if (swap) item?.replaceWith(fresh);
+          else item?.remove();
+        },
+        [flag, replace] as const,
+      );
+
+      await expect.poll(() => focusedId(page)).toBe(next);
+    });
+  }
+
+  test("leaves focus on <body> when the last-focused item is removed after a click on blank background", async ({ page }) => {
+    await mount(page, `${toolbar({ count: 3 })}<div id="blank" style="height:200px"></div>`, EXPOSE);
+    await install(page);
+
+    await page.focus("#b1");
+    await page.click("#blank");
+    await page.evaluate(async () => {
+      document.querySelector("#b1")?.remove();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  });
+
+  test("leaves focus in an outside input that took it in the same task that removed the item", async ({ page }) => {
+    await mount(page, `${toolbar({ count: 3 })}<input id="editor">`, EXPOSE);
+    await install(page);
+
+    await page.focus("#b1");
+    await page.evaluate(async () => {
+      document.querySelector("#b1")?.remove();
+      document.querySelector<HTMLElement>("#editor")?.focus();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(await focusedId(page)).toBe("editor");
+  });
+
+  for (const [name, disable] of [
+    ["was removed", false],
+    ["was disabled and then removed", true],
+  ] as const) {
+    test(`forgets an item that ${name} once focus moves outside, so a later change does not pull focus back`, async ({ page }) => {
+      await mount(page, `${toolbar({ count: 3 })}<div id="blank" style="height:200px"></div><input id="editor">`, EXPOSE);
+      await install(page);
+
+      await page.focus("#b1");
+      if (disable) {
+        await page.evaluate(() => document.querySelector("#b1")?.setAttribute("disabled", ""));
+        await page.waitForTimeout(100);
+        await page.focus("#editor");
+      } else {
+        await page.evaluate(() => {
+          document.querySelector("#b1")?.remove();
+          document.querySelector<HTMLElement>("#editor")?.focus();
+        });
+      }
+      await page.click("#blank");
+      await page.evaluate(async () => {
+        document.querySelector("#b1")?.remove();
+        const added = document.createElement("button");
+        added.setAttribute("data-item", "");
+        document.querySelector("#root")?.append(added);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    });
+  }
+
+  for (const [name, removeFirst] of [
+    ["the user left before it was removed", false],
+    ["was removed as the user left", true],
+  ] as const) {
+    test(`forgets an item in a shadow root that ${name}, when focus moved to a sibling there`, async ({ page }) => {
+      await mount(page, '<div id="host"></div><div id="blank" style="height:200px"></div>', EXPOSE);
+      await page.evaluate(
+        (markup) => {
+          const shadow = document.querySelector("#host")?.attachShadow({ mode: "open" });
+          if (!shadow) return;
+          shadow.innerHTML = `${markup}<input id="editor">`;
+          window.forgeComposite.mountRovingFocus(shadow.querySelector("#root") as HTMLElement, { items: "[data-item]" });
+        },
+        toolbar({ count: 3 }),
+      );
+
+      await page.evaluate((first) => {
+        const shadow = document.querySelector("#host")?.shadowRoot;
+        const item = shadow?.querySelector<HTMLElement>("#b1");
+        item?.focus();
+        if (first) item?.remove();
+        shadow?.querySelector<HTMLElement>("#editor")?.focus();
+      }, removeFirst);
+      await page.click("#blank");
+      await page.evaluate(async () => {
+        const shadow = document.querySelector("#host")?.shadowRoot;
+        shadow?.querySelector("#b1")?.remove();
+        const added = document.createElement("button");
+        added.setAttribute("data-item", "");
+        shadow?.querySelector("#root")?.append(added);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    });
+  }
+
   test("adopts items added after mount, because items are resolved live", async ({ page }) => {
     await mount(page, toolbar({ count: 2 }), EXPOSE);
     await install(page);

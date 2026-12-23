@@ -62,7 +62,7 @@ describe("the @utility recipes claim the scope they paint at", () => {
     ],
     [
       "focus-ring-outset",
-      "--tw-outline-style,--tw-ring-color@&:focus-visible|&:has(:focus-visible),--tw-ring-shadow@&:focus-visible|&:has(:focus-visible),box-shadow@&:focus-visible|&:has(:focus-visible),outline-style",
+      "--tw-outline-style,--tw-ring-color@&:focus-visible|&:has(:focus-visible),--tw-ring-shadow@&:focus-visible|&:has(:focus-visible),box-shadow@&:focus-visible|&:has(:focus-visible),outline-style,outline@&:focus-visible|&:has(:focus-visible)",
       ["&:focus-visible, &:has(:focus-visible)"],
     ],
   ] as const) {

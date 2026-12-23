@@ -1,13 +1,14 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
+import { isValidElement } from "../../render/jsx/element";
 import type { ComponentFn, FC, JSX, JSXNode } from "../../render/jsx/types";
 import { createNameAttrs } from "../contracts/naming";
-import { createStateAttrs } from "../contracts/state-attrs";
+import { createCurrentAttrs, createStateAttrs } from "../contracts/state-attrs";
 import { TOOLBAR_ITEM_ATTR, TOOLBAR_SCOPE } from "../contracts/toolbar-contract";
 import type { ContainerNaming, Orientation, Size } from "../contracts/types";
 import { resolveButtonClasses } from "./button";
 import type { ButtonProps } from "./types";
-import { cloneAsChild, INERT_ANCHOR_PROPS, slotToken } from "./utils/as-child";
+import { cloneAsChild, INERT_ANCHOR_PROPS, isAnchorChild, slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 import { fillPartProps } from "./utils/part-props";
 import { CONTROL_PADDING, FIELD_SIZE, ruleBox } from "./utils/recipes";
@@ -17,7 +18,6 @@ interface ToolbarItemStyling {
   appearance?: ButtonProps["appearance"] | undefined;
   size?: ButtonProps["size"] | undefined;
   shape?: ButtonProps["shape"] | undefined;
-  pressed?: boolean | undefined;
   asChild?: boolean | undefined;
 }
 
@@ -29,10 +29,16 @@ interface ToolbarRootOwnProps extends Omit<JSX.IntrinsicElements["div"], "childr
 }
 
 interface ToolbarButtonProps extends Omit<JSX.IntrinsicElements["button"], "children">, ToolbarItemStyling {
+  /** Whether a two-state button is on. Refused with `asChild` around a link, which takes `Toolbar.Link`'s `current` instead. */
+  pressed?: boolean | undefined;
   children?: JSXNode | undefined;
 }
 
 interface ToolbarLinkProps extends Omit<JSX.IntrinsicElements["a"], "children">, ToolbarItemStyling {
+  /** Marks the destination the reader is on, with `aria-current` plus `data-selected`. */
+  current?: boolean | undefined;
+  /** Which `aria-current` the current link carries — `location` for a link within the page; defaults to `"page"`. */
+  currentAs?: "page" | "location" | undefined;
   children?: JSXNode | undefined;
 }
 
@@ -49,15 +55,16 @@ interface ToolbarSeparatorProps extends Omit<JSX.IntrinsicElements["hr"], "child
 
 const rootBase = cn("flex items-center gap-1");
 const pressedCue = cn("data-pressed:bg-accent data-pressed:text-accent-foreground data-pressed:inset-shadow-[0_-2px_0_0_currentColor]");
+const currentCue = cn("data-selected:bg-accent data-selected:text-accent-foreground data-selected:inset-shadow-[0_-2px_0_0_currentColor]");
 
-function itemAttrs(pressed: boolean | undefined, disabled = false): Record<string, string> {
-  // The roving-tab-stop marker is not derived from `pressed` and carries no default: several items may
+function pressedAttrs(pressed: boolean | undefined): Record<string, string> {
+  return pressed === undefined ? {} : { "aria-pressed": String(pressed), ...createStateAttrs({ pressed }) };
+}
+
+function itemAttrs(state: Record<string, string>, disabled = false): Record<string, string> {
+  // The roving-tab-stop marker is not derived from `state` and carries no default: several items may
   // be pressed, and `initialIndex` already falls back to the first enabled one when nothing is marked.
-  return {
-    [TOOLBAR_ITEM_ATTR]: "",
-    ...(pressed === undefined ? {} : { "aria-pressed": String(pressed), ...createStateAttrs({ pressed }) }),
-    ...(disabled ? { "aria-disabled": "true", ...createStateAttrs({ disabled: true }) } : {}),
-  };
+  return { [TOOLBAR_ITEM_ATTR]: "", ...state, ...(disabled ? { "aria-disabled": "true", ...createStateAttrs({ disabled: true }) } : {}) };
 }
 
 function ariaDisabled(value: unknown): boolean {
@@ -93,8 +100,8 @@ const ToolbarRoot: FC<ToolbarRootProps> = ({
   </div>
 );
 
-function itemClass(styling: ToolbarItemStyling, cls: string | undefined, extra?: string): string {
-  const merged = cn(styling.pressed !== undefined && pressedCue, extra, cls);
+function itemClass(styling: ToolbarItemStyling, ...extra: (string | false | undefined)[]): string {
+  const merged = cn(...extra);
   return resolveButtonClasses({
     tone: styling.tone ?? "neutral",
     appearance: styling.appearance ?? "ghost",
@@ -117,11 +124,14 @@ const ToolbarButton: FC<ToolbarButtonProps> = ({
   "aria-disabled": inert,
   ...rest
 }) => {
-  const className = itemClass({ tone, appearance, size, shape, pressed }, cls);
-  const attrs = { ...itemAttrs(pressed, ariaDisabled(inert)), ...rest };
+  const className = itemClass({ tone, appearance, size, shape }, pressed !== undefined && pressedCue, cls);
+  const attrs = { ...itemAttrs(pressedAttrs(pressed), ariaDisabled(inert)), ...rest };
   const slot = slotToken("toolbar-button", inherited);
 
   if (asChild) {
+    if (pressed !== undefined && isValidElement(children) && isAnchorChild(children)) {
+      throw new Error("Toolbar.Button cannot press a link, which has no pressed state to announce; use Toolbar.Link with `current` instead.");
+    }
     return cloneAsChild(children, {
       slot,
       class: className,
@@ -145,7 +155,8 @@ const ToolbarLink: FC<ToolbarLinkProps> = ({
   appearance,
   size,
   shape,
-  pressed,
+  current,
+  currentAs = "page",
   asChild = false,
   class: cls,
   children,
@@ -153,8 +164,8 @@ const ToolbarLink: FC<ToolbarLinkProps> = ({
   "aria-disabled": inert,
   ...rest
 }) => {
-  const className = itemClass({ tone, appearance, size, shape, pressed }, cls, "underline-offset-4 hover:underline");
-  const attrs = { ...itemAttrs(pressed, ariaDisabled(inert)), ...rest };
+  const className = itemClass({ tone, appearance, size, shape }, current !== undefined && currentCue, "underline-offset-4 hover:underline", cls);
+  const attrs = { ...itemAttrs(createCurrentAttrs(current ?? false, currentAs), ariaDisabled(inert)), ...rest };
   const slot = slotToken("toolbar-link", inherited);
 
   if (asChild) {
@@ -177,7 +188,7 @@ const ToolbarLink: FC<ToolbarLinkProps> = ({
 const ToolbarInput: FC<ToolbarInputProps> = ({ size = "sm", class: cls, "data-slot": inherited, ...rest }) => (
   <input
     data-slot={slotToken("toolbar-input", inherited)}
-    {...itemAttrs(undefined)}
+    {...itemAttrs({})}
     class={cn("field-chrome w-auto focus-ring", FIELD_SIZE[size], CONTROL_PADDING[size], cls)}
     {...rest}
   />

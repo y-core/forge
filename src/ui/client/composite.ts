@@ -1,5 +1,5 @@
 import { ACTIVE_COMPOSITE_ITEM } from "../contracts/composite-contract";
-import { readActiveElement, hasDescendant, readEventTarget, isRtl, readOwnerWindow } from "./dom";
+import { readActiveElement, readOwnerDocument, hasDescendant, readEventTarget, isRtl, readOwnerWindow } from "./dom";
 import type { RovingFocusOptions } from "./types";
 
 const ARROW_UP = "ArrowUp";
@@ -241,19 +241,35 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
     lastFocusedItem = items[index] ?? null;
   };
 
-  // A null `relatedTarget` is focus going nowhere — the stranding the observer below repairs — so
-  // only a move to a real element elsewhere forgets where the user was.
-  const onFocusOut = (event: Event) => {
-    const next = (event as FocusEvent).relatedTarget as Node | null;
-    if (!next || hasDescendant(root, next)) return;
+  function forgetFocus(): void {
     lastFocusedIndex = -1;
     lastFocusedItem = null;
+  }
+
+  const onFocusOut = (event: Event) => {
+    const next = (event as FocusEvent).relatedTarget as Node | null;
+    if (next) {
+      if (!hasDescendant(root, next)) forgetFocus();
+      return;
+    }
+    // A microtask later, because Chromium fires this for a removed item while it is still connected. An item
+    // still active lost only its window, and a disabled or hidden one lost focus without the user leaving it.
+    const left = lastFocusedItem;
+    queueMicrotask(() => {
+      if (!left?.isConnected || left !== lastFocusedItem || !canTakeFocus(left)) return;
+      if (!hasDescendant(left, readActiveElement(root))) forgetFocus();
+    });
   };
 
-  // Not "focus is on `<body>`", which is also where a click on blank page background leaves it — the
-  // restore exists for the item that went away under a user who was still on it.
+  // On the document, because an item that was removed or disabled first gives the root no event when focus lands elsewhere.
+  const onFocusAnywhere = (event: Event) => {
+    if (lastFocusedItem !== null && !hasDescendant(root, readEventTarget(event) as Node | null)) forgetFocus();
+  };
+
   function focusStranded(): boolean {
-    return lastFocusedItem !== null && !lastFocusedItem.isConnected;
+    if (lastFocusedItem === null || lastFocusedItem.isConnected) return false;
+    const active = readActiveElement(root);
+    return active === null || active === readOwnerDocument(root).body;
   }
 
   function holdsItem(node: Node): boolean {
@@ -345,6 +361,8 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
   root.addEventListener("keydown", onKeyDown);
   root.addEventListener("focusin", onFocusIn);
   root.addEventListener("focusout", onFocusOut);
+  const doc = readOwnerDocument(root);
+  doc.addEventListener("focusin", onFocusAnywhere, { capture: true });
   // `hidden` as well as `childList`: revealing an item admits it to the ring exactly as inserting one
   // does, and a root hidden at mount had no items to write a stop over until it is shown.
   observer?.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "disabled"] });
@@ -354,6 +372,7 @@ export function mountRovingFocus(root: HTMLElement, options: RovingFocusOptions)
     root.removeEventListener("keydown", onKeyDown);
     root.removeEventListener("focusin", onFocusIn);
     root.removeEventListener("focusout", onFocusOut);
+    doc.removeEventListener("focusin", onFocusAnywhere, { capture: true });
     observer?.disconnect();
     reveal?.disconnect();
     win.clearTimeout(bufferTimer);

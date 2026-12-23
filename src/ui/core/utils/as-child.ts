@@ -27,6 +27,11 @@ export function slotToken(own: string, inherited?: unknown): string {
 // href is what has to go, and `role`/`tabindex` are what keep the row announced and arrowed onto.
 export const INERT_ANCHOR_PROPS = { href: undefined, role: "link", tabindex: 0 } as const;
 
+/** Whether an `asChild` child renders an anchor: an `<a>`, or a component given an `href`. @internal */
+export function isAnchorChild(child: JSXElement): boolean {
+  return child.type === "a" || (typeof child.type !== "string" && child.props.href !== undefined);
+}
+
 /** Merge a compound's own attributes onto a caller-supplied element child. */
 export function cloneAsChild(children: JSXNode, options: AsChildOptions): JSXElement {
   // A Fragment passes `isValidElement` but carries no attributes: cloning onto one drops every prop
@@ -37,7 +42,7 @@ export function cloneAsChild(children: JSXNode, options: AsChildOptions): JSXEle
   const childClass = typeof rawClass === "string" ? rawClass : undefined;
   const childType = typeof children.type === "string" ? children.type : undefined;
   const isButton = childType === "button";
-  const isAnchor = childType === "a" || (childType === undefined && children.props.href !== undefined);
+  const isAnchor = isAnchorChild(children);
   const isComponent = childType === undefined && !isAnchor;
   const takesDisabled = isComponent || (childType !== undefined && NATIVE_DISABLED_ELEMENTS.includes(childType));
   const childSlot = children.props["data-slot"];
