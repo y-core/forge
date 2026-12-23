@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
 import { AUTH_SECURITY_EVENT_TTL_MS, AUTH_SESSION_IDLE_MS, AUTH_SESSION_MAX_MS, AUTH_UNVERIFIED_USER_TTL_MS } from "../auth/config";
+import { AuthStoreError } from "../auth/errors";
+import { createAccessTokenStore } from "../auth/stores/access-tokens";
 import { createAdminUserStore } from "../auth/stores/admin-users";
 import { createChallengeStore } from "../auth/stores/challenges";
 import { purgeAuthEphemera } from "../auth/stores/ephemera";
@@ -72,7 +74,7 @@ describe("createFakeAuthD1 through the user store", () => {
     expect(found.ok && found.data).toBeNull();
   });
   it("claims the email-change cooldown once, refuses a claim inside it and grants one from its end on", async () => {
-    const { users } = stores(ACCOUNTS);
+    const { users } = stores(ACCOUNTS.map((account) => ({ ...account, deactivatedAt: null })));
     const claims = [
       await users.claimEmailChange(ADA, 1_000, 300_000),
       await users.claimEmailChange(ADA, 300_999, 300_000),
@@ -80,6 +82,36 @@ describe("createFakeAuthD1 through the user store", () => {
       await users.claimEmailChange(ADA, 301_000, 300_000),
     ];
     expect(claims.map((claim) => claim.ok && claim.data)).toEqual([true, false, true, true]);
+  });
+
+  it("refuses a sign-in and the address writes for a deactivated account, and a sign-in for an address the account no longer holds", async () => {
+    const client = createD1Client(
+      createFakeAuthD1([
+        { id: ADA, email: "ada@example.com", deactivatedAt: 99 },
+        { id: GRACE, email: "grace@example.com", emailVerifiedAt: null },
+      ]),
+    );
+    const [users, sessions] = [createUserStore(client), createAuthSessionStore(client)];
+    const signIn = async (userId: string, fill: number, emailKey?: string) => {
+      const created = await sessions.create(
+        { tokenHash: new Uint8Array(32).fill(fill), userId, signedInAt: 1_000, signedInWith: "email-otp", emailKey },
+        null,
+      );
+      return created.ok ? "created" : created.error instanceof AuthStoreError && created.error.code;
+    };
+    expect([await signIn(ADA, 1), await signIn(GRACE, 2, "old@example.com"), await signIn(GRACE, 3, "grace@example.com")]).toEqual([
+      "forbidden",
+      "forbidden",
+      "created",
+    ]);
+    expect([
+      await users.claimEmailChange(ADA, 1_000, 300_000),
+      await users.markEmailVerified(ADA, "ada@example.com", 2_000),
+      await users.markEmailVerified(GRACE, "old@example.com", 2_000),
+      await users.markEmailVerified(GRACE, "grace@example.com", 2_000),
+    ]).toEqual([ok(false), ok(false), ok(false), ok(true)]);
+    const grace = await users.findById(GRACE);
+    expect(grace.ok && grace.data?.emailVerifiedAt).toBe(2_000);
   });
 
   it("claims no email-change cooldown for an id it holds no account for, or for a deleted one", async () => {
@@ -477,7 +509,7 @@ describe("createFakeAuthD1 through an account removal", () => {
       title: "none of the last active admin's, beside a deactivated admin,",
       users: [admin, deactivatedAdmin],
       target: GRACE,
-      expected: { [GRACE]: 1, [DORA]: 1 },
+      expected: { [GRACE]: 1, [DORA]: 0 },
     },
     { title: "nobody's for an id it holds no account for", users: [member, admin], target: MISSING, expected: { [ADA]: 1, [GRACE]: 1 } },
   ];
@@ -604,6 +636,19 @@ describe("createFakeAuthD1 through a deactivation", () => {
       await admin.setDeactivated({ id: missing, deactivated: true, at: 4_000, adminId: GRACE }),
       await admin.setDeactivated({ id: missing, deactivated: false, at: 4_000, adminId: GRACE }),
     ]).toEqual([ok("not-found"), ok("not-found")]);
+  });
+});
+
+describe("createFakeAuthD1 through an access token's creation", () => {
+  const issue = (deactivatedAt: number | null) =>
+    createAccessTokenStore(createD1Client(createFakeAuthD1([{ id: ADA, email: "ada@example.com", deactivatedAt }]))).create(
+      { userId: ADA, tokenHash: new Uint8Array(32).fill(7), label: "ci", scopes: [], expiresAt: null },
+      1_000,
+    );
+
+  it("creates one for an active account and refuses a deactivated one", async () => {
+    const [active, deactivated] = [await issue(null), await issue(500)];
+    expect([active.ok && active.data.userId, deactivated.ok || deactivated.error.code]).toEqual([ADA, "forbidden"]);
   });
 });
 

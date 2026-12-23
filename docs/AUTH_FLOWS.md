@@ -197,6 +197,9 @@ because the new one belongs to whoever moved the account. A lock on emailed code
 **Some changes sign out every session, the acting one included:** a completed address change (§5), a deactivation (§6) and the administrator's reset
 (§9e). A factor change spares the acting session (§3c).
 
+**A session, an access token and an address change are written only while the account is active**, and a sign-in by code only while its address is
+still the account's. The write itself carries the condition, because a check before it leaves a gap in which a deactivation can land.
+
 ## 8. Limits in this release
 
 - **Rate limiting is yours to configure, and forge ships no numbers.** The attempt budgets bound guesses against one identity, not requests across

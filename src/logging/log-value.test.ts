@@ -29,7 +29,23 @@ describe("logSafeUrl", () => {
 });
 
 describe("logSafeUrlString", () => {
-  const urlKeys = ["url", "href", "location", "referer", "referrer", "redirectUrl", "redirect_url", "XMLHttpURL"];
+  const urlKeys = [
+    "url",
+    "href",
+    "location",
+    "referer",
+    "referrer",
+    "redirectUrl",
+    "redirect_url",
+    "XMLHttpURL",
+    "uri",
+    "redirectUri",
+    "redirect_uris",
+    "link",
+    "returnTo",
+    "return_to",
+    "returnto",
+  ];
 
   for (const key of urlKeys) {
     it(`drops the query and fragment under \`${key}\``, () => {
@@ -71,10 +87,27 @@ describe("logSafeUrlString", () => {
     });
   }
 
-  const keptRelative = ["/login", "?t=1", "login?t=1", "//exa mple/x?t=1"];
+  const cutStrings: [string, string][] = [
+    ["?t=1", ""],
+    ["login?t=1", "login"],
+    ["login#t=1", "login"],
+    ["//exa mple/x?t=1", "//exa mple/x"],
+    ["https://exa mple/x?t=1#f", "https://exa mple/x"],
+    ["https://u:p@exa mple/x?t=1", "https://exa mple/x"],
+    ["https://u:p@q@exa mple/a@b", "https://exa mple/a@b"],
+    ["//u:p@exa mple/x", "//exa mple/x"],
+  ];
+
+  for (const [value, expected] of cutStrings) {
+    it(`cuts \`${value}\`, which no parser reads as a URL, to \`${expected}\``, () => {
+      expect([logSafeUrlString("location", value), logSafeUrlString("note", value)]).toEqual([expected, value]);
+    });
+  }
+
+  const keptRelative = ["/login", "login", ""];
 
   for (const value of keptRelative) {
-    it(`leaves \`${value}\` as written: nothing to drop, not a path, or unparsable`, () => {
+    it(`leaves \`${value}\` as written, with nothing to drop`, () => {
       expect(logSafeUrlString("location", value)).toBe(value);
     });
   }

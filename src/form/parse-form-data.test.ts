@@ -117,6 +117,14 @@ describe("parseFormData — byte limits", () => {
     expect(status).toBe(413);
   });
 
+  it("throws on a maxBytes that is not a whole number of at least one, before reading the body", () => {
+    for (const maxBytes of [Number.NaN, Number.POSITIVE_INFINITY, 1.5, 0, -1]) {
+      const context = new RequestContext(new Request("http://localhost/test", { method: "POST", body: "name=x" }));
+      expect(() => parseFormData(context, { maxBytes })).toThrow(`parseFormData: maxBytes is ${maxBytes}, `);
+      expect(context.request.bodyUsed).toBe(false);
+    }
+  });
+
   it("re-checks the shared parse against each caller's own cap", async () => {
     let generous: ReadonlyFormData | undefined;
     let strictStatus = 0;

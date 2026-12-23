@@ -1,7 +1,7 @@
 import type { AppContext } from "../context/types";
 import { TURNSTILE_FIELD_DEFAULT } from "../form/constants";
 import { csrfFieldCtx } from "../form/csrf-context";
-import { isFormCapConflict, parseFormData } from "../form/parse-form-data";
+import { assertFormMaxBytes, isFormCapConflict, parseFormData } from "../form/parse-form-data";
 import { convertFormToObject } from "../form/to-object";
 import { verifyTurnstile } from "../form/turnstile";
 import type { ParseFormDataOptions, ReadonlyFormData, TurnstileResult, TurnstileVerifyOptions } from "../form/types";
@@ -66,6 +66,7 @@ export function createSubmissionPipeline<
   ConfigData = unknown,
 >(def: SubmissionPipelineDefinition<S, Bindings, Params, ConfigData>, owner: string): SubmissionPipeline<S, Bindings, Params, ConfigData> {
   if (def.turnstile !== undefined) assertTurnstileAction(def.turnstile.action, owner);
+  assertFormMaxBytes(owner, def.maxBytes);
   const rateLimitChecks = def.rateLimit === undefined ? [] : [def.rateLimit].flat().map((options) => createRateLimitCheck(options));
   const parseOptions: ParseFormDataOptions = def.maxBytes !== undefined ? { maxBytes: def.maxBytes } : {};
   const turnstileField = def.turnstile ? (def.turnstile.tokenField ?? TURNSTILE_FIELD_DEFAULT) : undefined;

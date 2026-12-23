@@ -119,7 +119,7 @@ describe("createUserStore — writes", () => {
       data: true,
     });
     expect(db.calls[0]?.sql.replace(/\s+/g, " ")).toBe(
-      "UPDATE auth_users SET email = ?, email_key = ?, email_verified_at = ?, updated_at = ? WHERE id = ? AND email_key = ? AND email_change_requested_at = ?",
+      "UPDATE auth_users SET email = ?, email_key = ?, email_verified_at = ?, updated_at = ? WHERE id = ? AND email_key = ? AND email_change_requested_at = ? AND deactivated_at IS NULL",
     );
     expect(db.calls[0]?.params.slice(0, 4)).toEqual(["new@example.test", "new@example.test", 9_000, 9_000]);
   });
@@ -149,7 +149,7 @@ describe("createUserStore — writes", () => {
     }).toEqual({
       batches: [
         [
-          "UPDATE auth_users SET email = ?, email_key = ?, email_verified_at = ?, updated_at = ? WHERE id = ? AND email_key = ? AND email_change_requested_at = ?",
+          "UPDATE auth_users SET email = ?, email_key = ?, email_verified_at = ?, updated_at = ? WHERE id = ? AND email_key = ? AND email_change_requested_at = ? AND deactivated_at IS NULL",
           securityEventText({ guard: "changes() > 0" }),
           "DELETE FROM auth_sessions WHERE user_id = ? AND changes() > 0",
           "UPDATE auth_access_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL AND EXISTS (SELECT 1 FROM auth_users WHERE id = ? AND email_key = ? AND email_change_requested_at = ? AND email_verified_at = ?)",
@@ -197,8 +197,8 @@ describe("createUserStore — writes", () => {
   it("reports a verification stamp against a missing id, rather than returning success", async () => {
     const [missing] = writerOf(() => 0);
     const [present] = writerOf(() => 1);
-    expect(await createUserStore(missing).markEmailVerified(fixedUserId, 1)).toEqual({ ok: true, data: false });
-    expect(await createUserStore(present).markEmailVerified(fixedUserId, 1)).toEqual({ ok: true, data: true });
+    expect(await createUserStore(missing).markEmailVerified(fixedUserId, "aurora@example.test", 1)).toEqual({ ok: true, data: false });
+    expect(await createUserStore(present).markEmailVerified(fixedUserId, "aurora@example.test", 1)).toEqual({ ok: true, data: true });
   });
 });
 
@@ -266,6 +266,34 @@ describe("createUserStore — changeEmail against SQLite", () => {
       sessions: { user: 0, other: 1 },
       events: 1,
     });
+  });
+
+  it("writes nothing for a deactivated account: no move, no change request and no verification stamp", async () => {
+    await sqlite.d1.binding.prepare("UPDATE auth_users SET deactivated_at = 8000").run();
+    const row = () => sqlite.d1.rows("SELECT * FROM auth_users ORDER BY id");
+    const before = await row();
+    const store = createUserStore(sqlite.client);
+    const answers = [
+      await store.changeEmail(fixedUserId, "new@example.test", "new@example.test", 9_000, held),
+      await store.claimEmailChange(fixedUserId, 900_000, 60_000),
+      await store.markEmailVerified(fixedUserId, held.emailKey, 9_000),
+    ];
+    expect({ answers, row: await row(), state: await state() }).toEqual({
+      answers: answers.map(() => ({ ok: true, data: false })),
+      row: before,
+      state: untouched,
+    });
+  });
+
+  it("stamps an address verified only while the account still holds it", async () => {
+    const store = createUserStore(sqlite.client);
+    const verifiedAt = async () => {
+      const found = await store.findById(fixedUserId);
+      return found.ok && found.data?.emailVerifiedAt;
+    };
+    const moved = [await store.markEmailVerified(fixedUserId, "old@example.test", 9_000), await verifiedAt()];
+    const current = [await store.markEmailVerified(fixedUserId, held.emailKey, 9_000), await verifiedAt()];
+    expect({ moved, held: current }).toEqual({ moved: [{ ok: true, data: false }, null], held: [{ ok: true, data: true }, 9_000] });
   });
 
   it("revokes nothing for a stale link, whose request stamp the row no longer holds", async () => {
@@ -439,7 +467,7 @@ describe("createUserStore — the address-change cooldown", () => {
     expect(await createUserStore(client).claimEmailChange(fixedUserId, 500_000, 300_000)).toEqual({ ok: true, data: true });
     expect(db.calls.map((call) => [normalized(call.sql), call.params])).toEqual([
       [
-        "UPDATE auth_users SET email_change_requested_at = ? WHERE id = ? AND (email_change_requested_at IS NULL OR email_change_requested_at <= ?)",
+        "UPDATE auth_users SET email_change_requested_at = ? WHERE id = ? AND deactivated_at IS NULL AND (email_change_requested_at IS NULL OR email_change_requested_at <= ?)",
         [500_000, convertUuidToBytes(fixedUserId), 200_000],
       ],
     ]);

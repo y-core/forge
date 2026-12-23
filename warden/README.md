@@ -33,8 +33,9 @@ touches nothing else. The canon itself stays in `node_modules/@y-core/forge/ward
 - **Do not keep a production secret in `.forge/secrets/provided.json`.** The synced settings deny reading it, but an agent can still read it
   through Bash.
 
-`warden sync --check` also fails when the repository's `.gitignore` misses a path in `MUST_IGNORE` (`warden/src/sync/check.ts`), ignores a file the
-sync writes for you to commit, or when `.claude/settings.local.json` is tracked.
+`warden sync --check` also reads git. It fails when `.gitignore` misses a path in `MUST_IGNORE` (`warden/src/sync/check.ts`) or ignores a file the
+sync writes for you to commit. It fails too when git tracks a path in `MUST_IGNORE` or any `.claude/settings.local.json`. Ignore `.env*` and
+`.dev.vars*`, not only the plain names, so that a file for a deployed environment is covered.
 
 ## Checking the tree against the register
 

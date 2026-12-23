@@ -193,6 +193,16 @@ describe("takeD1Backup()", () => {
     expect([...bucket.objects.keys()].sort()).toEqual([deriveSidecarKey(kept), kept]);
   });
 
+  it("never prunes the dump it just stored, though a dump dated later fills `keep`", async () => {
+    const { options, bucket } = wire([ACTIVE, COMPLETE], { keep: 1 });
+    const later = backupKey({ databaseId: DB, at: new Date(fixedAt.getTime() + 86_400_000), bookmark: BOOKMARK });
+    const older = backupKey({ databaseId: DB, at: new Date(fixedAt.getTime() - 86_400_000), bookmark: BOOKMARK });
+    for (const key of [later, older].flatMap((dump) => [dump, deriveSidecarKey(dump)])) bucket.objects.set(key, { bytes: new Uint8Array(1) });
+    const { key: written } = await takeD1Backup(options);
+
+    expect([...bucket.objects.keys()].sort()).toEqual([deriveSidecarKey(written), written, deriveSidecarKey(later), later].sort());
+  });
+
   it("fails when D1 reports the export failed, storing nothing", async () => {
     const { options, bucket } = wire([ACTIVE, { status: "error", error: "database too large" }]);
     const error = await takeD1Backup(options).catch((thrown: unknown) => thrown);

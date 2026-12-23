@@ -403,7 +403,7 @@ export function listAssetSecurityHeaders(options: SecurityHeadersOptions = {}): 
 function renderCspHeaders(entries: readonly HeaderEntry[], nonce: string, added: readonly string[]): HeaderEntry[] {
   const formActionAdded = added.length === 0 ? "" : ` ${added.join(" ")}`;
   return entries.map(
-    ([name, value]) => [name, value.replaceAll(NONCE_PLACEHOLDER, nonce).replaceAll(FORM_ACTION_PLACEHOLDER, formActionAdded)] as const,
+    ([name, value]) => [name, value.replaceAll(NONCE_PLACEHOLDER, () => nonce).replaceAll(FORM_ACTION_PLACEHOLDER, () => formActionAdded)] as const,
   );
 }
 

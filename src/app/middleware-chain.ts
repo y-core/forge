@@ -6,6 +6,7 @@ import { createBindingSetSchema, validateBindings } from "../context/env-validat
 import { refuseHookCtx } from "../context/refusal";
 import type { AppContext, BindingSpec, RefuseHook } from "../context/types";
 import { assertCsrfMaxAge, assertCsrfRing, createCsrfMintStage, csrfPolicyRequiredCtx, csrfVerifyStage } from "../form/csrf";
+import { assertFormMaxBytes } from "../form/parse-form-data";
 import { isWebSocketUpgrade } from "../http/upgrade";
 import { createRequestLogger } from "../logging/request-logger";
 import { createOriginProtection } from "../security/cop";
@@ -367,6 +368,7 @@ export function applyMiddlewareChain<Bindings extends object = Record<string, un
   const policy = options.csrf === false ? undefined : options.csrf;
   const policyRequired = options.csrf === undefined;
   assertCsrfMaxAge("applyMiddlewareChain", policy?.maxAgeMs);
+  assertFormMaxBytes("applyMiddlewareChain", policy?.maxBytes);
   assertCsrfRing("applyMiddlewareChain", policy?.ring);
   if (policy?.subject === "session" && session === undefined) {
     throw new Error('applyMiddlewareChain: the csrf policy\'s subject is "session", but no source supplies a session slot to bind it to.');

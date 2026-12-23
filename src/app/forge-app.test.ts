@@ -908,6 +908,20 @@ describe("Forge — a cookie-setting response is never shared-cacheable", () => 
       setCookie: "a=1",
       expected: "private, max-age=60",
     },
+    { name: "a bare max-age beside a Set-Cookie", cacheControl: "max-age=60", setCookie: "a=1", expected: "private, max-age=60" },
+    {
+      name: "a max-age after another directive beside a Set-Cookie",
+      cacheControl: "must-revalidate, max-age=60",
+      setCookie: "a=1",
+      expected: "private, max-age=60, must-revalidate",
+    },
+    {
+      name: "a no-store beside a Set-Cookie, left as it is",
+      cacheControl: "no-store, max-age=0",
+      setCookie: "a=1",
+      expected: "no-store, max-age=0",
+    },
+    { name: "a bare max-age with no Set-Cookie, left as it is", cacheControl: "max-age=60", setCookie: undefined, expected: "max-age=60" },
   ]) {
     it(`answers ${name}`, async () => {
       const app = new Forge();
@@ -920,6 +934,36 @@ describe("Forge — a cookie-setting response is never shared-cacheable", () => 
       });
     });
   }
+
+  it("answers an Expires with no Cache-Control beside a Set-Cookie as private", async () => {
+    const app = new Forge();
+    const headers = { expires: "Wed, 21 Oct 2099 07:28:00 GMT", "set-cookie": "a=1" };
+    mapHandler(app, "GET", "/", () => new Response("ok", { headers }));
+    expect((await app.request("/")).headers.get("cache-control")).toBe("private");
+  });
+
+  it.each(["no-store", "max-age=600"])("answers private in place of a lone CDN-Cache-Control: %s beside a Set-Cookie", async (value) => {
+    const app = new Forge();
+    mapHandler(app, "GET", "/", () => new Response("ok", { headers: { "cdn-cache-control": value, "set-cookie": "a=1" } }));
+    const { headers } = await app.request("/");
+    expect([headers.get("cdn-cache-control"), headers.get("cache-control")]).toEqual([null, "private"]);
+  });
+
+  it.each(["cdn-cache-control", "cloudflare-cdn-cache-control", "surrogate-control"])(
+    "drops %s beside a Set-Cookie, whatever Cache-Control says, and keeps it without one",
+    async (name) => {
+      const app = new Forge();
+      const headers = { [name]: "max-age=600", "cache-control": "private, max-age=60" };
+      mapHandler(app, "GET", "/cookie", () => new Response("ok", { headers: { ...headers, "set-cookie": "a=1" } }));
+      mapHandler(app, "GET", "/plain", () => new Response("ok", { headers }));
+      const [cookie, plain] = [await app.request("/cookie"), await app.request("/plain")];
+      expect([cookie.headers.get(name), cookie.headers.get("cache-control"), plain.headers.get(name)]).toEqual([
+        null,
+        "private, max-age=60",
+        "max-age=600",
+      ]);
+    },
+  );
 });
 
 describe("Forge — the matched route pattern", () => {

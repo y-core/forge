@@ -512,6 +512,22 @@ describe("forge cf secret rotate --env — the secret is written before the conf
       before,
     ]);
   });
+
+  it("keeps an edit saved to the config while the key was being written, and names the selector edit to make by hand", async () => {
+    const app = freshApp();
+    const edited = wranglerOf(app).replace("{", "{ // saved meanwhile");
+    const patch = () => {
+      writeFileSync(join(app, "wrangler.jsonc"), edited);
+      return envelope(null);
+    };
+    const run = await rotateStaging(app, { ...DEPLOYED_A, patch }, SETTLED);
+    expect([run.exits, run.out, run.err, wranglerOf(app)]).toEqual([
+      [1],
+      [],
+      ['Error: the key was written, but wrangler.jsonc was not: set `env.staging.vars.APP_KEY_ACTIVE` to "B" in wrangler.jsonc by hand'],
+      edited,
+    ]);
+  });
 });
 
 describe("forge cf secret rotate --env — one pending rotation at most", () => {

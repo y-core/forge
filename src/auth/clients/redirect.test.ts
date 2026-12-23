@@ -41,6 +41,10 @@ describe("checkClientRedirectUri", () => {
     ["a fragment", "https://app.example.com/cb#code"],
     ["an empty fragment", "https://app.example.com/cb#"],
     ["userinfo", "https://evil.test@app.example.com/cb"],
+    ["a host holding a semicolon", "https://a;b.example/cb"],
+    ["a host holding a comma", "https://a,b.example/cb"],
+    ["a host holding a dollar sign", "https://a$b.example/cb"],
+    ["a wildcard host", "https://*.example.com/cb"],
   ])("refuses %s as malformed", (_label, uri) => {
     expect(checkClientRedirectUri(uri)).toEqual({ ok: false, error: "malformed" });
   });
@@ -60,6 +64,9 @@ describe("checkClientRedirectUri", () => {
 
   it.each([
     ["https on localhost", "https://localhost:8787/auth/callback"],
+    ["a host holding an underscore", "https://my_app.example.com/cb"],
+    ["a host ending in a dot", "https://example.com./cb"],
+    ["an IPv6 host", "https://[2001:db8::1]:8443/cb"],
     ["https on a *.localhost host", "https://task-forge.localhost:8787/auth/callback"],
   ])("admits %s", (_label, uri) => {
     expect(checkClientRedirectUri(uri)).toEqual({ ok: true, data: undefined });

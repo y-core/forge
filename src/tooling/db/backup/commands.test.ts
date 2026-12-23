@@ -197,6 +197,36 @@ describe("forge db reset", () => {
     expect(buffer.out).toEqual([`  backed up by ${key}`, `✓ removed ${state} (2 rows) — miniflare recreates it on next use`]);
   });
 
+  it("names what the dump will not reproduce where it asks, and removes nothing without an answer", async () => {
+    const root = appRoot();
+    const io = createFakeWrangler();
+    const state = join(root, ".wrangler", "state", ...STATE);
+    io.writeText(join(state, "db.sqlite"), "");
+    const bucket = createFakeBackupBucket();
+    const key = backupKey({ databaseId: REMOTE_ID, at: new Date("2026-09-11T09:00:00Z"), bookmark: "local-1" });
+    bucket.objects.set(key, { bytes: new Uint8Array(1) });
+    await writeSidecar(bucket, {
+      key,
+      databaseId: REMOTE_ID,
+      bookmark: "local-1",
+      takenAt: "2026-09-11T09:00:00.000Z",
+      size: 1,
+      md5: createHash("md5").update(new Uint8Array(1)).digest("hex"),
+      sha256: "1".repeat(64),
+      schemaDigest: "2".repeat(64),
+      migrationHead: null,
+      rows: { tasks: 2, _forge_migrations: 1 },
+      hazards: [{ table: "tasks", column: "id", kind: "integer", count: 1 }],
+    });
+    io.buckets.set("BACKUPS", bucket);
+    const buffer = await runDbCli(io, ["reset", "--root", root, "--expect", "app-db"]);
+
+    expect(buffer.err.join("\n")).toContain(
+      `2 row(s), backed up by ${key}, which will not reproduce:\n  ! tasks.id: 1 integer(s) past ±2^53, which D1's dumper rounds`,
+    );
+    expect(io.exists(join(state, "db.sqlite"))).toBe(true);
+  });
+
   it("says there is nothing to remove when the state directory is absent", async () => {
     const root = appRoot();
     const buffer = await runDbCli(createFakeWrangler(), ["reset", "--root", root, "--expect", "app-db", "--yes"]);

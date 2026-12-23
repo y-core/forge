@@ -316,6 +316,27 @@ describe("verifyTurnstile", () => {
   });
 });
 
+describe("verifyTurnstile — an empty expected value", () => {
+  const verifying = async (answer: { action?: string; cdata?: string }, expected: { expectedAction?: string; expectedCData?: string }) => {
+    createFakeFetch({ ...answer, success: true, hostname: HOSTNAME });
+    const fd = new FormData();
+    fd.append("cf-turnstile-response", "valid-token");
+    return verifyTurnstile(fd, SECRET, { expectedHostname: HOSTNAME, ...expected });
+  };
+
+  it("refuses a token carrying an action or customer data", async () => {
+    expect([await verifying({ action: "other" }, { expectedAction: "" }), await verifying({ cdata: "session-1" }, { expectedCData: "" })]).toEqual([
+      { ok: false, error: "action-mismatch" },
+      { ok: false, error: "cdata-mismatch" },
+    ]);
+  });
+
+  it("admits a token carrying neither, whether siteverify leaves the field out or answers it empty", async () => {
+    const expected = { expectedAction: "", expectedCData: "" };
+    expect([(await verifying({}, expected)).ok, (await verifying({ action: "", cdata: "" }, expected)).ok]).toEqual([true, true]);
+  });
+});
+
 describe("verifyTurnstile — caller cancellation", () => {
   it("combines the caller's signal with its own timeout", async () => {
     let seen: AbortSignal | undefined;

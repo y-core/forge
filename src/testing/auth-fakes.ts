@@ -53,6 +53,9 @@ const SESSION_LIST =
 const SESSION_REVOCATION =
   /^DELETE FROM auth_sessions WHERE user_id = \?( AND token_hash != \?)?( AND changes\(\) > 0)?( AND id = \?)?( AND (?:1|EXISTS \(SELECT 1 FROM auth_sessions WHERE token_hash = \? AND user_id = \?\)))?$/;
 
+const OWNER_ADMISSION =
+  / (?:WHERE|AND) NOT EXISTS \(SELECT 1 FROM auth_users WHERE id = \? AND \(deactivated_at IS NOT NULL( OR email_key != \?)?\)\)$/;
+
 const LAST_ADMIN =
   "(is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)";
 
@@ -351,6 +354,12 @@ function actsAsAdmin(users: readonly FakeAuthUser[], id: unknown): boolean {
   return users.some((user) => sameBytes(id, convertUuidToBytes(user.id)) && user.isAdmin === true && (user.deactivatedAt ?? null) === null);
 }
 
+function admitsOwner(users: readonly FakeAuthUser[], id: unknown, emailKey: unknown): boolean {
+  const found = users.find((user) => sameBytes(id, convertUuidToBytes(user.id)));
+  if (found === undefined) return true;
+  return (found.deactivatedAt ?? null) === null && (emailKey === undefined || (found.emailKey ?? found.email.toLowerCase()) === emailKey);
+}
+
 function removableOwner(users: readonly FakeAuthUser[], key: string | null): boolean {
   const found = users.find((user) => bytesToHex(convertUuidToBytes(user.id)) === key);
   if (found === undefined) return false;
@@ -361,11 +370,17 @@ function removableOwner(users: readonly FakeAuthUser[], key: string | null): boo
 function writeAccount(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: string, params: readonly unknown[]): number | null {
   if (
     sql ===
-    "UPDATE auth_users SET email = ?, email_key = ?, email_verified_at = ?, updated_at = ? WHERE id = ? AND email_key = ? AND email_change_requested_at = ?"
+    "UPDATE auth_users SET email = ?, email_key = ?, email_verified_at = ?, updated_at = ? WHERE id = ? AND email_key = ? AND email_change_requested_at = ? AND deactivated_at IS NULL"
   ) {
     const key = keyOf(params[4]);
     const found = users.find((user) => bytesToHex(convertUuidToBytes(user.id)) === key);
-    if (key === null || !found || (found.emailKey ?? found.email.toLowerCase()) !== params[5] || ephemera.emailChanges.get(key) !== params[6])
+    if (
+      key === null ||
+      !found ||
+      (found.deactivatedAt ?? null) !== null ||
+      (found.emailKey ?? found.email.toLowerCase()) !== params[5] ||
+      ephemera.emailChanges.get(key) !== params[6]
+    )
       return 0;
     const [email, emailKey, emailVerifiedAt, updatedAt] = [String(params[0]), String(params[1]), Number(params[2]), Number(params[3])];
     ephemera.accounts.set(key, { ...ephemera.accounts.get(key), email, emailKey, emailVerifiedAt, updatedAt });
@@ -373,13 +388,20 @@ function writeAccount(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
   }
   if (
     sql ===
-    "UPDATE auth_users SET email_change_requested_at = ? WHERE id = ? AND (email_change_requested_at IS NULL OR email_change_requested_at <= ?)"
+    "UPDATE auth_users SET email_change_requested_at = ? WHERE id = ? AND deactivated_at IS NULL AND (email_change_requested_at IS NULL OR email_change_requested_at <= ?)"
   ) {
     const key = keyOf(params[1]);
     const last = key === null ? undefined : ephemera.emailChanges.get(key);
-    if (key === null || !users.some((user) => bytesToHex(convertUuidToBytes(user.id)) === key) || (last !== undefined && last > Number(params[2])))
-      return 0;
+    const active = users.some((user) => bytesToHex(convertUuidToBytes(user.id)) === key && (user.deactivatedAt ?? null) === null);
+    if (key === null || !active || (last !== undefined && last > Number(params[2]))) return 0;
     ephemera.emailChanges.set(key, Number(params[0]));
+    return 1;
+  }
+  if (sql === "UPDATE auth_users SET email_verified_at = ?, updated_at = ? WHERE id = ? AND email_key = ? AND deactivated_at IS NULL") {
+    const key = keyOf(params[2]);
+    if (key === null || !users.some((user) => bytesToHex(convertUuidToBytes(user.id)) === key) || !admitsOwner(users, params[2], params[3]))
+      return 0;
+    ephemera.accounts.set(key, { ...ephemera.accounts.get(key), emailVerifiedAt: Number(params[0]), updatedAt: Number(params[1]) });
     return 1;
   }
   if (sql === `UPDATE auth_users SET deactivated_at = ?, updated_at = ? WHERE id = ? AND deactivated_at IS NULL AND ${LAST_ADMIN}`) {
@@ -422,9 +444,16 @@ function accountsOf(users: readonly FakeAuthUser[], ephemera: AuthEphemera): rea
 
 function writeSession(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sql: string, params: readonly unknown[]): number | null {
   const owner = keyOf(params[0]);
+  const admission = OWNER_ADMISSION.exec(sql);
+  if (admission) {
+    const [guard = "", moved] = admission;
+    const taken = moved === undefined ? 1 : 2;
+    const [id, emailKey] = params.slice(-taken);
+    return admitsOwner(users, id, emailKey) ? writeSession(users, ephemera, sql.slice(0, -guard.length), params.slice(0, -taken)) : 0;
+  }
   if (
     sql ===
-    "INSERT INTO auth_sessions (token_hash, user_id, signed_in_at, expires_at, step_up_at, id, step_up_kind, last_seen_at, device) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "INSERT INTO auth_sessions (token_hash, user_id, signed_in_at, expires_at, step_up_at, id, step_up_kind, last_seen_at, device) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?"
   ) {
     const key = keyOf(params[0]);
     const userKey = keyOf(params[1]);
@@ -444,6 +473,8 @@ function writeSession(users: readonly FakeAuthUser[], ephemera: AuthEphemera, sq
     });
     return 1;
   }
+  // Accepted and not kept: the fake holds no access tokens to read back.
+  if (/^INSERT INTO auth_access_tokens \([^)]*\) SELECT \?(?:, \?)*$/.test(sql)) return 1;
   if (sql === "UPDATE auth_sessions SET last_seen_at = ? WHERE token_hash = ? AND last_seen_at <= ?") {
     const key = keyOf(params[1]);
     const held = key === null ? undefined : ephemera.sessions.get(key);

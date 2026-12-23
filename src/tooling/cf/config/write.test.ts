@@ -252,15 +252,43 @@ describe("prepareWranglerConfigWrite and commitWranglerConfigWrite", () => {
     if (!prepared.ok) throw prepared.error;
     const untouched = readFileSync(path, "utf-8");
     const outcome = commitWranglerConfigWrite(prepared.data);
-    expect([untouched, outcome, readFileSync(path, "utf-8")]).toEqual([SOURCE, { path, written: true, edits: 1 }, SOURCE.replace('"A"', '"B"')]);
+    expect([untouched, outcome, readFileSync(path, "utf-8")]).toEqual([
+      SOURCE,
+      { ok: true, data: { path, written: true, edits: 1 } },
+      SOURCE.replace('"A"', '"B"'),
+    ]);
   });
+
+  for (const [name, options] of [
+    ["a splice", {}],
+    ["a splice under --force", { force: true }],
+    ["a forced rewrite", { force: true }],
+  ] as const) {
+    it(`refuses ${name} of a file edited after it was read, and leaves that edit in place`, () => {
+      const path = project(SOURCE);
+      const loaded = loadWranglerConfig(path);
+      const edited = SOURCE.replace("trailing", "saved meanwhile");
+      writeFileSync(path, edited);
+      const change = name === "a forced rewrite" ? { kv_namespaces: [{ binding: "A" }] } : { vars: { APP_KEY_ACTIVE: "B" } };
+
+      const write = writeWranglerConfig(loaded, { ...loaded.config, ...change }, options);
+
+      if (write.ok) throw new Error("expected refusal");
+      expect(write.error).toBeInstanceOf(CliError);
+      expect(write.error.message).toStartWith(`Refusing to write ${path}: it changed after this command read it`);
+      expect(readFileSync(path, "utf-8")).toBe(edited);
+    });
+  }
 
   it("commits nothing when the change holds no edit", () => {
     const path = project(SOURCE);
     const loaded = loadWranglerConfig(path);
     const prepared = prepareWranglerConfigWrite(loaded, loaded.config);
     if (!prepared.ok) throw prepared.error;
-    expect([commitWranglerConfigWrite(prepared.data), readFileSync(path, "utf-8")]).toEqual([{ path, written: false, edits: 0 }, SOURCE]);
+    expect([commitWranglerConfigWrite(prepared.data), readFileSync(path, "utf-8")]).toEqual([
+      { ok: true, data: { path, written: false, edits: 0 } },
+      SOURCE,
+    ]);
   });
 
   it("refuses to prepare a change it cannot splice, naming no --force path, writing nothing", () => {

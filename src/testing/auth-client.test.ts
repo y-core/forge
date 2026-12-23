@@ -135,6 +135,14 @@ describe("registerTestAuthClient", () => {
     ]);
   });
 
+  it("names the host as a possible cause when it refuses a redirect URI for its host, writing no row", async () => {
+    const uri = "https://a;b.example/cb";
+    expect(await refusalOf({ ...inputFor(freshSlug()), redirectUris: [uri] })).toEqual([
+      `registerTestAuthClient: redirectUris URI ${uri} is not an absolute URI without a fragment or userinfo, or its host holds a character such as * or ;`,
+      0,
+    ]);
+  });
+
   it("refuses a slug that is not a client slug, writing no row", async () => {
     expect(await refusalOf(inputFor("Bad_Slug"))).toEqual([
       'registerTestAuthClient: slug "Bad_Slug" is not a client slug: lowercase letters, digits and inner hyphens, at most 64 characters',

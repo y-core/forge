@@ -18,9 +18,9 @@ function compileOriginMatcher(patterns: readonly string[]): (origin: string) => 
     // `?` must be escaped too — unescaped it makes the preceding character optional, silently
     // widening the pattern.
     const escaped = pattern.replace(/[.+^${}()|[\]\\?]/g, "\\$&");
-    // The excluded delimiters are load-bearing: with `[^.]+`, `https://a/b.example.com` matches
-    // `https://*.example.com` and is reflected into Access-Control-Allow-Origin.
-    regexes.push(new RegExp(`^${escaped.replace(/\*/g, "[^./:@?#]+")}$`));
+    // With `[^.]+`, `https://a/b.example.com` would match `https://*.example.com`. The bound is a DNS label's length:
+    // without it, two wildcards in one label match a long Origin in quadratic time.
+    regexes.push(new RegExp(`^${escaped.replace(/\*/g, "[^./:@?#]{1,63}")}$`));
   }
   return (origin) => exact.has(origin) || regexes.some((re) => re.test(origin));
 }

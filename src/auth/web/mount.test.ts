@@ -630,7 +630,7 @@ function memoryUsers(): UserStore & { readonly rows: readonly AuthUser[] } {
       return ok(row);
     },
     setWebAuthnIdIfAbsent: async () => ok(null),
-    markEmailVerified: async (id, at) => {
+    markEmailVerified: async (id, _emailKey, at) => {
       const row = rows.find((held) => held.id === id);
       if (row) rows[rows.indexOf(row)] = { ...row, emailVerifiedAt: at, updatedAt: at };
       return ok(row !== undefined);

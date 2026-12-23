@@ -1,5 +1,6 @@
 import { err, ok } from "../../result/result";
 import type { GuardResult } from "../../result/types";
+import { isSerializedHttpsOrigin } from "../../security/url";
 import type { ClientRedirectUriReason } from "./types";
 
 function parseRedirectUri(uri: string): URL | null {
@@ -12,11 +13,12 @@ function parseRedirectUri(uri: string): URL | null {
 
 // A fragment never reaches the server and userinfo hides the real host from a reader, so RFC 6749 §3.1.2
 // and RFC 9700 §4.1 leave neither a place in a URI a code is sent to.
-/** Checks `uri` is an absolute https URI with no fragment and no userinfo. */
+/** Checks `uri` is an absolute https URI with no fragment and no userinfo, whose origin `addFormActionOrigin` accepts. */
 export function checkClientRedirectUri(uri: string): GuardResult<Exclude<ClientRedirectUriReason, "unregistered">> {
   const url = parseRedirectUri(uri);
   if (url === null || url.hash !== "" || uri.includes("#") || url.username !== "" || url.password !== "") return err("malformed");
-  return url.protocol === "https:" ? ok() : err("not-https");
+  if (url.protocol !== "https:") return err("not-https");
+  return isSerializedHttpsOrigin(url.origin) ? ok() : err("malformed");
 }
 
 /** Admits `presented` only when it equals one of `registered` character for character, after `checkClientRedirectUri`. */

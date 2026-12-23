@@ -84,9 +84,9 @@ in a local test and the KV record days later, so a shape that differs between th
 
 **A value's own `toJSON` decides its logged form**, so a domain object whose `toJSON` drops its secret drops it from every channel.
 
-**A `URL`, and a URL string under a URL-named key, narrows to `origin + pathname`.** `URL.prototype.toJSON` returns the full href, which would put a
-`?token=` magic link into the KV retention window; `BOUNDARIES.md` §4a bans that credential on the console too. `log-value.test.ts` pins which keys
-and strings narrow.
+**A `URL` narrows to `origin + pathname`, and a string under a URL-named key is cut at its first `?` or `#`.** `URL.prototype.toJSON` returns the
+full href, which would put a `?token=` magic link into the KV retention window; `BOUNDARIES.md` §4a bans that credential on the console too.
+`log-value.test.ts` pins which keys and strings narrow.
 
 ## 3. `createRequestLogger` logs each request
 

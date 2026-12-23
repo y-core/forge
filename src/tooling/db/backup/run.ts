@@ -73,7 +73,7 @@ export async function takeD1Backup(options: D1BackupOptions): Promise<D1BackupSi
   if (keep !== undefined) {
     const listed = options.prefix === undefined ? { databaseId: options.databaseId } : { databaseId: options.databaseId, prefix: options.prefix };
     try {
-      await pruneD1Backups(options.bucket, listed, keep);
+      await pruneD1Backups(options.bucket, listed, keep, sidecar.key);
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
       throw new D1PruneError(

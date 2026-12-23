@@ -84,6 +84,13 @@ describe("matchOrigin", () => {
       expect(matchOrigin("https://api.example.com", ["https://*.example.com"])).toBe(true);
     });
 
+    it("holds a wildcard to one label's 63 characters, so a long origin costs no quadratic match", () => {
+      const patterns = ["https://*-*.example.com"];
+      expect(matchOrigin(`https://${"a".repeat(63)}-${"b".repeat(63)}.example.com`, patterns)).toBe(true);
+      expect(matchOrigin(`https://${"a-".repeat(16_000)}a.example.com`, patterns)).toBe(false);
+      expect(matchOrigin(`https://${"a".repeat(64)}.example.com`, ["https://*.example.com"])).toBe(false);
+    });
+
     it("escapes `?` rather than making the previous character optional", () => {
       // The `*` is what reaches the regex branch; the `?` is the adversarial part of the pattern.
       expect(matchOrigin("https://x.a.example.com", ["https://*.ab?.example.com"])).toBe(false);

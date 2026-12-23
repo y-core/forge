@@ -6,7 +6,7 @@
 .reference
 .zed/
 
-.dev.vars
+.dev.vars*
 .env*
 .wrangler/
 

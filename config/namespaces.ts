@@ -40,7 +40,7 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
     session: "value",
     "ui/contracts": "value",
   },
-  auth: { "crypto/keyring": "value", logging: "value", "services/mail": "type", session: "value", "storage/db": "value" },
+  auth: { "crypto/keyring": "value", logging: "value", security: "value", "services/mail": "type", session: "value", "storage/db": "value" },
   "auth/client": { auth: "value", http: "value", "ui/client": "value", "ui/contracts": "value", "ui/core": "value" },
   "auth/issuer": {
     app: "type",

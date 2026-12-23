@@ -127,6 +127,14 @@ export function getLastCommitMessage(cwd: string, spawn?: SpawnSync): string {
   return gitExec(cwd, ["log", "-1", "--format=%s"], spawn);
 }
 
+function readSigningSetting(cwd: string, key: "commit.gpgsign" | "tag.gpgSign", spawn?: SpawnSync): boolean {
+  const setting = captureStreams("git", ["config", "--bool", key], { cwd, env: worktreeGitEnv() }, spawn);
+  if (setting.exited && setting.code === 0) return setting.stdout.trim() === "true";
+  // Exit 1 is git's answer for an unset key; any other failure would drop a signature unseen.
+  if (setting.exited && setting.code === 1) return false;
+  throw new ReleaseError("git-error", `git config ${key} could not be read, so nothing was signed or written: ${failureDetail(setting)}`);
+}
+
 /** Commits `files` on `parent`, the sha HEAD must still name, through a private index: the commit's sha, or `null`, without error, when nothing changed. */
 export function commit(cwd: string, message: string, files: string[], parent: string, spawn?: SpawnSync): string | null {
   const env = worktreeGitEnv();
@@ -142,7 +150,7 @@ export function commit(cwd: string, message: string, files: string[], parent: st
     if (!diff.exited || diff.code !== 1) throw new ReleaseError("git-error", `git diff failed: ${failureDetail(diff)}`);
     const tree = gitExec(cwd, ["write-tree"], spawn, indexed);
     // `git commit` signs under `commit.gpgsign`; `commit-tree` is told explicitly so the release commit keeps that.
-    const signed = captureStreams("git", ["config", "--bool", "commit.gpgsign"], { cwd, env }, spawn).stdout.trim() === "true";
+    const signed = readSigningSetting(cwd, "commit.gpgsign", spawn);
     next = gitExec(cwd, ["commit-tree", tree, "-p", parent, ...(signed ? ["-S"] : []), "-m", message], spawn, env);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -187,6 +195,6 @@ export function tagExists(cwd: string, tag: string, spawn?: SpawnSync): boolean 
 
 /** Creates a git tag named `tag` on the commit `sha`: under `tag.gpgSign`, a signed tag whose message is its name, since git asks an editor for one otherwise. */
 export function createTag(cwd: string, tag: string, sha: string, spawn?: SpawnSync): void {
-  const signed = captureStreams("git", ["config", "--bool", "tag.gpgSign"], { cwd }, spawn).stdout.trim() === "true";
+  const signed = readSigningSetting(cwd, "tag.gpgSign", spawn);
   gitExec(cwd, ["tag", ...(signed ? ["-s", "-m", tag] : []), tag, sha], spawn);
 }

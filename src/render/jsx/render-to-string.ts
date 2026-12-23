@@ -176,6 +176,14 @@ function renderAttributes(props: Record<string, unknown>, lowerTag: string): str
 
 const HX_CONFIG_ATTRS: ReadonlySet<string> = new Set(["hx-boost", "hx-config"]);
 
+// The HTML parser drops one newline right after these start tags, so content that begins with one is written with a second.
+const NEWLINE_DROPPING_ELEMENTS: ReadonlySet<string> = new Set(["textarea", "pre", "listing"]);
+
+function wrapElement(tag: string, lowerTag: string, attrs: string, content: string): string {
+  const kept = NEWLINE_DROPPING_ELEMENTS.has(lowerTag) && /^[\r\n]/.test(content) ? `\n${content}` : content;
+  return `<${tag}${attrs}>${kept}</${tag}>`;
+}
+
 function isAsync(value: unknown): value is PromiseLike<unknown> {
   return value != null && typeof (value as Record<string, unknown>).then === "function";
 }
@@ -234,9 +242,9 @@ function renderNodeSync(node: unknown): string | Promise<string> {
 
   const children = renderNodeSync(element.props.children);
   if (isAsync(children)) {
-    return children.then((c) => `<${tag}${attrs}>${c}</${tag}>`);
+    return children.then((content) => wrapElement(tag, lowerTag, attrs, content));
   }
-  return `<${tag}${attrs}>${children}</${tag}>`;
+  return wrapElement(tag, lowerTag, attrs, children);
 }
 
 /** Renders a JSX tree produced by the forge runtime to a `SafeHtml` value. @public */

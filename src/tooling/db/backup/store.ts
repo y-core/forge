@@ -12,12 +12,12 @@ export async function writeSidecar(bucket: WritableBackupBucket, sidecar: D1Back
   await bucket.put(deriveSidecarKey(sidecar.key), JSON.stringify(sidecar), { httpMetadata: { contentType: "application/json" } });
 }
 
-/** Deletes every dump, with its sidecar, older than the newest `keep` complete ones, answering how many dumps went. @internal */
-export async function pruneD1Backups(bucket: WritableBackupBucket, options: D1BackupListOptions, keep: number): Promise<number> {
+/** Deletes every dump, with its sidecar, older than the newest `keep` complete ones, except `written`, the one this run stored; answers how many went. @internal */
+export async function pruneD1Backups(bucket: WritableBackupBucket, options: D1BackupListOptions, keep: number, written?: string): Promise<number> {
   const records = await listD1Backups(bucket, options);
   const oldestKept = records.filter((record) => record.complete)[keep - 1];
   if (oldestKept === undefined) return 0;
-  const stale = records.filter((record) => record.key < oldestKept.key);
+  const stale = records.filter((record) => record.key < oldestKept.key && record.key !== written);
   const keys = stale.flatMap((record) => (record.complete ? [record.key, deriveSidecarKey(record.key)] : [record.key]));
   for (let start = 0; start < keys.length; start += 1000) await bucket.delete(keys.slice(start, start + 1000));
   return stale.length;

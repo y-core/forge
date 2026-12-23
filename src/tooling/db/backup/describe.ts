@@ -1,5 +1,5 @@
 import type { D1BackupHazard, D1BackupSidecar } from "../../../storage/backup/types";
-import type { D1RestoreReport } from "./types";
+import type { D1RestoreReport, ResetPlan } from "./types";
 
 function describeHazard(hazard: D1BackupHazard): string {
   const at = hazard.column === null ? hazard.table : `${hazard.table}.${hazard.column}`;
@@ -28,6 +28,15 @@ export function describeSidecar(sidecar: D1BackupSidecar): string[] {
     ? "local D1 keeps no Time Travel, so no exact restore exists"
     : `forge db bookmark restore --bookmark ${sidecar.bookmark} restores them exactly while Time Travel keeps that bookmark`;
   return [...lines, ...sidecar.hazards.map((hazard) => `  ! ${describeHazard(hazard)}`), `  ! the dump will not reproduce these — ${timeTravel}`];
+}
+
+/** What a reset's confirmation says of the rows it removes: their dump, and each value that dump will not bring back. @internal */
+export function describeResetPlan({ rows, backedUpBy, hazards }: ResetPlan): string {
+  if (backedUpBy === null) return `${rows} row(s), no dump relied on`;
+  const held = `${rows} row(s), backed up by ${backedUpBy}`;
+  return hazards.length === 0
+    ? held
+    : [`${held}, which will not reproduce:`, ...hazards.map((hazard) => `  ! ${describeHazard(hazard)}`)].join("\n");
 }
 
 /** The lines `forge db restore --from` prints for a restore, each mismatch last. @internal */

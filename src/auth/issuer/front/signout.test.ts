@@ -274,6 +274,25 @@ describe("/signout — the post-logout origin in form-action", () => {
     expect([res.status, formActionOf(res)]).toEqual([400, "form-action 'self'"]);
   });
 
+  it.each(["https://my_app.example.com", "https://example.com."])("lists the origin of a post-logout URI stored on %s", async (origin) => {
+    const to = `${origin}/bye`;
+    const { browser } = await signedIn(createFakeIssuerStores([{ ...NOTES, postLogoutUris: [to] }]));
+    const res = await browser.get(signoutUrl({ client_id: NOTES.id, post_logout_redirect_uri: to }));
+    expect([res.status, formActionOf(res)]).toEqual([200, `form-action 'self' ${origin}`]);
+  });
+
+  it("refuses a post-logout URI stored before its host was refused, adding no CSP directive", async () => {
+    const to = "https://a;b.example/bye";
+    const { browser } = await signedIn(createFakeIssuerStores([{ ...NOTES, postLogoutUris: [to] }]));
+    const [res, plain] = [
+      await browser.get(signoutUrl({ client_id: NOTES.id, post_logout_redirect_uri: to })),
+      await browser.get(signoutUrl({ client_id: NOTES.id })),
+    ];
+    const directives = (answer: Response) =>
+      (answer.headers.get("content-security-policy") ?? "").split(";").map((part) => part.trim().split(" ")[0]);
+    expect([res.status, directives(res)]).toEqual([400, directives(plain)]);
+  });
+
   it("leaves the submission's form-action at 'self' alone, its 303 to the post-logout URI unchanged", async () => {
     const { browser } = await signedIn();
     const res = await browser.submit(toNotes);

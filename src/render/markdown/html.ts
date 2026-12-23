@@ -1,3 +1,4 @@
+import { collectFootnoteDefinitions, createFootnoteAllowance, referenceBudgetOf } from "./footnotes";
 import { findLineAtOffset } from "./source";
 import { readListItemTask } from "./task-list";
 import type {
@@ -21,9 +22,7 @@ import type {
   MarkdownTask,
   MarkdownTaskOptions,
   MarkdownUnit,
-  WalkNode,
 } from "./types";
-import { walkTree } from "./walk";
 
 const VOID_ELEMENTS: ReadonlySet<string> = new Set(["br", "hr", "img", "input"]);
 
@@ -378,8 +377,6 @@ function renameClasses(writer: HtmlWriter, classNames: Readonly<Record<string, s
   };
 }
 
-const FOOTNOTE_CALL_MARKUP = 256;
-
 function createRenderer(document: MarkdownDocument, options: MarkdownRenderOptions) {
   const headingOffset = options.headingOffset ?? 0;
   if (!Number.isInteger(headingOffset) || headingOffset < 0 || headingOffset > 5)
@@ -390,9 +387,9 @@ function createRenderer(document: MarkdownDocument, options: MarkdownRenderOptio
     );
   const breaks = options.breaks === true;
   const writer = renameClasses(createHtmlWriter(options.schema), options.classNames);
-  const referenceBudget = Math.max(64 * 1024, 2 * document.source.length);
+  const referenceBudget = referenceBudgetOf(document);
   let referenceSpent = 0;
-  let footnoteSpent = 0;
+  const admitsFootnote = createFootnoteAllowance(document);
   const openedReferences: boolean[] = [];
   const footnoteOptions = options.footnotes ?? {};
   const idPrefix = footnoteOptions.idPrefix ?? "user-content-";
@@ -431,8 +428,7 @@ function createRenderer(document: MarkdownDocument, options: MarkdownRenderOptio
       enter: (node, { writer: out, unit }) => {
         if (node.type !== "footnoteReference") return;
         const id = footnoteId(node.label);
-        footnoteSpent += FOOTNOTE_CALL_MARKUP + 2 * (idPrefix.length + id.length);
-        if (footnoteSpent > referenceBudget) {
+        if (!admitsFootnote(node.label)) {
           out.text(document.source.slice(unit.start + node.start, unit.start + node.end));
           return;
         }
@@ -772,23 +768,6 @@ function createRenderer(document: MarkdownDocument, options: MarkdownRenderOptio
   }
 
   return { renderUnits };
-}
-
-const INLINE_LEAVES: ReadonlySet<string> = new Set(["paragraph", "heading", "table"]);
-
-function collectFootnoteDefinitions(document: MarkdownDocument): Map<string, { definition: MarkdownFootnoteDefinition; unit: MarkdownUnit }> {
-  const found = new Map<string, { definition: MarkdownFootnoteDefinition; unit: MarkdownUnit }>();
-  if (document.footnoteDefinitions.size === 0) return found;
-  for (const unit of document.units) {
-    walkTree<WalkNode>(unit.node, (node) => {
-      if (node.type === "footnoteDefinition") {
-        const definition = node as MarkdownFootnoteDefinition;
-        if (!found.has(definition.label)) found.set(definition.label, { definition, unit });
-      }
-      return !INLINE_LEAVES.has(node.type);
-    });
-  }
-  return found;
 }
 
 /** Renders a parsed document to HTML through a schema-bound writer, with per-type handlers overriding the CommonMark defaults. */

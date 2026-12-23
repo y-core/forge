@@ -1,4 +1,4 @@
-import type { BackupBucket } from "../../../storage/backup/types";
+import type { BackupBucket, D1BackupHazard } from "../../../storage/backup/types";
 import type { JsoncEdit } from "../../cli/types";
 
 /** The R2 bucket `forge db` writes dumps, sidecars and restore reports to, and prunes. @public */
@@ -60,6 +60,8 @@ export interface ResetPlan {
   readonly rows: number;
   /** The key of the R2 dump that proved this database is recoverable, when one was needed. */
   readonly backedUpBy: string | null;
+  /** What that dump will not reproduce, as its sidecar records. */
+  readonly hazards: readonly D1BackupHazard[];
 }
 
 /** Where a database's dumps are kept. @internal */

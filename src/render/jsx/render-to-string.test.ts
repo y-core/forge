@@ -3,7 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { OtpauthTotpUri, parseOtpauthTotpUri } from "../../html/otpauth";
 import { createElement, Fragment } from "./element";
 import { renderPage, renderToString } from "./render-to-string";
-import type { ComponentFn, HTMLAttributes, JSX } from "./types";
+import type { ComponentFn, HTMLAttributes, JSX, JSXNode } from "./types";
 
 describe("renderToString — primitives", () => {
   it("renders a string as escaped text", async () => {
@@ -514,6 +514,13 @@ describe("renderToString — URL attribute sanitization", () => {
     expect(String(await renderToString(node))).toBe("<div></div>");
   });
 
+  it("drops an htmx request attribute whose scheme hides behind braces, and keeps a URL that carries them", async () => {
+    for (const value of ["{js:alert(1)}", "j{}s:alert(1)", "{ javascript:alert(1)"]) {
+      expect([value, String(await renderToString(createElement("div", { "hx-get:inherited": value })))]).toEqual([value, "<div></div>"]);
+    }
+    expect(String(await renderToString(createElement("div", { "hx-get": "/items/{id}" })))).toBe('<div hx-get="/items/{id}"></div>');
+  });
+
   it("drops an hx-confirm whose value begins js: or javascript:, in any prefix, modifier suffix, casing or surrounding space", async () => {
     for (const [name, value] of [
       ["hx-confirm", "js:fetch('/admin/purge',{method:'POST'})"],
@@ -522,6 +529,9 @@ describe("renderToString — URL attribute sanitization", () => {
       ["hx-confirm:inherited", "javascript:alert(1)"],
       ["hx-confirm-inherited", "js:alert(1)"],
       ["data-hx-confirm_inherited", "javascript:alert(1)"],
+      ["hx-confirm", "{js:alert(1)}"],
+      ["hx-confirm:inherited", "j{}s:alert(1)"],
+      ["hx-confirm", "{ javascript:alert(1)"],
     ] as const) {
       const out = String(await renderToString(createElement("button", { [name]: value, children: "Delete" })));
       expect([name, value, out]).toEqual([name, value, "<button>Delete</button>"]);
@@ -904,6 +914,33 @@ describe("renderToString — tag name validation", () => {
     expect(String(await renderToString(createElement("feGaussianBlur", { stdDeviation: "2" })))).toBe(
       '<feGaussianBlur stdDeviation="2"></feGaussianBlur>',
     );
+  });
+});
+
+describe("the newline the HTML parser drops after a start tag", () => {
+  for (const tag of ["textarea", "pre", "listing", "TEXTAREA"]) {
+    it(`writes a second newline in <${tag}> when its content begins with one, so the first survives`, async () => {
+      const render = async (children: JSXNode) => String(await renderToString(createElement(tag, { children })));
+      expect([
+        await render("\n\nfoo"),
+        await render("\r\nfoo"),
+        await render(["", "\nfoo"]),
+        await render(createElement(async () => "\nfoo", {})),
+        await render("foo\n"),
+        await render(""),
+      ]).toEqual([
+        `<${tag}>\n\n\nfoo</${tag}>`,
+        `<${tag}>\n\r\nfoo</${tag}>`,
+        `<${tag}>\n\nfoo</${tag}>`,
+        `<${tag}>\n\nfoo</${tag}>`,
+        `<${tag}>foo\n</${tag}>`,
+        `<${tag}></${tag}>`,
+      ]);
+    });
+  }
+
+  it("leaves a leading newline in any other element as it is", async () => {
+    expect(String(await renderToString(createElement("div", { children: "\nfoo" })))).toBe("<div>\nfoo</div>");
   });
 });
 

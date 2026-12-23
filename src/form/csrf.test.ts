@@ -736,7 +736,7 @@ describe("CSRF token", () => {
 
   it("rejects an expired token", async () => {
     const token = await createCsrfToken(ring, "/api/contact");
-    const result = await verifyCsrfToken(ring, token, "/api/contact", { maxAgeMs: -1 });
+    const result = await verifyCsrfToken(ring, token, "/api/contact", { maxAgeMs: 1, at: Date.now() + 60_000 });
     expect(result).toEqual({ ok: false, error: "expired" });
   });
 
@@ -1706,6 +1706,37 @@ describe("CSRF token lifetime", () => {
       expect(() => createCsrfMintStage({ ring: () => ring, subject: false, maxAgeMs })).toThrow(new Error(message));
     });
   }
+});
+
+describe("a limit that is not a usable whole number", () => {
+  const UNUSABLE = [Number.NaN, Number.POSITIVE_INFINITY, 1.5];
+  let ring: KeyRing;
+
+  beforeAll(async () => {
+    ring = await importKeyRing([HEX_SECRET]);
+  });
+
+  it("verifyCsrfToken refuses one as maxAgeMs or as at, rather than admitting a token of any age", async () => {
+    const token = await createCsrfToken(ring, "/a", { at: 1_000 });
+    for (const value of UNUSABLE) {
+      await expect(verifyCsrfToken(ring, token, "/a", { maxAgeMs: value })).rejects.toThrow(`verifyCsrfToken: maxAgeMs is ${value}, which is not`);
+      await expect(verifyCsrfToken(ring, token, "/a", { at: value })).rejects.toThrow(`verifyCsrfToken: at is ${value}, which is not`);
+    }
+  });
+
+  it("createCsrfToken refuses one as at", async () => {
+    for (const at of UNUSABLE) await expect(createCsrfToken(ring, "/a", { at })).rejects.toThrow(`createCsrfToken: at is ${at}, which is not`);
+  });
+
+  it("createCsrfMintStage and applyMiddlewareChain refuse one as maxBytes at construction, and a zero", () => {
+    for (const maxBytes of [...UNUSABLE, 0]) {
+      const policy = { ring: () => ring, subject: false, maxBytes } as const;
+      expect(() => createCsrfMintStage(policy)).toThrow(`createCsrfMintStage: maxBytes is ${maxBytes}, `);
+      expect(() => applyMiddlewareChain(new Forge(), { securityHeaders: {}, csrf: policy })).toThrow(
+        `applyMiddlewareChain: maxBytes is ${maxBytes}, `,
+      );
+    }
+  });
 });
 
 describe("applyMiddlewareChain's csrf policy — a ring over the app's Bindings", () => {

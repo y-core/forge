@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { err, ok } from "../../../result/result";
 import type { Result } from "../../../result/types";
 import { CliError } from "../../cli/errors";
@@ -18,7 +20,7 @@ function describeUnsupported(diffs: ConfigDiff[]): string[] {
 
 function planSplice(loaded: LoadedWranglerConfig, updated: WranglerConfig): Result<PreparedConfigWrite, string[]> {
   const diffs = diffConfig(loaded.config, updated);
-  if (diffs.length === 0) return ok({ path: loaded.path, text: loaded.source, edits: 0 });
+  if (diffs.length === 0) return ok({ path: loaded.path, source: loaded.source, text: loaded.source, edits: 0 });
 
   const unsupported = describeUnsupported(diffs);
   if (unsupported.length > 0) return err(unsupported);
@@ -28,7 +30,7 @@ function planSplice(loaded: LoadedWranglerConfig, updated: WranglerConfig): Resu
 
   const spliced = applyJsoncEdits(loaded.source, edits);
   if (!spliced.ok) return err([spliced.error.message]);
-  return ok({ path: loaded.path, text: spliced.data, edits: edits.length });
+  return ok({ path: loaded.path, source: loaded.source, text: spliced.data, edits: edits.length });
 }
 
 function verified(loaded: LoadedWranglerConfig, updated: WranglerConfig, planned: PreparedConfigWrite): Result<PreparedConfigWrite, CliError> {
@@ -57,11 +59,22 @@ export function prepareWranglerConfigWrite(
   return verified(loaded, updated, planned.data);
 }
 
-/** Writes a prepared config change atomically, or nothing when it holds no edit. @internal */
-export function commitWranglerConfigWrite(prepared: PreparedConfigWrite): WriteOutcome {
-  if (prepared.edits === 0) return { path: prepared.path, written: false, edits: 0 };
-  writeFileAtomic(prepared.path, prepared.text, "preserve");
-  return { path: prepared.path, written: true, edits: prepared.edits };
+function replaceUnchanged(path: string, source: string, text: string): CliError | null {
+  if (readFileSync(path, "utf-8") !== source) {
+    return new CliError(
+      "invalid-args",
+      `Refusing to write ${path}: it changed after this command read it, and writing now would undo that change. The file is as you left it; run the command again.`,
+    );
+  }
+  writeFileAtomic(path, text, "preserve");
+  return null;
+}
+
+/** Writes a prepared config change atomically, or nothing when it holds no edit, refusing a file that changed since it was read. @internal */
+export function commitWranglerConfigWrite(prepared: PreparedConfigWrite): Result<WriteOutcome, CliError> {
+  if (prepared.edits === 0) return ok({ path: prepared.path, written: false, edits: 0 });
+  const refused = replaceUnchanged(prepared.path, prepared.source, prepared.text);
+  return refused === null ? ok({ path: prepared.path, written: true, edits: prepared.edits }) : err(refused);
 }
 
 /** Writes resolved IDs back into the config, preserving every byte the change does not touch. @internal */
@@ -72,12 +85,12 @@ export function writeWranglerConfig(
 ): Result<WriteOutcome, CliError> {
   if (!options.force) {
     const prepared = prepareWranglerConfigWrite(loaded, updated, FORCE_REMEDY);
-    return prepared.ok ? ok(commitWranglerConfigWrite(prepared.data)) : prepared;
+    return prepared.ok ? commitWranglerConfigWrite(prepared.data) : prepared;
   }
   const planned = planSplice(loaded, updated);
   if (!planned.ok) return forceRewrite(loaded, updated, countComments(loaded.source), planned.error);
   const prepared = verified(loaded, updated, planned.data);
-  return prepared.ok ? ok(commitWranglerConfigWrite(prepared.data)) : prepared;
+  return prepared.ok ? commitWranglerConfigWrite(prepared.data) : prepared;
 }
 
 function verify(text: string, expected: WranglerConfig): string | null {
@@ -113,6 +126,6 @@ function forceRewrite(
   comments: number,
   unsupported: string[],
 ): Result<WriteOutcome, CliError> {
-  writeFileAtomic(loaded.path, `${JSON.stringify(updated, null, 2)}\n`, "preserve");
-  return ok({ path: loaded.path, written: true, edits: 0, lost: { comments, unsupported } });
+  const refused = replaceUnchanged(loaded.path, loaded.source, `${JSON.stringify(updated, null, 2)}\n`);
+  return refused === null ? ok({ path: loaded.path, written: true, edits: 0, lost: { comments, unsupported } }) : err(refused);
 }

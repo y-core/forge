@@ -115,7 +115,7 @@ describe("every write reports whether a row changed", () => {
     const credentials = createCredentialStore(client);
     const links = createIdentityLinkStore(client);
     return [
-      users.markEmailVerified(fixedUserId, 1),
+      users.markEmailVerified(fixedUserId, "a@b.test", 1),
       users.changeEmail(fixedUserId, "c@d.test", "c@d.test", 1, { emailKey: "a@b.test", requestedAt: 1 }),
       users.claimEmailChange(fixedUserId, 1, 60_000),
       factors.confirm({ id: otherId, userId: fixedUserId, at: 1, origin: ORIGIN }),
@@ -156,7 +156,7 @@ describe("an id that is not a canonical UUID", () => {
     return [
       ["users.findById", users.findById(id), none],
       ["users.setWebAuthnIdIfAbsent", users.setWebAuthnIdIfAbsent(id, new Uint8Array([1]), 1), none],
-      ["users.markEmailVerified", users.markEmailVerified(id, 1), unchanged],
+      ["users.markEmailVerified", users.markEmailVerified(id, "a@b.test", 1), unchanged],
       ["users.changeEmail", users.changeEmail(id, "c@d.test", "c@d.test", 1, { emailKey: "a@b.test", requestedAt: 1 }), unchanged],
       ["users.claimEmailChange", users.claimEmailChange(id, 1, 60_000), unchanged],
       ["adminUsers.findById", admins.findById(id), none],
@@ -449,7 +449,7 @@ describe("schema drift", () => {
         findByWebAuthnId: (users) => users.findByWebAuthnId(new Uint8Array([1, 2])),
         create: (users) => users.create({ email: "a@b.test", emailKey: "a@b.test" }, 1),
         setWebAuthnIdIfAbsent: (users) => users.setWebAuthnIdIfAbsent(fixedUserId, new Uint8Array([1, 2]), 1),
-        markEmailVerified: (users) => users.markEmailVerified(fixedUserId, 1),
+        markEmailVerified: (users) => users.markEmailVerified(fixedUserId, "a@b.test", 1),
         changeEmail: (users) => users.changeEmail(fixedUserId, "c@d.test", "c@d.test", 1, { emailKey: "a@b.test", requestedAt: 1 }),
         claimEmailChange: (users) => users.claimEmailChange(fixedUserId, 1, 60_000),
       }),

@@ -326,6 +326,7 @@ var CSRF_PURPOSE = "csrf";
 var CSRF_MINTER_KEY = "csrf";
 var csrfMinterCtx = createContextVar(CSRF_MINTER_KEY);
 async function createCsrfToken(ring, path, options = {}) {
+  assertCsrfInstant("createCsrfToken", options.at);
   const kid = ring.activeKeyId;
   const subject = options.subject ?? "";
   if (subject.includes("|")) throw new Error("CSRF subject must not contain '|'");
@@ -354,6 +355,9 @@ function parseCsrfToken(token) {
   if (parts.length !== 5) return null;
   const [kid, path, subject, timestamp] = parts;
   return { payload, signature, kid, path, subject, timestamp };
+}
+function assertCsrfInstant(operation, at) {
+  if (at !== void 0 && !Number.isInteger(at)) throw new Error(`${operation}: at is ${at}, which is not a whole number of epoch milliseconds.`);
 }
 var csrfArmedCtx = createContextVar("csrfArmed");
 var csrfVerifyAheadCtx = createContextVar("csrfVerifyAhead");

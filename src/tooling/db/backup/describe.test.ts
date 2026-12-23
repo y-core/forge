@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
 import type { D1BackupSidecar } from "../../../storage/backup/types";
-import { describeRestore, describeSidecar } from "./describe";
-import type { D1RestoreReport } from "./types";
+import { describeResetPlan, describeRestore, describeSidecar } from "./describe";
+import type { D1RestoreReport, ResetPlan } from "./types";
 
 const SIDECAR: D1BackupSidecar = {
   key: "d1-backups/0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a/2026-11-02T03:00:00.000Z-B1.sql",
@@ -41,6 +41,31 @@ describe("describeSidecar()", () => {
       "  ! t: not scanned for hazards, because the scan failed",
       "  ! the dump will not reproduce these — local D1 keeps no Time Travel, so no exact restore exists",
     ]);
+  });
+});
+
+describe("describeResetPlan()", () => {
+  const PLAN: ResetPlan = { database: "app-db", state: "/state", rows: 2, backedUpBy: SIDECAR.key, hazards: [] };
+
+  it("names the dump relied on, or says that none is", () => {
+    expect([describeResetPlan(PLAN), describeResetPlan({ ...PLAN, backedUpBy: null })]).toEqual([
+      `2 row(s), backed up by ${SIDECAR.key}`,
+      "2 row(s), no dump relied on",
+    ]);
+  });
+
+  it("names every value the dump will not reproduce, and every table it was not scanned for", () => {
+    const hazards = [
+      { table: "users", column: "balance", kind: "integer", count: 1 },
+      { table: "notes", column: null, kind: "unscanned", count: 0 },
+    ] as const;
+    expect(describeResetPlan({ ...PLAN, hazards })).toBe(
+      [
+        `2 row(s), backed up by ${SIDECAR.key}, which will not reproduce:`,
+        "  ! users.balance: 1 integer(s) past ±2^53, which D1's dumper rounds",
+        "  ! notes: not scanned for hazards, because the scan failed",
+      ].join("\n"),
+    );
   });
 });
 

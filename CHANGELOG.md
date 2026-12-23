@@ -23,16 +23,19 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`AdminUserStore.remove` and `AdminUserService.remove` take `{ id, adminId }`** instead of the id alone.
 - **`AdminUserOutcome` gains `actor-not-admin`**, answered by every administrator write whose `adminId` is no active administrator. An
   exhaustive `switch` needs the case; answer it with a 403.
-- **`AuthStoreErrorCode` gains `forbidden`**, answered by a client or grant write whose `stamp.adminId` is no active administrator. A `null`
-  `adminId` works as before.
+- **`AuthStoreErrorCode` gains `forbidden`**, answered by a client or grant write whose `stamp.adminId` is no active administrator, and by
+  `sessions.create` and `accessTokens.create` for a deactivated account. A `null` `adminId` works as before.
+- **`UserStore.markEmailVerified` takes `(id, emailKey, at)`** and answers `false` when the account is deactivated or holds another address.
+  `changeEmail` and `claimEmailChange` answer `false` for a deactivated account too. Pass the new `emailKey` of `AuthSessionInput` when you create a
+  session from a code sent to an address.
 - **`CredentialStore.create` answers an `AuthCredentialEnrollment`**, `{ status: "created", credential, factor }` or
   `{ status: "session-ended" }`, and writes the confirmed passkey factor row itself. Drop the `factors.enroll` or `factors.confirm` call that followed it: `enroll` now answers `conflict`.
 - **`verifyPasskeyRegistration` answers a `PasskeyRegistration`**, `{ credential, factor }`, and `PasskeyRegistrationReason` gains `session-ended`.
 - **Confirming, replacing or removing a factor, using a recovery code, `revoke` and `revokeOthers` write nothing once the session `origin`
   names has ended**, and answer as if nothing matched. Counting a guess and recording a verification do not check it. Pass the hash of a session the user still holds, or `null` from a script.
 - **Confirming recovery codes answers `unavailable` for a caller with a `null` `sessionTokenHash`**, as the authenticator app does.
-- **A store of your own meets six more rules in `describeAuthStoreConformance`**: the acting administrator on account, client and grant writes,
-  and the live session on registering a passkey, confirming, replacing or removing a factor, using a recovery code and revoking sessions.
+- **A store of your own meets seven more rules in `describeAuthStoreConformance`**: the acting administrator on account, client and grant writes,
+  an active account on sessions, access tokens and address writes, and the live session on registering a passkey, confirming, replacing or removing a factor, using a recovery code and revoking sessions.
 - **`describeAuthStoreConformance` needs `ageEphemera(ms)` on its fixture**, moving each stored challenge and nonce `ms` nearer its expiry. It also
   fails a store that answers an expired challenge, forgets a nonce early, or answers anything but `conflict` for a taken email key, WebAuthn handle,
   factor kind, credential id, linked identity, token hash or client slug, or a recovery-code set with a repeat.
@@ -42,6 +45,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`AuthUserTombstoneStore.locate(seq)` replaces `oldestSeq()`**, and answers an `AuthUserTombstonePosition`: the
   oldest and newest `seq`, and when the tombstone at `seq` was written.
 - **`createFakeAuthD1` holds administrator writes to the same rule**, so seed the account your test passes as `adminId` with `isAdmin: true`.
+  It also refuses a session, token or address write for a deactivated account.
 - **A sprite or cursor SVG keeps only the attributes SVG and SMIL define**, `aria-*`, `data-cursor-token` and `data-cursor-hotspot`. Every other
   `data-*` and every `hx-*` is dropped, so put behavior on the element around the glyph.
 - **`sanitizeSvg` answers `unparseable` for a drawing that costs too much to paint**, and the fence renders as a code block. References,
@@ -70,6 +74,26 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   custom property fails. Declare it once in a top-level `:root`. Only a role step such as `--app-3` takes `light-dark()`; any other property that
   differs by mode points at one with `var()`.
 - **`createFakeCacheStorage` ignores a URL's fragment, as a real `Cache` does**, so `addAll` refuses two URLs that differ only in theirs.
+- **`createSignedObjectGuard` admits only GET and HEAD**, and answers any other method with a 405. `onRefuse` receives the new reason
+  `method-not-allowed`, so its parameter is a `SignedObjectRefusal`. Guard a route that changes an object with your own authorization.
+- **`listTasks` and `setTasks` skip a task box the page does not show**: one in a footnote that is never called, whose label an earlier footnote
+  defined, or that comes after the hundreds of calls the renderer draws. `setTasks` refuses a posted line naming such a box. The editor commands still see every box.
+- **A form or CSRF limit that is no whole number throws.** `maxBytes` and `maxAgeMs` take a whole number of at least 1, and `at` whole
+  epoch milliseconds. `NaN` and `Infinity` turned the limit off.
+- **`verifyTurnstile` compares an empty `expectedAction` or `expectedCData`**, so it refuses a token that carries one. Omit the option to skip the
+  comparison.
+- **A `*` in a CORS origin matches at most 63 characters**, the longest a host label can be. A longer `Origin` could keep the match busy.
+- **A cookie `path` or `domain` holding `;` or a control character throws**, in a signed and an unsigned cookie.
+- **`warden` reports more, so expect new hits in `warden check` and new failures in the gate:**
+  - `workers-platform-no-hardcoded-secret` fails on GitHub, Stripe restricted and webhook secrets too, and reads the whole repository except tests,
+    fixtures and markdown. It warns on a long literal assigned to a key, secret, token or password.
+  - `apps-code-review-open-redirect` fails on a redirect straight to any query parameter, and knows `return_to`, `returnUrl`, `callbackUrl` and more.
+  - `libs-boundaries-log-pii` and `apps-boundaries-log-pii` warn on API keys, authorization, cookies and display names, and on `console.log`,
+    `getLogger(c).info` and a positional `user.email`.
+  - `libs-boundaries-fail-closed` warns on the block form, `!== undefined` and `&&`. `workers-platform-transport-headers-unconditional` also warns
+    on a production flag, on either side of the header.
+  - `warden sync --check` fails when git tracks a path in `MUST_IGNORE`, or when `.gitignore` misses `.env.production` or `.dev.vars.production`. Ignore
+    `.env*` and `.dev.vars*`. The synced agent settings also deny reading `.dev.vars.*`.
 
 ### Security
 
@@ -88,9 +112,28 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   body, so a body held open past a demotion still changed accounts, and on the auth host still registered clients and changed grants.
 - **A factor change held open across a reset or a sign-out no longer lands.** An ended session could still add a passkey, replace the
   authenticator app, remove a factor or spend a recovery code, and sign the owner out.
+- **Deactivating an account while its sign-in is open can no longer leave a session behind.** The account was checked before the write, so a session, an
+  access token or an address change could land just after. A sign-in also no longer lands on an address the account gave up meanwhile.
+- **A signed object link can no longer be used for a DELETE or another write** on the guarded path.
+- **Default log redaction cuts every value under a URL-named key at its first `?` or `#`**, a relative one included, and treats `uri`, `redirectUri`,
+  `link` and `returnTo` as URL names.
+- **A response that sets a cookie is `private` whenever it states a lifetime**, by `max-age` or `Expires`, and drops `CDN-Cache-Control`,
+  `Cloudflare-CDN-Cache-Control` and `Surrogate-Control`. A shared cache could store one visitor's cookie.
+- **An origin whose host holds `;`, `,`, `$` or another character outside letters, digits, `.`, `-` and `_` is refused**, so it cannot add a directive to the
+  CSP. A client's redirect and post-logout URIs are held to the same rule, and one already registered on such a host is refused as malformed.
+- **`hx-confirm` and htmx request attributes are dropped when braces hide a `js:` scheme**, as in `{js:…}` or `j{}s:…`.
+- **A mail address holding a control character is refused.**
 
 ### Fixed
 
+- **A textarea keeps the blank line its text starts with.** The browser drops the first newline after `<textarea>` and `<pre>`, so each save lost one; the
+  JSX renderer now writes a second.
+- **Saving a task form no longer unticks a box the form never showed.**
+- **`forge db backup --keep` never deletes the dump it just stored**, even where dumps dated in the future fill the count.
+- **`forge db reset` names what the dump will not bring back before it asks**: each column the backup flagged, and each table it could not scan.
+- **A command that edits `wrangler.jsonc` refuses when the file changed after it was read**, instead of undoing the edit. `forge cf secret rotate`
+  has written the key by then, so it names the selector to set by hand.
+- **`forge release` stops when git cannot read a signing setting**, instead of leaving the commit or tag unsigned.
 - **An app notices that the auth host's database was restored.** The feed then reused `seq` values, so an app reported `caught-up` while it kept
   deleted users' rows. The pull now fails at `gap`, and `reconcileGap` recovers it.
 - **A passkey enrollment that fails halfway leaves no credential behind**, so a retry with the same authenticator works instead of answering

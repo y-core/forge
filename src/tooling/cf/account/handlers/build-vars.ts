@@ -54,6 +54,7 @@ function planScope(scope: BuildScope, remote: RemoteVariable | undefined, versio
     if (dryRun) return { kind: "row", result: { ...row, action: "would-create", detail: scope.label } };
     return { kind: "write", scope, existed: false };
   }
+  // warden-allow libs-boundaries-fail-closed — the flag says how Cloudflare stores the variable, and feeds no check
   if (remote.is_secret) {
     if (dryRun) return { kind: "row", result: { ...row, action: "drift", detail: `${scope.label} · set as a secret, so its value is unreadable` } };
     return { kind: "write", scope, existed: true };

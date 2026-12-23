@@ -78,7 +78,7 @@ describe("gitExec()", () => {
 });
 
 describe("the repository every release git call reads", () => {
-  it("never passes an inherited GIT_DIR or GIT_INDEX_FILE to git, in gitExec, the ancestry check, readFileAtRef or remoteTags", () => {
+  it("never passes an inherited GIT_DIR or GIT_INDEX_FILE to git, in gitExec, the ancestry check, readFileAtRef, remoteTags or createTag", () => {
     const inherited = { dir: process.env["GIT_DIR"], index: process.env["GIT_INDEX_FILE"] };
     const seen: (string | undefined)[][] = [];
     mockSpawnSync.mockImplementation((_cmd, _args, options) => {
@@ -92,6 +92,7 @@ describe("the repository every release git call reads", () => {
       tagIsAncestorOfHead("/cwd", "v1.0.0");
       readFileAtRef("/cwd", "HEAD", "package.json");
       remoteTags("/cwd");
+      createTag("/cwd", "v1.0.0");
     } finally {
       for (const [name, value] of [
         ["GIT_DIR", inherited.dir],
@@ -103,6 +104,8 @@ describe("the repository every release git call reads", () => {
       mockSpawnSync.mockReturnValue(answered(""));
     }
     expect(seen).toEqual([
+      [undefined, undefined],
+      [undefined, undefined],
       [undefined, undefined],
       [undefined, undefined],
       [undefined, undefined],
@@ -556,6 +559,20 @@ describe("commit() against a real repository", () => {
     }
   });
 
+  it("throws and moves no ref when git cannot read commit.gpgsign", () => {
+    const root = releaseFixture("[commit]\n\tgpgsign = maybe\n");
+    try {
+      const before = readGit(root, ["rev-parse", "HEAD"]);
+      const refused = caught(() => git.commit(root, "chore: release 1.0.1", FILES, before));
+
+      expect(refused.kind).toBe("git-error");
+      expect(refused.message).toStartWith("git config commit.gpgsign could not be read, so nothing was signed or written: ");
+      expect(readGit(root, ["rev-parse", "HEAD"])).toBe(before);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("asks the signing program under commit.gpgsign, and moves no ref when it refuses", () => {
     const root = releaseFixture("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n");
     try {
@@ -578,6 +595,19 @@ describe("createTag() against a real repository", () => {
     writeFileSync(gitConfig, readFileSync(gitConfig, "utf-8") + `[user]\n\tname = gate\n\temail = gate@fixture.invalid\n${config}`);
     return root;
   }
+
+  it("throws and creates no tag when git cannot read tag.gpgSign", () => {
+    const root = tagFixture("[tag]\n\tgpgSign = maybe\n");
+    try {
+      const refused = caught(() => git.createTag(root, "v1.0.0", git.resolveCommit(root, "HEAD")));
+
+      expect(refused.kind).toBe("git-error");
+      expect(refused.message).toStartWith("git config tag.gpgSign could not be read, so nothing was signed or written: ");
+      expect(git.gitExec(root, ["for-each-ref", "refs/tags"])).toBe("");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it("creates the tag on the commit it is given when tag.gpgSign is unset", () => {
     const root = tagFixture("");

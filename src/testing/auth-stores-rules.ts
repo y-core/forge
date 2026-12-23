@@ -146,8 +146,8 @@ async function checkSessionResolve(fixture: AuthStoreConformanceFixture): Promis
 
   const admin = await signUp(stores, "admin", true);
   const deactivated = await signUp(stores, "deactivated");
-  expect(must(await stores.adminUsers.setDeactivated({ id: deactivated.id, adminId: admin.id, deactivated: true, at: T0 }))).toBe("changed");
-  await signIn(stores, deactivated.id, hashOf(3), T0 + 1);
+  await signIn(stores, deactivated.id, hashOf(3), T0);
+  expect(must(await stores.adminUsers.setDeactivated({ id: deactivated.id, adminId: admin.id, deactivated: true, at: T0 + 1 }))).toBe("changed");
   expect(await isLive(stores, hashOf(3), T0 + 2)).toBe(false);
 
   const touched = await signUp(stores, "touched");
@@ -177,6 +177,46 @@ async function checkSessionCreate(fixture: AuthStoreConformanceFixture): Promise
   const ids = must(await stores.sessions.listByUser(user.id, T0 + 60)).map((session) => session.id);
   expect(new Set(ids).size).toBe(2);
   expect(await countEvents(stores, user.id, "signed-in")).toBe(3);
+}
+
+async function checkOwnerAdmitted({ stores }: AuthStoreConformanceFixture): Promise<void> {
+  const admin = await signUp(stores, "admin", true);
+  const user = await signUp(stores, "ada");
+  const signInto = (seed: number, userId: string, emailKey?: string) =>
+    stores.sessions.create({ tokenHash: hashOf(seed), userId, signedInAt: T0 + 2, signedInWith: "email-otp", emailKey }, hashOf(9));
+  const issue = (seed: number) =>
+    stores.accessTokens.create({ userId: user.id, tokenHash: hashOf(seed), label: "ci", scopes: [], expiresAt: null }, T0 + 2);
+  await signIn(stores, admin.id, hashOf(9));
+
+  expect(refusalOf(await signInto(1, user.id, "old@example.test"))).toBe("forbidden");
+  expect([await isLive(stores, hashOf(1), T0 + 3), await isLive(stores, hashOf(9), T0 + 3)]).toEqual([false, true]);
+  expect(must(await stores.users.markEmailVerified(user.id, "old@example.test", T0 + 2))).toBe(false);
+
+  expect(must(await stores.users.claimEmailChange(user.id, T0, 60_000))).toBe(true);
+  const setDeactivated = (deactivated: boolean) => stores.adminUsers.setDeactivated({ id: user.id, adminId: admin.id, deactivated, at: T0 + 1 });
+  expect(must(await setDeactivated(true))).toBe("changed");
+  const before = must(await stores.users.findById(user.id));
+  expect([refusalOf(await signInto(1, user.id)), refusalOf(await signInto(1, user.id, user.emailKey)), refusalOf(await issue(50))]).toEqual([
+    "forbidden",
+    "forbidden",
+    "forbidden",
+  ]);
+  const moved = "moved@example.test";
+  expect([
+    must(await stores.users.markEmailVerified(user.id, user.emailKey, T0 + 2)),
+    must(await stores.users.changeEmail(user.id, moved, moved, T0 + 2, { emailKey: user.emailKey, requestedAt: T0 })),
+    must(await stores.users.claimEmailChange(user.id, T0 + 120_000, 60_000)),
+  ]).toEqual([false, false, false]);
+  expect(must(await stores.users.findById(user.id))).toEqual(before);
+  expect(await isLive(stores, hashOf(9), T0 + 3)).toBe(true);
+
+  expect(must(await setDeactivated(false))).toBe("changed");
+  expect(must(await stores.sessions.listByUser(user.id, T0 + 3))).toEqual([]);
+  expect(must(await stores.accessTokens.listByUser(user.id))).toEqual([]);
+  expect(await countEvents(stores, user.id, "signed-in")).toBe(0);
+
+  must(await signInto(1, user.id, user.emailKey));
+  expect([await isLive(stores, hashOf(1), T0 + 3), await isLive(stores, hashOf(9), T0 + 3)]).toEqual([true, false]);
 }
 
 async function checkSessionRotate({ stores }: AuthStoreConformanceFixture): Promise<void> {
@@ -913,7 +953,7 @@ async function checkStoreContract(fixture: AuthStoreConformanceFixture): Promise
   expect(found.map((outcome) => (outcome.ok ? outcome.data : outcome.error))).toEqual(found.map(() => null));
 
   const written = [
-    await stores.users.markEmailVerified(unknown, T0),
+    await stores.users.markEmailVerified(unknown, user.emailKey, T0),
     await stores.users.claimEmailChange(unknown, T0, 0),
     await stores.sessions.remove(hashOf(99)),
     await stores.sessions.rotate(hashOf(99), hashOf(98)),
@@ -930,7 +970,7 @@ async function checkStoreContract(fixture: AuthStoreConformanceFixture): Promise
     await stores.users.create({ email: "grace@example.test", emailKey: "grace@example.test" }, T0),
     await stores.sessions.create({ tokenHash: hashOf(1), userId: user.id, signedInAt: T0, signedInWith: "email-otp" }, null),
     await stores.factors.enroll({ userId: user.id, kind: "totp-app" }, T0),
-    await stores.users.markEmailVerified(user.id, T0 + 1),
+    await stores.users.markEmailVerified(user.id, user.emailKey, T0 + 1),
   ]);
   expect(failures.map((outcome) => !outcome.ok && outcome.error instanceof AuthStoreError)).toEqual([true, true, true, true]);
   expect([must(await stores.users.findByEmailKey("grace@example.test")), await isLive(stores, hashOf(1))]).toEqual([null, false]);
@@ -1302,6 +1342,10 @@ export const storeRules: readonly AuthStoreRule<AuthStoreConformanceFixture>[] =
     check: checkSessionResolve,
   },
   { rule: "AuthSessionStore.create replaces the old row and records signed-in in one batch", check: checkSessionCreate },
+  {
+    rule: "a session, an access token and an address write write nothing for a deactivated account, nor a sign-in for an address it no longer holds",
+    check: checkOwnerAdmitted,
+  },
   { rule: "AuthSessionStore.rotate carries every column over and records stepped-up only where a row moved", check: checkSessionRotate },
   { rule: "AuthSessionStore.revokeOthers with a null token hash deletes every session of the user", check: checkSessionRevokeOthers },
   { rule: "UserStore.changeEmail answers false and writes nothing once the held request has moved", check: checkChangeEmail },

@@ -64,10 +64,12 @@ export function createUserStore(db: D1Client): UserStore {
         : err(storeError("users.setWebAuthnIdIfAbsent", outcome.error));
     },
 
-    async markEmailVerified(id, at) {
+    async markEmailVerified(id, emailKey, at) {
       const key = uuidKey(id);
       if (!key) return ok(false);
-      const outcome = await db.execute(sql`UPDATE auth_users SET email_verified_at = ${at}, updated_at = ${at} WHERE id = ${key}`);
+      const outcome = await db.execute(
+        sql`UPDATE auth_users SET email_verified_at = ${at}, updated_at = ${at} WHERE id = ${key} AND email_key = ${emailKey} AND deactivated_at IS NULL`,
+      );
       return outcome.ok ? ok(outcome.data.rowsWritten > 0) : err(storeError("users.markEmailVerified", outcome.error));
     },
 
@@ -77,7 +79,7 @@ export function createUserStore(db: D1Client): UserStore {
       const moved = sql`EXISTS (SELECT 1 FROM auth_users WHERE id = ${key} AND email_key = ${emailKey} AND email_change_requested_at = ${held.requestedAt} AND email_verified_at = ${at})`;
       const outcome = await db.batch([
         sql`UPDATE auth_users SET email = ${email}, email_key = ${emailKey}, email_verified_at = ${at}, updated_at = ${at}
-            WHERE id = ${key} AND email_key = ${held.emailKey} AND email_change_requested_at = ${held.requestedAt}`,
+            WHERE id = ${key} AND email_key = ${held.emailKey} AND email_change_requested_at = ${held.requestedAt} AND deactivated_at IS NULL`,
         authSecurityEventStatement(
           { userKey: key, type: "email-changed", factorKind: null, sessionTokenHash: null, adminKey: null, at },
           sql`changes() > 0`,
@@ -94,7 +96,7 @@ export function createUserStore(db: D1Client): UserStore {
       if (!key) return ok(false);
       const outcome = await db.execute(
         sql`UPDATE auth_users SET email_change_requested_at = ${at}
-            WHERE id = ${key} AND (email_change_requested_at IS NULL OR email_change_requested_at <= ${at - cooldownMs})`,
+            WHERE id = ${key} AND deactivated_at IS NULL AND (email_change_requested_at IS NULL OR email_change_requested_at <= ${at - cooldownMs})`,
       );
       return outcome.ok ? ok(outcome.data.rowsWritten > 0) : err(storeError("users.claimEmailChange", outcome.error));
     },

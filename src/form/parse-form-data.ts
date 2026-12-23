@@ -18,6 +18,14 @@ const parseCtx = createContextVar<CachedParse | null>("formParse");
 
 const CAP_CONFLICT_CODE = "form/body-cap-conflict";
 
+/** Throws unless `maxBytes` is a whole number of at least one byte, naming `operation` as the function the consumer called. @internal */
+export function assertFormMaxBytes(operation: string, maxBytes: number | undefined): void {
+  if (maxBytes === undefined) return;
+  if (!Number.isInteger(maxBytes)) throw new Error(`${operation}: maxBytes is ${maxBytes}, which is not a whole number.`);
+  if (maxBytes < 1)
+    throw new Error(`${operation}: maxBytes is ${maxBytes}, below the 1-byte floor — a zero ceiling refuses every form with a body.`);
+}
+
 function tooLarge(maxBytes: number): Error & { status: number } {
   return Object.assign(new Error(`Form body exceeds ${maxBytes} byte limit`), { status: 413 });
 }
@@ -76,6 +84,7 @@ export function parseFormData(
 ): Promise<ReadonlyFormData> {
   const req = context.request;
   const maxBytes = options.maxBytes ?? FORM_MAX_BYTES_DEFAULT;
+  assertFormMaxBytes("parseFormData", maxBytes);
   let cached = parseCtx.getOptional(context) ?? null;
   if (!cached) {
     cached = { parsed: parseWithByteLimit(req, maxBytes), meteredAt: meteringCap(req, maxBytes) };

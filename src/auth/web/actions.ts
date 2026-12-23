@@ -460,10 +460,15 @@ export function createVerifyActions<Bindings>(options: AuthWebOptions<Bindings>)
       // The code just accepted is the re-proof a user owing no second factor steps up with.
       const established = await establishAuthSession(session, services.sessions, completed.data.user.id, at, authNow(options), {
         kind: completed.data.kind,
+        emailKey: completed.data.user.emailKey,
         steppedUp: resolution.status === "satisfied",
         device: authDeviceLabel(c.request.headers),
       });
-      if (!established.ok) return unavailable();
+      if (!established.ok) {
+        return established.error.code === "forbidden"
+          ? loadVerify(c, options, { email: pending, error: verifyNoticeFor(demand.factor, "unrecognized"), status: 422 })
+          : unavailable();
+      }
       if (await hasSiteDataOwedCookie(c)) await clearSiteDataOwedCookie(c);
       if (resolution.status === "enrollment-required" && resolution.stepUpKinds.length === 0) {
         return createAuthRedirect(c, authReturnQuery(c, options, enrollTarget(options, resolution.kinds)));

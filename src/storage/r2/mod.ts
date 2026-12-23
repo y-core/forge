@@ -28,6 +28,7 @@ export type {
   R2PutOptions,
   ServeOptions,
   SignedObjectLinkOptions,
+  SignedObjectRefusal,
   SignedUrlFailure,
   SignedUrlOptions,
   SignedUrlVerdict,

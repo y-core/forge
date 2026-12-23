@@ -119,6 +119,27 @@ describe("setCookie", () => {
   });
 });
 
+describe("a cookie's path and domain", () => {
+  it.each([
+    ["a path adding a domain", { path: "/a; Domain=x" }],
+    ["a path ended by a bare semicolon", { path: "/t/a;Domain=example.com" }],
+    ["a domain adding a path", { domain: "x; Path=/z" }],
+    ["a path with a line break", { path: "/a\r\nSet-Cookie: b=1" }],
+    ["a domain with a NUL", { domain: "x\0" }],
+    ["a path with a DEL", { path: "/a\u007F" }],
+  ])("refuses %s, per call and at construction", async (_name, attributes) => {
+    const refusal = 'of "c" holds a ";" or a control character';
+    await expect(createUnsignedCookie("c").serialize("v", attributes)).rejects.toThrow(refusal);
+    await expect(createUnsignedCookie("c", attributes).serialize("v")).rejects.toThrow(refusal);
+  });
+
+  it("keeps a path and domain that hold neither", async () => {
+    expect(await createUnsignedCookie("c").serialize("", { path: "/a,b=c d", domain: "example.com" })).toContain(
+      "Domain=example.com; Path=/a,b=c d",
+    );
+  });
+});
+
 describe("createUnsignedCookie — the __Host- and __Secure- prefixes", () => {
   it("refuses a __Host- domain or a path other than / at construction", () => {
     expect(() => createUnsignedCookie("__Host-u", { domain: "example.com" })).toThrow(

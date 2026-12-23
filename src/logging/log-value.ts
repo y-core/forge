@@ -1,16 +1,16 @@
 import { logKeySegments } from "./log-key";
 
-const URL_KEY_SEGMENTS = new Set(["url", "href", "location", "referer", "referrer"]);
+const URL_KEY_SEGMENTS = new Set(["url", "uri", "href", "link", "location", "referer", "referrer", "returnto"]);
 
 // `.invalid` is reserved (RFC 2606), so no real reference resolves to this host.
 const RELATIVE_BASE = "http://log.invalid";
 const RELATIVE_BASE_HOST = "log.invalid";
 
-/** Whether `key` names a URL: a segment is a URL segment, or one plus a trailing `s`. @internal */
+/** Whether `key` names a URL: a segment is a URL segment, or one plus a trailing `s`, or it says `returnTo`. @internal */
 export function isUrlKey(key: string): boolean {
-  return logKeySegments(key).some(
-    (segment) => URL_KEY_SEGMENTS.has(segment) || (segment.endsWith("s") && URL_KEY_SEGMENTS.has(segment.slice(0, -1))),
-  );
+  const segments = logKeySegments(key);
+  if (segments.some((segment, index) => segment === "return" && segments[index + 1] === "to")) return true;
+  return segments.some((segment) => URL_KEY_SEGMENTS.has(segment) || (segment.endsWith("s") && URL_KEY_SEGMENTS.has(segment.slice(0, -1))));
 }
 
 /** Renders `url` as its origin and path, dropping the query and fragment. @internal */
@@ -18,12 +18,16 @@ export function logSafeUrl(url: URL): string {
   return `${url.origin === "null" ? url.protocol : url.origin}${url.pathname}`;
 }
 
+function cutUnparsed(value: string): string {
+  return (value.split(/[?#]/, 1)[0] ?? "").replace(/^([^/\\]*[/\\]{2})[^/\\]*@/, "$1");
+}
+
 function hasDroppableParts(url: URL): boolean {
   return url.search !== "" || url.hash !== "" || url.username !== "" || url.password !== "";
 }
 
 function narrowRelative(value: string): string {
-  if (!URL.canParse(value, RELATIVE_BASE)) return value;
+  if (!URL.canParse(value, RELATIVE_BASE)) return cutUnparsed(value);
   const url = new URL(value, RELATIVE_BASE);
   if (!hasDroppableParts(url)) return value;
   return url.host === RELATIVE_BASE_HOST ? url.pathname : `//${url.host}${url.pathname}`;
@@ -37,12 +41,12 @@ function isRelativeReference(value: string): boolean {
 
 function narrowUrlString(value: string): string {
   if (isRelativeReference(value)) return narrowRelative(value);
-  if (!URL.canParse(value)) return value;
+  if (!URL.canParse(value)) return cutUnparsed(value);
   const url = new URL(value);
   return hasDroppableParts(url) ? logSafeUrl(url) : value;
 }
 
-/** `value` with its URL's droppable parts removed when `key` names a URL and it parses as one, else `value` unchanged. @internal */
+/** `value` with its URL's droppable parts removed when `key` names a URL, cut at its first `?` or `#` and freed of any userinfo where it does not parse as one; `value` unchanged under any other key. @internal */
 export function logSafeUrlString(key: string, value: string): string {
   return isUrlKey(key) ? narrowUrlString(value) : value;
 }

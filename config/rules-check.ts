@@ -53,7 +53,6 @@ const WARDEN_SOURCE_EXEMPT: Readonly<Record<string, string>> = {
   "forge-rate-limit-window-generated": "Warden declares no rate limit.",
   "forge-no-without-rowid": "Warden declares no D1 table.",
   "forge-kv-codec-explicit": "Warden opens no KV store.",
-  "forge-secret-from-binding": "Warden imports no runtime secret.",
   "forge-storage-cast-in-adapter": "Warden holds no platform binding.",
   "forge-d1-branch-on-kind": "Warden makes no D1 call.",
   "forge-crypto-symmetric-256": "Warden holds no key of forge's.",

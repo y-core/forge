@@ -29,6 +29,9 @@ export const ENUMERATED_BOUND_ATTRS: ReadonlyMap<string, readonly [whenTrue: str
 
 const SAFE_BOUND_SCHEMES = new Set(["http:", "https:", "mailto:", "tel:"]);
 
+// htmx strips every brace, not only a leading one, when it joins an `:append` value to the one it inherits.
+const JOIN_BRACES = /[{}]/g;
+
 // A copy of `sanitizeUrl` (`src/html/escape.ts`), not an import: `ui/contracts` is a declared leaf with
 // no edge to `html`, so the rule crosses the boundary as duplication pinned equal by a shared table.
 // eslint-disable-next-line eslint/no-control-regex -- deliberately matching C0/C1 control chars, which browsers ignore when resolving a scheme
@@ -74,9 +77,9 @@ export function isHandlerAttr(attribute: string): boolean {
   return attribute.toLowerCase().startsWith("on") || parseHxBase(attribute).startsWith("hx-on");
 }
 
-/** Whether an `hx-confirm` value is script htmx evaluates: one that begins `js:` or `javascript:`, in any casing after trimming. @internal */
+/** Whether an `hx-confirm` value is script htmx evaluates: one that begins `js:` or `javascript:`, in any casing after trimming, braces read past. @internal */
 export function isScriptConfirm(value: string): boolean {
-  const normalized = value.trim().toLowerCase();
+  const normalized = value.replace(JOIN_BRACES, "").trim().toLowerCase();
   return normalized.startsWith("js:") || normalized.startsWith("javascript:");
 }
 
@@ -90,7 +93,7 @@ export function isBindAttrRefused(attribute: string): boolean {
 /** Whether a value, bound or rendered, would make an htmx request attribute run script rather than send a request. @internal */
 export function isBoundScriptUrl(attribute: string, value: string): boolean {
   if (!HX_REQUEST_ATTRS.has(parseHxBase(attribute))) return false;
-  const normalized = value.replace(BOUND_URL_NOISE, "").toLowerCase();
+  const normalized = value.replace(JOIN_BRACES, "").replace(BOUND_URL_NOISE, "").toLowerCase();
   return normalized.startsWith("js:") || normalized.startsWith("javascript:");
 }
 

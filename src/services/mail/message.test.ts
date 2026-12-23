@@ -32,7 +32,30 @@ describe("validateMailMessage", () => {
     expect(refusal({ to: BASE.to, subject: BASE.subject, text: "T" })).toBe("from");
   });
 
-  for (const refused of [" ", "\t", "\r", "\n", "@", "<", ">", "(", ")", '"', ",", ";", ":", "\\", "[", "]"]) {
+  for (const refused of [
+    " ",
+    "\t",
+    "\r",
+    "\n",
+    "@",
+    "<",
+    ">",
+    "(",
+    ")",
+    '"',
+    ",",
+    ";",
+    ":",
+    "\\",
+    "[",
+    "]",
+    "\0",
+    "\u0001",
+    "\u001b",
+    "\u007f",
+    "\u0085",
+    "\u009f",
+  ]) {
     for (const { side, email } of [
       { side: "local part", email: `a${refused}b@example.com` },
       { side: "domain", email: `a@example${refused}b.com` },

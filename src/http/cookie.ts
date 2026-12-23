@@ -15,6 +15,10 @@ const strictDecoder = new TextDecoder("utf-8", { fatal: true });
 // doc-comment and enforces nothing; a browser over it discards the whole header without a word.
 const COOKIE_MAX_BYTES = 4096;
 
+// Upstream writes both attributes as given.
+// eslint-disable-next-line eslint/no-control-regex -- control characters are what it refuses
+const ATTRIBUTE_BREAK = /[;\u0000-\u001F\u007F]/;
+
 const HOST_PREFIX = /^__host-/i;
 const SECURE_REQUIRED_PREFIX = /^__(?:host|secure)-/i;
 
@@ -82,6 +86,12 @@ export function refuseInsecurePrefix(caller: string, name: string, attributes: {
 
 /** Builds the `Set-Cookie` header value, dropping every attribute left undefined by the merge, and refusing one no browser would store. @internal */
 export function setCookie(name: string, wire: string, attributes: ResolvedAttributes): string {
+  for (const scope of ["path", "domain"] as const) {
+    const value = attributes[scope];
+    if (value !== undefined && ATTRIBUTE_BREAK.test(value)) {
+      throw new Error(`serialize: the ${scope} of "${name}" holds a ";" or a control character, which would end it or add an attribute`);
+    }
+  }
   const init: Record<string, unknown> = { name, value: wire };
   for (const [field, value] of Object.entries(attributes)) {
     if (value !== undefined) init[field] = value;

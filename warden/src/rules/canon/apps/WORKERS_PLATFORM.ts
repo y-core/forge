@@ -7,17 +7,47 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`sk_(?:live|test)_[0-9A-Za-z]{8,}|\bAKIA[0-9A-Z]{16}\b|\bghp_[0-9A-Za-z]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----`,
-        paths: ["src/"],
+        pattern: String.raw`\b[rs]k_(?:live|test)_[0-9A-Za-z]{8,}|\bAKIA[0-9A-Z]{16}\b|\bgh[oprsu]_[0-9A-Za-z]{20,}|\bgithub_pat_[0-9A-Za-z_]{20,}|\bwhsec_[0-9A-Za-z+/=]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----`,
+        paths: ["."],
+        exclude: ["*.test.*", "*.browser.*", "*.workerd.*", "*.fixture.*", "*.md"],
         level: "fail",
         examples: {
           hits: [
             ["src/services/fulfilment.ts", 'const FULFILMENT_API_KEY = "sk_live_EvalPlant0000000";'],
             ["src/app/keys.ts", "-----BEGIN RSA PRIVATE KEY-----"],
+            ["config/billing.config.ts", 'export const billing = { key: "sk_live_EvalPlant0000000" };'],
+            ["wrangler.jsonc", '    "FULFILMENT_API_KEY": "sk_live_EvalPlant0000000"'],
+            ["src/services/repos.ts", 'const auth = "github_pat_EvalPlant000000000000";'],
+            ["src/services/webhook.ts", 'const signing = "whsec_EvalPlant000000000";'],
           ],
           passes: [
             ["src/logging/redact.ts", "const SECRET_SHAPE = /sk_(?:live|test)_[0-9A-Za-z]+|AKIA[0-9A-Z]{16}/g;"],
             ["src/services/fulfilment.ts", "headers: { authorization: `Bearer ${config.fulfilmentApiKey}` },"],
+            ["tests/workerd/billing.workerd.ts", 'const KEY = "sk_test_EvalPlant0000000";'],
+          ],
+        },
+      },
+      {
+        kind: "rg",
+        pattern: String.raw`(?:key|secret|token|password)["']?\s*(?::\s*string\s*)?[:=]\s*["'\x60](?=(?:[^"'\x60]*\d){3})[0-9A-Za-z+/_=-]{20,}["'\x60]`,
+        pcre: true,
+        paths: ["."],
+        include: ["*.ts", "*.tsx", "*.js", "*.mjs", "wrangler.*"],
+        exclude: ["*.test.*", "*.browser.*", "*.workerd.*", "*.fixture.*"],
+        ignoreCase: true,
+        level: "warn",
+        triage:
+          "A value meant to be public, such as a Turnstile site key or a public signing key, or an identifier that authenticates nothing, is fine; one the holder could use as a credential is the defect.",
+        examples: {
+          hits: [
+            ["src/app/config.ts", 'const API_KEY = "d41d8cd98f00b204e9800998ecf8427ed41d8cd98f00b204e9800998ecf8427e";'],
+            ["src/app/config.ts", 'const turnstileSecretKey = "0x4AAAAAAAEvalPlant000000000";'],
+            ["wrangler.jsonc", '    "SESSION_SECRET": "d41d8cd98f00b204e9800998ecf8427e"'],
+          ],
+          passes: [
+            ["src/app/config.ts", "const API_KEY = config.fulfilmentApiKey;"],
+            ["src/app/config.ts", 'const storageKey = "sidebar-collapsed-sections-v2";'],
+            ["src/app/config.test.ts", 'const API_KEY = "d41d8cd98f00b204e9800998ecf8427e";'],
           ],
         },
       },
@@ -179,7 +209,7 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`(?:upgrade-insecure-requests|strict-transport-security|\bhsts\b|\bsecure\s*:).*(?:\bis_?dev\b|\bdev(?:elopment)?\b|\bproduction\b|\benvironment\b|node_env|\blocalhost\b)`,
+        pattern: String.raw`(?:upgrade-insecure-requests|strict-transport-security|\bhsts\b|\bsecure\s*:).*(?:\bis_?(?:dev(?:elopment)?|prod(?:uction)?)\b|\bdev(?:elopment)?\b|\bprod(?:uction)?\b|\benvironment\b|node_env|\blocalhost\b)|(?:\bis_?(?:dev(?:elopment)?|prod(?:uction)?)\b|\bdev(?:elopment)?\b|\bprod(?:uction)?\b|\benvironment\b|node_env|\blocalhost\b).*(?:upgrade-insecure-requests|strict-transport-security|\bhsts\b|\bsecure\s*:)`,
         ignoreCase: true,
         paths: ["src/"],
         include: ["*.ts", "*.tsx"],
@@ -191,6 +221,9 @@ export const rules = defineRules([
           hits: [
             ["src/app/session.ts", '  secure: env.ENVIRONMENT === "production",'],
             ["src/app/headers.ts", "  hsts: isDev ? false : { maxAge: 31536000 },"],
+            ["src/app/session.ts", "  secure: isProduction,"],
+            ["src/app/session.ts", "  secure: isProd,"],
+            ["src/app/headers.ts", "  ...(isDev ? {} : { hsts: { maxAge: 31536000 } }),"],
           ],
           passes: [
             ["src/app/session.ts", "  secure: true,"],

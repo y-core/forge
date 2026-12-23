@@ -8,8 +8,9 @@ export const MAIL_LIMITS: MailLimits = { maxRecipients: 50, maxAttachments: 32, 
 
 // A CR or LF in a header-borne field would let it write a header of its own; a NUL is refused with them.
 const LINE_BREAK = /[\r\n\0]/;
-// One `@`, a non-empty local part and domain, and nothing a header parser would split on.
-const ADDRESS = /^[^\s@<>()",;:\\[\]]+@[^\s@<>()",;:\\[\]]+$/;
+// One `@`, a non-empty local part and domain, and nothing a header parser would split on, control characters included.
+// eslint-disable-next-line eslint/no-control-regex -- a control character is what the pattern refuses
+const ADDRESS = /^[^\s\u0000-\u001F\u007F-\u009F@<>()",;:\\[\]]+@[^\s\u0000-\u001F\u007F-\u009F@<>()",;:\\[\]]+$/;
 // MailChannels' `content_id` grammar (RFC 2392): printable ASCII without `<` or `>`, up to 255 characters.
 const CONTENT_ID = /^[\x21-\x3B\x3D\x3F-\x7E]{1,255}$/;
 const HEADER_NAME = /^(?:List-Unsubscribe|List-Unsubscribe-Post|X-[A-Za-z0-9-]+)$/i;

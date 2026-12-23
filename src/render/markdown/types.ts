@@ -627,3 +627,9 @@ export interface SanitizedSvg {
   attributes: HtmlAttributes;
   children: (SanitizedSvg | string)[];
 }
+
+/** A footnote definition and the unit that holds it. @internal */
+export interface FootnotePlace {
+  readonly definition: MarkdownFootnoteDefinition;
+  readonly unit: MarkdownUnit;
+}

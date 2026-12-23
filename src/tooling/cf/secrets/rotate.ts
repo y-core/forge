@@ -403,6 +403,15 @@ function prepareOrRefuse(loaded: LoadedWranglerConfig, updated: WranglerConfig):
   return prepared.data;
 }
 
+function flipWritten(prepared: PreparedConfigWrite): boolean {
+  try {
+    return commitWranglerConfigWrite(prepared).ok;
+  } catch {
+    // The key is already written, so the caller names the edit to make by hand rather than fail here.
+    return false;
+  }
+}
+
 function blockName(prefix: string): string {
   return prefix === "" ? "the top level" : prefix.slice(0, -1);
 }
@@ -455,9 +464,7 @@ async function runRemoteRotate(name: string, flags: RotateFlags, deps: SecretCom
       : `${slot} was not written to ${target.scriptName}; ${file} is unchanged: ${detail}`;
     throw new CliError("external", message);
   }
-  try {
-    commitWranglerConfigWrite(prepared);
-  } catch {
+  if (!flipWritten(prepared)) {
     throw new CliError(
       "external",
       `the key was written, but ${file} was not: set \`${target.prefix}vars.${selector}\` to "${to}" in ${file} by hand`,
@@ -494,9 +501,7 @@ async function runLocalRotate(name: string, flags: RotateFlags, deps: SecretComm
   const appDir = dirname(configPath);
   const rotated = rotateGeneratedSlot(configPath, definitions, slot);
   if (!rotated.ok) refuse(describeLocalSecretsRefusal(rotated.error, appDir));
-  try {
-    commitWranglerConfigWrite(prepared);
-  } catch {
+  if (!flipWritten(prepared)) {
     throw new CliError(
       "external",
       `${slot} was regenerated, but ${file} was not written: set \`${prefix}vars.${selector}\` to "${to}" in ${file} by hand`,

@@ -66,8 +66,62 @@ async function derivePkceChallenge(verifier) {
   return base64urlEncode(await sha256(verifier));
 }
 
+// src/validation/validation.ts
+import * as v from "valibot";
+
 // src/auth/config.ts
 var AUTH_UUID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// src/validation/safe-check.ts
+var vouchedMessages = /* @__PURE__ */ new WeakMap();
+function createVouchedCheck(requirement, message) {
+  const messages = vouchedMessages.get(requirement) ?? /* @__PURE__ */ new Set();
+  messages.add(message);
+  vouchedMessages.set(requirement, messages);
+  return v.check(requirement, message);
+}
+
+// src/security/url.ts
+var LOOPBACK_ALLOWANCE = "http://localhost and http://127.0.0.1 are allowed for local development";
+var BaseUrlConfigSchema = v.pipe(
+  v.string(),
+  v.url(),
+  createVouchedCheck((urlStr) => {
+    try {
+      return isHttpsOrLoopback(new URL(urlStr));
+    } catch {
+      return false;
+    }
+  }, `must use https: (${LOOPBACK_ALLOWANCE})`),
+  v.transform((urlStr) => {
+    const parsed = parseUrl(urlStr);
+    return { ...parsed, allowedOrigins: deriveAllowedOrigins(parsed) };
+  })
+);
+function deriveAllowedOrigins(parsed, options = {}) {
+  const origins = [];
+  const add = (origin) => {
+    if (!origins.includes(origin)) origins.push(origin);
+  };
+  add(parsed.origin);
+  if (options.includeWww && !parsed.hostname.startsWith("www.")) {
+    add(parsed.origin.replace("://", "://www."));
+  }
+  return origins;
+}
+function isHttpsOrLoopback(url) {
+  return url.protocol === "https:" || url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+}
+var SERIALIZED_HOST = /^(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])$/;
+function isSerializedHttpsOrigin(source) {
+  if (source.includes("*") || !URL.canParse(source)) return false;
+  const url = new URL(source);
+  return url.protocol === "https:" && url.origin === source && SERIALIZED_HOST.test(url.hostname);
+}
+function parseUrl(input) {
+  const url = new URL(input);
+  return { origin: url.origin, hostname: url.hostname, protocol: url.protocol };
+}
 
 // src/auth/clients/redirect.ts
 function parseRedirectUri(uri) {
@@ -80,7 +134,8 @@ function parseRedirectUri(uri) {
 function checkClientRedirectUri(uri) {
   const url = parseRedirectUri(uri);
   if (url === null || url.hash !== "" || uri.includes("#") || url.username !== "" || url.password !== "") return err("malformed");
-  return url.protocol === "https:" ? ok() : err("not-https");
+  if (url.protocol !== "https:") return err("not-https");
+  return isSerializedHttpsOrigin(url.origin) ? ok() : err("malformed");
 }
 
 // src/auth/clients/secret.ts
@@ -548,22 +603,25 @@ function logKeySegments(key) {
 }
 
 // src/logging/log-value.ts
-var URL_KEY_SEGMENTS = /* @__PURE__ */ new Set(["url", "href", "location", "referer", "referrer"]);
+var URL_KEY_SEGMENTS = /* @__PURE__ */ new Set(["url", "uri", "href", "link", "location", "referer", "referrer", "returnto"]);
 var RELATIVE_BASE = "http://log.invalid";
 var RELATIVE_BASE_HOST = "log.invalid";
 function isUrlKey(key) {
-  return logKeySegments(key).some(
-    (segment) => URL_KEY_SEGMENTS.has(segment) || segment.endsWith("s") && URL_KEY_SEGMENTS.has(segment.slice(0, -1))
-  );
+  const segments = logKeySegments(key);
+  if (segments.some((segment, index) => segment === "return" && segments[index + 1] === "to")) return true;
+  return segments.some((segment) => URL_KEY_SEGMENTS.has(segment) || segment.endsWith("s") && URL_KEY_SEGMENTS.has(segment.slice(0, -1)));
 }
 function logSafeUrl(url) {
   return `${url.origin === "null" ? url.protocol : url.origin}${url.pathname}`;
+}
+function cutUnparsed(value) {
+  return (value.split(/[?#]/, 1)[0] ?? "").replace(/^([^/\\]*[/\\]{2})[^/\\]*@/, "$1");
 }
 function hasDroppableParts(url) {
   return url.search !== "" || url.hash !== "" || url.username !== "" || url.password !== "";
 }
 function narrowRelative(value) {
-  if (!URL.canParse(value, RELATIVE_BASE)) return value;
+  if (!URL.canParse(value, RELATIVE_BASE)) return cutUnparsed(value);
   const url = new URL(value, RELATIVE_BASE);
   if (!hasDroppableParts(url)) return value;
   return url.host === RELATIVE_BASE_HOST ? url.pathname : `//${url.host}${url.pathname}`;
@@ -574,7 +632,7 @@ function isRelativeReference(value) {
 }
 function narrowUrlString(value) {
   if (isRelativeReference(value)) return narrowRelative(value);
-  if (!URL.canParse(value)) return value;
+  if (!URL.canParse(value)) return cutUnparsed(value);
   const url = new URL(value);
   return hasDroppableParts(url) ? logSafeUrl(url) : value;
 }
@@ -1078,7 +1136,7 @@ function describeUrisRefusal(field, uris, refusal) {
     "too-many": `${field} names ${uris.length} URIs; name at most ${CLIENT_URIS_MAX}`,
     "too-long": `${field} URI ${uri} is longer than ${CLIENT_URI_MAX} characters`,
     "not-https": `${field} URI ${uri} is not https`,
-    malformed: `${field} URI ${uri} is not an absolute URI without a fragment or userinfo`,
+    malformed: `${field} URI ${uri} is not an absolute URI without a fragment or userinfo, or its host holds a character such as * or ;`,
     repeated: `${field} URI ${uri} is named twice`
   };
   return refusals[refusal.reason];

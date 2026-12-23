@@ -1227,6 +1227,11 @@ const MALFORMED_ORIGINS: readonly { source: string; shown: string }[] = [
   { source: "https://A.com", shown: '"https://A.com"' },
   { source: "https://a.com:443", shown: '"https://a.com:443"' },
   { source: "https://u@a.com", shown: '"https://u@a.com"' },
+  // Hosts `URL` keeps as written: each would add a directive, split the policy, or expand as a replacement pattern.
+  { source: "https://a;sandbox", shown: '"https://a;sandbox"' },
+  { source: "https://a;frame-ancestors", shown: '"https://a;frame-ancestors"' },
+  { source: "https://a,b.example", shown: '"https://a,b.example"' },
+  { source: "https://a$`.example", shown: '"https://a$`.example"' },
   // A control character, which JSON quoting shows escaped rather than raw in the message.
   { source: "\u0001", shown: '"\\u0001"' },
 ];

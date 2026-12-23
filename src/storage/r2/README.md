@@ -95,8 +95,8 @@ Mint the link on the URL of the route that verifies it: a link is bound to that 
 `MAX_SIGNED_URL_LIFETIME`. What the HMAC covers is
 [`STORAGE_BINDINGS.md`](../../../docs/STORAGE_BINDINGS.md#3c-signed-urls-for-secure-object-access) §3c's.
 
-To guard a whole download route, mount `createSignedObjectGuard`. It refuses a bad link with a bare 403, logs the reason, and hands the handler the
-key through `signedObjectKey`. Pass `onRefuse` to answer another way.
+To guard a whole download route, mount `createSignedObjectGuard`. It admits GET and HEAD only, so any other method gets a 405. It refuses a bad link
+with a bare 403, logs the reason, and hands the handler the key through `signedObjectKey`. Pass `onRefuse` to answer another way.
 
 ```ts
 import { importKeyRing } from "@y-core/forge/crypto/keyring";

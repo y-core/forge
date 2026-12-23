@@ -28,15 +28,25 @@ import { shellCtx } from "./shell";
 import type { PageShell } from "./types";
 import type { GlobalMiddlewareEntry, MethodMismatch, RequestState } from "./types";
 
+// Each outranks `Cache-Control` at the CDN that reads it, so a `private` beside one keeps nothing out of a shared cache.
+const CDN_CACHE_HEADERS = ["cdn-cache-control", "cloudflare-cdn-cache-control", "surrogate-control"] as const;
+
 function privatizeCookieResponse(res: Response): Response {
   if (res.headers.getSetCookie().length === 0) return res;
   const cacheControl = new CacheControl(res.headers.get("cache-control") ?? "");
-  if (!cacheControl.public && cacheControl.sMaxage === undefined) return res;
-  delete cacheControl.public;
-  delete cacheControl.sMaxage;
-  cacheControl.private = true;
+  const shared = Boolean(cacheControl.public) || cacheControl.sMaxage !== undefined;
+  const fresh = cacheControl.maxAge !== undefined || res.headers.has("expires");
+  const cdnHeaders = CDN_CACHE_HEADERS.filter((name) => res.headers.has(name));
+  const demoted = shared || ((fresh || cdnHeaders.length > 0) && !cacheControl.private && !cacheControl.noStore);
+  if (!demoted && cdnHeaders.length === 0) return res;
   const headers = new Headers(res.headers);
-  headers.set("cache-control", cacheControl.toString());
+  for (const name of cdnHeaders) headers.delete(name);
+  if (demoted) {
+    delete cacheControl.public;
+    delete cacheControl.sMaxage;
+    cacheControl.private = true;
+    headers.set("cache-control", cacheControl.toString());
+  }
   return rebuildResponse(res, headers);
 }
 

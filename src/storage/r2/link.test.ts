@@ -9,7 +9,7 @@ import { nullLogger } from "../../testing/context";
 import { mapHandler } from "../../testing/route";
 import { signedObjectKey, createSignedObjectGuard } from "./link";
 import { createSignedObjectUrl } from "./signing";
-import type { SignedObjectLinkOptions, SignedUrlFailure } from "./types";
+import type { SignedObjectLinkOptions, SignedObjectRefusal, SignedUrlFailure } from "./types";
 
 const SECRET = "5e1d0c7a9b3f28e46a0d91c7b52f8e3a4c6d17b09e2f5a83c1d4e6b7f9a02c58";
 const RETIRED_SECRET = "a3c9e1f70b2d48c6e5a7913f0d2b6c84e1f3a5079c2d4e6f8b0a1c3e5d7f9b21";
@@ -92,6 +92,32 @@ describe("createSignedObjectGuard", () => {
     const res = await app.request(pathOf(await createSignedObjectUrl(retiredRing, BASE, OBJECT_KEY)));
     expect(res.status).toBe(200);
     expect(reached).toEqual([OBJECT_KEY]);
+  });
+
+  it("admits a HEAD of a valid link", async () => {
+    const { app, reached } = linkApp({ ring: () => ring });
+    const res = await app.request(pathOf(signed), { method: "HEAD" });
+    expect([res.status, reached]).toEqual([200, [OBJECT_KEY]]);
+  });
+
+  for (const method of ["DELETE", "POST", "PUT", "PATCH", "OPTIONS"] as const) {
+    it(`refuses a ${method} carrying a valid link with a 405, logs method-not-allowed, and never runs the handler`, async () => {
+      const { app, warnings, reached } = linkApp({ ring: () => ring });
+      mapHandler(app, method, "/download", () => {
+        reached.push(method);
+        return new Response("ran");
+      });
+      const res = await app.request(pathOf(signed), { method });
+      expect([res.status, res.headers.get("Allow"), await res.text()]).toEqual([405, "GET, HEAD", "Method Not Allowed"]);
+      expect(reached).toEqual([]);
+      expect(warnings).toEqual([["storage.signed-link.refused", { refusal: "method-not-allowed" }]]);
+    });
+  }
+
+  it("hands a refused method to onRefuse", async () => {
+    const { app } = linkApp({ ring: () => ring, onRefuse: (_c, reason) => new Response(reason, { status: 404 }) });
+    const res = await app.request(pathOf(signed), { method: "DELETE" });
+    expect([res.status, await res.text()]).toEqual([404, "method-not-allowed"]);
   });
 
   it("accepts an async ring resolver", async () => {
@@ -244,7 +270,7 @@ describe("createSignedObjectGuard", () => {
 
   describe("onRefuse", () => {
     it("receives the request context and the reason, and its response is the one returned", async () => {
-      const calls: [string, SignedUrlFailure][] = [];
+      const calls: [string, SignedObjectRefusal][] = [];
       const { app, warnings, reached } = linkApp({
         ring: () => ring,
         onRefuse: (c, reason) => {
@@ -269,7 +295,7 @@ describe("createSignedObjectGuard", () => {
     });
 
     it("is not called for a valid link", async () => {
-      const reasons: SignedUrlFailure[] = [];
+      const reasons: SignedObjectRefusal[] = [];
       const { app } = linkApp({
         ring: () => ring,
         onRefuse: (_c, reason) => {

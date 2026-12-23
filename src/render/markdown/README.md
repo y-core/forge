@@ -72,8 +72,9 @@ walkMarkdown(parseMarkdown(source), (node) => {
 
 ## Reading and ticking tasks
 
-`listTasks` returns every task box with its line, offset and state. Pass `tasks: { name }` to render each box as a form field whose value is its
-line; allow `label`, and `name` and `value` on `input`, in your schema. `setTasks` takes the posted set of ticked lines and rewrites the source.
+`listTasks` returns every task box the page shows, with its line, offset and state. Pass `tasks: { name }` to render each box as a form field whose
+value is its line; allow `label`, and `name` and `value` on `input`, in your schema. `setTasks` takes the posted set of ticked lines and rewrites
+the source.
 
 ```ts
 import { listTasks, parseMarkdown, renderMarkdownHtml, setTasks } from "@y-core/forge/render/markdown";
@@ -205,6 +206,8 @@ textarea.addEventListener("keydown", (event) => {
 
 - If your `url` policy lacks `http`, a bare `www.example.com` renders as text, because GFM links it as `http://`. Write `https://` or allow `http`.
 - If an edit moves lines after a page rendered its task boxes, a posted box lands on whatever box is on that line now. `setTasks` matches by line.
+- If a footnote is never called, its label was already defined, or the text calls hundreds of footnotes before it, it does not render: `listTasks`
+  leaves its boxes out and `setTasks` keeps them.
 - If an SVG rule lacks `urls: ["href", "xlink:href"]`, your URL policy never sees the drawing's links.
 - If a custom `UnitCache` keys entries by a hash, two texts can share a parse. Key by the unit's exact text.
 - If a labeled wiki link sits in a table cell, escape its pipe: `| [[target\|label]] |`.

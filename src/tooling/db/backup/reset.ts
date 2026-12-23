@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import { bytesToHex, utf8Encode } from "../../../crypto/primitives/bytes";
 import { hmacSign, importHmacKey } from "../../../crypto/primitives/hmac";
+import type { D1BackupHazard } from "../../../storage/backup/types";
 import { CliError } from "../../cli/errors";
 import { sharedD1Databases } from "../config";
 import { persistRoot } from "../home";
@@ -73,7 +74,7 @@ export async function prepareReset(run: DbRunContext, options: ResetOptions): Pr
   }
 
   const state = join(persistRoot(home), "d1", MINIFLARE_D1_KEY);
-  if (!io.exists(state)) return { database: home.database, state: null, rows: 0, backedUpBy: null };
+  if (!io.exists(state)) return { database: home.database, state: null, rows: 0, backedUpBy: null, hazards: [] };
 
   const counts = await liveRowCounts(run, home);
   // After the count, because opening the database creates its file when a changed `database_id` left only the old one.
@@ -81,6 +82,7 @@ export async function prepareReset(run: DbRunContext, options: ResetOptions): Pr
   const rows = appRowTotal(counts);
 
   let backedUpBy: string | null = null;
+  let hazards: readonly D1BackupHazard[] = [];
   if (rows > 0 && !options.allowUnbacked) {
     const unbacked = "Run `forge db backup` first, or pass --allow-unbacked if this database is genuinely disposable";
     const source = resolveDumpSource(run, { bucket: options.bucket, prefix: options.prefix });
@@ -103,9 +105,10 @@ export async function prepareReset(run: DbRunContext, options: ResetOptions): Pr
       );
     }
     backedUpBy = sidecar.key;
+    hazards = sidecar.hazards;
   }
 
-  return { database: home.database, state, rows, backedUpBy };
+  return { database: home.database, state, rows, backedUpBy, hazards };
 }
 
 async function removeUnchangedState(run: DbRunContext, plan: ResetPlan, state: string): Promise<void> {

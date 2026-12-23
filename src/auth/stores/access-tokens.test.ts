@@ -54,7 +54,17 @@ describe("createAccessTokenStore — create", () => {
     const [client, db] = writerOf(() => 1);
     const created = await createAccessTokenStore(client).create(INPUT, 7_000);
     const params = db.calls[0]?.params ?? [];
-    expect(params.slice(1)).toEqual([convertUuidToBytes(fixedUserId), fixedHash, "CLI", '["notes:read"]', 9_000, null, null, 7_000]);
+    expect(params.slice(1)).toEqual([
+      convertUuidToBytes(fixedUserId),
+      fixedHash,
+      "CLI",
+      '["notes:read"]',
+      9_000,
+      null,
+      null,
+      7_000,
+      convertUuidToBytes(fixedUserId),
+    ]);
     expect(created.ok && { ...created.data, id: typeof created.data.id }).toEqual({
       id: "string",
       userId: fixedUserId,

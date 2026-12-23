@@ -24,10 +24,10 @@ const otherUser = generateUuidv7();
 const INPUT: AuthSessionInput = { tokenHash: fixedHash, userId: fixedUserId, signedInAt: 1_000, signedInWith: "email-otp" };
 
 const INSERT_SQL =
-  "INSERT INTO auth_sessions (token_hash, user_id, signed_in_at, expires_at, step_up_at, id, step_up_kind, last_seen_at, device) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+  "INSERT INTO auth_sessions (token_hash, user_id, signed_in_at, expires_at, step_up_at, id, step_up_kind, last_seen_at, device) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM auth_users WHERE id = ? AND (deactivated_at IS NOT NULL))";
 const RESOLVE_SQL =
   "SELECT auth_users.id, auth_users.email, auth_users.is_admin, auth_sessions.id AS session_id, auth_sessions.signed_in_at, auth_sessions.expires_at, auth_sessions.step_up_at, auth_sessions.step_up_kind, auth_sessions.last_seen_at, auth_sessions.device FROM auth_sessions JOIN auth_users ON auth_users.id = auth_sessions.user_id WHERE auth_sessions.token_hash = ? AND auth_sessions.expires_at > ? AND auth_users.deactivated_at IS NULL";
-const signedInSql = securityEventText({ session: true });
+const signedInSql = securityEventText({ session: true, guard: "changes() > 0" });
 const steppedUpSql = securityEventText({ user: "(SELECT user_id FROM auth_sessions WHERE token_hash = ?)", session: true, guard: "changes() > 0" });
 const LIST_SQL =
   "SELECT id AS session_id, signed_in_at, expires_at, step_up_at, step_up_kind, last_seen_at, device FROM auth_sessions WHERE user_id = ? AND expires_at > ? AND last_seen_at > ? ORDER BY signed_in_at DESC, id DESC LIMIT ?";
@@ -98,7 +98,7 @@ describe("createAuthSessionStore — create", () => {
     expect([db.calls.map((call) => normalized(call.sql)), params.slice(0, 5), params.slice(6), (params[5] as Uint8Array).length]).toEqual([
       [INSERT_SQL, signedInSql],
       [fixedHash, convertUuidToBytes(fixedUserId), 1_000, 1_000 + AUTH_SESSION_MAX_MS, null],
-      [null, 1_000, null],
+      [null, 1_000, null, convertUuidToBytes(fixedUserId)],
       16,
     ]);
   });
@@ -135,8 +135,14 @@ describe("createAuthSessionStore — create", () => {
     const batches = batchesOf(db);
     await createAuthSessionStore(client).create(INPUT, previous);
     expect({ batches, deleted: db.calls[0]?.params }).toEqual({
-      batches: [["DELETE FROM auth_sessions WHERE token_hash = ?", INSERT_SQL, signedInSql]],
-      deleted: [previous],
+      batches: [
+        [
+          "DELETE FROM auth_sessions WHERE token_hash = ? AND NOT EXISTS (SELECT 1 FROM auth_users WHERE id = ? AND (deactivated_at IS NOT NULL))",
+          INSERT_SQL,
+          signedInSql,
+        ],
+      ],
+      deleted: [previous, convertUuidToBytes(fixedUserId)],
     });
   });
 

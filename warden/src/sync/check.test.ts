@@ -133,7 +133,7 @@ describe("checkGit()", () => {
     const repo = gitRepo({ ".gitignore": "node_modules/\n.dev.vars\n.env*\n" }, "warden-git-unignored-");
 
     expect(checkGit(repo, SYNCED).map(({ detail }) => detail.split(" ")[0])).toEqual(
-      MUST_IGNORE.filter((path) => ![".dev.vars", ".env", ".env.local"].includes(path)),
+      MUST_IGNORE.filter((path) => ![".dev.vars", ".env", ".env.local", ".env.production"].includes(path)),
     );
   });
 
@@ -141,6 +141,29 @@ describe("checkGit()", () => {
     const repo = gitRepo({ ".gitignore": `${MUST_IGNORE.filter((path) => path !== ".forge/").join("\n")}\n` }, "warden-git-forge-");
 
     expect(checkGit(repo, SYNCED)).toEqual([{ code: "unignored", detail: ".forge/ — add it to .gitignore" }]);
+  });
+
+  it("names the deployed environments' secret files when the .gitignore lists only the plain names", () => {
+    const plain = MUST_IGNORE.filter((path) => !path.endsWith(".production"));
+    const repo = gitRepo({ ".gitignore": `${plain.join("\n")}\n` }, "warden-git-suffixed-");
+
+    expect(checkGit(repo, SYNCED)).toEqual([
+      { code: "unignored", detail: ".dev.vars.production — add it to .gitignore" },
+      { code: "unignored", detail: ".env.production — add it to .gitignore" },
+    ]);
+  });
+
+  it("names a secret file git tracks under a complete .gitignore, once per ignored path, until its removal is staged or pending", () => {
+    const repo = gitRepo({ ".dev.vars": "A=1", ".forge/secrets/a.json": "{}", ".forge/secrets/b.json": "{}", ".env": "A=1" }, "warden-git-forced-");
+    git(repo, "add", "-f", ".dev.vars", ".forge", ".env");
+    rmSync(join(repo, ".env"));
+    const why =
+      "git tracks it, so .gitignore does not hold it back; remove it from the index, and replace any secret it held, because history keeps it";
+
+    expect(checkGit(repo, SYNCED)).toEqual([
+      { code: "tracked", detail: `.dev.vars — ${why}` },
+      { code: "tracked", detail: `.forge/secrets/a.json and 1 more under .forge/ — ${why}` },
+    ]);
   });
 
   it("names a synced file a .gitignore pattern swallows — settings.json, as cornellaw, crucible and starter ignored it", () => {

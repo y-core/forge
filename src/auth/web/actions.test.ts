@@ -1733,6 +1733,16 @@ describe("createSignoutActions", () => {
     expect(await signinAfterSignout(true, sessions)).toEqual({ verified: [503, null, []], siteData: [204, '"storage"', [OWED_CLEARED]] });
   });
 
+  it("answers the verify page's refusal, not an outage, when the account was deactivated or moved to another address after the code verified", async () => {
+    const asked: unknown[] = [];
+    const sessions: AuthSessionStore = {
+      ...createFakeAuthSessionStore([]),
+      create: async (input) => (asked.push(input.emailKey), err(new AuthStoreError("forbidden", "sessions.create"))),
+    };
+    const { verified } = await signinAfterSignout(false, sessions);
+    expect({ verified, asked }).toEqual({ verified: [422, null, []], asked: [signedIn.emailKey] });
+  });
+
   it("queues no mark expiry on a sign-in completed without the mark", async () => {
     expect(await signinAfterSignout(false)).toEqual({ verified: [303, "/account/passkeys", []], siteData: [204, null, []] });
   });

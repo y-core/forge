@@ -11,13 +11,17 @@ import { mergeLayeredTree, renderCorpusFile, walkSyncedTree } from "./sync";
 // the definition block — which is exactly where a boundary-crossing path would now hide.
 const DOCS_HREF = /\]\(([^)]*\bdocs\/[^)]*)\)|^ {0,3}\[[^\]]+\]:[ \t]+(\S*\bdocs\/\S*)/gm;
 
-// Spelled as `git check-ignore` reads a path: a trailing slash marks a directory, and `.env` with `.env.local` stand for `.env*`.
+const LOCAL_SETTINGS = ".claude/settings.local.json";
+
+// Spelled as `git check-ignore` reads a path: a trailing slash marks a directory, and the suffixed files stand for `.dev.vars.*` and `.env.*`.
 /** What every repository's `.gitignore` must ignore. @public */
 export const MUST_IGNORE: readonly string[] = [
-  ".claude/settings.local.json",
+  LOCAL_SETTINGS,
   ".dev.vars",
+  ".dev.vars.production",
   ".env",
   ".env.local",
+  ".env.production",
   ".forge/",
   "tmp/",
   "test-results/",
@@ -84,8 +88,20 @@ export function checkGit(repo: string, synced: readonly CorpusFile[]): Divergenc
   }
   // A tracked copy already deleted from the working tree is a removal awaiting its commit, so it is not reported as still tracked.
   const lines = (args: string[]) => git(args).stdout.split("\n").filter(Boolean);
-  const pending = new Set(lines(["ls-files", "--deleted", "--", ":(glob)**/settings.local.json"]));
-  for (const path of lines(["ls-files", "--", ":(glob)**/settings.local.json"]).filter((file) => !pending.has(file))) {
+  const tracked = (...paths: string[]): string[] => {
+    const pending = new Set(lines(["ls-files", "--deleted", "--", ...paths]));
+    return lines(["ls-files", "--", ...paths]).filter((file) => !pending.has(file));
+  };
+  for (const path of MUST_IGNORE.filter((entry) => entry !== LOCAL_SETTINGS)) {
+    const [first, ...rest] = tracked(path);
+    if (first === undefined) continue;
+    const more = rest.length === 0 ? "" : ` and ${rest.length} more under ${path}`;
+    problems.push({
+      code: "tracked",
+      detail: `${first}${more} — git tracks it, so .gitignore does not hold it back; remove it from the index, and replace any secret it held, because history keeps it`,
+    });
+  }
+  for (const path of tracked(":(glob)**/settings.local.json")) {
     problems.push({ code: "tracked", detail: `${path} — personal settings; remove it from the index and keep it untracked` });
   }
   return problems;

@@ -123,15 +123,24 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`searchParams\.get\(['"](next|return|returnTo|redirect|redirectTo|url)['"]\)`,
+        pattern: String.raw`searchParams\.get\(['"](?:next|return|return_?(?:to|url|path)|redirect|redirect_?(?:to|url|uri)|callback|callback_?(?:url|uri)|continue|dest|destination|goto|url)['"]\)`,
         paths: ["src/"],
+        ignoreCase: true,
         level: "warn",
         triage:
           "A hit that never reaches a redirect is fine; one passed to a redirect is an open redirect unless the library's check runs first (FORGE_CONSUMPTION.md §3d).",
+        examples: {
+          hits: [
+            ["src/controllers/login.ts", 'const target = url.searchParams.get("return_to");'],
+            ["src/controllers/login.ts", 'const target = url.searchParams.get("returnUrl");'],
+            ["src/controllers/login.ts", 'const target = url.searchParams.get("callbackUrl");'],
+          ],
+          passes: [["src/controllers/search.ts", 'const query = url.searchParams.get("q");']],
+        },
       },
       {
         kind: "rg",
-        pattern: String.raw`^(?!.*sanitizeRedirectPath\()(?=.*(?:[Rr]edirect(?:Response)?\(|\bLocation['"]?\s*[,:])).*searchParams\.get\(['"](?:next|return|returnTo|redirect|redirectTo|url)['"]\)`,
+        pattern: String.raw`^(?!.*sanitizeRedirectPath\()(?:(?=.*(?:[Rr]edirect(?:Response)?\(|\bLocation['"]?\s*[,:])).*searchParams\.get\(['"](?:next|return|return_?(?:[tT]o|[uU]rl|[pP]ath)|redirect|redirect_?(?:[tT]o|[uU]r[li])|callback|callback_?(?:[uU]r[li])|continue|dest|destination|goto|url)['"]\)|.*(?:[Rr]edirect(?:Response)?\(|\bLocation['"]?\s*[,:])\s*(?:new URL\([^()]*\)\.|[\w$.]+\.)?searchParams\.get\([^()]*\)(?!\s*[!=]==?))`,
         paths: ["src/"],
         pcre: true,
         level: "fail",
@@ -145,10 +154,18 @@ export const rules = defineRules([
               "src/controllers/login.ts",
               'return new Response(null, { status: 303, headers: { Location: url.searchParams.get("returnTo") ?? "/" } });',
             ],
+            ["src/controllers/login.ts", 'return createRedirectResponse(url.searchParams.get("return_to") ?? "/", 303);'],
+            ["src/controllers/login.ts", 'return createRedirectResponse(url.searchParams.get("callbackUrl") ?? "/", 303);'],
+            ["src/controllers/login.ts", 'return Response.redirect(url.searchParams.get("after") ?? "/", 303);'],
           ],
           passes: [
             ["src/controllers/login.ts", 'return createRedirectResponse(sanitizeRedirectPath(url.searchParams.get("next"), "/dashboard"), 303);'],
             ["src/controllers/login.ts", 'const next = sanitizeRedirectPath(url.searchParams.get("next"), "/dashboard");'],
+            [
+              "src/controllers/search.ts",
+              'return createRedirectResponse(`/search?q=${encodeURIComponent(url.searchParams.get("q") ?? "")}`, 303);',
+            ],
+            ["src/controllers/posts.ts", 'if (url.searchParams.get("draft") === "1") return createRedirectResponse("/drafts", 303);'],
           ],
         },
       },

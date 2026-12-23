@@ -22,6 +22,9 @@ export interface SignedUrlOptions extends SignedUrlVerifyOptions {
 /** Why a signed URL failed verification. @public */
 export type SignedUrlFailure = "expired" | "invalid-signature" | "invalid-format" | "unknown-key";
 
+/** Why `createSignedObjectGuard` refused a request: a failed link, or a method other than GET and HEAD. @public */
+export type SignedObjectRefusal = SignedUrlFailure | "method-not-allowed";
+
 /** A verified signed URL's object key, or the reason it was refused. @public */
 export type SignedUrlVerdict = Result<string, SignedUrlFailure>;
 
@@ -30,8 +33,8 @@ export interface SignedObjectLinkOptions<Bindings = Record<string, unknown>> {
   ring: KeyRingResolver<Bindings>;
   /** The scope the route's links were minted under; omitted, each link is bound to its request path. */
   scope?: string;
-  /** Answers a refused link; defaults to a bare 403 "Forbidden". */
-  onRefuse?: (c: AppContext<Bindings>, reason: SignedUrlFailure) => Response | Promise<Response>;
+  /** Answers a refused request; defaults to a bare 403 "Forbidden", or a 405 with `Allow` for a method other than GET and HEAD. */
+  onRefuse?: (c: AppContext<Bindings>, reason: SignedObjectRefusal) => Response | Promise<Response>;
 }
 
 /** Neutral stored object — metadata only (from put/head). @public */

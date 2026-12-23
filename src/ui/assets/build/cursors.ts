@@ -114,6 +114,7 @@ export function buildCursors(config: CursorsConfig, cssText: string): Record<str
         const dark = /^(only\s+)?dark$/.test(tokens.get("color-scheme") ?? "");
         const signalToken = meta.token;
         let signal = "#000000";
+        // warden-allow libs-boundaries-fail-closed — a CSS color token, not a credential
         if (signalToken !== undefined) {
           const signalRaw = resolveColor(signalToken, tokens, dark);
           if (signalRaw === null) {

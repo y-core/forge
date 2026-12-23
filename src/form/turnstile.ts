@@ -65,11 +65,11 @@ export async function verifyTurnstileWith(
     return err("hostname-mismatch");
   }
 
-  if (options.expectedAction && data.action !== options.expectedAction) {
+  if (options.expectedAction !== undefined && (data.action ?? "") !== options.expectedAction) {
     return err("action-mismatch");
   }
 
-  if (options.expectedCData && data.cdata !== options.expectedCData) {
+  if (options.expectedCData !== undefined && (data.cdata ?? "") !== options.expectedCData) {
     return err("cdata-mismatch");
   }
 

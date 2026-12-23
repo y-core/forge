@@ -7,13 +7,13 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\b(?:log|logger)\.(?:debug|info|warn|error)\(.*(?:(?:\b|_)(?:email|password|token|secret|ip)|[a-z](?:Email|Password|Token|Secret|Ip))\s*[:,}]`,
+        pattern: String.raw`(?:\.(?:debug|info|warn|error)|\bconsole\.log)\(.*(?:(?:(?:\b|_)(?:email|password|token|secret|ip|api[_-]?[kK]ey|authorization|cookie|display_?[nN]ame)|[a-z](?:Email|Password|Token|Secret|I[pP]|ApiKey|Authorization|Cookie|DisplayName))(?:["']\s*:|\s*[:,}])|(?:[.(]|,\s*)(?:(?:\b|_)(?:email|password|token|secret|ip|api[_-]?[kK]ey|authorization|cookie|display_?[nN]ame)|[a-z](?:Email|Password|Token|Secret|I[pP]|ApiKey|Authorization|Cookie|DisplayName))\s*\))`,
         paths: ["."],
         include: ["*.ts", "*.tsx"],
         exclude: ["*.test.*", "*.browser.*", "*.workerd.*"],
         level: "warn",
         triage:
-          "A field carrying a hash, a boolean or a redacted form of the value is fine; one carrying the raw address, credential or IP is the defect.",
+          "A field carrying a hash, a boolean or a redacted form of the value is fine, and so is a command printing to its own terminal; one carrying the raw address, name, credential or IP is the defect. A record whose fields sit on lines below the call escapes the pattern and is review's.",
         examples: {
           hits: [
             ["src/routes/auth.ts", 'logger.info("signed in", { email: user.email });'],
@@ -21,10 +21,19 @@ export const rules = defineRules([
             ["src/routes/auth.ts", 'log.warn("refused", { id, password });'],
             ["src/routes/auth.ts", 'logger.debug("lookup", { userEmail: address });'],
             ["src/routes/auth.ts", 'logger.error("rotate", { user_token: value });'],
+            ["src/routes/auth.ts", 'logger.info("called", { apiKey, authorization, cookie });'],
+            ["src/routes/auth.ts", 'logger.info("called", { "x-api-key": key });'],
+            ["src/routes/auth.ts", 'logger.info("greeted", { displayName: user.name });'],
+            ["src/routes/auth.ts", 'logger.info("seen", { clientIP });'],
+            ["src/routes/auth.ts", 'console.log("signed in", { email });'],
+            ["src/routes/auth.ts", 'getLogger(c).info("signed in", { email });'],
+            ["src/routes/auth.ts", 'logger.info("signed in", user.email);'],
           ],
           passes: [
             ["src/routes/auth.ts", 'logger.info("signed in", { userId: user.id });'],
             ["src/routes/auth.ts", 'logger.info("skipped", { skip, count });'],
+            ["src/routes/auth.ts", 'logger.warn("refused a request with no token", { requestId });'],
+            ["src/routes/auth.ts", 'logger.info("rotated", { keyId, cookies: 2 });'],
           ],
         },
       },

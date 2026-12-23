@@ -54,6 +54,7 @@ describe("assertClientUris()", () => {
     expect(() => assertClientUris("--redirect-uri", [], true)).toThrow("name at least one --redirect-uri");
     expect(() => assertClientUris("--redirect-uri", ["http://localhost:8787/cb"], true)).toThrow("is not https");
     expect(() => assertClientUris("--redirect-uri", ["https://u:p@app.test/cb"], true)).toThrow("without a fragment or userinfo");
+    expect(() => assertClientUris("--redirect-uri", ["https://a;b.example/cb"], true)).toThrow("its host holds a character such as * or ;");
     expect(() => assertClientUris("--post-logout-uri", ["https://app.test/", "https://app.test/"], false)).toThrow("is named twice");
   });
 

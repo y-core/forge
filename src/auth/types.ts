@@ -215,8 +215,9 @@ export interface UserStore {
   findByWebAuthnId(webauthnId: Uint8Array<ArrayBuffer>): Promise<AuthStoreResult<AuthUser | null>>;
   create(input: AuthUserInput, at: number): Promise<AuthStoreResult<AuthUser>>;
   setWebAuthnIdIfAbsent(id: string, webauthnId: Uint8Array<ArrayBuffer>, at: number): Promise<AuthStoreResult<AuthUser | null>>;
-  markEmailVerified(id: string, at: number): Promise<AuthStoreResult<boolean>>;
-  /** Moves the address, marks it verified, records `email-changed`, deletes every session and pending sign-in code the user holds and revokes every access token they hold, in one batch, only while the row holds `held`. */
+  /** Stamps the address verified only while the account holds `emailKey` and is not deactivated; `false` otherwise. */
+  markEmailVerified(id: string, emailKey: string, at: number): Promise<AuthStoreResult<boolean>>;
+  /** Moves the address, marks it verified, records `email-changed`, deletes every session and pending sign-in code the user holds and revokes every access token they hold, in one batch, only while the row holds `held` and is not deactivated. */
   changeEmail(
     id: string,
     email: string,
@@ -224,7 +225,7 @@ export interface UserStore {
     at: number,
     held: { readonly emailKey: string; readonly requestedAt: number },
   ): Promise<AuthStoreResult<boolean>>;
-  /** Stamps an address-change request unless one was stamped within `cooldownMs`, deciding in the one statement; `false` is the cooldown refusing. */
+  /** Stamps an address-change request unless one was stamped within `cooldownMs`, deciding in the one statement; `false` is the cooldown refusing, or a deactivated account. */
   claimEmailChange(id: string, at: number, cooldownMs: number): Promise<AuthStoreResult<boolean>>;
 }
 
@@ -383,6 +384,7 @@ export interface CredentialStore {
 
 /** Personal access tokens, found by the hash of their secret. @public */
 export interface AccessTokenStore {
+  /** Stores the token, answering `forbidden` and writing nothing for a deactivated owner. */
   create(input: AuthAccessTokenInput, at: number): Promise<AuthStoreResult<AuthAccessToken>>;
   /** A token whose owner is deactivated is not found. */
   findByHash(tokenHash: Uint8Array<ArrayBuffer>): Promise<AuthStoreResult<AuthAccessToken | null>>;
@@ -398,6 +400,8 @@ export interface AuthSessionInput {
   readonly userId: string;
   readonly signedInAt: number;
   readonly signedInWith: AuthFactorKind;
+  /** The `emailKey` the sign-in proved, where it proved an address: the session is created only while the account still holds it. */
+  readonly emailKey?: string | undefined;
   /** When the sign-in itself counts as the session's step-up, as it does for a user owing no second factor. */
   readonly stepUp?: AuthSessionStepUp;
   /** The coarse browser-and-platform label a session list names this sign-in by, at most 64 characters. */
@@ -440,7 +444,7 @@ export interface AuthSessionResolved {
 
 /** Signed-in sessions, keyed by token hash, and deleted to revoke them. @public */
 export interface AuthSessionStore {
-  /** Inserts `input`, expiring the store's absolute lifetime after `signedInAt`, and records `signed-in`, deleting the session `replaces` names in the same batch where one is passed. */
+  /** Inserts `input`, expiring the store's absolute lifetime after `signedInAt`, and records `signed-in`, deleting the session `replaces` names in the same batch where one is passed; answers `forbidden` and writes nothing for a deactivated owner or one no longer holding `input.emailKey`. */
   create(input: AuthSessionInput, replaces: Uint8Array<ArrayBuffer> | null): Promise<AuthStoreResult<void>>;
   /** The session `tokenHash` names while `expires_at > at`, it was seen inside the store's idle bound and its owner is not deactivated, joined to that owner; `null` otherwise. */
   resolve(tokenHash: Uint8Array<ArrayBuffer>, at: number): Promise<AuthStoreResult<AuthSessionResolved | null>>;
@@ -538,7 +542,7 @@ export interface OtpStateStore {
   unlock(userId: string, lockedAt: number, at: number): Promise<AuthStoreResult<boolean>>;
 }
 
-/** Why a store operation failed: a unique index, an acting administrator who no longer is one, a CHECK the value broke, a foreign key, or the backend itself. @public */
+/** Why a store operation failed: a unique index, an acting administrator who no longer is one or an account that may no longer make the write, a CHECK the value broke, a foreign key, or the backend itself. @public */
 export type AuthStoreErrorCode = "conflict" | "forbidden" | "invalid" | "reference" | "unavailable";
 
 /** What a configured knob may be, and the reason each bound exists. @internal */

@@ -1,5 +1,5 @@
 import { rescanUnitBounds, scanBlocks } from "./block";
-import { listTasks } from "./task-list";
+import { listTaskBoxes } from "./task-list";
 import type {
   MarkdownBlock,
   MarkdownDocument,
@@ -264,7 +264,7 @@ function listUnitBoxes(draft: MarkdownDraft, offset: number): readonly { readonl
   const stretch = scanInContext(draft, offset);
   if (stretch === null) return [];
   const { base, unit, document } = stretch;
-  return listTasks(document)
+  return listTaskBoxes(document)
     .map((task) => ({ offset: base + task.offset, checked: task.checked }))
     .filter((box) => unit.start <= box.offset && box.offset < unit.end);
 }
@@ -274,7 +274,7 @@ export function unitTaskBoxes(draft: MarkdownDraft, offset: number): readonly nu
   return listUnitBoxes(draft, offset).map((box) => box.offset);
 }
 
-/** Answers the edit that flips the task box whose `[` sits at `offset`, or null where `listTasks` sees no box there. */
+/** Answers the edit that flips the task box whose `[` sits at `offset`, or null where the source holds no box there. */
 export function toggleTask(draft: MarkdownDraft, offset: number): MarkdownEdit | null {
   const target = listUnitBoxes(draft, offset).find((box) => box.offset === offset);
   if (target === undefined) return null;

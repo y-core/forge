@@ -167,6 +167,13 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     expect(io.d1Calls[1]?.statements).toEqual(['SELECT COUNT(*) AS rows FROM "_forge_migrations"', 'SELECT COUNT(*) AS rows FROM "tasks"']);
   });
 
+  it("carries what the dump will not reproduce into the plan the confirmation reads", async () => {
+    const root = appRoot();
+    const hazards = [{ table: "tasks", column: "lane", kind: "escape", count: 1 }] as const;
+    const io = await database(root, LIVE, [sidecar({ hazards })]);
+    expect((await prepareReset(await context(root, io), { expect: "app-db", allowUnbacked: false })).hazards).toEqual(hazards);
+  });
+
   it("reads only the table list when the database declares no app table, dispatching no count batch", async () => {
     const root = appRoot();
     const io = await database(root, LIVE);

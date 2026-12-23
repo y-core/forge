@@ -157,7 +157,7 @@ function createFakeUsers(rows: readonly AuthUser[]) {
     findByWebAuthnId: () => Promise.resolve(ok(null)),
     create: () => Promise.reject(new Error("not used")),
     setWebAuthnIdIfAbsent: () => Promise.resolve(ok(null)),
-    markEmailVerified: (_id, at) => {
+    markEmailVerified: (_id, _emailKey, at) => {
       verifiedAt.push(at);
       return Promise.resolve(ok(true));
     },
@@ -698,6 +698,15 @@ describe("createSigninFlow — a store outage", () => {
 
   it("answers `unavailable` from a sign-in whose second-factor resolution cannot be read", async () => {
     expect(await unresolvable(scene()).complete(EMAIL, "123456", AT, createFakeFactorCaller())).toEqual({ ok: false, error: "unavailable" });
+  });
+
+  it("refuses a first sign-in whose account was deactivated or moved to another address once the code had verified", async () => {
+    const world = scene([userRow({ emailVerifiedAt: null })]);
+    const asked: unknown[] = [];
+    const markEmailVerified: UserStore["markEmailVerified"] = (id, emailKey, at) => (asked.push([id, emailKey, at]), Promise.resolve(ok(false)));
+    const users: UserStore = { ...world.users.store, markEmailVerified };
+    const outcome = await flow(world, "none", [], undefined, { users }).complete(EMAIL, "123456", AT, createFakeFactorCaller());
+    expect({ outcome, asked }).toEqual({ outcome: { ok: false, error: "unrecognized" }, asked: [[fixedUserId, userRow().emailKey, AT]] });
   });
 
   it("answers `unavailable` from a first sign-in whose address cannot be marked verified", async () => {

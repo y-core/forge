@@ -74,6 +74,14 @@ function createFakeSiteverify(respond: (init: RequestInit | undefined) => Promis
   globalThis.fetch = ((_url: URL | RequestInfo, init?: RequestInit) => respond(init)) as typeof globalThis.fetch;
 }
 
+describe("createSubmissionPipeline — maxBytes", () => {
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, 0])("refuses %p when the action is defined, naming its route", (maxBytes) => {
+    expect(() => defineAction(actionRoute, { schema: NameSchema, maxBytes, handle: () => new Response("ok") })).toThrow(
+      `maxBytes is ${maxBytes}, `,
+    );
+  });
+});
+
 describe("createSubmissionPipeline — a throwing Turnstile resolver", () => {
   it("lets a throwing secretKey reach the 500 arm without spending a siteverify call", async () => {
     let verified = false;

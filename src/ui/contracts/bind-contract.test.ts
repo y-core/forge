@@ -257,12 +257,25 @@ describe("parseBindAttr", () => {
 });
 
 describe("isScriptConfirm", () => {
-  it("is true for a value that begins js: or javascript:, in any casing after trimming, and false for one that mentions a scheme later", () => {
-    const values = ["js:go()", "  JavaScript:go()", "\tJS:go()", "Delete js:notes?", "javascript", ""];
+  it("is true for a value that begins js: or javascript:, in any casing after trimming and past braces, and false for one that mentions a scheme later", () => {
+    const values = [
+      "js:go()",
+      "  JavaScript:go()",
+      "\tJS:go()",
+      "{js:go()}",
+      "j{}s:go()",
+      "{ javascript:go()",
+      "Delete js:notes?",
+      "javascript",
+      "",
+    ];
     expect(Object.fromEntries(values.map((value) => [value, isScriptConfirm(value)]))).toEqual({
       "js:go()": true,
       "  JavaScript:go()": true,
       "\tJS:go()": true,
+      "{js:go()}": true,
+      "j{}s:go()": true,
+      "{ javascript:go()": true,
       "Delete js:notes?": false,
       javascript: false,
       "": false,

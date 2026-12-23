@@ -11,7 +11,7 @@ import { err, ok } from "../result/result";
 import { CSRF_MAX_AGE_MS_DEFAULT } from "./config";
 import { CSRF_FIELD_DEFAULT, CSRF_HEADER_DEFAULT } from "./constants";
 import { csrfFieldCtx, csrfHeaderCtx } from "./csrf-context";
-import { isFormCapConflict, parseFormData } from "./parse-form-data";
+import { assertFormMaxBytes, isFormCapConflict, parseFormData } from "./parse-form-data";
 import type {
   CsrfMintStageOptions,
   CsrfPolicyOptions,
@@ -32,6 +32,7 @@ export const csrfMinterCtx = createContextVar<(path: string) => Promise<string>>
 
 /** Creates a signed CSRF token embedding the ring's active kid, path, optional subject, timestamp, and a random nonce. @public */
 export async function createCsrfToken(ring: KeyRing, path: string, options: CsrfTokenOptions = {}): Promise<string> {
+  assertCsrfInstant("createCsrfToken", options.at);
   const kid = ring.activeKeyId;
   const subject = options.subject ?? "";
   if (subject.includes("|")) throw new Error("CSRF subject must not contain '|'");
@@ -70,6 +71,8 @@ export function parseCsrfToken(token: string): CsrfWireToken | null {
 
 /** @public */
 export async function verifyCsrfToken(ring: KeyRing, token: string, path: string, options: CsrfVerifyOptions = {}): Promise<CsrfResult> {
+  assertCsrfMaxAge("verifyCsrfToken", options.maxAgeMs);
+  assertCsrfInstant("verifyCsrfToken", options.at);
   const maxAgeMs = options.maxAgeMs ?? CSRF_MAX_AGE_MS_DEFAULT;
   const at = options.at ?? Date.now();
 
@@ -106,6 +109,11 @@ export async function issueCsrfToken(context: RequestContext<any, any>, path: st
     "issueCsrfToken: no CSRF minter on context — cover this route with the chain's `csrf` policy (its `paths`, outside its `exclude`), or mount createCsrfMintStage on it",
   );
   return mint(path);
+}
+
+function assertCsrfInstant(operation: string, at: number | undefined): void {
+  // `NaN` answers false to every comparison, so an age judged at it never expires.
+  if (at !== undefined && !Number.isInteger(at)) throw new Error(`${operation}: at is ${at}, which is not a whole number of epoch milliseconds.`);
 }
 
 /** Throws unless `maxAgeMs` is a whole number of at least one millisecond, naming `operation` as the function the consumer called. @internal */
@@ -243,6 +251,7 @@ export function createCsrfMintStage<Bindings = Record<string, unknown>>(
   isUnbound: (target: URL) => boolean = () => false,
 ): Middleware {
   assertCsrfMaxAge("createCsrfMintStage", options.maxAgeMs);
+  assertFormMaxBytes("createCsrfMintStage", options.maxBytes);
   const verifiedInRoute = options.verifiedInRoute === true;
   const requestFor = csrfRequests(options, isUnbound);
   return (context, next) => {

@@ -72,14 +72,14 @@ export function hasAuthSessionToken(session: Session): boolean {
   return readToken(session) !== null;
 }
 
-/** Signs `userId` in on `session` with `options.kind` as of `at` and no later than `now` — a new row and token labeled with `options.device`, replacing any the session held, stepped up at sign-in with that kind where `steppedUp` — and rotates the session id. @public */
+/** Signs `userId` in on `session` with `options.kind` as of `at` and no later than `now` — a new row and token labeled with `options.device`, replacing any the session held, stepped up at sign-in with that kind where `steppedUp`, and only while the account still holds `options.emailKey` where the sign-in proved an address — and rotates the session id. @public */
 export async function establishAuthSession(
   session: Session,
   sessions: Pick<AuthSessionStore, "create">,
   userId: string,
   at: number,
   now: number,
-  options: { readonly kind: AuthFactorKind; readonly steppedUp?: boolean; readonly device?: string | null },
+  options: { readonly kind: AuthFactorKind; readonly steppedUp?: boolean; readonly device?: string | null; readonly emailKey?: string | undefined },
 ): Promise<AuthStoreResult<void>> {
   // Never later than now, for the reason `markAuthStepUp` clamps: a stamp in the future is a
   // lifetime that never runs out.
@@ -91,6 +91,7 @@ export async function establishAuthSession(
       userId,
       signedInAt,
       signedInWith: options.kind,
+      emailKey: options.emailKey,
       device: options.device ?? null,
       ...(options.steppedUp === true ? { stepUp: { at: signedInAt, kind: options.kind } } : {}),
     },
@@ -214,6 +215,7 @@ export async function clearAuthSession(
   signOut?: { readonly keepVisitorData?: true | undefined },
 ): Promise<AuthStoreResult<void>> {
   const token = readToken(session);
+  // warden-allow libs-boundaries-fail-closed — a visitor holding no session has no row to remove
   if (token !== null) {
     const removed = await sessions.remove(await tokenHash(token));
     if (!removed.ok) return err(removed.error);

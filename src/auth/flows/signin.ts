@@ -90,8 +90,9 @@ export function createSigninFlow(options: AuthSigninOptions): AuthSigninFlow {
 
       let signedIn = user;
       if (user.emailVerifiedAt === null) {
-        const marked = await options.users.markEmailVerified(user.id, at);
+        const marked = await options.users.markEmailVerified(user.id, user.emailKey, at);
         if (!marked.ok) return err("unavailable");
+        if (!marked.data) return err("unrecognized");
         signedIn = { ...user, emailVerifiedAt: at, updatedAt: at };
       }
 

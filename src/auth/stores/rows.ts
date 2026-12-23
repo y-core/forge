@@ -242,6 +242,13 @@ export function readAccessToken(row: AccessTokenRow): AuthAccessToken {
   };
 }
 
+// Written as what refuses, so an id no account holds passes here and the foreign key answers it as `reference`.
+/** Holds unless `ownerKey` names a deactivated account or, where `emailKey` is given, one that has moved to another address. @internal */
+export function ownerAdmitsWrite(ownerKey: Uint8Array<ArrayBuffer>, emailKey?: string): SqlFragment {
+  const moved = emailKey === undefined ? sql`` : sql` OR email_key != ${emailKey}`;
+  return sql`NOT EXISTS (SELECT 1 FROM auth_users WHERE id = ${ownerKey} AND (deactivated_at IS NOT NULL${moved}))`;
+}
+
 /** Matches a row unless it is the only admin who could still sign in. @internal */
 export const notLastAdmin: SqlFragment = sql`(is_admin = 0 OR deactivated_at IS NOT NULL OR (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) > 1)`;
 

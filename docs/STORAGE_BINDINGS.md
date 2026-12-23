@@ -201,6 +201,9 @@ for one purpose never verifies for another.
 **The HMAC covers the key id, the object key, the expiry and the link's path or `scope`, each length-prefixed.** Length prefixes stop a `|` in a key
 from shifting a field, and the path or `scope` makes two routes sharing the ring refuse each other's links.
 
+**A link grants a read, so `createSignedObjectGuard` admits GET and HEAD only.** The signature does not cover the method. A route that calls
+`verifySignedObjectUrl` itself checks the method itself.
+
 **The verdict's reason is for the operator, not the client**
 ([`FORGE_ERRORS.md` §1c](./FORGE_ERRORS.md#1c-guardresult-and-validationresult-domain-aliases)): echoing which check failed tells a caller what to
 change next.

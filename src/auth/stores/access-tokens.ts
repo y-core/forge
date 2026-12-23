@@ -2,8 +2,9 @@ import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
 import type { D1Client, SqlFragment } from "../../storage/db/types";
 import { convertBytesToUuid, generateUuidv7Bytes } from "../../storage/db/uuid";
+import { AuthStoreError } from "../errors";
 import type { AccessTokenStore } from "../types";
-import { readAccessToken, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
+import { ownerAdmitsWrite, readAccessToken, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
 import type { AccessTokenRow } from "./types";
 
 const columns = sql`id, user_id, label, scopes, expires_at, last_used_at, revoked_at, created_at`;
@@ -23,9 +24,11 @@ export function createAccessTokenStore(db: D1Client): AccessTokenStore {
       const idBytes = generateUuidv7Bytes();
       const outcome = await db.execute(
         sql`INSERT INTO auth_access_tokens (id, user_id, token_hash, label, scopes, expires_at, last_used_at, revoked_at, created_at)
-            VALUES (${idBytes}, ${owner}, ${input.tokenHash}, ${input.label}, ${JSON.stringify(input.scopes)}, ${input.expiresAt}, ${null}, ${null}, ${at})`,
+            SELECT ${idBytes}, ${owner}, ${input.tokenHash}, ${input.label}, ${JSON.stringify(input.scopes)}, ${input.expiresAt}, ${null}, ${null}, ${at}
+            WHERE ${ownerAdmitsWrite(owner)}`,
       );
       if (!outcome.ok) return err(storeError("accessTokens.create", outcome.error));
+      if (outcome.data.rowsWritten === 0) return err(new AuthStoreError("forbidden", "accessTokens.create"));
       return ok({
         id: convertBytesToUuid(idBytes),
         userId: input.userId,

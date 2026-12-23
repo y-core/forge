@@ -22,6 +22,8 @@ export interface LoadedWranglerConfig {
 /** A wrangler config edit spliced and verified but not yet written. @internal */
 export interface PreparedConfigWrite {
   readonly path: string;
+  /** The text the edit was spliced into, which the file must still hold when it is written. */
+  readonly source: string;
   readonly text: string;
   readonly edits: number;
 }

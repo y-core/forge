@@ -7,13 +7,13 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\b(?:log|logger)\.(?:debug|info|warn|error)\(.*(?:(?:\b|_)(?:email|password|token|secret|ip)|[a-z](?:Email|Password|Token|Secret|Ip))\s*[:,}]`,
+        pattern: String.raw`(?:\.(?:debug|info|warn|error)|\bconsole\.log)\(.*(?:(?:(?:\b|_)(?:email|password|token|secret|ip|api[_-]?[kK]ey|authorization|cookie|display_?[nN]ame)|[a-z](?:Email|Password|Token|Secret|I[pP]|ApiKey|Authorization|Cookie|DisplayName))(?:["']\s*:|\s*[:,}])|(?:[.(]|,\s*)(?:(?:\b|_)(?:email|password|token|secret|ip|api[_-]?[kK]ey|authorization|cookie|display_?[nN]ame)|[a-z](?:Email|Password|Token|Secret|I[pP]|ApiKey|Authorization|Cookie|DisplayName))\s*\))`,
         paths: ["."],
         include: ["*.ts", "*.tsx"],
         exclude: ["*.test.*", "*.browser.*", "*.workerd.*"],
         level: "warn",
         triage:
-          "A field carrying a hash, a boolean or a redacted form of the value is fine; one carrying the raw address, credential or IP is the defect.",
+          "A field carrying a hash, a boolean or a redacted form of the value is fine, and so is a command printing to its own terminal; one carrying the raw address, name, credential or IP is the defect. A record whose fields sit on lines below the call escapes the pattern and is review's.",
         examples: {
           hits: [
             ["src/auth.ts", 'logger.info("signed in", { email: user.email });'],
@@ -21,10 +21,19 @@ export const rules = defineRules([
             ["src/auth.ts", 'log.warn("refused", { id, password });'],
             ["src/auth.ts", 'logger.debug("lookup", { userEmail: address });'],
             ["src/auth.ts", 'logger.error("rotate", { user_token: value });'],
+            ["src/auth.ts", 'logger.info("called", { apiKey, authorization, cookie });'],
+            ["src/auth.ts", 'logger.info("called", { "x-api-key": key });'],
+            ["src/auth.ts", 'logger.info("greeted", { displayName: user.name });'],
+            ["src/auth.ts", 'logger.info("seen", { clientIP });'],
+            ["src/auth.ts", 'console.log("signed in", { email });'],
+            ["src/auth.ts", 'getLogger(c).info("signed in", { email });'],
+            ["src/auth.ts", 'logger.info("signed in", user.email);'],
           ],
           passes: [
             ["src/auth.ts", 'logger.info("signed in", { userId: user.id });'],
             ["src/auth.ts", 'logger.info("skipped", { skip, count });'],
+            ["src/auth.ts", 'logger.warn("refused a request with no token", { requestId });'],
+            ["src/auth.ts", 'logger.info("rotated", { keyId, cookies: 2 });'],
           ],
         },
       },
@@ -128,22 +137,26 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\bif\s*\(\s*[\w$.]*(?:key|secret|token|binding)\s*\)\s*(?:await\s+)?[\w$.]*(?:verify|check|validate|guard)\w*\(`,
+        pattern: String.raw`\bif\s*\(\s*(?:[\w$.]*(?:key|secret|token|binding)\s*(?:!==?\s*(?:undefined|null)\s*)?\)\s*(?:await\s+)?[\w$.]*(?:verify|check|validate|guard)\w*\(|[\w$.]*(?:secret|token|binding|(?:signing|secret|private|public|verif\w*|webhook|hmac|api|app|auth)_?key)\s*(?:!==?\s*(?:undefined|null)\s*)?\)\s*\{)|[\w$.]*(?:key|secret|token|binding)\s*(?:!==?\s*(?:undefined|null)\s*)?&&\s*\(?\s*(?:await\s+)?[\w$.]*(?:verify|check|validate|guard)\w*\(`,
         paths: ["."],
         include: ["*.ts", "*.tsx"],
         exclude: ["*.test.*", "*.browser.*", "*.workerd.*"],
         ignoreCase: true,
         level: "warn",
         triage:
-          "A value the client sends optionally, such as a bearer token a public route checks only when present, is fine; a binding, signing key or configured secret whose absence skips the check is the defect.",
+          "A value the client sends optionally, such as a bearer token a public route checks only when present, is fine, and so is a block that feeds no check; a binding, signing key or configured secret whose absence skips the check is the defect. The pattern reads one line, so read the block below a hit; a condition spelled another way is review's.",
         examples: {
           hits: [
             ["src/app/webhook.ts", "if (signingKey) await verifyRequest(c);"],
             ["src/app/origin.ts", "if (c.env.ORIGIN_SECRET) checkOrigin(c, c.env.ORIGIN_SECRET);"],
+            ["src/app/webhook.ts", "if (signingKey) {"],
+            ["src/app/webhook.ts", "if (signingKey !== undefined) await verifyRequest(c);"],
+            ["src/app/webhook.ts", "signingKey && (await verifyRequest(c));"],
           ],
           passes: [
             ["src/app/webhook.ts", 'if (!signingKey) return new Response("Service Unavailable", { status: 503 });'],
             ["src/app/webhook.ts", "await verifyRequest(c, signingKey);"],
+            ["src/app/list.ts", "if (cursorKey !== undefined) {"],
           ],
         },
       },

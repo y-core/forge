@@ -577,11 +577,21 @@ const PLANTS = [
   "export async function verifyJws(token: string, key: CryptoKey): Promise<boolean> {",
   "  return ok({ id_token: signed, access_token: token });",
   '  const href = parseOtpauthTotpUri(form.get("uri") ?? "");',
+  '  getLogger(c).info("called", { apiKey, displayName: user.name });',
+  '  logger.info("seen", user.email);',
+  "  signingKey && (await verifyRequest(c));",
+  "  if (signingKey !== undefined) {",
+  "  ...(isProduction ? { hsts: { maxAge: 1 } } : {}),",
+  '  return createRedirectResponse(url.searchParams.get("after") ?? "/", 303);',
+  '  const target = url.searchParams.get("callbackUrl");',
+  '  const SESSION_SECRET = "d41d8cd98f00b204e9800998ecf8427e";',
+  '  const auth = "github_pat_EvalPlant000000000000";',
 ].join("\n");
 
 function materialise(glob: string): string {
   return glob
     .replace(/^\//, "")
+    .replace(/\*\*$/, "deep/er/x.ts")
     .replaceAll("**", "deep/er")
     .replaceAll("*", "x")
     .replace(/\{([^,}]*)[^}]*\}/g, "$1")

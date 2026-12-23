@@ -10,6 +10,11 @@ import { defineMarkdownSyntax } from "./syntax";
 import { listTasks, readListItemTask, setTasks } from "./task-list";
 import type { HtmlSchema, MarkdownDocument, MarkdownNodeHandlers } from "./types";
 
+const FORM_SCHEMA: HtmlSchema = {
+  elements: { input: { attributes: ["type", "name", "value", "checked"] }, label: {}, ul: {}, ol: {}, li: {}, p: {}, blockquote: {}, aside: {} },
+  url: ({ value }) => value,
+};
+
 const MIXED_FENCE_AND_HEADER_ROW = "- [ ] a\n```\n- [x] b\n```\n| h |\n- [x] c -- d\n\n- [x] e\n  - [ ] f";
 
 function tasksOf(source: string) {
@@ -82,6 +87,56 @@ describe("listTasks", () => {
   test("lists a box in a footnote in source order, though the footnote renders last", () => {
     expect(linesOf("a[^1]\n\n[^1]: - [x] fn")).toEqual([{ line: 3, checked: true }]);
   });
+
+  const UNSHOWN: readonly { name: string; source: string; lines: readonly number[] }[] = [
+    { name: "a footnote never called", source: "- [ ] keep\n\n[^n]: - [x] hidden\n", lines: [1] },
+    { name: "a second definition of a label", source: "a[^n]\n\n[^n]: - [ ] one\n\n[^n]: - [x] two\n", lines: [3] },
+    { name: "a definition repeated word for word", source: "a[^n]\n\n[^n]: - [x] one\n\n[^n]: - [x] one\n", lines: [3] },
+    { name: "a definition repeated in units of one text", source: "a[^n]\n\n[^n]: - [x] one\n\n[^n]: - [x] one\n\nend\n", lines: [3] },
+    { name: "a footnote called only from one never called", source: "[^a]: b[^b]\n\n[^b]: - [x] hidden\n", lines: [] },
+    { name: "a footnote that calls only itself", source: "[^a]: - [x] b[^a]\n", lines: [] },
+    { name: "no footnote called from one the text calls", source: "a[^a]\n\n[^b]: - [x] shown\n\n[^a]: b[^b]\n", lines: [3] },
+    { name: "no footnote called from a table cell", source: "| h |\n|---|\n| a[^n] |\n\n[^n]: - [x] shown\n", lines: [5] },
+    { name: "a footnote called only in an image's description", source: "![a[^n]](/u)\n\n[^n]: - [x] hidden\n", lines: [] },
+    { name: "a never-called footnote in a quote", source: "- [ ] a\n\n> [^z]: - [x] hidden\n", lines: [1] },
+    { name: "a never-called footnote around one that is called", source: "a[^i]\n\n[^o]: - [x] hidden\n\n    [^i]: - [x] shown\n", lines: [5] },
+  ];
+
+  test("leaves out the boxes of the footnotes past the renderer's budget, wherever each is called, so saving the form changes nothing", () => {
+    const numbers = Array.from({ length: 300 }, (_, index) => index);
+    const definitions = numbers.map((n) => `[^${n}]: - [x] t${n}\n`).join("\n");
+    const nested = numbers.map((n) => `[^${n}]: - [x] t${n}\n\n    a[^${n + 1}] b[^x${n}]\n\n[^x${n}]: - [x] x${n}\n`).join("\n");
+    const split = nested.replace(/ (?=b\[\^x)/g, "\n\n    ");
+    for (const source of [
+      `${numbers.map((n) => `[^${n}]`).join(" ")}\n\n${definitions}`,
+      `a[^0]\n\n${nested}`,
+      `a[^0]\n\n${split}`,
+      `a[^0] a\n\n${split.replaceAll("b[^x", "b[^0] b[^x")}`,
+    ]) {
+      const document = parseMarkdown(source);
+      for (const idPrefix of ["user-content-", "a-much-longer-prefix-than-the-default-"]) {
+        const html = renderMarkdownHtml(document, { schema: FORM_SCHEMA, tasks: { name: "task" }, footnotes: { idPrefix } });
+        const offered = [...html.matchAll(/value="(\d+)"/g)].map(([, line]) => Number(line)).sort((a, b) => a - b);
+
+        expect(offered.length).toBeLessThan(300);
+        expect(listTasks(document).map(({ line }) => line)).toEqual(offered);
+        expect(setTasks(source, document, new Set(offered))).toEqual({ ok: true, data: source });
+      }
+    }
+  });
+
+  for (const { name, source, lines } of UNSHOWN) {
+    test(`leaves out exactly the boxes the page does not show: ${name}`, () => {
+      const document = parseMarkdown(source, undefined, createUnitCache());
+      const html = renderMarkdownHtml(document, { schema: FORM_SCHEMA, tasks: { name: "task" } });
+      const offered = [...html.matchAll(/value="(\d+)"/g)].map(([, line]) => Number(line));
+
+      expect(offered).toEqual([...lines]);
+      expect(listTasks(document).map(({ line }) => line)).toEqual([...lines]);
+      const ticks = [...html.matchAll(/value="(\d+)" checked/g)].map(([, line]) => Number(line));
+      expect(setTasks(source, document, new Set(ticks))).toEqual({ ok: true, data: source });
+    });
+  }
 
   test("lists a box inside a callout a block transform built", () => {
     const syntax = defineMarkdownSyntax({ blocks: [createCalloutTransform(["note"])] });
@@ -271,11 +326,6 @@ describe("setTasks rewriting only box bytes", () => {
 });
 
 describe("rendered task values against listTasks", () => {
-  const FORM_SCHEMA: HtmlSchema = {
-    elements: { input: { attributes: ["type", "name", "value", "checked"] }, label: {}, ul: {}, ol: {}, li: {}, p: {}, blockquote: {}, aside: {} },
-    url: ({ value }) => value,
-  };
-
   function renderedValues(document: MarkdownDocument, handlers?: MarkdownNodeHandlers): number[] {
     const html = renderMarkdownHtml(document, { schema: FORM_SCHEMA, tasks: { name: "t" }, handlers });
     return [...html.matchAll(/value="(\d+)"/g)].map(([, line]) => Number(line));

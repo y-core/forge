@@ -3,10 +3,21 @@ import { sql } from "../../storage/db/sql";
 import type { D1Client, SqlFragment } from "../../storage/db/types";
 import { generateUuidv7Bytes } from "../../storage/db/uuid";
 import { AUTH_SESSION_IDLE_MS, AUTH_SESSION_MAX_MS } from "../config";
+import { AuthStoreError } from "../errors";
 import { resolveAuthLimit } from "../limits";
 import type { AuthSessionRotation, AuthSessionStepUp, AuthSessionStore, AuthStoreResult, AuthWriteOrigin } from "../types";
 import { authSecurityEventStatement } from "./events";
-import { DEFAULT_PAGE_LIMIT, readAuthSession, readAuthSessionRecord, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "./rows";
+import {
+  DEFAULT_PAGE_LIMIT,
+  readAuthSession,
+  readAuthSessionRecord,
+  ownerAdmitsWrite,
+  readMaybe,
+  readRow,
+  storeError,
+  unknownOwner,
+  uuidKey,
+} from "./rows";
 import type { AuthSessionBounds, AuthSessionRecordRow, AuthSessionRow, AuthSessionStoreOptions } from "./types";
 
 const OPERATION = "createAuthSessionStore";
@@ -115,20 +126,26 @@ export function createAuthSessionStore(db: D1Client, options?: AuthSessionStoreO
     async create(input, replaces) {
       const owner = uuidKey(input.userId);
       if (!owner) return err(unknownOwner("sessions.create"));
+      const admitted = ownerAdmitsWrite(owner, input.emailKey);
       const outcome = await db.batch([
-        ...(replaces ? [sql`DELETE FROM auth_sessions WHERE token_hash = ${replaces}`] : []),
+        ...(replaces ? [sql`DELETE FROM auth_sessions WHERE token_hash = ${replaces} AND ${admitted}`] : []),
         sql`INSERT INTO auth_sessions (token_hash, user_id, signed_in_at, expires_at, step_up_at, id, step_up_kind, last_seen_at, device)
-            VALUES (${input.tokenHash}, ${owner}, ${input.signedInAt}, ${input.signedInAt + absoluteLifetimeMs}, ${input.stepUp?.at ?? null}, ${generateUuidv7Bytes()}, ${input.stepUp?.kind ?? null}, ${input.signedInAt}, ${input.device ?? null})`,
-        authSecurityEventStatement({
-          userKey: owner,
-          type: "signed-in",
-          factorKind: input.signedInWith,
-          sessionTokenHash: input.tokenHash,
-          adminKey: null,
-          at: input.signedInAt,
-        }),
+            SELECT ${input.tokenHash}, ${owner}, ${input.signedInAt}, ${input.signedInAt + absoluteLifetimeMs}, ${input.stepUp?.at ?? null}, ${generateUuidv7Bytes()}, ${input.stepUp?.kind ?? null}, ${input.signedInAt}, ${input.device ?? null}
+            WHERE ${admitted}`,
+        authSecurityEventStatement(
+          {
+            userKey: owner,
+            type: "signed-in",
+            factorKind: input.signedInWith,
+            sessionTokenHash: input.tokenHash,
+            adminKey: null,
+            at: input.signedInAt,
+          },
+          sql`changes() > 0`,
+        ),
       ]);
-      return outcome.ok ? ok() : err(storeError("sessions.create", outcome.error));
+      if (!outcome.ok) return err(storeError("sessions.create", outcome.error));
+      return (outcome.data[replaces ? 1 : 0]?.rowsWritten ?? 0) > 0 ? ok() : err(new AuthStoreError("forbidden", "sessions.create"));
     },
 
     async resolve(tokenHash, at) {

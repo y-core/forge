@@ -7,7 +7,7 @@ import { resolveConfirmPrinter, SHARED_DB_FLAGS, withDbRun } from "../context";
 import { DATABASE_NAME, isRemotePlace } from "../target";
 import type { DbContextOverrides, SharedDbFlags } from "../types";
 import { listDumps, pullDump, pushDump } from "./copy";
-import { describeRestore, describeSidecar } from "./describe";
+import { describeResetPlan, describeRestore, describeSidecar } from "./describe";
 import { DEFAULT_BACKUP_BINDING, openBackupPorts, resolveDumpSource } from "./dumps";
 import { describePromotion, executePromotion, preparePromotion } from "./promote";
 import { restoreReportKey } from "./report";
@@ -204,7 +204,7 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
         await confirm({
           verb: "reset",
           what: `${run.home.database} (${run.config.target.place})`,
-          detail: `${plan.rows} row(s), ${plan.backedUpBy === null ? "no dump relied on" : `backed up by ${plan.backedUpBy}`}`,
+          detail: describeResetPlan(plan),
           consequence: "Its local state files are removed and miniflare recreates it empty. Nothing here restores them.",
           yes: run.yes,
           print: resolveConfirmPrinter(run),

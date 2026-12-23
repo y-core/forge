@@ -751,9 +751,9 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`(importKeyRing|importAuthKeyRing|parseWebhookSecrets)\(\s*\[?\s*["'\x60]|secretKey:\s*["'\x60]|[Ss][Ee][Cc][Rr][Ee][Tt]\w*["']?\s*[:=]\s*["'\x60][0-9a-fA-F]{32,}|["'\x60]whsec_[A-Za-z0-9+/=]{16,}`,
-        paths: ["src/"],
-        exclude: ["src/testing/**", "*.fixture.ts", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
+        pattern: String.raw`(importKeyRing|importAuthKeyRing|parseWebhookSecrets)\(\s*\[?\s*["'\x60]|[Ss]ecret_?[Kk]ey["']?\s*[:=]\s*["'\x60]|[Ss][Ee][Cc][Rr][Ee][Tt]\w*["']?\s*[:=]\s*["'\x60][0-9a-fA-F]{32,}|\bwhsec_[A-Za-z0-9+/=]{16,}|\b[rs]k_(?:live|test)_[0-9A-Za-z]{8,}|\bAKIA[0-9A-Z]{16}\b|\bgh[oprsu]_[0-9A-Za-z]{20,}|\bgithub_pat_[0-9A-Za-z_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----`,
+        paths: ["."],
+        exclude: ["src/testing/**", "tests/**", "*.fixture.ts", "*.test.*", "*.browser.ts", "*.md", "*.mjs"],
         level: "fail",
         examples: {
           hits: [
@@ -762,6 +762,8 @@ export const rules = defineRules([
             ["src/app/keys.ts", 'const sessionSecret = "3e8f0241998536b82050a9b2cdb21c47";'],
             ["src/app/keys.ts", 'const SESSION_SECRET = "3e8f0241998536b82050a9b2cdb21c47";'],
             ["src/app/keys.ts", 'const secrets = ["whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"];'],
+            ["src/app/keys.ts", 'const turnstileSecretKey = "0x4AAAAAAAEvalPlant000000000";'],
+            ["config/release.config.ts", 'const token = "github_pat_EvalPlant000000000000";'],
           ],
           passes: [
             ["src/app/keys.ts", "const ring = await importKeyRing(config.get(env).appKey);"],

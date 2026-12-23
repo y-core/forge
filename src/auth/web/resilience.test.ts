@@ -149,7 +149,7 @@ function memoryAuth() {
       return ok(user);
     },
     setWebAuthnIdIfAbsent: async () => ok(null),
-    markEmailVerified: async (id, at) => ok(patchUser(id, { emailVerifiedAt: at })),
+    markEmailVerified: async (id, _emailKey, at) => ok(patchUser(id, { emailVerifiedAt: at })),
     claimEmailChange: async (id, at) => ok(patchUser(id, { emailChangeRequestedAt: at })),
     changeEmail: async (id, email, emailKey, at, held) => {
       const holder = users.find((user) => user.id === id);

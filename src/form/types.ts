@@ -13,6 +13,7 @@ export interface CsrfTokenOptions {
 
 /** @public */
 export interface CsrfVerifyOptions {
+  /** The oldest token accepted, in whole milliseconds of at least 1; defaults to `CSRF_MAX_AGE_MS_DEFAULT`. */
   maxAgeMs?: number;
   subject?: string;
   /** The instant the token's age is judged at, in epoch milliseconds; defaults to `Date.now()`. */
@@ -26,6 +27,7 @@ export interface FormToObjectOptions {
 
 /** @public */
 export interface ParseFormDataOptions {
+  /** The largest body read, in bytes: a whole number of at least 1. Defaults to 100 KiB. */
   maxBytes?: number;
 }
 
@@ -57,7 +59,9 @@ export type TurnstileResult = GuardResult<TurnstileFailure>;
 
 /** Constraints a Turnstile token must satisfy to pass `verifyTurnstile`. @public */
 export interface TurnstileVerifyOptions {
+  /** The action the token must carry; an empty string admits only a token that carries none. */
   expectedAction?: string;
+  /** The customer data the token must carry; an empty string admits only a token that carries none. */
   expectedCData?: string;
   expectedHostname: string;
   tokenField?: string;
