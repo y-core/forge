@@ -28,7 +28,8 @@ rules](#reconciling-zone-rules)), and `--config` names a wrangler config other t
 
 `--commit` creates each top-level binding missing remotely, named after the project and the binding (`my.app` + `CACHE` → `MY_APP_CACHE`), and
 writes its id back ([`CLOUDFLARE_TOOLING.md`][ct-1c] §1c). Bind a name the project does not derive with `--commit --adopt`. Delete an orphan with
-`--commit --prune-resource NAME --prune-data` ([`CLOUDFLARE_TOOLING.md`][ct-1f] §1f).
+`--commit --prune-resource NAME --prune-data`, or by hand when another Worker's prefix matches its name too
+([`CLOUDFLARE_TOOLING.md`][ct-1f] §1f).
 
 ## Setting up a D1 database
 

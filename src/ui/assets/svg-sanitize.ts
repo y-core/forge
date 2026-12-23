@@ -55,10 +55,6 @@ function decodeSvgText(text: string): string {
   return decoded.replace(new RegExp(XML_FORBIDDEN.source, "g"), "");
 }
 
-function resolvedScheme(value: string): string {
-  return value.replace(URL_NOISE, "").toLowerCase();
-}
-
 const SVG_ELEMENTS = new Set([
   "circle",
   "clippath",
@@ -152,8 +148,201 @@ const ANIMATABLE_ATTRS = new Set([
   "y2",
 ]);
 
-// A browser resolves these as a URL, so a scheme in one of them executes.
-const URL_VALUED_ATTRS = new Set(["action", "data", "formaction", "poster", "src"]);
+// Taken from SVG 2, SVG 1.1, Filter Effects, CSS Masking and SMIL, lowercased. Names that browsers ignore may be missing.
+const SVG_ATTRS = new Set([
+  "accumulate",
+  "additive",
+  "alignment-baseline",
+  "amplitude",
+  "attributename",
+  "attributetype",
+  "azimuth",
+  "basefrequency",
+  "baseline-shift",
+  "baseprofile",
+  "begin",
+  "bias",
+  "by",
+  "calcmode",
+  "class",
+  "clip",
+  "clip-path",
+  "clip-rule",
+  "clippathunits",
+  "color",
+  "color-interpolation",
+  "color-interpolation-filters",
+  "color-rendering",
+  "cursor",
+  "cx",
+  "cy",
+  "d",
+  "diffuseconstant",
+  "direction",
+  "display",
+  "divisor",
+  "dominant-baseline",
+  "dur",
+  "dx",
+  "dy",
+  "edgemode",
+  "elevation",
+  "enable-background",
+  "end",
+  "exponent",
+  "fill",
+  "fill-opacity",
+  "fill-rule",
+  "filter",
+  "filterres",
+  "filterunits",
+  "flood-color",
+  "flood-opacity",
+  "font",
+  "font-family",
+  "font-size",
+  "font-size-adjust",
+  "font-stretch",
+  "font-style",
+  "font-variant",
+  "font-weight",
+  "fr",
+  "from",
+  "fx",
+  "fy",
+  "glyph-orientation-horizontal",
+  "glyph-orientation-vertical",
+  "gradienttransform",
+  "gradientunits",
+  "height",
+  "id",
+  "image-rendering",
+  "in",
+  "in2",
+  "intercept",
+  "isolation",
+  "k1",
+  "k2",
+  "k3",
+  "k4",
+  "kernelmatrix",
+  "kernelunitlength",
+  "keysplines",
+  "keytimes",
+  "lang",
+  "lengthadjust",
+  "letter-spacing",
+  "lighting-color",
+  "limitingconeangle",
+  "marker",
+  "marker-end",
+  "marker-mid",
+  "marker-start",
+  "markerheight",
+  "markerunits",
+  "markerwidth",
+  "mask",
+  "mask-type",
+  "maskcontentunits",
+  "maskunits",
+  "max",
+  "min",
+  "mix-blend-mode",
+  "mode",
+  "numoctaves",
+  "offset",
+  "opacity",
+  "operator",
+  "order",
+  "orient",
+  "overflow",
+  "paint-order",
+  "pathlength",
+  "patterncontentunits",
+  "patterntransform",
+  "patternunits",
+  "pointer-events",
+  "points",
+  "pointsatx",
+  "pointsaty",
+  "pointsatz",
+  "preservealpha",
+  "preserveaspectratio",
+  "primitiveunits",
+  "r",
+  "radius",
+  "refx",
+  "refy",
+  "repeatcount",
+  "repeatdur",
+  "requiredextensions",
+  "requiredfeatures",
+  "restart",
+  "result",
+  "role",
+  "rotate",
+  "rx",
+  "ry",
+  "scale",
+  "seed",
+  "shape-rendering",
+  "slope",
+  "specularconstant",
+  "specularexponent",
+  "spreadmethod",
+  "stddeviation",
+  "stitchtiles",
+  "stop-color",
+  "stop-opacity",
+  "stroke",
+  "stroke-dasharray",
+  "stroke-dashoffset",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "stroke-miterlimit",
+  "stroke-opacity",
+  "stroke-width",
+  "style",
+  "surfacescale",
+  "systemlanguage",
+  "tabindex",
+  "tablevalues",
+  "targetx",
+  "targety",
+  "text-anchor",
+  "text-decoration",
+  "text-overflow",
+  "text-rendering",
+  "textlength",
+  "to",
+  "transform",
+  "transform-box",
+  "transform-origin",
+  "type",
+  "unicode-bidi",
+  "values",
+  "vector-effect",
+  "version",
+  "viewbox",
+  "visibility",
+  "white-space",
+  "width",
+  "word-spacing",
+  "writing-mode",
+  "x",
+  "x1",
+  "x2",
+  "xchannelselector",
+  "y",
+  "y1",
+  "y2",
+  "ychannelselector",
+  "z",
+  "zoomandpan",
+]);
+
+// `build/cursors.ts` reads these off a cursor's root.
+const CURSOR_ATTRS = new Set(["data-cursor-hotspot", "data-cursor-token"]);
 
 const REFERENCE_ATTRS = new Set(["href", "xlink:href"]);
 
@@ -168,8 +357,6 @@ const EXTERNAL_CSS_URL = /url\((?!\s*["']?#)/;
 
 // These fetch a bare string as `url()` fetches its argument.
 const CSS_FETCHING_FUNCTION = /(?:image-set|image|src)\(/;
-
-const HANDLER_ATTR = /^on[a-z]+$/i;
 
 const TAG_NAME = /^[A-Za-z][A-Za-z0-9:_.-]*$/;
 
@@ -407,15 +594,13 @@ function fetchesExternally(value: string): boolean {
 }
 
 function admitsAttr(attr: SvgAttr, atRoot: boolean): boolean {
-  if (!ATTR_NAME.test(attr.name) || HANDLER_ATTR.test(attr.name)) return false;
+  if (!ATTR_NAME.test(attr.name)) return false;
   const name = attr.name.toLowerCase();
   if (name === "xmlns" || name.startsWith("xmlns:")) return atRoot && ROOT_NAMESPACES.get(name) === attr.value;
   if (name.includes(":") && !PREFIXED_ATTRS.has(name)) return false;
   if (REFERENCE_ATTRS.has(name)) return isLocalReference(attr.value);
-  if (fetchesExternally(attr.value)) return false;
-  if (!URL_VALUED_ATTRS.has(name)) return true;
-  const scheme = resolvedScheme(attr.value);
-  return !scheme.startsWith("javascript:") && !scheme.startsWith("data:text/html");
+  const named = SVG_ATTRS.has(name) || PREFIXED_ATTRS.has(name) || CURSOR_ATTRS.has(name) || name.startsWith("aria-");
+  return named && !fetchesExternally(attr.value);
 }
 
 function escapeSvgText(text: string): string {

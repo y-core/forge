@@ -65,6 +65,17 @@ describe("buildCursors()", () => {
     }
   });
 
+  it("throws, naming the placeholder, on a template placeholder nothing fills", () => {
+    const { dir, config } = setup();
+    try {
+      writeFileSync(join(dir, "template.svg"), `<svg viewBox="{{viewBox}}"><g fill="{{accent}}">{{markup}}</g></svg>`);
+      writeFileSync(join(dir, "select.svg"), CURSOR_SVG.replace("data-cursor-token", 'data-cursor-accent="red" data-cursor-token'));
+      expect(() => buildCursors(config, CSS)).toThrow('cursor "select" uses a template placeholder "{{accent}}" that nothing fills');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("throws when a cursor references a missing CSS token", () => {
     const dir = join(tmpdir(), `forge-cursors-missing-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     mkdirSync(dir, { recursive: true });

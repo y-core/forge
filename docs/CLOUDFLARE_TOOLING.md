@@ -112,6 +112,10 @@ that nothing in `wrangler.jsonc` declares reads `remote-only`, unless a longer p
 from a workspace.** A bucket that still holds objects is refused before any write, because Cloudflare deletes only an empty bucket and `cf sync`
 adds no path that empties one.
 
+<!-- rule:forge-cf-prune-needs-sole-prefix --> A name that another Worker's equal or shorter prefix also matches may be that Worker's: `my-app` and
+`my_app` derive one prefix, and `shop`'s binding `ADMIN_DB` looks like `shop-admin`'s `DB`. So while a Worker `shop` exists, `shop-admin`'s orphans
+are deleted by hand.
+
 ### 1g. Config edits are surgical or refused
 
 **A write-back to `wrangler.jsonc` is a splice that keeps every byte it does not change**, comments and layout included. An edit a splice cannot

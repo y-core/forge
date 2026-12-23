@@ -14,7 +14,8 @@ const CURSOR_HOTSPOT = /^\s*(\d+)\s+(\d+)\s*$/;
 interface CursorMeta {
   viewBox: string;
   markup: string;
-  [key: string]: string;
+  token: string | undefined;
+  hotspot: string | undefined;
 }
 
 function parseCursorSvg(content: string): CursorMeta | null {
@@ -25,25 +26,19 @@ function parseCursorSvg(content: string): CursorMeta | null {
   const viewBoxMatch = rootTag.match(/viewBox="([^"]+)"/i);
   const viewBox = viewBoxMatch?.[1] ?? "0 0 24 24";
 
-  const meta: CursorMeta = { viewBox, markup: "" };
-  const dataRegex = /data-cursor-([a-zA-Z0-9-]+)="([^"]*)"/g;
-  let dataMatch = dataRegex.exec(rootTag);
-  while (dataMatch !== null) {
-    if (dataMatch[1]) meta[dataMatch[1]] = dataMatch[2] ?? "";
-    dataMatch = dataRegex.exec(rootTag);
-  }
-
+  const token = rootTag.match(/data-cursor-token="([^"]*)"/)?.[1];
+  const hotspot = rootTag.match(/data-cursor-hotspot="([^"]*)"/)?.[1];
   const markup = wrapRootAttrs(split.inner.trim(), extractRootAttrs(rootTag));
   // The template's own root may not bind `xlink`, and an unbound prefix makes the baked data URI fail to parse as XML.
-  meta.markup = markup.includes(" xlink:href=") ? `<g xmlns:xlink="http://www.w3.org/1999/xlink">${markup}</g>` : markup;
-  return meta;
+  const bound = markup.includes(" xlink:href=") ? `<g xmlns:xlink="http://www.w3.org/1999/xlink">${markup}</g>` : markup;
+  return { viewBox, markup: bound, token, hotspot };
 }
 
-function substitute(template: string, replacements: Record<string, string>, meta: CursorMeta): string {
+function substitute(template: string, replacements: ReadonlyMap<string, string | undefined>, cursor: string): string {
   return template.replace(/\{\{\s*([a-zA-Z0-9_-]+)\s*\}\}/g, (whole, key: string) => {
-    if (key in replacements) return replacements[key] ?? "";
-    if (key in meta) return meta[key] ?? "";
-    return whole;
+    const value = replacements.get(key);
+    if (value === undefined) throw new Error(`[forge-assets] cursor "${cursor}" uses a template placeholder "${whole}" that nothing fills`);
+    return value;
   });
 }
 
@@ -131,10 +126,10 @@ export function buildCursors(config: CursorsConfig, cssText: string): Record<str
           signal = convertRgbToHex(signalRgb);
         }
 
-        const svg = substitute(templateContent, { viewBox: meta.viewBox, markup: meta.markup, signal }, meta);
         // A `--` inside an SVG comment is ill-formed XML and browsers silently drop the cursor.
-        const uncommented = svg.replace(/<!--[\s\S]*?-->/g, "");
-        const resolved = resolveCssVars(uncommented, tokens, dark, entry.key);
+        const uncommented = templateContent.replace(/<!--[\s\S]*?-->/g, "");
+        const svg = substitute(uncommented, new Map([...Object.entries(meta), ["signal", signal]]), entry.key);
+        const resolved = resolveCssVars(svg, tokens, dark, entry.key);
         const encoded = encodeURIComponent(resolved);
 
         perTheme[theme] = `url("data:image/svg+xml,${encoded}") ${hx} ${hy}, auto`;

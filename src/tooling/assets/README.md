@@ -145,7 +145,8 @@ A file under a remote `https://` path, and a font download, pins its bytes: `{ k
 
 ### Choosing which SVGs to trust
 
-The build's `sanitizeSpriteSvg` sanitizes each sprite SVG against the allowlist in `src/ui/assets/svg-sanitize.ts`. That is not enough for
+The build's `sanitizeSpriteSvg` sanitizes each sprite SVG against the allowlists in `src/ui/assets/svg-sanitize.ts`, which drop `hx-*` and
+every `data-*` but the two cursor attributes. That is not enough for
 an untrusted or user-supplied SVG: run a DOM-based sanitizer such as DOMPurify before the file reaches the config.
 
 ## Placing favicons and PWA icons

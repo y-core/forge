@@ -156,16 +156,38 @@ async function reconcileOrphans<TLocal extends { binding: string }>(
     ctx.scriptName,
     ...deployments.flatMap((deployment) => (deployment.effective.name === undefined ? [] : [deployment.effective.name])),
   ]);
-  const longer = scripts.data
+  const others = scripts.data
     .filter((script) => !own.has(script.id))
-    .map((script) => spec.nameHead(deriveProjectPrefix(script.id)))
-    .filter((other) => other.length > head.length);
-  const owned = candidates.filter((remote) => !longer.some((other) => remote.name.startsWith(other)));
+    .map((script) => ({ script: script.id, head: spec.nameHead(deriveProjectPrefix(script.id)) }));
 
   const client = createCfClient(ctx.auth, ctx.fetch);
   const results: SyncResult[] = [];
-  for (const remote of owned) results.push(...(await settleOrphan(spec, remote, ctx, orphans, client)));
+  for (const remote of candidates) {
+    const matching = others.filter((other) => remote.name.startsWith(other.head));
+    if (matching.some((other) => other.head.length > head.length)) continue;
+    if (matching.length > 0) {
+      const sharing = matching.map((other) => other.script);
+      results.push(describeSharedName(spec, remote, sharing, orphans));
+    } else results.push(...(await settleOrphan(spec, remote, ctx, orphans, client)));
+  }
   return { config, results };
+}
+
+function orphanRow(spec: Pick<ProvisionSpec<never>, "type">, remote: RemoteResource) {
+  return { resourceType: spec.type, binding: remote.name, remoteName: remote.name, remoteId: remote.id ?? remote.name, local: false, remote: true };
+}
+
+function describeSharedName(
+  spec: Pick<ProvisionSpec<never>, "type">,
+  remote: RemoteResource,
+  sharing: readonly string[],
+  orphans: OrphanContext,
+): SyncResult {
+  const [workers, theirs] = sharing.length === 1 ? ["Worker", "that Worker's"] : ["Workers", "theirs"];
+  const shared = `no deployment here declares it, but the prefix of ${workers} ${sharing.join(", ")} matches it too, so it may be ${theirs}`;
+  return orphans.prune.includes(remote.name)
+    ? { ...orphanRow(spec, remote), action: "refused", detail: `${shared}; if no Worker uses it, delete it by hand — nothing was sent` }
+    : { ...orphanRow(spec, remote), action: "remote-only", detail: `${shared}; kept: if no Worker uses it, delete it by hand` };
 }
 
 async function settleOrphan<TLocal extends { binding: string }>(
@@ -175,14 +197,7 @@ async function settleOrphan<TLocal extends { binding: string }>(
   orphans: OrphanContext,
   client: CfClient,
 ): Promise<SyncResult[]> {
-  const row = {
-    resourceType: spec.type,
-    binding: remote.name,
-    remoteName: remote.name,
-    remoteId: remote.id ?? remote.name,
-    local: false,
-    remote: true,
-  };
+  const row = orphanRow(spec, remote);
   const identity = [{ binding: remote.name, remoteName: remote.name }];
   if (!orphans.prune.includes(remote.name)) {
     const detail = `no deployment declares it; kept: name it with --prune-resource ${remote.name}${spec.destroysData ? " --prune-data" : ""} to delete it`;

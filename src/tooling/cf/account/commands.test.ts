@@ -1293,6 +1293,24 @@ describe("cf sync — orphans", () => {
     ]);
   });
 
+  it.each([
+    { resource: "kv_namespaces", name: "SHOP_ADMIN_DB", holdings: { kv: [{ id: "ns-1", title: "SHOP_ADMIN_DB" }] } },
+    { resource: "d1_databases", name: "SHOP_ADMIN_DB", holdings: { d1: [{ uuid: "db-1", name: "SHOP_ADMIN_DB" }] } },
+    { resource: "r2_buckets", name: "shop-admin-db", holdings: { r2: ["shop-admin-db"] } },
+    { resource: "queues", name: "shop-admin-db", holdings: { queues: [{ queue_id: "q-1", queue_name: "shop-admin-db" }] } },
+  ] as { resource: string; name: string; holdings: AccountHoldings }[])(
+    "sends no delete for a $resource name Worker shop may own, though the run names it, and exits 1",
+    async ({ resource, name, holdings }) => {
+      const flags = { resources: [resource], commit: true, "prune-resource": [name], "prune-data": true };
+      const scripts = [
+        { id: "shop", tag: "a" },
+        { id: "shop-admin", tag: "b" },
+      ];
+      const run = await runAgainstAccount({ name: "shop-admin" }, flags, { ...holdings, scripts });
+      expect([run.error, orphanRowsOf(run), deletesOf(run), run.exitCode]).toEqual([undefined, [[name, "refused"]], [], 1]);
+    },
+  );
+
   it("notes a --prune-resource name that matched no orphan", async () => {
     const run = await runAgainstAccount({ name: "proj" }, { ...KV, "prune-resource": ["PROJ_NOPE"] }, { scripts: SCRIPTS });
     expect(run.report?.notes).toContainEqual({

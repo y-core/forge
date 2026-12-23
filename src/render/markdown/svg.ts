@@ -1,6 +1,12 @@
+import { bytesToHex } from "../../crypto/primitives/bytes";
+import { sha256Sync } from "../../crypto/primitives/digest-sync";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { decodeEntity } from "./entities";
+import { solidText, withoutDashes } from "./svg-dash";
+import { expandsPastBound } from "./svg-expansion";
+import { limitFontNames } from "./svg-fonts";
+import { flattenShapeOpacity } from "./svg-opacity";
 import { SVG_ATTRIBUTES, SVG_TAGS } from "./svg-schema";
 import type { HtmlWriter, SanitizedSvg, SvgElement, SvgNode } from "./types";
 import { isSafeUrl } from "./url-policy";
@@ -26,7 +32,30 @@ const URL_REFERENCE = /^url\(\s*(["']?)#([A-Za-z_][\w.-]*)\1\s*\)$/i;
 const PAINT_COLOR = /^(?:[^()\\]*|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()\\]*\))$/i;
 const NONE = /^none$/i;
 const PAINT_ATTRIBUTES = ["fill", "stroke"];
+const TRANSFORM_ATTRIBUTES = ["transform", "gradientTransform", "patternTransform"];
 const RESOURCE_ATTRIBUTES = ["clip-path", "mask", "marker-start", "marker-mid", "marker-end"];
+const TRANSFORMS = /^[\s,]*(?:(?:matrix|translate|scale|rotate|skewX|skewY)\s*\([^()/]*\)[\s,]*)*$/i;
+// `attr()` in a CSS value reads another attribute's text, which no check on this one has seen, and a browser reads most attributes as CSS.
+// So a function stays only where a check of the attribute's own names what it admits, or where the value is text.
+const CHECKED_ATTRIBUTES: ReadonlySet<string> = new Set([
+  "fill",
+  "stroke",
+  "stop-color",
+  "transform",
+  "gradientTransform",
+  "patternTransform",
+  "clip-path",
+  "mask",
+  "marker-start",
+  "marker-mid",
+  "marker-end",
+  "font-family",
+  "id",
+  "aria-label",
+  "xlink:title",
+  "href",
+  "xlink:href",
+]);
 
 function decodeNumeric(value: number): string | null {
   if (value === 0 || value > 0x10ffff || (value >= 0xd800 && value <= 0xdfff)) return null;
@@ -188,17 +217,9 @@ export function tokenizeSvg(source: string): SvgElement | null {
   return createTokenizer(source).parse();
 }
 
-/** The id prefix one drawing's ids and references share: `gv-` and a 53-bit digest of the drawing's source. @internal */
+/** The id prefix one drawing's ids and references share: `gv-` and 128 bits of its source's SHA-256, so no author can make two drawings share one. @internal */
 export function deriveDrawingPrefix(source: string): string {
-  let [high, low] = [0xdeadbeef, 0x41c6ce57];
-  for (let at = 0; at < source.length; at++) {
-    const unit = source.charCodeAt(at);
-    high = Math.imul(high ^ unit, 2654435761);
-    low = Math.imul(low ^ unit, 1597334677);
-  }
-  high = Math.imul(high ^ (high >>> 16), 2246822507) ^ Math.imul(low ^ (low >>> 13), 3266489909);
-  low = Math.imul(low ^ (low >>> 16), 2246822507) ^ Math.imul(high ^ (high >>> 13), 3266489909);
-  return `gv-${(4294967296 * (2097151 & low) + (high >>> 0)).toString(36)}-`;
+  return `gv-${bytesToHex(sha256Sync(source).subarray(0, 16))}-`;
 }
 
 function secureLink(attributes: Map<string, string>, prefix: string): void {
@@ -227,10 +248,14 @@ function secureReferences(tag: string, attributes: Map<string, string>, prefix: 
     const trimmed = value.trim();
     const name = URL_REFERENCE.exec(trimmed)?.[2];
     if (name !== undefined) attributes.set(key, `url(#${prefix}${name})`);
-    else if (!allowed.test(trimmed)) attributes.delete(key);
+    else if (allowed.test(trimmed)) attributes.set(key, trimmed);
+    else attributes.delete(key);
   };
   PAINT_ATTRIBUTES.forEach((key) => keep(key, PAINT_COLOR));
   RESOURCE_ATTRIBUTES.forEach((key) => keep(key, NONE));
+  for (const key of TRANSFORM_ATTRIBUTES) if (!TRANSFORMS.test(attributes.get(key) ?? "")) attributes.delete(key);
+  if (!PAINT_COLOR.test(attributes.get("stop-color") ?? "")) attributes.delete("stop-color");
+  for (const [key, value] of attributes) if (value.includes("(") && !CHECKED_ATTRIBUTES.has(key)) attributes.delete(key);
 }
 
 function sanitizeAttributes(tag: string, written: readonly [string, string][], prefix: string): Map<string, string> {
@@ -273,12 +298,15 @@ function sanitizeChildren(children: readonly SvgNode[], prefix: string): (Saniti
   return out;
 }
 
-/** Sanitizes an svg fence's source to the SVG subset, or answers `unparseable` for anything `tokenizeSvg` refuses. */
+/** Sanitizes an svg fence's source to the SVG subset, or answers `unparseable` for anything `tokenizeSvg` refuses and for a drawing that costs too much to paint. */
 export function sanitizeSvg(source: string): Result<SanitizedSvg, "unparseable"> {
   const root = tokenizeSvg(source);
   if (root === null) return err("unparseable");
   const [svg] = sanitizeChildren([root], deriveDrawingPrefix(source));
-  return ok(svg as SanitizedSvg);
+  const drawing = solidText(limitFontNames(svg as SanitizedSvg));
+  const flat = flattenShapeOpacity(drawing);
+  const affordable = [drawing, flat, withoutDashes(flat)].find((candidate) => !expandsPastBound(candidate));
+  return affordable === undefined ? err("unparseable") : ok(affordable);
 }
 
 /** Writes a sanitized svg through the page's writer, an svg `<a>` through its own rule. */

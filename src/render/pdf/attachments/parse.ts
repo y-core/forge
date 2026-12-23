@@ -1,5 +1,5 @@
 import { inflate } from "../inflate";
-import type { PdfAttachmentLimits, PdfDecodeBudget, PdfParsedObject, PdfParsedValue } from "./types";
+import type { PdfAttachmentLimits, PdfDecodeBudget, PdfParsedObject, PdfParsedValue, PdfValueBudget } from "./types";
 
 const TEXT_CHUNK = 0x8000;
 
@@ -9,6 +9,7 @@ const ENDOBJ = "\nendobj";
 const STREAM = />>\s*(stream\r?\n)/g;
 const WHITESPACE = "\0\t\n\f\r ";
 const DELIMITERS = "()<>[]{}/%";
+const HEX_DIGITS = "0123456789abcdef";
 const NUMBER = /[+-]?(\d+\.?\d*|\.\d+)/y;
 const REFERENCE = /\s+(\d+)\s+R(?![^\0\t\n\f\r ()<>[\]{}/%])/y;
 const DEEPEST = 64;
@@ -134,11 +135,12 @@ export function unpackObjectStream(container: PdfParsedObject, limit = Number.PO
   const count = Number(/\/N (\d+)/.exec(container.dict)?.[1] ?? 0);
   const first = Number(/\/First (\d+)/.exec(container.dict)?.[1] ?? 0);
   if (count > limit) throw new Error(`object stream ${container.id} packs more objects than the ${limit} left to read`);
-  const pairs = text
-    .slice(0, first)
-    .trim()
-    .split(/\s+/)
-    .map((field) => Number(field));
+  const pairs: number[] = [];
+  // Only the declared pairs are read: a small file can inflate to a table of millions of fields.
+  for (const [field] of text.slice(0, first).matchAll(/\S+/g)) {
+    if (pairs.length >= count * 2) break;
+    pairs.push(Number(field));
+  }
   if (pairs.length < count * 2 || pairs.some((pair) => !Number.isInteger(pair)))
     throw new Error(`object stream ${container.id} has a malformed pair table`);
   const offsets = Array.from({ length: count }, (_unused, index) => first + (pairs[index * 2 + 1] ?? 0));
@@ -181,14 +183,18 @@ export function decodePdfBytes(bytes: Uint8Array): string {
 
 /** A text string without a byte-order mark, read as PDFDocEncoding at one character per byte, an undefined code read as U+FFFD. @internal */
 export function decodePdfDocText(bytes: Uint8Array): string {
-  return decodePdfBytes(bytes).replace(PDF_DOC_CANDIDATES, (code) => {
+  const depart = (code: string): string => {
     const mapped = PDF_DOC_DEPARTURES.get(code.charCodeAt(0));
     return mapped === undefined ? code : String.fromCharCode(mapped);
-  });
+  };
+  const parts: string[] = [];
+  for (let at = 0; at < bytes.length; at += TEXT_CHUNK)
+    parts.push(decodePdfBytes(bytes.subarray(at, at + TEXT_CHUNK)).replace(PDF_DOC_CANDIDATES, depart));
+  return parts.join("");
 }
 
-/** The first value written in `text`, parsed from PDF's object syntax. @internal */
-export function parsePdfValue(text: string): PdfParsedValue {
+/** The first value written in `text`, parsed from PDF's object syntax and charged with every value inside it to the read's budget. @internal */
+export function parsePdfValue(text: string, budget: PdfValueBudget = { most: Number.POSITIVE_INFINITY, spent: 0 }): PdfParsedValue {
   let at = 0;
   const fail = (what: string): never => {
     throw new Error(`malformed object syntax at offset ${at}: ${what}`);
@@ -208,62 +214,82 @@ export function parsePdfValue(text: string): PdfParsedValue {
   const name = (): string => {
     at += 1;
     const raw = regular();
-    const bytes: number[] = [];
+    const bytes = new Uint8Array(raw.length);
+    let length = 0;
     for (let index = 0; index < raw.length; index += 1) {
       const hex = raw[index] === "#" ? raw.slice(index + 1, index + 3) : "";
       if (/^[0-9a-f]{2}$/i.test(hex)) {
-        bytes.push(Number.parseInt(hex, 16));
+        bytes[length++] = Number.parseInt(hex, 16);
         index += 2;
-      } else bytes.push(raw.charCodeAt(index));
+      } else bytes[length++] = raw.charCodeAt(index);
     }
-    return new TextDecoder().decode(Uint8Array.from(bytes));
+    return new TextDecoder().decode(bytes.subarray(0, length));
   };
   const hexString = (): PdfParsedValue => {
     const close = text.indexOf(">", at);
     if (close === -1) fail("an unterminated hex string");
-    const digits = text.slice(at + 1, close).replace(/[\0\t\n\f\r ]/g, "");
-    if (!/^[0-9a-f]*$/i.test(digits)) fail("a hex string with a non-hex digit");
+    const bytes = new Uint8Array(Math.ceil((close - at - 1) / 2));
+    let digits = 0;
+    for (let index = at + 1; index < close; index += 1) {
+      const character = text.charAt(index);
+      if (WHITESPACE.includes(character)) continue;
+      const digit = HEX_DIGITS.indexOf(character.toLowerCase());
+      if (digit === -1) fail("a hex string with a non-hex digit");
+      // The first digit of a pair is the high one, and a last digit without a pair is read as if a 0 followed it.
+      bytes[digits >> 1] = (bytes[digits >> 1] ?? 0) | (digits % 2 === 0 ? digit << 4 : digit);
+      digits += 1;
+    }
     at = close + 1;
-    const even = digits.length % 2 === 0 ? digits : `${digits}0`;
-    return {
-      kind: "string",
-      bytes: Uint8Array.from({ length: even.length / 2 }, (_unused, index) => Number.parseInt(even.slice(index * 2, index * 2 + 2), 16)),
-    };
+    return { kind: "string", bytes: bytes.slice(0, Math.ceil(digits / 2)) };
+  };
+  const closingParenthesis = (from: number): number => {
+    let depth = 0;
+    for (let index = from; index < text.length; index += 1) {
+      const character = text[index];
+      if (character === "\\") index += 1;
+      else if (character === "(") depth += 1;
+      else if (character === ")") {
+        if (depth === 0) return index;
+        depth -= 1;
+      }
+    }
+    return fail("an unterminated string");
   };
   const literalString = (): PdfParsedValue => {
-    const bytes: number[] = [];
-    let depth = 0;
     at += 1;
-    for (;;) {
-      if (at >= text.length) fail("an unterminated string");
+    const close = closingParenthesis(at);
+    const bytes = new Uint8Array(close - at);
+    let length = 0;
+    while (at < close) {
       const character = text[at];
       at += 1;
-      if (character === "(") depth += 1;
-      else if (character === ")" && depth === 0) return { kind: "string", bytes: Uint8Array.from(bytes) };
-      else if (character === ")") depth -= 1;
       if (character === "\r") {
         if (text[at] === "\n") at += 1;
-        bytes.push(0x0a);
+        bytes[length++] = 0x0a;
         continue;
       }
       if (character !== "\\") {
-        bytes.push(text.charCodeAt(at - 1));
+        bytes[length++] = text.charCodeAt(at - 1);
         continue;
       }
       const escaped = text[at] ?? "";
       at += 1;
       const octal = /^[0-7]{1,3}/.exec(text.slice(at - 1, at + 2))?.[0];
       if (octal !== undefined) {
-        bytes.push(Number.parseInt(octal, 8) & 0xff);
+        bytes[length++] = Number.parseInt(octal, 8) & 0xff;
         at += octal.length - 1;
       } else if (escaped === "\r") {
         if (text[at] === "\n") at += 1;
       } else if (escaped !== "\n") {
-        bytes.push(ESCAPES.get(escaped) ?? text.charCodeAt(at - 1));
+        bytes[length++] = ESCAPES.get(escaped) ?? text.charCodeAt(at - 1);
       }
     }
+    at = close + 1;
+    return { kind: "string", bytes: bytes.slice(0, length) };
   };
   const value = (depth: number): PdfParsedValue => {
+    if (budget.spent >= budget.most) throw new Error(`the file holds more than ${budget.most} parsed values`);
+    budget.spent += 1;
     if (depth > DEEPEST) fail(`nesting deeper than ${DEEPEST}`);
     skip();
     if (text.startsWith("<<", at)) {

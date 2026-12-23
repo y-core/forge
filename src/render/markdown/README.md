@@ -126,7 +126,22 @@ type's TSDoc states the span it may read.
 ## Rendering an SVG fence
 
 `sanitizeSvg` reads an ` ```svg ` fence into a cut-down drawing, and `writeSvg` writes it through the writer. Fall back to the default code handler
-when it fails:
+when it fails, as in the example below. A drawing that costs too much to paint fails too, and `svg-expansion.ts` holds the limits:
+
+- references, such as `<use>`, a pattern or a marker, that add too many painted elements, or that run in a cycle through a second id
+- patterns, markers, masks or clip paths nested too deep, or a pattern painted inside another
+- a long text, a path of many vertices or a long attribute value that references repeat too often
+- too many shapes painted with a gradient, faded groups, texts or markers, or clips by a text or a `<use>`, repeated or written out
+- clip paths that each hold several shapes, where those shapes have too many points or curves
+- a pattern beside a link, a decorated text, or a `context-fill` or `context-stroke` paint
+
+Some of what a drawing holds is dropped, and the rest still renders:
+
+- its dashes, where they are too many, are listed in too many lengths, or cannot be counted, such as a length in `%`. Text never keeps a dash.
+- the `opacity` of its shapes, where they are too many: their fill and stroke are faded instead
+- font names past the first few distinct ones of the drawing, by `MAX_FONT_NAMES` in `svg-fonts.ts`, and a whole `font-family` list that holds
+  a function, an escape, a comment or a comma inside a name
+- an attribute holding a CSS function such as `calc()`, `var()` or `attr()`. A color, a `url(#…)` reference and a transform keep their own.
 
 ```ts
 import { DEFAULT_MARKDOWN_HANDLERS, readCodeBlockText, sanitizeSvg, SVG_ATTRIBUTES, SVG_TAGS, writeSvg } from "@y-core/forge/render/markdown";

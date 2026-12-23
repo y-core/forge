@@ -2952,6 +2952,14 @@ export const rules = defineRules([
     ],
   },
   {
+    id: "forge-cf-prune-needs-sole-prefix",
+    statement: "`cf sync` shall delete an account resource only when no other Worker's prefix matches its name.",
+    detectors: [
+      { kind: "test", path: "src/tooling/cf/account/handlers/provisioned.test.ts" },
+      { kind: "test", path: "src/tooling/cf/account/commands.test.ts" },
+    ],
+  },
+  {
     id: "forge-cf-local-env-never-remote",
     statement:
       "`forge cf deploy`, `forge cf upload`, `forge cf preview`, `forge cf sync`, every remote `forge cf secret` verb, and every `forge db` and `forge auth` verb given a remote or preview target shall refuse the local environments `dev` and `test`, which only `forge cf dev` serves, before any request or spawn, naming the refused environment; a bare `forge cf sync` shall skip both, its D1 environment pass included, neither listing nor rewriting `env.dev`'s or `env.test`'s D1 ids.",

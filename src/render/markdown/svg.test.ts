@@ -199,7 +199,12 @@ describe("sanitizeSvg's own guards, under a schema with no URL rule behind them"
 
   it("prefixes every id with the drawing's own prefix, gv- and a digest of its source", () => {
     expect(guarded('<svg id="a"><g id="b"></g></svg>')).toBe('<svg id="§a"><g id="§b"></g></svg>');
-    expect(deriveDrawingPrefix('<svg id="a"><g id="b"></g></svg>')).toMatch(/^gv-[\da-z]+-$/);
+    expect(deriveDrawingPrefix('<svg id="a"><g id="b"></g></svg>')).toMatch(/^gv-[\da-f]{32}-$/);
+  });
+
+  it("gives different prefixes to two sources searched to collide under a 53-bit digest", () => {
+    const [one, two] = ['<svg><use href="#x"/></svg><!--bppdmcaa-->', '<svg><g id="x"/></svg><!--mnlkapga-->'].map(deriveDrawingPrefix);
+    expect(one).not.toBe(two);
   });
 
   it("gives two drawings that name the same id their own ids, so each reference stays inside its own drawing", () => {
@@ -231,6 +236,50 @@ describe("sanitizeSvg's own guards, under a schema with no URL rule behind them"
       );
     });
   }
+
+  it("drops a CSS function where no paint, reference or transform takes one, since attr() reads an attribute nothing checked", () => {
+    const attributes = ["font-size", "font-weight", "opacity", "stroke-width", "text-anchor", "text-decoration", "baseline-shift"];
+    const values = attributes.map((name) => `${name}="attr(id type(*))"`).join(" ");
+    expect(guarded(`<svg><text ${values} aria-label="a (b)">c (d)</text></svg>`)).toBe("<svg><text>c (d)</text></svg>");
+    expect(guarded('<svg fill="attr(id type(*))" stroke="color(attr(id type(*)))" aria-label="a (b)"></svg>')).toBe(
+      '<svg aria-label="a (b)"></svg>',
+    );
+  });
+
+  it("keeps a function in no attribute but the ones whose own check admits it, on every element", () => {
+    const checked = new Set(["fill", "stroke", "stop-color", "transform", "gradientTransform", "patternTransform"]);
+    const references = new Set(["clip-path", "mask", "marker-start", "marker-mid", "marker-end"]);
+    const free = new Set(["id", "aria-label", "xlink:title", "href", "xlink:href", "role", "target", "rel"]);
+    for (const value of ["attr(d type(*))", "calc(1px*(1 attr(d type(*))))", "var(--x)", "attr/**/(d)"]) {
+      for (const tag of SVG_TAGS.filter((name) => name !== "svg")) {
+        const names = (SVG_ATTRIBUTES[tag] ?? []).filter((name) => !free.has(name));
+        const kept = sanitizeSvg(`<svg><${tag} ${names.map((name) => `${name}="${value}"`).join(" ")}/></svg>`);
+        expect(kept.ok && kept.data.children).toEqual([{ tag, attributes: [], children: [] }]);
+        expect(names.filter((name) => checked.has(name) || references.has(name)).length).toBeGreaterThan(5);
+      }
+    }
+  });
+
+  it("keeps plain lengths, percentages and stop colors", () => {
+    const kept =
+      '<svg><rect width="50%" height="9" x="1.5"></rect><stop stop-color="rgb(1 2 3)" stop-opacity="50%"></stop><stop stop-color="red"></stop></svg>';
+    expect(guarded(kept)).toBe(kept);
+  });
+
+  it("keeps a transform's own functions, and drops one that holds another function", () => {
+    expect(guarded('<svg><g transform="translate(1 2) rotate(3)"></g></svg>')).toBe('<svg><g transform="translate(1 2) rotate(3)"></g></svg>');
+    const nested = [
+      "attr(id type(*))",
+      "translate(attr(id type(*)))",
+      "translate(1) scale(calc(1 + 1))",
+      "attr(id /*)*/ type(*))",
+      "rotate(3) var(--x)",
+    ];
+    const groups = nested.map((value) => `<g transform="${value}"></g><pattern patternTransform="${value}"></pattern>`);
+    expect(guarded(`<svg>${groups.join("")}</svg>`)).toBe(`<svg>${"<g></g><pattern></pattern>".repeat(nested.length)}</svg>`);
+    const every = "matrix(1 0 0 1 0 0),translate(1,2) scale(2) rotate(3 4 5) skewX(1) skewY(2)";
+    expect(guarded(`<svg><g transform="${every}"></g></svg>`)).toBe(`<svg><g transform="${every}"></g></svg>`);
+  });
 
   it("keeps a color as paint and none as a resource, and drops any other resource value", () => {
     expect(guarded('<svg><path fill="rgb(1 2 3)" stroke="red" mask="none" clip-path="inset(0)"></path></svg>')).toBe(

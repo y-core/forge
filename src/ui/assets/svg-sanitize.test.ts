@@ -107,11 +107,6 @@ describe("sanitizeSvgMarkup()", () => {
     expect(sanitizeSvgMarkup(input)).toBe(`<circle></circle>`);
   });
 
-  it("leaves a non-handler attribute whose name merely starts with `on` untouched", () => {
-    const input = `<svg><path only-child="1"/></svg>`;
-    expect(sanitizeSvgMarkup(input)).toBe(input);
-  });
-
   it("strips foreignObject blocks (arbitrary HTML / iframe embedding)", () => {
     const input = `<rect/><foreignObject><iframe src="https://evil.com"/></foreignObject><path/>`;
     expect(sanitizeSvgMarkup(input)).toBe(`<rect/><path/>`);
@@ -533,6 +528,37 @@ describe("sanitizeSvgMarkup() element allowlist", () => {
 });
 
 describe("sanitizeSvgMarkup() attribute allowlist", () => {
+  it.each([
+    ["hx-on", "load -> alert(1)"],
+    ["hx-on:load", "alert(1)"],
+    ["hx-get", "/side-effect"],
+    ["hx-vals", "js:{a: alert(1)}"],
+    ["data-hx-get", "/side-effect"],
+    ["data-scope", "menu"],
+    ["data-on-click", "remove"],
+    ["data-testid", "glyph"],
+    ["onload", "alert(1)"],
+    ["src", "#a"],
+    ["action", "/side-effect"],
+    ["only-child", "1"],
+  ])("drops %s, which SVG does not define", (name, value) => {
+    expect(sanitizeSvgMarkup(`<svg><path ${name}="${value}" d="M0 0"/></svg>`)).toBe(`<svg><path d="M0 0"/></svg>`);
+  });
+
+  it.each([
+    ["the ones every element carries", `<g id="a" class="b" style="fill: red" lang="en" role="img" tabindex="0"/>`],
+    ["aria-*", `<g aria-hidden="true" aria-labelledby="t"/>`],
+    ["presentation", `<path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`],
+    ["geometry", `<rect x="1" y="1" width="2" height="2" rx="1" ry="1" pathLength="1" transform="rotate(1)"/>`],
+    ["gradients", `<linearGradient x1="0" gradientUnits="userSpaceOnUse" gradientTransform="scale(1)" spreadMethod="pad"/>`],
+    ["markers and patterns", `<marker markerWidth="1" refX="1" orient="auto"><pattern patternUnits="userSpaceOnUse"/></marker>`],
+    ["filter primitives", `<feColorMatrix in="SourceGraphic" type="matrix" values="1 0" result="r"/>`],
+    ["SMIL", `<animate attributeName="opacity" from="0" to="1" begin="a.end" dur="1s" repeatCount="indefinite" keyTimes="0;1"/>`],
+    ["the cursor build's own", `<svg viewBox="0 0 8 8" data-cursor-token="--foreground" data-cursor-hotspot="1 1"/>`],
+  ])("keeps %s", (_group, markup) => {
+    expect(sanitizeSvgMarkup(markup)).toBe(markup);
+  });
+
   it("keeps the prefixed attributes it allows", () => {
     const input = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><text xml:space="preserve" xml:lang="en">a</text><use xlink:href="#a"/></svg>`;
     expect(sanitizeSvgMarkup(input)).toBe(input);

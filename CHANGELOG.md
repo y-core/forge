@@ -39,9 +39,22 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`AuthUserTombstoneStore.locate(seq)` replaces `oldestSeq()`**, and answers an `AuthUserTombstonePosition`: the
   oldest and newest `seq`, and when the tombstone at `seq` was written.
 - **`createFakeAuthD1` holds administrator writes to the same rule**, so seed the account your test passes as `adminId` with `isAdmin: true`.
+- **A sprite or cursor SVG keeps only the attributes SVG and SMIL define**, `aria-*`, `data-cursor-token` and `data-cursor-hotspot`. Every other
+  `data-*` and every `hx-*` is dropped, so put behavior on the element around the glyph.
+- **`sanitizeSvg` answers `unparseable` for a drawing that costs too much to paint**, and the fence renders as a code block. References,
+  faded groups and gradient fills all count, and a pattern beside a link is refused; `src/render/markdown/README.md` lists the rest. Every
+  drawing keeps 20 font names at most, and loses its dashes where they are too many.
+- **`buildCursors` throws on a template placeholder nothing fills**, such as `{{accent}}`, instead of writing it into the cursor.
+- **`readPdfAttachments` refuses a file holding over 100,000 parsed values.** Raise it with the new `limits.maxParsedValues`.
+- **`cf sync` no longer deletes a resource whose name another Worker's prefix also matches**, and answers `refused` for `--prune-resource`. Delete
+  it by hand once no Worker uses it.
 
 ### Security
 
+- **A sprite glyph can no longer carry htmx or forge controller attributes.** One written inline could send requests as the viewer.
+- **A short svg fence can no longer hang the reader's tab** through nested references.
+- **A 6 KB PDF can no longer exhaust a Worker's memory** in `readPdfAttachments`.
+- **`cf sync --prune-resource` can no longer delete another Worker's database, namespace, bucket or queue** where two prefixes overlap.
 - **An administrator demoted or deactivated while a request is open can no longer finish it.** The admin pages checked the role before reading the
   body, so a body held open past a demotion still changed accounts, and on the auth host still registered clients and changed grants.
 - **A factor change held open across a reset or a sign-out no longer lands.** An ended session could still add a passkey, replace the

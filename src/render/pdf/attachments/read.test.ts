@@ -334,6 +334,7 @@ describe("readPdfAttachments refuses, as a failed Result and never a throw or a 
     ["maxObjects", Number.POSITIVE_INFINITY],
     ["maxInflatedBytes", -1],
     ["maxAttachments", "10" as unknown as number],
+    ["maxParsedValues", Number.NaN],
   ] as const) {
     test(`a limit that is no finite number of 0 or more: ${name} of ${String(value)}`, async () => {
       expect(await refusalOf(readPdfAttachments(noteFile(), { [name]: value }))).toBe(
@@ -353,6 +354,21 @@ describe("readPdfAttachments refuses, as a failed Result and never a throw or a 
     await expect(readPdfAttachments(listing(3), { maxAttachments: 3 })).resolves.toEqual({ ok: true, data: [NOTE, NOTE, NOTE] });
     expect(await refusalOf(readPdfAttachments(listing(4), { maxAttachments: 3 }))).toContain("more than 3 attachments");
     expect(await refusalOf(readPdfAttachments(listing(1_001)))).toContain("more than 1000 attachments");
+  });
+
+  test("a file holding more values than maxParsedValues, counted over every object the read parses", async () => {
+    // Trailer 2, catalog 4, name tree 4, file specification 7 and embedded file 6, each dictionary counting itself.
+    await expect(readPdfAttachments(noteFile(), { maxParsedValues: 23 })).resolves.toEqual({ ok: true, data: [NOTE] });
+    expect(await refusalOf(readPdfAttachments(noteFile(), { maxParsedValues: 22 }))).toBe("the file holds more than 22 parsed values");
+  });
+
+  test("a file of about 6 KB whose catalog inflates to a million empty dictionaries, when no limits are passed", async () => {
+    const table = "1 0 ";
+    const body = `<< /Type /Catalog /X [${"<<>>".repeat(1_000_000)}] >>`;
+    const payload = await deflate(latin1(table + body));
+    const file = fileOf([[2, { entries: `/Type /ObjStm /N 1 /First ${table.length} /Filter /FlateDecode`, payload }]]);
+    expect(file.length).toBeLessThan(7_000);
+    expect(await refusalOf(readPdfAttachments(file))).toBe("the file holds more than 100000 parsed values");
   });
 
   test("a file whose object stream packs more objects than maxObjects leaves", async () => {

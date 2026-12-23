@@ -3,13 +3,14 @@ import type { Result } from "../../../result/types";
 import { ATTACHMENT_RELATIONSHIPS } from "../limits";
 import type { PdfAttachment, PdfAttachmentRelationship } from "../types";
 import { decodedPayloadOf, decodePdfBytes, decodePdfDocText, indexPdfObjects, parsePdfValue, topLevelObjects } from "./parse";
-import type { PdfAttachmentLimits, PdfDecodeBudget, PdfParsedObject, PdfParsedValue } from "./types";
+import type { PdfAttachmentLimits, PdfDecodeBudget, PdfParsedObject, PdfParsedValue, PdfValueBudget } from "./types";
 
 const DEFAULT_MAX_INPUT_BYTES = 6 * 1024 * 1024;
 const DEFAULT_MAX_OBJECTS = 100_000;
 const DEFAULT_MAX_INFLATED_BYTES = 6 * 1024 * 1024;
 const DEFAULT_MAX_TOTAL_DECODED_BYTES = 6 * 1024 * 1024;
 const DEFAULT_MAX_ATTACHMENTS = 1_000;
+const DEFAULT_MAX_PARSED_VALUES = 100_000;
 const HEADER_WINDOW = 1024;
 const DATE = /^(?:D:)?(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?(?:([Z+-])(?:(\d{2})'?(?:(\d{2})'?)?)?)?$/;
 
@@ -20,6 +21,7 @@ type PdfEmbeddedFile = Pick<PdfAttachment, "mime" | "bytes" | "modified">;
 interface PdfObjectReader {
   resolve: (value: PdfParsedValue | undefined) => PdfParsedValue | undefined;
   text: (value: PdfParsedValue | undefined) => string | undefined;
+  parse: (text: string) => PdfParsedValue;
 }
 
 function dictionaryOf(value: PdfParsedValue | undefined): PdfDictionary | undefined {
@@ -70,14 +72,16 @@ async function objectsOf(
   return { objects, top };
 }
 
-function readerOf(objects: ReadonlyMap<number, PdfParsedObject>): PdfObjectReader {
+function readerOf(objects: ReadonlyMap<number, PdfParsedObject>, maxParsedValues: number): PdfObjectReader {
+  const values: PdfValueBudget = { most: maxParsedValues, spent: 0 };
+  const parse = (text: string): PdfParsedValue => parsePdfValue(text, values);
   const parsed = new Map<number, PdfParsedValue>();
   const texts = new Map<PdfParsedValue, string>();
   const resolve = (value: PdfParsedValue | undefined): PdfParsedValue | undefined => {
     if (value?.kind !== "ref") return value;
     const object = objects.get(value.id);
     if (object === undefined) return undefined;
-    const resolved = parsed.get(value.id) ?? parsePdfValue(object.dict);
+    const resolved = parsed.get(value.id) ?? parse(object.dict);
     parsed.set(value.id, resolved);
     return resolved;
   };
@@ -88,13 +92,13 @@ function readerOf(objects: ReadonlyMap<number, PdfParsedObject>): PdfObjectReade
     if (decoded !== undefined) texts.set(resolved, decoded);
     return decoded;
   };
-  return { resolve, text };
+  return { resolve, text, parse };
 }
 
 async function embeddedFileOf(object: PdfParsedObject, entry: number, reader: PdfObjectReader, budget: PdfDecodeBudget): Promise<PdfEmbeddedFile> {
-  const { resolve, text } = reader;
+  const { resolve, text, parse } = reader;
   if (object.stream === undefined) throw new Error(`attachment entry ${entry} carries no embedded file stream`);
-  const head = dictionaryOf(parsePdfValue(object.dict));
+  const head = dictionaryOf(parse(object.dict));
   const filter = resolve(head?.get("Filter"));
   if (head === undefined || !isFlateOnly(filter) || head.has("DecodeParms")) {
     throw new Error(`attachment entry ${entry} is encoded with a filter other than /FlateDecode`);
@@ -118,7 +122,7 @@ async function attachmentsOf(bytes: Uint8Array<ArrayBuffer>, limits: PdfBoundedL
   if (!text.slice(0, HEADER_WINDOW).includes("%PDF-")) throw new Error("the input carries no %PDF- header");
   const budget: PdfDecodeBudget = { perStream: limits.maxInflatedBytes, total: limits.maxTotalDecodedBytes, spent: 0 };
   const { objects, top } = await objectsOf(bytes, text, limits, budget);
-  const reader = readerOf(objects);
+  const reader = readerOf(objects, limits.maxParsedValues);
   const { resolve } = reader;
 
   // Every object ends at its own `endobj`, its payload included, so only a keyword past the last one is outside a stream.
@@ -128,7 +132,7 @@ async function attachmentsOf(bytes: Uint8Array<ArrayBuffer>, limits: PdfBoundedL
       ? top.findLast((object) => object.dict.includes("/Type /XRef"))?.dict
       : text.slice(at + "trailer".length);
   if (trailerText === undefined) throw new Error("the file carries no trailer");
-  const trailer = dictionaryOf(parsePdfValue(trailerText));
+  const trailer = dictionaryOf(reader.parse(trailerText));
   if (trailer === undefined) throw new Error("the file's trailer is not a dictionary");
   if (trailer.has("Encrypt")) throw new Error("the file is encrypted");
   const catalog = dictionaryOf(resolve(trailer.get("Root")));
@@ -201,6 +205,7 @@ export async function readPdfAttachments(bytes: Uint8Array, limits: PdfAttachmen
     maxInflatedBytes: limits.maxInflatedBytes ?? DEFAULT_MAX_INFLATED_BYTES,
     maxTotalDecodedBytes: limits.maxTotalDecodedBytes ?? DEFAULT_MAX_TOTAL_DECODED_BYTES,
     maxAttachments: limits.maxAttachments ?? DEFAULT_MAX_ATTACHMENTS,
+    maxParsedValues: limits.maxParsedValues ?? DEFAULT_MAX_PARSED_VALUES,
   };
   if (bytes.length > bounded.maxInputBytes)
     return err(new Error(`the input is ${bytes.length} bytes, past the ${bounded.maxInputBytes}-byte limit`));

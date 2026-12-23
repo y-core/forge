@@ -561,6 +561,37 @@ describe("createProvisionedHandler — orphans", () => {
     expect(res.results.map((r) => r.binding)).toEqual(["SHOP_CACHE"]);
   });
 
+  it.each([
+    { heads: "equal", own: "my-app", other: "my_app", prefix: "MY_APP", name: "MY_APP_OLD" },
+    { heads: "nested, seen from the longer", own: "shop-admin", other: "shop", prefix: "SHOP_ADMIN", name: "SHOP_ADMIN_DB" },
+    { heads: "equal under --prefix", own: "invoices", other: "billing", prefix: "BILLING", name: "BILLING_OLD" },
+  ])("keeps a name another Worker's prefix also matches, naming that Worker and no prune flag — $heads", async ({ own, other, prefix, name }) => {
+    const { handler, removed, guarded } = harness({ list: ok([{ id: "ns-1", name }]), destroysData: true, guard: ok(undefined) });
+    const overrides = { prefix, scriptName: own } as const;
+    const scripts = ok([own, other]);
+    const kept = await handler.reconcileConfig({ name: own }, orphanCtx({ scripts }, overrides).context);
+    const named = { scripts, prune: [name], pruneData: true };
+    const refused = await handler.reconcileConfig({ name: own }, orphanCtx(named, overrides).context);
+    const dry = await handler.reconcileConfig({ name: own }, orphanCtx(named, { ...overrides, dryRun: true }).context);
+    const shared = `no deployment here declares it, but the prefix of Worker ${other} matches it too, so it may be that Worker's`;
+    expect([kept, refused, dry].map((res) => res.results.map((r) => [r.binding, r.action, r.detail]))).toEqual([
+      [[name, "remote-only", `${shared}; kept: if no Worker uses it, delete it by hand`]],
+      [[name, "refused", `${shared}; if no Worker uses it, delete it by hand — nothing was sent`]],
+      [[name, "refused", `${shared}; if no Worker uses it, delete it by hand — nothing was sent`]],
+    ]);
+    expect([guarded, removed]).toEqual([[], []]);
+  });
+
+  it("names every other Worker whose prefix matches the name", async () => {
+    const { handler } = harness({ list: ok([{ id: "ns-1", name: "SHOP_ADMIN_DB" }]) });
+    const scripts = ok(["shop-admin", "shop", "shop_admin", "blog"]);
+    const res = await handler.reconcileConfig(
+      { name: "shop-admin" },
+      orphanCtx({ scripts }, { prefix: "SHOP_ADMIN", scriptName: "shop-admin" }).context,
+    );
+    expect(res.results[0]?.detail).toContain("the prefix of Workers shop, shop_admin matches it too, so it may be theirs");
+  });
+
   it("claims a name under one of this config's own environment Workers", async () => {
     const { handler } = harness({ list: ok([{ id: "ns-x", name: "SHOP_STAGING_X" }]) });
     const config = shopConfig({ env: { staging: {} } });

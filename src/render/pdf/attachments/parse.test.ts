@@ -131,6 +131,11 @@ describe("unpackObjectStream", () => {
     });
   }
 
+  test("reads no more of a pair table than /N declares", () => {
+    const packed = container("<< /Type /ObjStm /N 1 /First 10 >>", "4 0 unread\n<< /A 1 >>");
+    expect(unpackObjectStream(packed)).toEqual([{ id: 4, dict: "\n<< /A 1 >>", container: 9 }]);
+  });
+
   test("refuses a pair table whose offsets run backwards, which would hand two objects one stretch of the stream", () => {
     const packed = container("<< /Type /ObjStm /N 2 /First 9 >>", "4 11 5 0\n<< /A 1 >>\n(second)");
     expect(() => unpackObjectStream(packed)).toThrow("object stream 9 lists its offsets out of order");
@@ -288,8 +293,19 @@ describe("parsePdfValue", () => {
     });
   });
 
+  test("reads a hex string in either case and across whitespace, a last odd digit followed by a 0", () => {
+    const bytes = ["<>", "<fE Ff\n0>", "< a >"].map((text) => parsePdfValue(text));
+    expect(bytes).toEqual([
+      { kind: "string", bytes: new Uint8Array() },
+      { kind: "string", bytes: Uint8Array.of(0xfe, 0xff, 0x00) },
+      { kind: "string", bytes: Uint8Array.of(0xa0) },
+    ]);
+  });
+
   for (const { fault, text } of [
     { fault: "an unterminated string", text: "(open" },
+    { fault: "an unterminated string", text: "(open (nested)" },
+    { fault: "an unterminated string", text: "(open \\)" },
     { fault: "an unterminated hex string", text: "<FEFF" },
     { fault: "a non-hex digit", text: "<FEFZ>" },
     { fault: "a dictionary key that is not a name", text: "<< 1 2 >>" },

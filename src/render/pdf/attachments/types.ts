@@ -10,6 +10,14 @@ export interface PdfAttachmentLimits {
   maxTotalDecodedBytes?: number | undefined;
   /** Counts `/EmbeddedFiles` entries, one naming a file another entry names included. Defaults to 1,000. */
   maxAttachments?: number | undefined;
+  /** Counts every value parsed from the file's object syntax, nested ones included and an object parsed again counted again. Defaults to 100,000. */
+  maxParsedValues?: number | undefined;
+}
+
+/** The values one read may still parse, charged as each is met. @internal */
+export interface PdfValueBudget {
+  readonly most: number;
+  spent: number;
 }
 
 /** What one read may still decode, charged as each stream it reaches is decoded. @internal */
