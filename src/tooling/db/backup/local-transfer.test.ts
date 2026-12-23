@@ -57,6 +57,18 @@ describe("localTransfer() — the import", () => {
     expect(await transfer.query(target, "SELECT a FROM t ORDER BY a")).toEqual([{ a: "x;y" }, { a: "z" }]);
   });
 
+  it("loads a dump that clears sqlite_sequence and declares no AUTOINCREMENT table, counting the dump's own statements", async () => {
+    const standby = createFakeDatabase();
+    const transfer = localTransfer(createFakeAnsweringDatabase([]), async () => standby);
+    const dump = 'CREATE TABLE "t" (a TEXT);\nDELETE FROM sqlite_sequence;';
+    const target = await transfer.openTarget({ standby: "STANDBY" });
+    const md5 = createHash("md5").update(dump).digest("hex");
+    const state = await transfer.startImport(target, { body: new Response(dump).body ?? new ReadableStream(), size: 0, md5 });
+
+    expect(state).toEqual({ status: "complete", bookmark: null, queries: 2 });
+    expect(await transfer.query(target, "SELECT name FROM sqlite_master ORDER BY name")).toEqual([{ name: "sqlite_sequence" }, { name: "t" }]);
+  });
+
   it("refuses a dump whose bytes do not hash to the md5 its sidecar recorded, loading nothing", async () => {
     const standby = createFakeDatabase();
     const transfer = localTransfer(createFakeAnsweringDatabase([]), async () => standby);

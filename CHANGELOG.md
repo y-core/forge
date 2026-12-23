@@ -97,6 +97,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **A user who holds one second factor and owes another is no longer caught between verify and enrollment** once the step-up is 15 minutes old. Verify
   asks for the held factor. Where you wire the guards by hand with a `freshStepUpMaxAgeMs` of your own, give `resolveAuth`,
   `requireAuth` and `requirePendingEnrollment` the same value.
+- **A local backup restores after the database dropped its last `AUTOINCREMENT` table.** `forge db restore` and a rehearsal failed with
+  `no such table: sqlite_sequence`. Backups already taken load too.
+- **Turnstile keeps its widget and token field when a refused submission is morphed over the form.** The morph emptied the frame, so every later
+  submission was refused until the page was reloaded. One case remains: a response that also inserts a `<div>` without an `id` anywhere before
+  the widget can leave the old controller running, and under `challenge="submit"` that blocks the form. Insert a `<p>` instead.
 
 ### Changed
 

@@ -14,7 +14,7 @@ import { isAppObject, readSchemaRow, SCHEMA_SELECT } from "./census";
 import { checkDumpHash, localTransfer } from "./local-transfer";
 import { restBackupBucket } from "./rest-bucket";
 import { restTransfer } from "./rest-transfer";
-import { splitDumpStatements } from "./split";
+import { loadableDumpStatements, splitDumpStatements } from "./split";
 import type { BackupPorts, CensusDatabase, DumpSource, WritableBackupBucket } from "./types";
 
 /** The R2 binding the dumps are in when `--bucket` names none. @internal */
@@ -118,7 +118,7 @@ export async function readLocalDumpBytes(run: DbRunContext, source: DumpSource, 
 /** Loads a dump from the local R2 bucket into an empty local home, in one transaction. @internal */
 export async function loadLocalDump(run: DbRunContext, source: DumpSource, sidecar: D1BackupSidecar, into: Home): Promise<void> {
   const bytes = await readLocalDumpBytes(run, source, sidecar);
-  await run.io.d1(into, splitDumpStatements(new TextDecoder().decode(bytes)));
+  await run.io.d1(into, loadableDumpStatements(splitDumpStatements(new TextDecoder().decode(bytes))));
 }
 
 /** Every table D1's dumper would write, with the rows it holds now. @internal */

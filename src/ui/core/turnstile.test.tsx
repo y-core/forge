@@ -22,7 +22,7 @@ describe("Turnstile", () => {
     ).toBe(
       '<div data-slot="turnstile" data-scope="turnstile" data-ref="turnstile" data-sitekey="site-123" data-size="compact"' +
         ' class="mt-4" data-note="a&amp;b">' +
-        '<div data-ref="turnstile-frame" class="h-35 w-37.5"></div>' +
+        '<div data-ref="turnstile-frame" hx-morph-skip-children class="h-35 w-37.5"></div>' +
         '<p data-ref="turnstile-fallback" hidden class="text-sm text-destructive-text">Retry &amp; reload &lt;now&gt;</p>' +
         '<p data-ref="turnstile-unsupported" hidden class="text-sm text-destructive-text">Use Chrome&#39;s latest</p></div>',
     );
@@ -63,7 +63,7 @@ describe("Turnstile", () => {
   it("reserves nothing for an appearance that shows the widget only when it must, so no permanent hole is left", async () => {
     const html = await widget({ appearance: "interaction-only" });
 
-    expect(findTag(html, FRAME)).toBe('<div data-ref="turnstile-frame">');
+    expect(findTag(html, FRAME)).toBe('<div data-ref="turnstile-frame" hx-morph-skip-children>');
     expect(readAttribute(html, TURNSTILE_ATTRS.appearance)).toBe("interaction-only");
   });
 

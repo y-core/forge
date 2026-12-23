@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { CliError } from "../../cli/errors";
-import { splitDumpStatements } from "./split";
+import { loadableDumpStatements, splitDumpStatements } from "./split";
 import type { BackupDatabase, D1Transfer } from "./types";
 
 const MINIFLARE_EXPORT_PRAGMA = "PRAGMA miniflare_d1_export(?,?,?);";
@@ -42,7 +42,7 @@ export function localTransfer(source: BackupDatabase, openStandby: (binding: str
       checkDumpHash(bytes, src.md5);
       const db = await openStandby(target.databaseId);
       const statements = splitDumpStatements(new TextDecoder().decode(bytes));
-      await db.batch(statements.map((statement) => db.prepare(statement)));
+      await db.batch(loadableDumpStatements(statements).map((statement) => db.prepare(statement)));
       return { status: "complete", bookmark: null, queries: statements.length };
     },
     pollImport: async () => ({ status: "error", error: "a local import finishes in the step that starts it" }),

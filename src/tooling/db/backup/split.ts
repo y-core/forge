@@ -78,6 +78,18 @@ export function splitDumpStatements(sql: string): string[] {
     .filter((statement) => statement !== "" && statement !== ";");
 }
 
+const CLEAR_SEQUENCE = "DELETE FROM sqlite_sequence;";
+
+/** A dump's statements as an empty local database can run them, creating `sqlite_sequence` before the statement that clears it. @internal */
+export function loadableDumpStatements(statements: readonly string[]): string[] {
+  // SQLite refuses to create `sqlite_sequence` by name, and keeps the one an `AUTOINCREMENT` table brought once that table is dropped.
+  return statements.flatMap((statement) =>
+    statement === CLEAR_SEQUENCE
+      ? ["CREATE TABLE _forge_sequence (id INTEGER PRIMARY KEY AUTOINCREMENT);", "DROP TABLE _forge_sequence;", statement]
+      : [statement],
+  );
+}
+
 /** The statements `sql` holds, trimmed and without their `;`, a fragment of only whitespace and comments dropped. @internal */
 export function cutSqlStatements(sql: string): string[] {
   return sqlStatementSpans(sql)

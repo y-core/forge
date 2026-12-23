@@ -87,6 +87,8 @@ after the scope's effects are disposed. An effect created in an `on` handler is 
 - <!-- rule:forge-client-no-data-nonce --> A nonce copied into an attribute of forge's own sits where the browser's emptying cannot reach it, open
   to the CSS attribute selector the emptying exists to stop.
 - **The frame reserves its box only for `appearance="always"`**, so first paint does not shift and other appearances leave no hole.
+- **The frame carries `hx-morph-skip-children`**, because the server always renders it empty. A morph would otherwise remove the widget and its
+  token field.
 
 ### 2f. Turnstile — the token, its messages and the theme
 

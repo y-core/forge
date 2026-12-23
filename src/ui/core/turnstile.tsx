@@ -52,7 +52,7 @@ export const Turnstile: FC<TurnstileProps> = ({
     }}
     class={cls}
     {...rest}>
-    <div data-ref={TURNSTILE.frame} class={appearance === "always" ? RESERVED_BOX[size] : undefined} />
+    <div data-ref={TURNSTILE.frame} hx-morph-skip-children={true} class={appearance === "always" ? RESERVED_BOX[size] : undefined} />
     <p data-ref={TURNSTILE.fallback} hidden={true} class='text-sm text-destructive-text'>
       {children ?? LABEL_DEFAULTS.turnstileFallback}
     </p>

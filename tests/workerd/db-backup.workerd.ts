@@ -23,9 +23,19 @@ const SEED = [
   "ANALYZE",
 ];
 
+const DROPPED_SEQUENCE_SEED = [
+  "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)",
+  "INSERT INTO notes (body) VALUES ('one')",
+  "CREATE TABLE counted (id INTEGER PRIMARY KEY AUTOINCREMENT)",
+  "INSERT INTO counted DEFAULT VALUES",
+  "DROP TABLE counted",
+];
+
 interface Bindings {
   DB: D1Database;
   STANDBY: D1Database;
+  DROPPED: D1Database;
+  DROPPED_STANDBY: D1Database;
 }
 
 let root: string;
@@ -63,6 +73,8 @@ test.beforeAll(async () => {
         d1_databases: [
           { binding: "DB", database_name: DATABASE, database_id: "db-backup-local", migrations_dir: "config/db/migrations" },
           { binding: "STANDBY", database_name: "db-backup-standby", database_id: "db-backup-standby" },
+          { binding: "DROPPED", database_name: "db-backup-dropped", database_id: "db-backup-dropped", migrations_dir: "config/db/migrations" },
+          { binding: "DROPPED_STANDBY", database_name: "db-backup-dropped-standby", database_id: "db-backup-dropped-standby" },
         ],
         r2_buckets: [{ binding: "BACKUPS", bucket_name: "db-backup-fixture" }],
       },
@@ -72,6 +84,7 @@ test.beforeAll(async () => {
   );
   await withBindings(async (env) => {
     await env.DB.batch(SEED.map((sql) => env.DB.prepare(sql)));
+    await env.DROPPED.batch(DROPPED_SEQUENCE_SEED.map((sql) => env.DROPPED.prepare(sql)));
   });
 });
 
@@ -115,6 +128,30 @@ test.describe("forge db backup, then restore --into standby, against real local 
       { tbl: "notes", idx: "notes_body", stat: "4 1" },
     ]);
     expect(standby).toEqual(source);
+  });
+});
+
+test.describe("forge db restore of a database that dropped its last AUTOINCREMENT table", () => {
+  test("restores into the standby with no mismatch, leaving an empty sqlite_sequence", async () => {
+    const target = ["--db", "DROPPED", "--target", "local"];
+    const backup = await runForgeDb(root, ["backup", "--json", ...target]);
+    expect(backup.code, `backup failed\n${backup.stdout}\n${backup.stderr}`).toBe(0);
+    const { key } = JSON.parse(backup.stdout) as { key: string };
+
+    const restore = await runForgeDb(root, ["restore", "--from", key, "--into", "standby:DROPPED_STANDBY", "--json", ...target]);
+    expect(restore.code, `restore failed\n${restore.stdout}\n${restore.stderr}`).toBe(0);
+
+    expect((JSON.parse(restore.stdout) as typeof report).mismatches).toEqual([]);
+    const [notes, sequence, tables] = await withBindings(async ({ DROPPED_STANDBY: db }) => [
+      await rowsOf(db, "SELECT id, body FROM notes"),
+      await rowsOf(db, "SELECT name, seq FROM sqlite_sequence"),
+      await rowsOf(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY name"),
+    ]);
+    expect({ notes, sequence, tables }).toEqual({
+      notes: [{ id: 1, body: "one" }],
+      sequence: [],
+      tables: [{ name: "notes" }, { name: "sqlite_sequence" }],
+    });
   });
 });
 

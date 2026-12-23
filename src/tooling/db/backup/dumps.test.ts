@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
 
@@ -261,6 +262,23 @@ describe("the dump bucket on a standby target", () => {
     expect(io.d1Calls.map((call) => [call.home, call.statements])).toEqual([
       ["standby", ["CREATE TABLE notes (id INTEGER)", "INSERT INTO notes VALUES (1)"]],
     ]);
+  });
+
+  it("hands over statements SQLite accepts for a dump that clears sqlite_sequence and declares no AUTOINCREMENT table", async () => {
+    const { run, io } = placed("standby");
+    const dump = "CREATE TABLE notes (id INTEGER);\nDELETE FROM sqlite_sequence;";
+    await (io.buckets.get("BACKUPS") as ReturnType<typeof createFakeBackupBucket>).put(KEY, dump);
+
+    await loadLocalDump(
+      run,
+      resolveDumpSource(run, {}),
+      { key: KEY, size: dump.length, md5: createHash("md5").update(dump).digest("hex") } as D1BackupSidecar,
+      run.home,
+    );
+
+    const db = new Database(":memory:");
+    for (const statement of io.d1Calls.flatMap((call) => call.statements)) db.exec(statement);
+    expect(db.query("SELECT name FROM sqlite_master ORDER BY name").all()).toEqual([{ name: "notes" }, { name: "sqlite_sequence" }]);
   });
 });
 

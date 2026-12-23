@@ -228,6 +228,22 @@ const callbackKeys = (page: Page) =>
 const fireCallback = (page: Page, name: string, code?: number) =>
   page.evaluate(({ key, arg }) => ((window.turnstileCalls.params ?? {})[key] as (value?: number) => unknown)(arg), { key: name, arg: code });
 
+function morphedFormMarkup(challenge: "render" | "submit", swap: "innerMorph" | "outerMorph", refusal?: string): Promise<string> {
+  const form = jsx("form", {
+    id: "form",
+    "hx-post": "/contact",
+    "hx-target": "#panel",
+    "hx-swap": swap,
+    children: [
+      jsx("input", { id: "field", name: "email" }),
+      jsx("p", { id: "refusal", children: refusal ?? "" }),
+      Turnstile({ siteKey: "site-key", size: "normal", challenge }),
+      jsx("button", { id: "submit", type: "submit", children: "Send" }),
+    ],
+  });
+  return render(refusal !== undefined && swap === "innerMorph" ? form : jsx("div", { id: "panel", children: form }));
+}
+
 function twoFormsMarkup(): Promise<string> {
   const form = (id: string, field: string, siteKey: string, size: "compact" | "normal") =>
     jsx("form", { id, "hx-post": "/contact", children: [jsx("input", { id: field, name: "email" }), Turnstile({ siteKey, size, load: "focus" })] });
@@ -304,6 +320,33 @@ const FAKE_SCRIPT_THROWING_ON_REMOVE = `${FAKE_SCRIPT}
   window.turnstile.remove = function () { throw new Error('remove failed'); };
 `;
 
+// Keeps its token field in the frame, as Cloudflare does: a reset empties it, and each challenge run fills it with a fresh token.
+const FAKE_SCRIPT_ISSUING_TOKENS = `${FAKE_SCRIPT}
+  var issued = 0;
+  var tokenField = document.createElement("input");
+  tokenField.type = "hidden";
+  tokenField.name = "cf-turnstile-response";
+  var onExecute = function () { return window.turnstileCalls.params.execution === "execute"; };
+  var issue = function () { issued += 1; tokenField.value = "token-" + issued; };
+  var renderFrame = window.turnstile.render;
+  window.turnstile.render = function (el, params) {
+    var id = renderFrame(el, params);
+    el.appendChild(tokenField);
+    if (!onExecute()) issue();
+    return id;
+  };
+  window.turnstile.execute = function () {
+    window.turnstileCalls.executes += 1;
+    issue();
+    window.turnstileCalls.params.callback(tokenField.value);
+  };
+  window.turnstile.reset = function () {
+    window.turnstileCalls.resets += 1;
+    tokenField.value = "";
+    if (!onExecute()) issue();
+  };
+`;
+
 type ScriptOutcome =
   | "ok"
   | "abort"
@@ -314,7 +357,8 @@ type ScriptOutcome =
   | "steals-focus-async"
   | "steals-focus-late"
   | "steals-focus-on-cue"
-  | "blurs-focus-async";
+  | "blurs-focus-async"
+  | "issues-tokens";
 
 const FAKE_SCRIPT_BODIES: Record<Exclude<ScriptOutcome, "abort" | "hang">, string> = {
   ok: FAKE_SCRIPT,
@@ -325,6 +369,7 @@ const FAKE_SCRIPT_BODIES: Record<Exclude<ScriptOutcome, "abort" | "hang">, strin
   "steals-focus-on-cue": FAKE_SCRIPT_STEALING_FOCUS_ON_CUE,
   "steals-focus-late": fakeScriptStealingFocusLate,
   "blurs-focus-async": FAKE_SCRIPT_BLURRING_FOCUS_ASYNC,
+  "issues-tokens": FAKE_SCRIPT_ISSUING_TOKENS,
 };
 
 async function serveScript(page: Page, outcome: ScriptOutcome = "ok"): Promise<void> {
@@ -1708,6 +1753,38 @@ test.describe("mountTurnstile — challenge='submit' against real htmx", { tag: 
     await expect.poll(() => executes(page)).toBe(1);
     expect(posts).toEqual([]);
   });
+});
+
+test.describe("mountTurnstile — a refused submission morphed over the form by real htmx", { tag: "@cross-engine" }, () => {
+  for (const challenge of ["render", "submit"] as const) {
+    for (const swap of ["innerMorph", "outerMorph"] as const) {
+      test(`keeps the widget and its token field under challenge='${challenge}' and ${swap}`, async ({ page }) => {
+        const posts: string[] = [];
+        const refused = await morphedFormMarkup(challenge, swap, "Enter another address");
+        await serveScript(page, "issues-tokens");
+        await mount(page, await morphedFormMarkup(challenge, swap), {
+          expose: { forgeTurnstile: "./ui/client/turnstile", forgeHtmx: "./ui/client/htmx" },
+        });
+        await page.route("http://forge.test/contact", (route) => {
+          posts.push(route.request().postData() ?? "");
+          return route.fulfill({ status: 422, contentType: "text/html", body: refused });
+        });
+        await mountController(page);
+        const calls = () =>
+          page.evaluate(() => ({ renders: window.turnstileCalls?.renders.length ?? 0, resets: window.turnstileCalls?.resets ?? 0 }));
+        await expect.poll(calls).toEqual({ renders: 1, resets: 0 });
+
+        await page.locator("#submit").click();
+        await expect(page.locator("#refusal")).toHaveText("Enter another address");
+        await expect.poll(calls).toEqual({ renders: 1, resets: 1 });
+
+        await page.locator("#submit").click();
+        await expect.poll(() => posts.length).toBe(2);
+
+        expect(posts.map((post) => new URLSearchParams(post).get("cf-turnstile-response"))).toEqual(["token-1", "token-2"]);
+      });
+    }
+  }
 });
 
 function reservedBoxMarkup(): Promise<string> {

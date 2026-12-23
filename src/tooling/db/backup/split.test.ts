@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, it } from "bun:test";
 
-import { cutSqlStatements, splitDumpStatements, sqlStatementSpans } from "./split";
+import { cutSqlStatements, loadableDumpStatements, splitDumpStatements, sqlStatementSpans } from "./split";
 
 describe("splitDumpStatements()", () => {
   it("cuts a dump at each semicolon, keeping a multi-line table whole", () => {
@@ -53,6 +53,32 @@ describe("splitDumpStatements()", () => {
 
   it("keeps a last statement with no semicolon, and drops empty ones", () => {
     expect(splitDumpStatements(";;\nSELECT 1;\n\nSELECT 2")).toEqual(["SELECT 1;", "SELECT 2"]);
+  });
+});
+
+describe("loadableDumpStatements()", () => {
+  it("creates sqlite_sequence before the dump clears it, so a dump declaring no AUTOINCREMENT table loads and leaves no other table", () => {
+    const dump = 'CREATE TABLE "t" (a TEXT);\nDELETE FROM sqlite_sequence;\nINSERT INTO "t" ("a") VALUES(\'x\');';
+    const own = splitDumpStatements(dump);
+    const statements = loadableDumpStatements(own);
+    const added = statements.filter((statement) => !own.includes(statement));
+
+    expect([added.length, statements.indexOf(added[0] ?? ""), statements.indexOf("DELETE FROM sqlite_sequence;")]).toEqual([2, 1, 3]);
+    const db = new Database(":memory:");
+    for (const statement of statements) db.exec(statement);
+    expect(db.query("SELECT name FROM sqlite_master ORDER BY name").all()).toEqual([{ name: "sqlite_sequence" }, { name: "t" }]);
+    expect(db.query("SELECT COUNT(*) AS n FROM sqlite_sequence").get()).toEqual({ n: 0 });
+  });
+
+  it("passes a dump that never clears sqlite_sequence through unchanged", () => {
+    const own = splitDumpStatements('CREATE TABLE "t" (a TEXT);\nINSERT INTO "t" ("a") VALUES(\'x\');');
+    expect(loadableDumpStatements(own)).toEqual(own);
+  });
+
+  it("adds nothing for a string that holds the statement's text", () => {
+    const own = splitDumpStatements('CREATE TABLE "t" (a TEXT);\nINSERT INTO "t" ("a") VALUES(\'x;\nDELETE FROM sqlite_sequence;\n\');');
+    expect(own).toHaveLength(2);
+    expect(loadableDumpStatements(own)).toEqual(own);
   });
 });
 
