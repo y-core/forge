@@ -35,8 +35,13 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
     return name.startsWith(pfx) ? name.slice(pfx.length) : name;
   }
 
+  function validateExpiry(opts?: KVSetOptions): void {
+    if (opts?.ttl === undefined || opts.expiration === undefined) return;
+    throw new Error("KV write names both `ttl` and `expiration` — name one, because KV keeps `ttl` and ignores `expiration` without an error.");
+  }
+
   function buildPutOptions(opts?: KVSetOptions): { expirationTtl?: number; expiration?: number; metadata?: unknown } | undefined {
-    const ttl = opts?.ttl ?? defaultTtl;
+    const ttl = opts?.ttl ?? (opts?.expiration === undefined ? defaultTtl : undefined);
     if (ttl === undefined && opts?.expiration === undefined && opts?.metadata === undefined) return undefined;
     return {
       ...(ttl !== undefined ? { expirationTtl: ttl } : {}),
@@ -83,6 +88,7 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
     set(key, value, opts) {
       return captureResult(async () => {
         validateKey(key);
+        validateExpiry(opts);
         await kv.put(prefixKey(key), codec.encode(value), buildPutOptions(opts));
       });
     },
@@ -97,6 +103,7 @@ export function createKVStore<T = unknown>(kv: KVNamespaceLike, options?: KVStor
     getOrSet(key, factory, opts) {
       return captureResult(async () => {
         validateKey(key);
+        validateExpiry(opts);
         const raw = await getRaw(prefixKey(key));
         if (raw !== null) return decode(raw);
         logger.debug("kv.miss");

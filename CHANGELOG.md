@@ -59,6 +59,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`Toolbar.Link` takes `current` instead of `pressed`**, and `Toolbar.Button` with `asChild` and `pressed` throws around a link. A link has no
   pressed state, so screen readers announced nothing. Use `<Toolbar.Link current>`, with `currentAs="location"` for a link within the page, and
   style it by `data-selected`.
+- **`KVStore.set` and `getOrSet` refuse a write naming both `ttl` and `expiration`**, with a failed `Result` and nothing stored. KV kept the
+  `ttl` and ignored the `expiration`, so name the one you mean.
+- **`createFakeR2` refuses what R2 refuses, and every `ReadableStream`.** A test that reads one object twice now fails, as does one that stores a
+  stream; for the latter, pass the new `streamsHaveKnownLength` if R2 would take it (`FakeR2Options`). See
+  [`src/testing/README.md`](src/testing/README.md#standing-in-for-a-workers-binding).
+- **`createFakeCacheStorage` ignores a URL's fragment, as a real `Cache` does**, so `addAll` refuses two URLs that differ only in theirs.
 
 ### Security
 
@@ -119,6 +125,13 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   Bookmarks and the structure tree show a title or subtitle that spans pages as one heading.
 - **`readPdfAttachments` reads PDFs written with compact syntax**, such as `1 0 obj<<`, `>>endobj`, CR line ends and `/Type/ObjStm`. It also
   reads a description whole when it holds a PDF keyword such as `endobj`.
+- **`attachPrecache` serves a precached URL requested with a fragment.** Offline, `/guide#install` got the fallback page or a network error
+  although `/guide` was cached.
+- **A KV store's `defaultTtl` no longer overrides a write's `expiration`.** An entry written to expire in 10 minutes stayed readable for the
+  whole `defaultTtl`. `createFakeKV` hid it, and now lets `expirationTtl` win as KV does.
+- **A session kept in KV renews its cookie on every change**, so an active visitor is no longer signed out when the first cookie's `maxAge` runs
+  out. Each response that changes the session now carries a `Set-Cookie`, and so does the one that consumes a flash value.
+- **`createFakeR2` no longer passes a test for an upload that fails on R2**, such as a body piped through a transform.
 
 ### Changed
 

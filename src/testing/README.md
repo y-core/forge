@@ -86,6 +86,11 @@ const TEST_ENV = {
 ```
 
 - `createFakeKV({}, { now: () => now })` judges expiry against your clock, so a test advances `now` rather than sleeps.
+- `createFakeR2()` answers a refusal with R2's own error. It reads one object's body once, and refuses a malformed range or one that selects
+  nothing. A `put` is held to R2's limits on the key, the custom metadata and the value's type.
+- `createFakeR2(seed, { streamsHaveKnownLength: true })` accepts a `ReadableStream`. R2 takes only a stream of known length, such as
+  `file.stream()` or a request body, and the fake cannot tell one apart, so it refuses every stream by default. Leave the option off where your
+  code pipes the body through a transform: that `put` fails in production.
 - `createFakeCacheStorage({ fetch })` stands in for `caches`, fetching through the `fetch` you give it.
 - `createFakeRateLimit({ limit, period, now })` stands in for a `ratelimits` binding.
 

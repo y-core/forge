@@ -14,7 +14,7 @@ export function brandSessionMiddleware(middleware: Middleware, maxAge: number | 
   return Object.assign(middleware, { maxAge }) as SessionMiddleware;
 }
 
-/** Reads the session cookie on the way in and persists it on the way out only when the cookie would differ from the one the client holds, re-issuing under `rotating` so a retired signature is upgraded; throws if a session is already set or was swapped. @public */
+/** Reads the session cookie on the way in and writes it on the way out when the session changed, which restarts its `maxAge`, or when `rotating` finds a retired signature to upgrade. Consuming a flash value and reading the `id` of a session no cookie carries both count as a change. Throws if a session is already set or was swapped. @public */
 export function createSessionMiddleware(storage: SessionStorage, cookie: SignedCookie, options?: SessionCookieOptions): SessionMiddleware {
   const reissue = options?.reissue ?? false;
   const rotating = options?.rotating ?? cookie.rotating;
@@ -26,7 +26,8 @@ export function createSessionMiddleware(storage: SessionStorage, cookie: SignedC
     }
     const reading = await cookie.read(context.request.headers.get("cookie") ?? null);
     const cookieValue = reading?.value ?? null;
-    const session = trackSessionId(await storage.read(cookieValue), cookieValue);
+    const stored = await storage.read(cookieValue);
+    const session = trackSessionId(stored, cookieValue);
     sessionCtx.set(context, session);
 
     const res = await next();
@@ -36,13 +37,16 @@ export function createSessionMiddleware(storage: SessionStorage, cookie: SignedC
       );
     }
 
+    // `session.dirty` is also true for an observed id, which under cookie storage every read of `session.id` is; only `stored` tells a change apart.
+    const changed = stored.dirty;
     const saved = session.dirty || session.destroyed ? await storage.save(session) : null;
     // `??`, never `||`: `""` is the destroy sentinel. A `null` parse is a tampered or
     // retired-key cookie and must never be re-signed back into validity.
     const value = saved ?? (cookieValue !== null && cookieValue !== "" ? cookieValue : null);
     if (value === null) return res;
 
-    const unchanged = !reissue && value === cookieValue;
+    // An id-only store answers the id the client already holds, so a saved change re-issues it or the cookie expires under a live record.
+    const unchanged = !reissue && value === cookieValue && !(changed && saved !== null);
     const retired = rotating && reading !== null && !reading.current;
     if (unchanged && !retired) return res;
 

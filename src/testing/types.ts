@@ -81,6 +81,12 @@ export interface FakeKVOptions {
 }
 
 /** @public */
+export interface FakeR2Options {
+  /** Accepts every `ReadableStream` as a `put` value, which the fake otherwise refuses because it cannot tell a stream of known length from one R2 refuses; defaults to `false`. */
+  streamsHaveKnownLength?: boolean;
+}
+
+/** @public */
 export interface FakeRateLimitOptions {
   limit: number;
   period: 10 | 60;

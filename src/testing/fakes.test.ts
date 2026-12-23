@@ -117,11 +117,14 @@ describe("createFakeKV", () => {
     expect(entry?.expiration).toBeLessThanOrEqual(after + 60);
   });
 
-  it("prefers an explicit expiration over expirationTtl", async () => {
-    const kv = createFakeKV(undefined, { now: () => 0 });
-    await kv.put("k1", "v", { expiration: 1234, expirationTtl: 60 });
-    const listed = await kv.list();
-    expect(listed.keys[0]).toEqual({ name: "k1", metadata: undefined, expiration: 1234 });
+  it("lets expirationTtl win over an expiration beside it, even one already past, as KV does", async () => {
+    const kv = createFakeKV(undefined, { now: () => 1_000_000 });
+    await kv.put("future", "v", { expiration: 9_000, expirationTtl: 60 });
+    await kv.put("past", "v", { expiration: 5, expirationTtl: 60 });
+    expect((await kv.list()).keys.map(({ name, expiration }) => ({ name, expiration }))).toEqual([
+      { name: "future", expiration: 1_060 },
+      { name: "past", expiration: 1_060 },
+    ]);
   });
 
   it("serves a value written with a TTL until the injected clock passes its expiry", async () => {
@@ -221,9 +224,11 @@ describe("createFakeR2", () => {
     const obj = await bucket.get("logo.svg");
     expect(obj).not.toBeNull();
     if (!obj) return;
+    expect(obj.bodyUsed).toBe(false);
     expect(await obj.text()).toBe("<svg/>");
-    expect(new TextDecoder().decode(await obj.arrayBuffer())).toBe("<svg/>");
     expect(obj.bodyUsed).toBe(true);
+    expect(new TextDecoder().decode(await (await bucket.get("logo.svg"))?.arrayBuffer())).toBe("<svg/>");
+    expect(await (await bucket.get("logo.svg"))?.blob().then((blob) => blob.text())).toBe("<svg/>");
   });
 
   it("derives the etag from the stored bytes alone, and quotes it as httpEtag", async () => {
@@ -292,9 +297,10 @@ describe("createFakeR2", () => {
 
   it("returns exactly the requested slice for an offset+length range", async () => {
     const bucket = createFakeR2({ file: "abcdefghij" });
-    const obj = await bucket.get("file", { range: { offset: 2, length: 3 } });
-    expect(await obj?.text()).toBe("cde");
-    expect([...new Uint8Array((await obj?.arrayBuffer()) as ArrayBuffer)]).toEqual([0x63, 0x64, 0x65]);
+    const range = { offset: 2, length: 3 };
+    expect(await (await bucket.get("file", { range }))?.text()).toBe("cde");
+    const bytes = await (await bucket.get("file", { range }))?.arrayBuffer();
+    expect([...new Uint8Array(bytes as ArrayBuffer)]).toEqual([0x63, 0x64, 0x65]);
   });
 
   it("runs an offset-only range to the end of the object", async () => {
@@ -361,8 +367,8 @@ describe("createFakeR2", () => {
     });
   });
 
-  it("round-trips an ArrayBufferView and a ReadableStream byte-exactly", async () => {
-    const bucket = createFakeR2();
+  it("round-trips an ArrayBufferView and a ReadableStream of declared length byte-exactly", async () => {
+    const bucket = createFakeR2(undefined, { streamsHaveKnownLength: true });
     const view = new Uint8Array([0, 159, 146, 150]);
     await bucket.put("view.bin", view);
     expect(new Uint8Array(await (await bucket.get("view.bin"))!.arrayBuffer())).toEqual(view);
@@ -623,6 +629,142 @@ describe("createFakeKV — platform refusals", () => {
   });
 });
 
+describe("createFakeR2 — platform refusals", () => {
+  const UNSATISFIABLE = "Error: get: The requested range is not satisfiable (10039)";
+  const USED = "TypeError: Body has already been used. It can only be used once. Use tee() first if you need to read it twice.";
+  const NOT_A_VALUE =
+    "TypeError: Failed to execute 'put' on 'R2Bucket': parameter 2 is not of type 'JsReadableStream or ArrayBuffer or ArrayBufferView or string or Blob'.";
+  const UNKNOWN_LENGTH =
+    "TypeError: Provided readable stream must have a known length (request/response body or readable half of FixedLengthStream)";
+  const LONG_KEY = "k".repeat(1025);
+  type Bucket = ReturnType<typeof createFakeR2>;
+
+  const answerOf = (pending: Promise<unknown>): Promise<string> =>
+    pending.then(
+      () => "resolved",
+      (thrown: unknown) => String(thrown),
+    );
+
+  const refusals: { name: string; run: (bucket: Bucket) => Promise<unknown>; error: string }[] = [
+    { name: "a stream of unknown length", run: (b) => b.put("f", new Blob(["x"]).stream()), error: UNKNOWN_LENGTH },
+    { name: "a number as the value", run: (b) => b.put("f", 42 as unknown as string), error: NOT_A_VALUE },
+    { name: "a plain object as the value", run: (b) => b.put("f", { a: 1 } as unknown as string), error: NOT_A_VALUE },
+    { name: "a put to a 1,025-byte key", run: (b) => b.put(LONG_KEY, "v"), error: "Error: put: The specified object name is not valid. (10020)" },
+    {
+      name: "a key over 1,024 bytes in fewer characters",
+      run: (b) => b.put("é".repeat(513), "v"),
+      error: "Error: put: The specified object name is not valid. (10020)",
+    },
+    { name: "a get of a 1,025-byte key", run: (b) => b.get(LONG_KEY), error: "Error: get: The specified object name is not valid. (10020)" },
+    { name: "a head of a 1,025-byte key", run: (b) => b.head(LONG_KEY), error: "Error: head: The specified object name is not valid. (10020)" },
+    {
+      name: "a delete naming a 1,025-byte key",
+      run: (b) => b.delete(["f", LONG_KEY]),
+      error: "Error: delete: The specified object name is not valid. (10020)",
+    },
+    {
+      name: "custom metadata of 8,193 bytes",
+      run: (b) => b.put("f", "v", { customMetadata: { a: "x".repeat(8192) } }),
+      error: "Error: put: Your metadata headers exceed the maximum allowed metadata size. (10012)",
+    },
+    { name: "a zero length", run: (b) => b.get("f", { range: { offset: 0, length: 0 } }), error: UNSATISFIABLE },
+    { name: "a zero suffix", run: (b) => b.get("f", { range: { suffix: 0 } }), error: UNSATISFIABLE },
+    {
+      name: "a negative offset",
+      run: (b) => b.get("f", { range: { offset: -1 } }),
+      error: "RangeError: Invalid range. Starting offset (-1) must be greater than or equal to 0.",
+    },
+    {
+      name: "a negative length",
+      run: (b) => b.get("f", { range: { length: -1 } }),
+      error: "RangeError: Invalid range. Length (-1) must be greater than or equal to 0.",
+    },
+    {
+      name: "a negative suffix",
+      run: (b) => b.get("f", { range: { suffix: -1 } }),
+      error: "RangeError: Invalid suffix. Suffix (-1) must be greater than or equal to 0.",
+    },
+    {
+      name: "a fractional offset",
+      run: (b) => b.get("f", { range: { offset: 1.5 } }),
+      error: "RangeError: Invalid range. Starting offset (1.5) must be an integer, not floating point.",
+    },
+    {
+      name: "a fractional length",
+      run: (b) => b.get("f", { range: { length: 2.5 } }),
+      error: "RangeError: Invalid range. Length (2.5) must be an integer, not floating point.",
+    },
+    {
+      name: "a fractional suffix",
+      run: (b) => b.get("f", { range: { suffix: 2.5 } }),
+      error: "RangeError: Invalid range. Suffix (2.5) must be an integer, not floating point.",
+    },
+    {
+      name: "suffix with offset",
+      run: (b) => b.get("f", { range: { suffix: 2, offset: 1 } }),
+      error: "TypeError: Suffix is incompatible with offset.",
+    },
+    {
+      name: "suffix with length",
+      run: (b) => b.get("f", { range: { suffix: 2, length: 1 } }),
+      error: "TypeError: Suffix is incompatible with length.",
+    },
+    {
+      name: "a malformed range on a missing key",
+      run: (b) => b.get("missing", { range: { offset: -1 } }),
+      error: "RangeError: Invalid range. Starting offset (-1) must be greater than or equal to 0.",
+    },
+    { name: "an offset on an empty object", run: (b) => b.get("empty", { range: { offset: 0 } }), error: UNSATISFIABLE },
+    { name: "a suffix on an empty object", run: (b) => b.get("empty", { range: { suffix: 1 } }), error: UNSATISFIABLE },
+    { name: "a range naming nothing on an empty object", run: (b) => b.get("empty", { range: {} }), error: UNSATISFIABLE },
+  ];
+
+  for (const { name, run, error } of refusals) {
+    it(`refuses ${name} with R2's error and keeps the stored object`, async () => {
+      const bucket = createFakeR2({ f: "abcdefghij", empty: "" });
+      expect(await answerOf(run(bucket))).toBe(error);
+      expect(await (await bucket.get("f"))?.text()).toBe("abcdefghij");
+    });
+  }
+
+  it("accepts a 1,024-byte key, 8,192 bytes of metadata, a null value and a whole read of an empty object", async () => {
+    const bucket = createFakeR2();
+    await bucket.put("k".repeat(1024), null, { customMetadata: { a: "x".repeat(8191) } });
+    expect(await (await bucket.get("k".repeat(1024)))?.text()).toBe("");
+    expect(await bucket.get("missing", { range: { offset: 50 } })).toBeNull();
+  });
+
+  it("reads one object's body once, whichever way it was read first", async () => {
+    const bucket = createFakeR2({ f: "abc" });
+    const firstReads: Record<string, (object: NonNullable<Awaited<ReturnType<Bucket["get"]>>>) => Promise<unknown>> = {
+      text: (o) => o.text(),
+      arrayBuffer: (o) => o.arrayBuffer(),
+      blob: (o) => o.blob(),
+      body: (o) => new Response(o.body).text(),
+      cancel: (o) => o.body.cancel(),
+    };
+    const seen: Record<string, unknown> = {};
+    for (const [name, read] of Object.entries(firstReads)) {
+      const object = await bucket.get("f");
+      if (!object) throw new Error("expected the seeded object");
+      await read(object);
+      seen[name] = [object.bodyUsed, await answerOf(object.text()), await answerOf(object.arrayBuffer()), await answerOf(object.blob())];
+    }
+    const refused = [true, USED, USED, USED];
+    expect(seen).toEqual({ text: refused, arrayBuffer: refused, blob: refused, body: refused, cancel: refused });
+  });
+
+  it("leaves a body that was only looked at readable, and refuses one a reader holds", async () => {
+    const bucket = createFakeR2({ f: "abc" });
+    const looked = await bucket.get("f");
+    expect([looked?.body === looked?.body, looked?.bodyUsed, await looked?.text()]).toEqual([true, false, "abc"]);
+
+    const held = await bucket.get("f");
+    held?.body.getReader();
+    expect(await answerOf(held?.text() ?? Promise.resolve())).toBe("TypeError: This ReadableStream is currently locked to a reader.");
+  });
+});
+
 describe("createFakeR2 — sha256 checksum refusals", () => {
   const HELLO_SHA256 = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 
@@ -677,7 +819,7 @@ describe("createFakeR2 — sha256 checksum refusals", () => {
   });
 
   it("verifies a streamed body against its digest", async () => {
-    const bucket = createFakeR2();
+    const bucket = createFakeR2(undefined, { streamsHaveKnownLength: true });
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(new TextEncoder().encode("hel"));
@@ -763,6 +905,15 @@ describe("createFakeCacheStorage", () => {
     const cache = await storage.open("v1");
     await expect(cache.addAll(["/a.css"])).rejects.toThrow("Failed to fetch");
     expect(await cache.match(new Request("http://test/a.css", { method: "POST" }))).toBeUndefined();
+  });
+
+  it("matches and stores without regard to a fragment, as a real Cache does", async () => {
+    const cache = await createFakeCacheStorage({ fetch: server.fetch }).open("v1");
+    await cache.addAll(["/a.css#x"]);
+    expect(await (await cache.match("/a.css"))?.text()).toBe("a");
+    expect(await (await cache.match(new Request("http://test/a.css#y")))?.text()).toBe("a");
+    const refusal = await cache.addAll(["/b.js", "/b.js#x"]).catch((error: unknown) => error);
+    expect((refusal as DOMException).name).toBe("InvalidStateError");
   });
 
   it("lists, keeps and deletes caches by name", async () => {

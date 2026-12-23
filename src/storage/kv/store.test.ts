@@ -160,6 +160,35 @@ describe("createKVStore — expiry and metadata reach the binding", () => {
     });
   });
 
+  it("lets a write's own expiration win over a longer defaultTtl", async () => {
+    const expiration = START_MS / 1000 + 600;
+    expect(await readAt(600, { defaultTtl: 2_592_000 }, (store) => store.set("k", "v", { expiration }))).toEqual({
+      before: { ok: true, data: "v" },
+      after: { ok: true, data: null },
+    });
+  });
+
+  it("sends the binding an expiration alone where the store has a defaultTtl", async () => {
+    const kv = createFakeKV(undefined, { now: () => START_MS });
+    const put = spyOn(kv, "put");
+    const store = createKVStore<string>(kv, { defaultTtl: 3600 });
+    const expiration = START_MS / 1000 + 600;
+    await store.set("a", "v", { expiration });
+    await store.getOrSet("b", () => "v", { expiration });
+    expect(put.mock.calls.map(([, , options]) => options)).toEqual([{ expiration }, { expiration }]);
+  });
+
+  it("refuses a write that names both ttl and expiration, storing nothing and running no factory", async () => {
+    const { store } = clockedStore();
+    const both = { ttl: 120, expiration: START_MS / 1000 + 600 };
+    let made = 0;
+    const factory = (): string => `made ${++made}`;
+    for (const res of [await store.set("k", "v", both), await store.getOrSet("k", factory, both)]) {
+      expect(res).toMatchObject({ ok: false, error: { message: expect.stringMatching(/`ttl`.*`expiration`/) } });
+    }
+    expect({ made, stored: await store.get("k") }).toEqual({ made: 0, stored: { ok: true, data: null } });
+  });
+
   it("expires a getOrSet fill after its ttl", async () => {
     expect(await readAt(75, {}, (store) => store.getOrSet("k", () => "v", { ttl: 75 }))).toEqual({
       before: { ok: true, data: "v" },

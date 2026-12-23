@@ -286,7 +286,8 @@ session's chain slot is [`ROUTING_AND_MIDDLEWARE.md`](./ROUTING_AND_MIDDLEWARE.m
 
 ### 9d. When the middleware writes a cookie
 
-- **A `Set-Cookie` is written only when the session changed**, because one on every response stops the edge from caching anything.
+- **A `Set-Cookie` is written only when the session changed**, because one on every response stops the edge from caching anything. Every change
+  writes one, even where the cookie holds only an id, so the cookie's `maxAge` restarts together with the KV record's TTL.
 - **With `rotating: false`, dropping the old key signs every remaining holder out**, because only rotation re-issues a cookie that names an older
   key.
 - **Reading `session.id` marks the session dirty when the cookie would not reproduce that id.** Otherwise a session-keyed CSRF token would name an

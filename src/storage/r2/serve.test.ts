@@ -836,6 +836,14 @@ describe("serveObject — against the R2 fake", () => {
     expect(res.headers.get("Content-Range")).toBe("bytes */10");
   });
 
+  it("answers 416 with a size of zero for any range on an empty object", async () => {
+    const backend = createR2Backend(createFakeR2({ "empty.txt": "" }));
+    for (const range of ["bytes=0-", "bytes=0-4", "bytes=-1"]) {
+      const res = await serveObject(backend, new Request("http://x/f", { headers: { Range: range } }), "empty.txt");
+      expect([range, res.status, res.headers.get("Content-Range")]).toEqual([range, 416, "bytes */0"]);
+    }
+  });
+
   it("serves a satisfiable range from the fake", async () => {
     const backend = createR2Backend(createFakeR2({ "file.txt": "abcdefghij" }));
     const res = await serveObject(backend, new Request("http://x/f", { headers: { Range: "bytes=2-4" } }), "file.txt");

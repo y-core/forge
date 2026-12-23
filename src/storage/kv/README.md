@@ -42,8 +42,9 @@ const entry = await cache.getWithMeta<{ source: string }>("v1"); // { value, met
 const page = await cache.list({ limit: 100 }); // { keys, cursor?, complete }
 ```
 
-`prefix` lets one namespace host several stores; keys you read back are the keys you wrote. `defaultTtl` applies to a write that names no `ttl`, in
-seconds. `logger` takes the decode-error and cache-miss records.
+`prefix` lets one namespace host several stores; keys you read back are the keys you wrote. `defaultTtl`, in seconds,
+applies to a write that names neither `ttl` nor `expiration`. A write that names both is refused, and nothing is stored. `logger` takes the
+decode-error and cache-miss records.
 
 ## Storing something other than JSON in KV
 

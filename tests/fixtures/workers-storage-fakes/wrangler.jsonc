@@ -1,0 +1,7 @@
+{
+  "name": "workers-storage-fakes-fixture",
+  "main": "worker.ts",
+  "compatibility_date": "2026-01-01",
+  "kv_namespaces": [{ "binding": "CACHE", "id": "workers-storage-fakes-local" }],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "workers-storage-fakes-fixture" }],
+}

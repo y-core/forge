@@ -93,6 +93,12 @@ describe("attachPrecache", () => {
       expect(b.server.requests.toSorted()).toEqual(["/assets/app.abc.css", "/assets/app.def.js", "/offline"]);
     });
 
+    it("fetches plan URLs that differ only in their fragment once", async () => {
+      const b = browser();
+      await b.worker({ urls: ["/offline#a", "/offline"], version: "v2", fallback: "/offline#b" }).lifecycle("install");
+      expect(b.server.requests).toEqual(["/offline"]);
+    });
+
     it("precaches only the plan URLs when the plan has no fallback", async () => {
       const b = browser();
       await b.worker({ urls: PLAN.urls, version: "v2" }).lifecycle("install");
@@ -195,6 +201,8 @@ describe("attachPrecache", () => {
       { name: "a relative plan URL, requested absolutely", url: "/assets/app.js", request: "http://test/assets/app.js" },
       { name: "an absolute plan URL, requested by path", url: "http://test/assets/app.js", request: "/assets/app.js" },
       { name: "a plan URL carrying a query string, requested with the same query", url: "/assets/app.js?v=3", request: "/assets/app.js?v=3" },
+      { name: "a plan URL, requested with a fragment", url: "/assets/app.js", request: "/assets/app.js#x" },
+      { name: "a plan URL carrying a fragment, requested without one", url: "/assets/app.js#x", request: "/assets/app.js" },
     ])("serves $name from cache", async ({ url, request }) => {
       const b = browser();
       b.assets["/assets/app.js"] = "cached();";
@@ -299,6 +307,15 @@ describe("attachPrecache", () => {
       b.offline();
       const response = await sw.fetchThrough(buildRequest("/assets/app.abc.css", { mode: "navigate" }));
       expect(await response?.text()).toBe("body{margin:0}");
+    });
+
+    it("serves an offline navigation to a precached URL with a fragment from cache", async () => {
+      const b = browser();
+      const sw = b.worker({ ...PLAN, urls: [...PLAN.urls, "/offline"], fallback: "/assets/app.abc.css" });
+      await sw.lifecycle("install");
+      b.offline();
+      const response = await sw.fetchThrough(buildRequest("/offline#x", { mode: "navigate" }));
+      expect(await response?.text()).toBe("<p>offline</p>");
     });
 
     it("falls back offline for a navigation to a precached URL missing from the cache", async () => {

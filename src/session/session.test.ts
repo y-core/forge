@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, setSystemTime } from "bun:test";
 
 import type { SessionStorage } from "@remix-run/session";
 import { createSession, createSessionId, Session } from "@remix-run/session";
@@ -591,8 +591,53 @@ describe("createSessionMiddleware reissue", () => {
   });
 });
 
+describe("createSessionMiddleware sliding window over KV", () => {
+  const START_MS = 1_800_000_000_000;
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  it("keeps a session written before each expiry alive past the first maxAge", async () => {
+    const { app } = rotationApp(oldRing, createKVSessionStorage(createFakeKV(), { ttlSeconds: 1000 }), undefined, 1000);
+    let cookie = "";
+    const issued: boolean[] = [];
+    for (const seconds of [0, 400, 800, 990]) {
+      setSystemTime(new Date(START_MS + seconds * 1000));
+      const res = await app.request("/set", { method: "POST", headers: { cookie } });
+      issued.push(res.headers.getSetCookie().length === 1);
+      cookie = carry(res) || cookie;
+    }
+    setSystemTime(new Date(START_MS + 1_100_000));
+    const read = await app.request("/read", { headers: { cookie } });
+
+    expect({ issued, role: await read.text() }).toEqual({ issued: [true, true, true, true], role: "admin" });
+    expect(read.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("re-issues the cookie on the request that consumes a flash value, and not on the next", async () => {
+    const app = new Forge();
+    app.use("*", createSessionMiddleware(createKVSessionStorage(createFakeKV()), sessionCookie));
+    mapHandler(app, "POST", "/flash", (c) => {
+      sessionCtx.get(c).flash("notice", "Saved!");
+      return new Response("ok");
+    });
+    mapHandler(app, "GET", "/read", (c) => new Response(String(sessionCtx.get(c).get("notice") ?? "none")));
+
+    const cookie = carry(await app.request("/flash", { method: "POST" }));
+    const seen: unknown[] = [];
+    for (let i = 0; i < 2; i++) {
+      const res = await app.request("/read", { headers: { cookie } });
+      seen.push([await res.text(), res.headers.getSetCookie().length]);
+    }
+    expect(seen).toEqual([
+      ["Saved!", 1],
+      ["none", 0],
+    ]);
+  });
+});
+
 describe("createSessionMiddleware suppression edges", () => {
-  it("emits nothing when a handler unsets an absent key", async () => {
+  it("emits one Set-Cookie when a handler unsets an absent key, which the session saves as a change", async () => {
     const storage = createCookieSessionStorage();
     const seed = rotationApp(oldRing, storage);
     const sent = carry(await seed.app.request("/set", { method: "POST" }));
@@ -606,7 +651,7 @@ describe("createSessionMiddleware suppression edges", () => {
     });
 
     const res = await app.request("/", { headers: { cookie: sent } });
-    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(res.headers.getSetCookie()).toHaveLength(1);
   });
 
   it("emits nothing when the client sends an empty session cookie", async () => {

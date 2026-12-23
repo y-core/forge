@@ -60,7 +60,7 @@ export interface KVListResult<M = unknown> {
   cursor?: string;
 }
 
-/** Options for `createKVStore`: a key prefix, a codec, a default TTL in seconds, and the logger for misses and decode failures. @public */
+/** Options for `createKVStore`: a key prefix, a codec, the TTL in seconds of a write that names neither `ttl` nor `expiration`, and the logger for misses and decode failures. @public */
 export interface KVStoreOptions<T = unknown> {
   prefix?: string;
   codec?: KVCodec<T>;
@@ -68,7 +68,7 @@ export interface KVStoreOptions<T = unknown> {
   logger?: Logger;
 }
 
-/** Per-write options for `KVStore.set`: a relative `ttl` in seconds, an absolute `expiration`, and metadata. @public */
+/** Per-write options for `KVStore.set` and `getOrSet`: metadata, and either a relative `ttl` in seconds or an absolute `expiration` in Unix seconds; a write naming both is refused. @public */
 export interface KVSetOptions {
   ttl?: number;
   expiration?: number;

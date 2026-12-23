@@ -5,12 +5,16 @@ export function attachPrecache(scope: ServiceWorkerScope, plan: PrecachePlan): v
   // A serialized URL holds no space, so one scope's prefix never begins the name of a cache another scope owns.
   const cachePrefix = `forge-precache ${scope.registration.scope} `;
   const cacheName = `${cachePrefix}${plan.version}`;
-  const toHref = (url: string): string => new URL(url, scope.location.href).href;
-  const installed = [...new Set([...plan.urls, ...(plan.fallback === undefined ? [] : [plan.fallback])])];
-  const precached = new Set(installed.map(toHref));
+  // `Request.url` keeps its fragment while a cache matches without one, so every URL is compared without it.
+  const toHref = (url: string): string => {
+    const parsed = new URL(url, scope.location.href);
+    parsed.hash = "";
+    return parsed.href;
+  };
+  const precached = new Set([...plan.urls, ...(plan.fallback === undefined ? [] : [plan.fallback])].map(toHref));
 
   scope.addEventListener("install", (event) => {
-    const requests = installed.map((url) => new Request(toHref(url), { credentials: "omit" }));
+    const requests = [...precached].map((href) => new Request(href, { credentials: "omit" }));
     event.waitUntil(scope.caches.open(cacheName).then((cache) => cache.addAll(requests)));
   });
 

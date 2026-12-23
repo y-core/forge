@@ -11,7 +11,7 @@ export { createFakeAuthBackChannel } from "./back-channel";
 export type { CollectedExecutionContext, TestContextOptions } from "./types";
 export { collectExecutionContext, createTestContext, createFakeExecutionContext, nullLogger } from "./context";
 export { issueTestCsrfToken, readCsrfSubject } from "./csrf";
-export type { FakeCacheStorageOptions, FakeD1Options, FakeKVOptions, FakeRateLimitOptions } from "./types";
+export type { FakeCacheStorageOptions, FakeD1Options, FakeKVOptions, FakeR2Options, FakeRateLimitOptions } from "./types";
 export { createFakeAssetsFetcher, createFakeCacheStorage, createFakeD1, createFakeKV, createFakeR2, createFakeRateLimit } from "./fakes";
 export type { CapturedLogs } from "./types";
 export { captureLogs, createQuietChannel } from "./logs";

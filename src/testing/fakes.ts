@@ -8,13 +8,15 @@ import type { KVListOptions, KVListResult, KVNamespace, KVPutOptions } from "../
 import { CONTENT_TYPE_DEFAULT, lookupExtensionContentType } from "../storage/r2/content-type";
 import type { R2BucketLike, R2ListLike, R2ObjectBodyLike, R2ObjectLike, R2PutLike } from "../storage/r2/types";
 import { assertD1BindValues } from "./bind-values";
-import type { FakeCacheStorageOptions, FakeD1Options, FakeKVOptions, FakeRateLimitOptions } from "./types";
+import type { FakeCacheStorageOptions, FakeD1Options, FakeKVOptions, FakeR2Options, FakeRateLimitOptions } from "./types";
 
 const KV_EXPIRATION_TTL_MIN = 60;
 const KV_KEY_BYTES_MAX = 512;
 const KV_METADATA_BYTES_MAX = 1024;
 const KV_LIST_LIMIT_MAX = 1000;
 const R2_LIST_LIMIT_MAX = 1000;
+const R2_KEY_BYTES_MAX = 1024;
+const R2_METADATA_BYTES_MAX = 8192;
 const RATE_LIMIT_PERIODS: readonly number[] = [10, 60];
 const RATE_LIMIT_OVERRIDES: readonly string[] = ["limit", "period", "delta"];
 
@@ -27,9 +29,9 @@ interface StoredEntry {
 type KVReadType = "text" | "json" | "arrayBuffer" | "stream";
 
 function resolveExpiration(now: number, options?: KVPutOptions): number | undefined {
-  if (options?.expiration !== undefined) return options.expiration;
+  // KV never reads an `expiration` beside an `expirationTtl`, not even to refuse one already past.
   if (options?.expirationTtl !== undefined) return now + options.expirationTtl;
-  return undefined;
+  return options?.expiration;
 }
 
 function assertKVKey(operation: string, key: string): void {
@@ -45,7 +47,7 @@ function assertKVPutOptions(nowSeconds: number, options?: KVPutOptions): void {
   if (options?.expirationTtl !== undefined && !(options.expirationTtl >= KV_EXPIRATION_TTL_MIN)) {
     throw new Error(`KV put: expirationTtl must be at least ${KV_EXPIRATION_TTL_MIN} seconds, received ${options.expirationTtl}`);
   }
-  if (options?.expiration !== undefined && !(options.expiration >= nowSeconds + KV_EXPIRATION_TTL_MIN)) {
+  if (options?.expirationTtl === undefined && options?.expiration !== undefined && !(options.expiration >= nowSeconds + KV_EXPIRATION_TTL_MIN)) {
     throw new Error(`KV put: expiration must be at least ${KV_EXPIRATION_TTL_MIN} seconds in the future, received ${options.expiration}`);
   }
   if (options?.metadata !== undefined) {
@@ -200,13 +202,17 @@ export function createFakeCacheStorage({ fetch, baseUrl = "http://test" }: FakeC
     (async (): Promise<Response> => {
       throw new TypeError("Failed to fetch");
     });
-  const toHref = (request: Request | string): string => new URL(typeof request === "string" ? request : request.url, baseUrl).href;
+  const toHref = (request: Request | string): string => {
+    const parsed = new URL(typeof request === "string" ? request : request.url, baseUrl);
+    parsed.hash = "";
+    return parsed.href;
+  };
 
   function cache(entries: Map<string, Response>): CacheLike {
     return {
       addAll: async (requests: readonly (Request | string)[]): Promise<void> => {
         const fetched = requests.map((request) => (typeof request === "string" ? new Request(toHref(request)) : request));
-        const hrefs = fetched.map((request) => request.url);
+        const hrefs = fetched.map(toHref);
         const responses = await Promise.all(fetched.map((request) => network(request)));
         const failed = responses.find((response) => !response.ok);
         if (failed !== undefined) throw new TypeError(`Cache.addAll: a request answered ${failed.status}`);
@@ -245,8 +251,8 @@ function hashBytes(bytes: Uint8Array): string {
   return h.toString(16).padStart(8, "0");
 }
 
-async function toBytes(value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob): Promise<Uint8Array> {
-  if (value === null) return new Uint8Array();
+async function toBytes(value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | undefined | Blob): Promise<Uint8Array> {
+  if (value === null || value === undefined) return new Uint8Array();
   if (typeof value === "string") return utf8Encode(value);
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
   if (value instanceof Blob) return new Uint8Array(await value.arrayBuffer());
@@ -281,7 +287,6 @@ function assertR2DigestShape(digest: string | Uint8Array): void {
 }
 
 async function assertR2Checksum(bytes: Uint8Array, expected: string | Uint8Array): Promise<void> {
-  assertR2DigestShape(expected);
   const actual = bytesToHex(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes))));
   if (actual === (typeof expected === "string" ? expected.toLowerCase() : bytesToHex(expected))) return;
   const message = "put: The SHA-256 checksum you specified did not match what we received. (10037)";
@@ -306,19 +311,53 @@ interface R2GetLike {
 
 const R2_INVALID_RANGE = "get: The requested range is not satisfiable (10039)";
 
-function resolveRange(size: number, range?: R2GetLike["range"]): { start: number; end: number } {
-  if (!range) return { start: 0, end: size };
-  if (range.suffix !== undefined) return { start: Math.max(0, size - range.suffix), end: size };
-  const offset = Math.max(range.offset ?? 0, 0);
-  // A range wholly outside the object is what R2 refuses; an overrun is what it clamps.
-  if (offset >= size && !(offset === 0 && size === 0)) throw new Error(R2_INVALID_RANGE);
-  const start = Math.min(offset, size);
-  const end = range.length !== undefined ? Math.min(start + range.length, size) : size;
-  return { start, end: Math.max(start, end) };
+function assertR2RangeMember(prefix: string, name: string, value: number | undefined): void {
+  if (value === undefined) return;
+  if (!(value >= 0)) throw new RangeError(`${prefix} (${Number.isNaN(value) ? "nan" : value}) must be greater than or equal to 0.`);
+  // R2 takes an infinite member: an offset counts as none, a length or a suffix as the whole of what is there.
+  if (value !== Number.POSITIVE_INFINITY && !Number.isInteger(value)) {
+    throw new RangeError(`Invalid range. ${name} (${value}) must be an integer, not floating point.`);
+  }
 }
 
-/** Functional in-memory `R2BucketLike` fake supporting `put`/`get`/`head`/`delete`/`list` with ranged reads and cursor pagination. @public */
-export function createFakeR2(seed?: Record<string, string>): R2BucketLike {
+function assertR2Range({ offset, length, suffix }: NonNullable<R2GetLike["range"]>): void {
+  if (suffix !== undefined && offset !== undefined) throw new TypeError("Suffix is incompatible with offset.");
+  if (suffix !== undefined && length !== undefined) throw new TypeError("Suffix is incompatible with length.");
+  assertR2RangeMember("Invalid range. Starting offset", "Starting offset", offset);
+  assertR2RangeMember("Invalid range. Length", "Length", length);
+  assertR2RangeMember("Invalid suffix. Suffix", "Suffix", suffix);
+}
+
+function resolveRange(size: number, range?: R2GetLike["range"]): { start: number; end: number } {
+  if (!range) return { start: 0, end: size };
+  const start = range.suffix !== undefined ? Math.max(0, size - range.suffix) : range.offset === Number.POSITIVE_INFINITY ? 0 : (range.offset ?? 0);
+  const end = Math.min(start + (range.length ?? size), size);
+  // R2 clamps an overrun and refuses a range that selects no byte. Local workerd answers `Unspecified error (0)` for some of those.
+  if (start >= end) throw new Error(R2_INVALID_RANGE);
+  return { start, end };
+}
+
+function assertR2Key(operation: string, key: string): void {
+  if (utf8Encode(key).byteLength > R2_KEY_BYTES_MAX) throw new Error(`${operation}: The specified object name is not valid. (10020)`);
+}
+
+function assertR2Value(value: unknown): void {
+  if (value === null || value === undefined || typeof value === "string") return;
+  if (value instanceof ReadableStream || value instanceof ArrayBuffer || ArrayBuffer.isView(value) || value instanceof Blob) return;
+  throw new TypeError(
+    "Failed to execute 'put' on 'R2Bucket': parameter 2 is not of type 'JsReadableStream or ArrayBuffer or ArrayBufferView or string or Blob'.",
+  );
+}
+
+function assertR2Metadata(metadata: Record<string, string> = {}): void {
+  // R2 stores a string of Latin-1 characters at one byte each and any other string at two.
+  const stored = (text: string): number => (/[\u0100-\uffff]/.test(text) ? text.length * 2 : text.length);
+  const bytes = Object.entries(metadata).reduce((total, [name, value]) => total + stored(name) + stored(String(value)), 0);
+  if (bytes > R2_METADATA_BYTES_MAX) throw new Error("put: Your metadata headers exceed the maximum allowed metadata size. (10012)");
+}
+
+/** Functional in-memory `R2BucketLike` fake supporting `put`/`get`/`head`/`delete`/`list` with ranged reads and cursor pagination, refusing what R2 refuses. @public */
+export function createFakeR2(seed?: Record<string, string>, { streamsHaveKnownLength = false }: FakeR2Options = {}): R2BucketLike {
   const data = new Map<string, StoredR2Entry>(
     Object.entries(seed ?? {}).map(([k, v]) => {
       const bytes = utf8Encode(v);
@@ -332,6 +371,13 @@ export function createFakeR2(seed?: Record<string, string>): R2BucketLike {
       value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob,
       options?: R2PutLike,
     ): Promise<R2ObjectLike> => {
+      assertR2Value(value);
+      if (options?.sha256 !== undefined) assertR2DigestShape(options.sha256);
+      if (value instanceof ReadableStream && !streamsHaveKnownLength) {
+        throw new TypeError("Provided readable stream must have a known length (request/response body or readable half of FixedLengthStream)");
+      }
+      assertR2Key("put", key);
+      assertR2Metadata(options?.customMetadata);
       const bytes = await toBytes(value);
       if (options?.sha256 !== undefined) await assertR2Checksum(bytes, options.sha256);
       const entry: StoredR2Entry = {
@@ -345,47 +391,44 @@ export function createFakeR2(seed?: Record<string, string>): R2BucketLike {
       return toR2Object(key, entry);
     },
     get: async (key: string, options?: R2GetLike): Promise<R2ObjectBodyLike | null> => {
+      if (options?.range) assertR2Range(options.range);
+      assertR2Key("get", key);
       const entry = data.get(key);
       if (!entry) return null;
       const { start, end } = resolveRange(entry.bytes.byteLength, options?.range);
-      const bytes = entry.bytes.subarray(start, end);
-      let used = false;
+      // A `Response` already marks its body used on a read or a cancel, and not when `body` is only looked at.
+      const held = new Response(entry.bytes.slice(start, end));
+      const read = async (): Promise<ArrayBuffer> => {
+        if (held.bodyUsed) {
+          throw new TypeError("Body has already been used. It can only be used once. Use tee() first if you need to read it twice.");
+        }
+        if (held.body?.locked) throw new TypeError("This ReadableStream is currently locked to a reader.");
+        return held.arrayBuffer();
+      };
       return {
         // R2 reports `size` as the whole object even for a ranged read, and `serveObject`
         // builds the `Content-Range` total from it.
         ...toR2Object(key, entry),
         get body(): ReadableStream {
-          used = true;
-          return new ReadableStream({
-            start(controller) {
-              controller.enqueue(new Uint8Array(bytes));
-              controller.close();
-            },
-          });
+          return held.body as ReadableStream;
         },
         get bodyUsed(): boolean {
-          return used;
+          return held.bodyUsed;
         },
-        arrayBuffer: async (): Promise<ArrayBuffer> => {
-          used = true;
-          return new Uint8Array(bytes).buffer;
-        },
-        text: async (): Promise<string> => {
-          used = true;
-          return utf8Decode(bytes);
-        },
-        blob: async (): Promise<Blob> => {
-          used = true;
-          return new Blob([new Uint8Array(bytes)]);
-        },
+        arrayBuffer: read,
+        text: async (): Promise<string> => utf8Decode(new Uint8Array(await read())),
+        blob: async (): Promise<Blob> => new Blob([await read()]),
       };
     },
     head: async (key: string): Promise<R2ObjectLike | null> => {
+      assertR2Key("head", key);
       const entry = data.get(key);
       return entry ? toR2Object(key, entry) : null;
     },
     delete: async (keys: string | string[]): Promise<void> => {
-      for (const k of Array.isArray(keys) ? keys : [keys]) data.delete(k);
+      const named = Array.isArray(keys) ? keys : [keys];
+      for (const k of named) assertR2Key("delete", k);
+      for (const k of named) data.delete(k);
     },
     list: async (options?: {
       prefix?: string;
