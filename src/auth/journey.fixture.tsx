@@ -44,6 +44,9 @@ interface JourneyEnv extends Record<string, unknown> {
 /** The path the shell loads the client bundle from, which the spec answers itself. @internal */
 export const JOURNEY_SCRIPT = "/assets/journey.js";
 
+/** The path the shell loads its one stylesheet from, which the spec answers itself. @internal */
+export const JOURNEY_STYLES = "/assets/journey.css";
+
 /** Drops every table the DDL creates and applies it again. @internal */
 export const JOURNEY_RESET = "/__reset";
 
@@ -125,6 +128,7 @@ const shell: PageShell<JourneyEnv> = async (c, content, slot) => (
     <head>
       <meta charset='utf-8' />
       {renderMetaTags(slot.meta)}
+      <link rel='stylesheet' href={JOURNEY_STYLES} />
       <script type='module' src={JOURNEY_SCRIPT} />
     </head>
     <body>

@@ -138,7 +138,7 @@ app.use("/reports/*", requireApproval(approval));
 - **Give each map that holds a route a group** in the table or your `groups`, or `createAuthGuards` throws. An admin page goes in a nested map,
   such as `["admin", "reports"]`, with `require-admin`, or `admitsNonAdmins: true` where non-administrators reach it.
 - **Keep `resolve-auth` on `auth` and `auth.verify` in a `groups` table of your own.** Without it the sign-in pages stop forwarding a signed-in
-  visitor, and a second factor loops between enrollment and verify.
+  visitor, and verify breaks as [`AUTH_MOUNTING.md`][am] §2 describes.
 - **Post forms as `application/x-www-form-urlencoded` or `multipart/form-data`**, or an html group answers 415. A removal posts to a `/remove`
   path, so an override's remove form uses `hx-post`.
 - **Pass `medium: "json"` on a route a browser controller posts to**, so a guard refuses in JSON rather than by redirect.

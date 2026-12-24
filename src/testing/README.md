@@ -276,8 +276,9 @@ clock, or spread the key with another `keyid`.
 
 ## Answering an authenticator-app prompt
 
-`deriveTotpCodes` from `@y-core/forge/testing/totp` returns the `current` and `previous` codes for an `otpauth://` URI. Enroll with
-`previous` and step up with `current`, so both prompts pass without waiting for the clock:
+`deriveTotpCodes` from `@y-core/forge/testing/totp` returns the `current` and `previous` codes for an `otpauth://` URI. Sign-up asks for
+one code. In a test that enrolls and then signs in again, enroll with `previous` and answer the sign-in with `current`, so both prompts pass without
+waiting for the clock:
 
 ```ts
 import { deriveTotpCodes } from "@y-core/forge/testing/totp";

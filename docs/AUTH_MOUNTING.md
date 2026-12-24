@@ -59,7 +59,8 @@ of `require-admin`: it creates the first administrator, so the claim belongs to 
 no session ([`AUTH_FLOWS.md` §5](./AUTH_FLOWS.md#5-email-change-takes-two-links)).
 
 **`auth` and `auth.verify` carry `resolve-auth`.** On `auth`, it lets the sign-in and sign-up pages forward a signed-in visitor. On `auth.verify`,
-it tells a sign-in's second half from an owed step-up; without it, `markAuthStepUp` never runs and the enrollment guard loops.
+it tells a sign-in's second half from an owed step-up; without it, verify records no step-up, so a returning user who holds a second factor never
+gets past it.
 
 **`require-fresh-step-up` gates only state-changing methods, and only `freshStepUpMaxAgeMs: null` turns it off.** It stands between a long-lived
 session and removing a factor, moving the address or changing a role, and a `GET` is not the action. The handlers measure the step-up too

@@ -18,7 +18,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed
+
+- **Sign-up asks for a mandatory authenticator app or passkey once, not twice.** Enrolling the owed factor now records the session's step-up, so
+  the verify page no longer follows it; later sign-ins still ask. Account activity shows "Verified again" beside the added factor. Drop the extra
+  verify step from tests that drive sign-up.
 
 ---
 

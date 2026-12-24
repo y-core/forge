@@ -587,9 +587,8 @@ async function enrolled(h: Harness, email: string, codes = true): Promise<Enroll
   const page = signedIn.location === "/auth/enroll/totp" ? "/auth/enroll/totp" : "/account/totp";
   const html = await begun(v, page);
   const secret = totpSecretOf(html);
-  await v.submit(html, page, { code: await authenticator(h, secret) });
-  const stepped = locationOf(await v.form("/auth/verify", { code: await authenticator(h, secret) }));
-  expect(stepped).toEqual({ status: 303, location: "/account/recovery-codes" });
+  const confirmed = locationOf(await v.submit(html, page, { code: await authenticator(h, secret) }));
+  expect(confirmed).toEqual({ status: 303, location: "/account/recovery-codes" });
 
   const found = await h.store.userStore.findByEmailKey(email);
   const id = found.ok && found.data !== null ? found.data.id : "";
@@ -643,9 +642,7 @@ describe("the failure matrix: a lost value never locks an account out, and never
     const enrollPage = await begun(v, "/auth/enroll/totp");
     const secret = totpSecretOf(enrollPage);
     const reenrolled = await v.submit(enrollPage, "/auth/enroll/totp", { code: await authenticator(h, secret) });
-    expect(locationOf(reenrolled)).toEqual({ status: 303, location: "/auth/verify" });
-    const verified = await v.form("/auth/verify", { code: await authenticator(h, secret) });
-    expect(locationOf(verified)).toEqual({ status: 303, location: "/account/recovery-codes" });
+    expect(locationOf(reenrolled)).toEqual({ status: 303, location: "/account/recovery-codes" });
 
     const generated = await v.form("/account/recovery-codes", {});
     expect({ status: generated.status, cache: generated.headers.get("cache-control") }).toEqual({ status: 200, cache: "no-store" });
@@ -741,10 +738,6 @@ describe("the failure matrix: a lost value never locks an account out, and never
     const enrollHtml = await begun(v, "/auth/enroll/totp");
     const secret = totpSecretOf(enrollHtml);
     expect(locationOf(await v.submit(enrollHtml, "/auth/enroll/totp", { code: await authenticator(h, secret) }))).toEqual({
-      status: 303,
-      location: "/auth/verify",
-    });
-    expect(locationOf(await v.form("/auth/verify", { code: await authenticator(h, secret) }))).toEqual({
       status: 303,
       location: "/account/factors",
     });
@@ -858,10 +851,6 @@ describe("the failure matrix: a lost value never locks an account out, and never
     const enrollHtml = await begun(back, "/auth/enroll/totp");
     const secret = totpSecretOf(enrollHtml);
     expect(locationOf(await back.submit(enrollHtml, "/auth/enroll/totp", { code: await authenticator(h, secret) }))).toEqual({
-      status: 303,
-      location: "/auth/verify",
-    });
-    expect(locationOf(await back.form("/auth/verify", { code: await authenticator(h, secret) }))).toEqual({
       status: 303,
       location: "/account/recovery-codes",
     });
@@ -1025,7 +1014,7 @@ describe("a wrong authenticator code, over the real factor, reloads the pending 
       begun: true,
       refused: { status: 422, secret, error: "That code did not match. Enter the code your app shows now." },
       reloaded: secret,
-      confirmed: { status: 303, location: "/auth/verify" },
+      confirmed: { status: 303, location: "/account/recovery-codes" },
     });
   });
 

@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { TURNSTILE_STAND_IN_PREFIX } from "../../tests/fixtures/turnstile-stand-in";
 import { harnessTest } from "../../tests/workerd/harness.fixture";
@@ -7,10 +7,10 @@ import type { ServedWorker } from "../testing/harness";
 import { deriveTotpCodes } from "../testing/totp";
 import { serveTurnstileStandIn } from "../testing/turnstile";
 import { addVirtualAuthenticator } from "../testing/webauthn";
-import { bundleModules, pasteText } from "../ui/client/browser.fixture";
+import { bundleModules, compiledCss, pasteText } from "../ui/client/browser.fixture";
 import { readQrCode } from "../ui/core/qr-code.fixture";
 import { AUTH_FACTOR_GUESS_CEILING, AUTH_OTP_GUESS_CEILING, AUTH_TOTP_MAX_ATTEMPTS } from "./config";
-import { JOURNEY_NOTICE, JOURNEY_RESET, JOURNEY_SCRIPT, JOURNEY_SEED } from "./journey.fixture";
+import { JOURNEY_NOTICE, JOURNEY_RESET, JOURNEY_SCRIPT, JOURNEY_SEED, JOURNEY_STYLES } from "./journey.fixture";
 import type { JourneyNotice, JourneySeed } from "./journey.fixture";
 import { AUTH_FACTOR_LOCKED_NOTICE } from "./web/resolve";
 
@@ -40,6 +40,9 @@ const test = harnessTest({ config: configUrl, siteHost: "localhost", protocol: "
       forgeHtmx: "./ui/client/htmx.ts",
       forgeResume: "./ui/client/resume.ts",
     });
+    // Without `sr-only` the announcer's spoken text is laid out, and its late arrival moves a control out from under a press.
+    const styles = await compiledCss(["sr-only"]);
+    await page.route(`**${JOURNEY_STYLES}`, (route) => route.fulfill({ contentType: "text/css", body: styles }));
     await page.route(`**${JOURNEY_SCRIPT}`, (route) =>
       route.fulfill({ contentType: "text/javascript", body: `${bundle}\nwindow.forgeResume.resume();` }),
     );
@@ -127,6 +130,39 @@ async function confirmCode(page: Page, label: string, code: string): Promise<voi
   await page.getByRole("button", { name: /^(Verify code|Confirm the code)$/ }).click();
 }
 
+const POINTER_TRACE = "forgePointerTrace";
+
+async function tracePointer(box: Locator): Promise<void> {
+  await box.evaluate((input: HTMLInputElement, key) => {
+    const trace: string[] = [];
+    Object.assign(window, { [key]: trace });
+    for (const type of ["invalid", "scroll", "pointerdown", "mousedown", "mouseup", "click", "change"]) {
+      const record = (event: Event) => {
+        const { x, y, width, height } = input.getBoundingClientRect();
+        const target = event.target instanceof Element ? event.target.id || event.target.tagName : "document";
+        const at = event instanceof MouseEvent ? ` at ${event.clientX},${event.clientY}` : "";
+        trace.push(`${Math.round(event.timeStamp)}ms ${type} on ${target}${at}; box ${x},${y} ${width}x${height}, checked ${input.checked}`);
+      };
+      window.addEventListener(type, record, { capture: true });
+    }
+  }, POINTER_TRACE);
+}
+
+async function checkTraced(box: Locator): Promise<void> {
+  try {
+    await box.check();
+  } catch (error) {
+    // Playwright says only that the box stayed unticked; the trace says whether the click arrived, missed or was undone.
+    const trace = await box
+      .evaluate((input: HTMLInputElement, key) => {
+        const events = (window as unknown as Record<string, string[] | undefined>)[key] ?? [];
+        return [...events, `checked after the failure: ${input.checked}`].join("\n");
+      }, POINTER_TRACE)
+      .catch((unread: unknown) => `unreadable: ${String(unread)}`);
+    throw new Error(`${String(error)}\nPointer trace:\n${trace}`, { cause: error });
+  }
+}
+
 async function savedRecoveryCodes(page: Page): Promise<string[]> {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Save your recovery codes");
   await expect(page.getByRole("list", { name: "Step 3 of 3" })).toBeVisible();
@@ -141,10 +177,12 @@ async function savedRecoveryCodes(page: Page): Promise<string[]> {
   await expect(page.getByRole("button", { name: "Copy", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Print", exact: true })).toBeVisible();
   const box = page.getByLabel("I have saved my recovery codes");
+  await expect(page.locator("[data-slot='announcer']")).toHaveCSS("position", "absolute");
+  await tracePointer(box);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page).toHaveURL(/\/account\/recovery-codes$/);
   expect(await box.evaluate((input: HTMLInputElement) => input.validity.valueMissing)).toBe(true);
-  await box.check();
+  await checkTraced(box);
   return codes;
 }
 
@@ -161,14 +199,12 @@ async function enrollNewAccount(
   const totpUri = await scannedTotpUri(page);
   const t0 = Date.now();
   await confirmCode(page, "Enter the 6-digit code from the app", (await deriveTotpCodes(totpUri, t0)).current);
-  await expect(page).toHaveURL(/\/auth\/verify$/);
-  await confirmCode(page, "Authenticator app code", (await deriveTotpCodes(totpUri, t0 + 30_000)).current);
   await expect(page).toHaveURL(/\/account\/recovery-codes$/);
   await page.getByRole("button", { name: "Generate recovery codes" }).click();
   const recoveryCodes = await savedRecoveryCodes(page);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page).toHaveURL(/\/account\/passkeys$/);
-  return { totpUri, recoveryCodes, totpUsedAt: t0 + 30_000 };
+  return { totpUri, recoveryCodes, totpUsedAt: t0 };
 }
 
 async function requestCode(page: Page, email: string): Promise<void> {
@@ -205,113 +241,112 @@ async function pasteCode(page: Page, text: string, digits: string): Promise<void
   expect(new URLSearchParams(request.postData() ?? "").get("code")).toBe(digits);
 }
 
-test("signs up onto the mandatory authenticator app, replaces it in place, cannot remove it, adds an optional passkey, signs back in with it, and removes it", async ({
-  page,
-  served,
-}) => {
-  test.slow();
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  const { session, authenticatorId } = await addVirtualAuthenticator(page);
-  const email = `journey-${Date.now()}@example.com`;
-  const signout = page.locator("[data-ref='signout']");
-  const removeTotp = page.getByRole("button", { name: "Remove authenticator app" });
+test(
+  "signs up onto the mandatory authenticator app, replaces it in place, cannot remove it, adds an optional passkey, signs back in with it, and removes it",
+  { tag: "@cross-engine" },
+  async ({ page, served, browserName }) => {
+    test.skip(browserName !== "chromium", "the virtual authenticator needs CDP, which only Chromium speaks");
+    test.slow();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const { session, authenticatorId } = await addVirtualAuthenticator(page);
+    const email = `journey-${Date.now()}@example.com`;
+    const signout = page.locator("[data-ref='signout']");
+    const removeTotp = page.getByRole("button", { name: "Remove authenticator app" });
 
-  await submitSignUp(page, email);
-  const signupCode = await emailedCode(served, email, 1);
-  await pasteCode(page, `${signupCode.slice(0, 3)} ${signupCode.slice(3)}`, signupCode);
+    await submitSignUp(page, email);
+    const signupCode = await emailedCode(served, email, 1);
+    await pasteCode(page, `${signupCode.slice(0, 3)} ${signupCode.slice(3)}`, signupCode);
 
-  await expect(page).toHaveURL(/\/auth\/enroll\/totp$/);
-  await page.getByRole("button", { name: "Set up authenticator app" }).click();
-  await expect(page).toHaveURL(/\/auth\/enroll\/totp$/);
+    await expect(page).toHaveURL(/\/auth\/enroll\/totp$/);
+    await page.getByRole("button", { name: "Set up authenticator app" }).click();
+    await expect(page).toHaveURL(/\/auth\/enroll\/totp$/);
 
-  // Enrollment spends the current step, so the step-up takes the next one: inside the server's one-step drift and above the recorded counter.
-  const totpUri = await scannedTotpUri(page);
-  await confirmCode(page, "Enter the 6-digit code from the app", (await deriveTotpCodes(totpUri, Date.now())).current);
-  await expect(page).toHaveURL(/\/auth\/verify$/);
-  await confirmCode(page, "Authenticator app code", (await deriveTotpCodes(totpUri, Date.now() + 30_000)).current);
-  await expect(page).toHaveURL(/\/account\/recovery-codes$/);
-  await expect(signout).toHaveCount(1);
+    const totpUri = await scannedTotpUri(page);
+    await confirmCode(page, "Enter the 6-digit code from the app", (await deriveTotpCodes(totpUri, Date.now())).current);
+    await expect(page).toHaveURL(/\/account\/recovery-codes$/);
+    await expect(signout).toHaveCount(1);
 
-  await page.getByRole("button", { name: "Generate recovery codes" }).click();
-  await savedRecoveryCodes(page);
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(page).toHaveURL(/\/account\/passkeys$/);
+    await page.getByRole("button", { name: "Generate recovery codes" }).click();
+    await savedRecoveryCodes(page);
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await expect(page).toHaveURL(/\/account\/passkeys$/);
 
-  // Still inside the enrollment's fresh step-up, so the replacement page opens without another one. The replacement spends the current step, so
-  // the sign-in takes the next one.
-  await page.goto("/account/totp");
-  await page.getByRole("link", { name: "Replace authenticator app" }).click();
-  await expect(page).toHaveURL(/\/account\/totp\/replace$/);
-  await page.getByRole("button", { name: "Set up the new app" }).click();
-  await expect(page).toHaveURL(/\/account\/totp\/replace$/);
-  const replacedUri = await scannedTotpUri(page);
-  expect(replacedUri).not.toBe(totpUri);
-  await confirmCode(page, "Enter the 6-digit code from the app", (await deriveTotpCodes(replacedUri, Date.now())).current);
-  await expect(page).toHaveURL(/\/account\/totp$/);
+    // Still inside the enrollment's fresh step-up, so the replacement page opens without another one. The replacement spends the current step, so
+    // the sign-in takes the next one.
+    await page.goto("/account/totp");
+    await page.getByRole("link", { name: "Replace authenticator app" }).click();
+    await expect(page).toHaveURL(/\/account\/totp\/replace$/);
+    await page.getByRole("button", { name: "Set up the new app" }).click();
+    await expect(page).toHaveURL(/\/account\/totp\/replace$/);
+    const replacedUri = await scannedTotpUri(page);
+    expect(replacedUri).not.toBe(totpUri);
+    await confirmCode(page, "Enter the 6-digit code from the app", (await deriveTotpCodes(replacedUri, Date.now())).current);
+    await expect(page).toHaveURL(/\/account\/totp$/);
 
-  await signout.click();
-  await expect(page).toHaveURL(/\/auth\/signin$/);
-  await page.getByLabel("Email address").fill(email);
-  await page.getByRole("button", { name: "Send a code" }).click();
-  await expect(page).toHaveURL(/\/auth\/verify$/);
-  const replacedSigninCode = await emailedCode(served, email, 2);
-  await pasteCode(page, replacedSigninCode, replacedSigninCode);
-  await expect(page.getByText(TOTP_PROMPT)).toBeVisible();
-  await confirmCode(page, "Authenticator app code", (await deriveTotpCodes(totpUri, Date.now())).current);
-  await expect(page.getByText("That code did not match. Enter the code your app shows now.")).toBeVisible();
-  await confirmCode(page, "Authenticator app code", (await deriveTotpCodes(replacedUri, Date.now() + 30_000)).current);
-  await expect(page).not.toHaveURL(/\/auth\//);
-  await expect(signout).toHaveCount(1);
+    await signout.click();
+    await expect(page).toHaveURL(/\/auth\/signin$/);
+    await page.getByLabel("Email address").fill(email);
+    await page.getByRole("button", { name: "Send a code" }).click();
+    await expect(page).toHaveURL(/\/auth\/verify$/);
+    const replacedSigninCode = await emailedCode(served, email, 2);
+    await pasteCode(page, replacedSigninCode, replacedSigninCode);
+    await expect(page.getByText(TOTP_PROMPT)).toBeVisible();
+    await confirmCode(page, "Authenticator app code", (await deriveTotpCodes(totpUri, Date.now())).current);
+    await expect(page.getByText("That code did not match. Enter the code your app shows now.")).toBeVisible();
+    await confirmCode(page, "Authenticator app code", (await deriveTotpCodes(replacedUri, Date.now() + 30_000)).current);
+    await expect(page).not.toHaveURL(/\/auth\//);
+    await expect(signout).toHaveCount(1);
 
-  await page.goto("/account/totp");
-  await expect(removeTotp).toBeDisabled();
-  await expect(removeTotp).toHaveAccessibleDescription("Your account requires an authenticator app, so it can't be removed. Replace it instead.");
+    await page.goto("/account/totp");
+    await expect(removeTotp).toBeDisabled();
+    await expect(removeTotp).toHaveAccessibleDescription("Your account requires an authenticator app, so it can't be removed. Replace it instead.");
 
-  await page.goto("/account/passkeys");
-  await page.locator("[data-ref='passkey-enroll']").click();
-  await expect(page).toHaveURL(/\/account\/passkeys\/new$/);
-  await page.getByLabel("Name this passkey").fill("virtual");
-  await page.getByRole("button", { name: "Create a passkey" }).click();
-  await expect(page).toHaveURL(/\/account\/passkeys$/);
-  const [enrolled] = (await session.send("WebAuthn.getCredentials", { authenticatorId })).credentials;
-  expect(enrolled).toBeDefined();
+    await page.goto("/account/passkeys");
+    await page.locator("[data-ref='passkey-enroll']").click();
+    await expect(page).toHaveURL(/\/account\/passkeys\/new$/);
+    await page.getByLabel("Name this passkey").fill("virtual");
+    await page.getByRole("button", { name: "Create a passkey" }).click();
+    await expect(page).toHaveURL(/\/account\/passkeys$/);
+    const [enrolled] = (await session.send("WebAuthn.getCredentials", { authenticatorId })).credentials;
+    expect(enrolled).toBeDefined();
 
-  await page.goto("/account/totp");
-  await expect(removeTotp).toBeDisabled();
+    await page.goto("/account/totp");
+    await expect(removeTotp).toBeDisabled();
 
-  await signout.click();
-  await expect(page).toHaveURL(/\/auth\/signin$/);
-  await expect(signout).toHaveCount(0);
+    await signout.click();
+    await expect(page).toHaveURL(/\/auth\/signin$/);
+    await expect(signout).toHaveCount(0);
 
-  await page.getByLabel("Email address").fill(email);
-  await page.getByRole("button", { name: "Send a code" }).click();
-  await expect(page).toHaveURL(/\/auth\/verify$/);
-  const signinCode = await emailedCode(served, email, 3);
-  await pasteCode(page, `${signinCode.slice(0, 3)}-${signinCode.slice(3)}`, signinCode);
-  await expect(page.getByText(TOTP_PROMPT)).toBeVisible();
-  await page.getByRole("link", { name: "Use a passkey instead" }).click();
-  await expect(page).toHaveURL(/\/auth\/verify\?factor=passkey$/);
-  await page.getByRole("button", { name: "Confirm with a passkey" }).click();
-  await expect(page).not.toHaveURL(/\/auth\//);
-  await expect(signout).toHaveCount(1);
+    await page.getByLabel("Email address").fill(email);
+    await page.getByRole("button", { name: "Send a code" }).click();
+    await expect(page).toHaveURL(/\/auth\/verify$/);
+    const signinCode = await emailedCode(served, email, 3);
+    await pasteCode(page, `${signinCode.slice(0, 3)}-${signinCode.slice(3)}`, signinCode);
+    await expect(page.getByText(TOTP_PROMPT)).toBeVisible();
+    await page.getByRole("link", { name: "Use a passkey instead" }).click();
+    await expect(page).toHaveURL(/\/auth\/verify\?factor=passkey$/);
+    await page.getByRole("button", { name: "Confirm with a passkey" }).click();
+    await expect(page).not.toHaveURL(/\/auth\//);
+    await expect(signout).toHaveCount(1);
 
-  const after = (await session.send("WebAuthn.getCredentials", { authenticatorId })).credentials;
-  expect(after.map((credential) => credential.credentialId)).toEqual([enrolled?.credentialId]);
-  expect(after[0]?.signCount ?? 0).toBeGreaterThan(enrolled?.signCount ?? 0);
+    const after = (await session.send("WebAuthn.getCredentials", { authenticatorId })).credentials;
+    expect(after.map((credential) => credential.credentialId)).toEqual([enrolled?.credentialId]);
+    expect(after[0]?.signCount ?? 0).toBeGreaterThan(enrolled?.signCount ?? 0);
 
-  await page.goto("/account/passkeys");
-  const removePasskey = page.locator("[data-ref='credential-remove']");
-  await expect(removePasskey).toBeEnabled();
-  const removal = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/remove"));
-  await removePasskey.click();
-  const removed = await removal;
-  expect([removed.method(), removed.headers()["content-type"]?.split(";")[0]]).toEqual(["POST", "application/x-www-form-urlencoded"]);
-  await expect(removePasskey).toHaveCount(0);
-  await page.reload();
-  await expect(removePasskey).toHaveCount(0);
-  expect(errors).toEqual([]);
-});
+    await page.goto("/account/passkeys");
+    const removePasskey = page.locator("[data-ref='credential-remove']");
+    await expect(removePasskey).toBeEnabled();
+    const removal = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/remove"));
+    await removePasskey.click();
+    const removed = await removal;
+    expect([removed.method(), removed.headers()["content-type"]?.split(";")[0]]).toEqual(["POST", "application/x-www-form-urlencoded"]);
+    await expect(removePasskey).toHaveCount(0);
+    await page.reload();
+    await expect(removePasskey).toHaveCount(0);
+    expect(errors).toEqual([]);
+  },
+);
 
 test(
   "holds the __Host- session from sign-up through the emailed code to the authenticator app's enrollment",

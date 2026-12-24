@@ -74,6 +74,9 @@ Nothing compares factor kinds: a recovery-code step-up satisfies a demand as a p
 mails nothing, because a cross-site navigation can trigger a `GET`. Such a navigation can end one kind of session: a stale sign-in that
 still owes its first second factor (§9b).
 
+**Confirming a mandatory enrollment marks the row too**, because it has just proved that factor, on a fresh proof (§9b). An enrollment from the
+account pages does not, so a session cannot renew itself with a factor it just added.
+
 <!-- rule:forge-auth-d1-outage-503 --> A redirect on an unknown demand loops, and a page drawn as though nothing were held offers what the minimum
 would refuse. Code issuance runs after the response, for §1's equal timing, so its failures are logged and the page does not change.
 
@@ -84,10 +87,10 @@ would refuse. Code issuance runs after the response, for §1's equal timing, so 
 ### 3a. Enrollment covers every owed factor
 
 **Nothing is chosen, because every owed kind is enrolled**, in `offered` order. An owed step-up cannot be enrolled around (§9b), and enrollment
-signs nobody in. **Registration offers only what the deployment can verify:** the configured algorithms, `none` attestation and required user
-verification. A browser then never enrolls a key the account cannot sign in with, and forge implements no other attestation format. **A settled user
-adds a passkey from the account pages, behind a fresh step-up the handler checks.** The `account` group need not mount `require-fresh-step-up`
-([`AUTH_MOUNTING.md`](./AUTH_MOUNTING.md#2-the-route-groups-and-their-guards) §2).
+starts no session: it runs inside one an emailed code opened (§2c). **Registration offers only what the deployment can verify:** the configured
+algorithms, `none` attestation and required user verification. A browser then never enrolls a key the account cannot sign in with, and forge
+implements no other attestation format. **A settled user adds a passkey from the account pages, behind a fresh step-up the handler checks.** The
+`account` group need not mount `require-fresh-step-up` ([`AUTH_MOUNTING.md`](./AUTH_MOUNTING.md#2-the-route-groups-and-their-guards) §2).
 
 <!-- rule:forge-auth-origin-session-lives --> A request held open across a reset (§9e) or a sign-out would otherwise still change the account.
 
@@ -274,7 +277,7 @@ nothing to step up with has only the sign-in as proof, so a stale one ends the s
 **Recovery codes are required beside the second factors and are not one of them**, because a lost device would otherwise lock its users out. They
 pass a step-up, but no minimum counts them (§2a). **Codes are issued only to a holder of a confirmed second factor, on a fresh step-up the handler
 checks.** Otherwise holding the mailbox would mint a way past the second factor. The handler uses the guard's configured window, never one of its
-own. A user may briefly hold a second factor without confirmed codes, between enrollment and the first step-up; such a user recovers through the
+own. A user may briefly hold a second factor without confirmed codes, between enrollment and saving the first set; such a user recovers through the
 administrator (§9e).
 
 **A new set replaces the old one only when the user confirms saving it**, so a set never saved costs nothing. The confirmation names the set the

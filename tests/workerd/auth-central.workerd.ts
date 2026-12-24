@@ -200,22 +200,12 @@ async function enrollTotpBackTo(browser: ReturnType<typeof fleetBrowser>, enroll
   const enrollPage = await (await browser.follow(new URL(begun.headers.get("location") ?? "", ISSUER).href)).res.text();
   const uri = readQrCode(enrollPage);
   const enroll = formAt(enrollPage, "/auth/enroll/totp");
-  const t0 = Date.now();
   const enrolled = await browser.post(new URL(enroll.action, ISSUER).href, {
-    code: (await deriveTotpCodes(uri, t0)).current,
+    code: (await deriveTotpCodes(uri, Date.now())).current,
     [CSRF_FIELD_DEFAULT]: enroll.csrf,
   });
-  const toVerify = new URL(enrolled.headers.get("location") ?? "", ISSUER);
-  expect([enrolled.status, toVerify.pathname, toVerify.searchParams.get("next")]).toEqual([303, "/auth/verify", authorizePath]);
-
-  const verify = formAt(await (await browser.send(toVerify.href)).text(), "/auth/verify");
-  const verified = await browser.post(new URL(verify.action, ISSUER).href, {
-    code: (await deriveTotpCodes(uri, t0 + 30_000)).current,
-    [TURNSTILE_FIELD_DEFAULT]: solveStandIn("auth-verify", "auth.devbox.test"),
-    [CSRF_FIELD_DEFAULT]: verify.csrf,
-  });
-  const toCodes = new URL(verified.headers.get("location") ?? "", ISSUER);
-  expect([verified.status, toCodes.pathname, toCodes.searchParams.get("next")]).toEqual([303, "/account/recovery-codes", authorizePath]);
+  const toCodes = new URL(enrolled.headers.get("location") ?? "", ISSUER);
+  expect([enrolled.status, toCodes.pathname, toCodes.searchParams.get("next")]).toEqual([303, "/account/recovery-codes", authorizePath]);
 
   const generate = formAt(await (await browser.send(toCodes.href)).text(), "/account/recovery-codes");
   const generated = await browser.post(new URL(generate.action, ISSUER).href, { [CSRF_FIELD_DEFAULT]: generate.csrf });

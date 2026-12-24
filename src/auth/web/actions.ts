@@ -300,20 +300,6 @@ function enrollTarget<Bindings>(options: AuthWebOptions<Bindings>, kinds: readon
   return authEnrollTarget(listAuthEnrollmentPaths(options.paths.auth), kinds) ?? authSettledPath(options);
 }
 
-async function signedInTarget<Bindings>(
-  c: AppContext<Bindings>,
-  options: AuthWebOptions<Bindings>,
-  userId: string,
-): Promise<Result<string, Response>> {
-  const services = await authServices(c, options);
-  const resolved = await services.factors.resolve(userId);
-  if (!resolved.ok) return err(unavailable());
-  if (resolved.data.status === "enrollment-required" && resolved.data.stepUpKinds.length === 0)
-    return ok(authReturnQuery(c, options, enrollTarget(options, resolved.data.kinds)));
-  if (resolved.data.status !== "satisfied") return ok(authReturnQuery(c, options, options.paths.auth.verify.show()));
-  return ok(authReturnPath(c, options));
-}
-
 /** The POST that starts a sign-in, challenging the deployment's primary factor. @public */
 export function createSigninActions<Bindings>(options: AuthWebOptions<Bindings>): { readonly signinSubmit: RequestHandler } {
   requireAuthTurnstile("createSigninActions", options);
@@ -638,7 +624,7 @@ type CeremonyAdmission<Bindings> = (c: AppContext<Bindings>, services: AuthReque
 function passkeyEnrollCeremony<Bindings>(
   options: AuthWebOptions<Bindings>,
   admit: CeremonyAdmission<Bindings>,
-  notice?: AuthNotice,
+  { notice, marksStepUp = false }: { readonly notice?: AuthNotice; readonly marksStepUp?: boolean },
 ): { readonly begin: RequestHandler; readonly finish: RequestHandler } {
   async function enrollmentService(c: AppContext<Bindings>, services: AuthRequestSurface) {
     const identity = resolveAdmittedViewer(c);
@@ -690,24 +676,32 @@ function passkeyEnrollCeremony<Bindings>(
       const completed = await held.service.completeEnrollment(held.identity.userId, envelope, at, caller);
       if (!completed.ok) return completed.error === "unavailable" ? ceremonyUnavailable() : createJsonResponse({ error: CEREMONY_REFUSED }, 400);
       services.notices.send(held.identity.email, { type: "factor-added", factorKind: "passkey", at });
+      if (marksStepUp) {
+        const marked = await markAuthStepUp(session, services.sessions, at, authNow(options), "passkey");
+        if (!marked.ok) return ceremonyUnavailable();
+      }
       if (notice !== undefined) flashAuthNotice(c, notice);
       return createJsonResponse({});
     },
   };
 }
 
-/** The JSON endpoints of the passkey enrollment a sign-in still owes. @public */
+/** The JSON endpoints of the passkey enrollment a sign-in still owes, whose finish records the session's step-up with the passkey it registered. @public */
 export function createPasskeyEnrollActions<Bindings>(options: AuthWebOptions<Bindings>): {
   readonly begin: RequestHandler;
   readonly finish: RequestHandler;
 } {
-  return passkeyEnrollCeremony(options, async (c, services, identity) => {
-    const refusal = await authOnboardingRefusal(c, options, services, identity, "passkey");
-    if (refusal === null) return null;
-    if (refusal === "unavailable") return ceremonyUnavailable();
-    if (refusal === "signin" && !(await endStaleOnboarding(c, services)).ok) return ceremonyUnavailable();
-    return createJsonResponse({ error: refusal === "not-owed" ? CEREMONY_REFUSED : AUTH_STEP_UP_STALE }, 403);
-  });
+  return passkeyEnrollCeremony(
+    options,
+    async (c, services, identity) => {
+      const refusal = await authOnboardingRefusal(c, options, services, identity, "passkey");
+      if (refusal === null) return null;
+      if (refusal === "unavailable") return ceremonyUnavailable();
+      if (refusal === "signin" && !(await endStaleOnboarding(c, services)).ok) return ceremonyUnavailable();
+      return createJsonResponse({ error: refusal === "not-owed" ? CEREMONY_REFUSED : AUTH_STEP_UP_STALE }, 403);
+    },
+    { marksStepUp: true },
+  );
 }
 
 /** The JSON endpoints of a passkey enrollment made from the account pages, each refused without a step-up inside the fresh window. @public */
@@ -718,7 +712,7 @@ export function createPasskeyAccountEnrollActions<Bindings>(options: AuthWebOpti
   return passkeyEnrollCeremony(
     options,
     (c, _services, identity) => Promise.resolve(authStepUpStale(c, identity) ? createJsonResponse({ error: AUTH_STEP_UP_STALE }, 403) : null),
-    "passkey-added",
+    { notice: "passkey-added" },
   );
 }
 
@@ -787,7 +781,7 @@ async function confirmTotp<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
   reload: AuthPageReload<Bindings>,
-): Promise<Result<AuthIdentity, Response>> {
+): Promise<Result<{ readonly identity: AuthIdentity; readonly at: number }, Response>> {
   const services = await authServices(c, options);
   const identity = resolveAdmittedViewer(c);
   if (identity === null) return err(createAuthRedirect(c, options.paths.auth.signin()));
@@ -804,7 +798,7 @@ async function confirmTotp<Bindings>(
     return err(confirmed.error === "unavailable" ? unavailable() : await reload(c, options, { fieldError: TOTP_ENROLL_REFUSAL, status: 422 }));
   }
   services.notices.send(identity.email, { type: "factor-added", factorKind: TOTP_KIND, at });
-  return ok(identity);
+  return ok({ identity, at });
 }
 
 async function beginTotpEnrollment<Bindings>(
@@ -820,7 +814,7 @@ async function beginTotpEnrollment<Bindings>(
   return createAuthRedirect(c, page);
 }
 
-/** The POSTs that begin and confirm the authenticator-app enrollment a sign-in still owes. @public */
+/** The POSTs that begin and confirm the authenticator-app enrollment a sign-in still owes, the confirmation recording the session's step-up with the app it checked. @public */
 export function createTotpEnrollActions<Bindings>(options: AuthWebOptions<Bindings>): {
   readonly totpBegin: RequestHandler;
   readonly totpEnroll: RequestHandler;
@@ -847,7 +841,10 @@ export function createTotpEnrollActions<Bindings>(options: AuthWebOptions<Bindin
       const confirmed = await confirmTotp(c, options, loadEnrollTotp);
       if (!confirmed.ok) return confirmed.error;
 
-      const target = await signedInTarget(c, options, confirmed.data.userId);
+      const session = sessionCtx.get(c, NO_SESSION);
+      const marked = await markAuthStepUp(session, services.sessions, confirmed.data.at, authNow(options), TOTP_KIND);
+      if (!marked.ok) return unavailable();
+      const target = await authAfterStepUpTarget(c, options, identity, TOTP_KIND, authReturnPath(c, options));
       return target.ok ? createAuthRedirect(c, target.data) : target.error;
     },
   };
@@ -877,7 +874,7 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
       const confirmed = await confirmTotp(c, options, loadTotpEnroll);
       if (!confirmed.ok) return confirmed.error;
       const settled = options.paths.account.home();
-      const target = await authAfterStepUpTarget(c, options, confirmed.data, kind, settled);
+      const target = await authAfterStepUpTarget(c, options, confirmed.data.identity, kind, settled);
       if (!target.ok) return target.error;
       if (target.data === settled) flashAuthNotice(c, "totp-added");
       return createAuthRedirect(c, target.data);

@@ -806,6 +806,7 @@ function flowMount(
   {
     passkey = false,
     optionalApp = false,
+    allMandatory = false,
     signOut,
     signoutClearsSiteData,
     returnParam,
@@ -815,6 +816,7 @@ function flowMount(
   }: {
     readonly passkey?: boolean;
     readonly optionalApp?: boolean;
+    readonly allMandatory?: boolean;
     readonly windows?: Pick<AuthGuardChainOptions["enrollment"], "stepUpMaxAgeMs" | "freshStepUpMaxAgeMs">;
     readonly signOut?: AuthWebOptions["signOut"];
     readonly signoutClearsSiteData?: boolean | undefined;
@@ -845,6 +847,7 @@ function flowMount(
     ...(passkey ? (["passkey"] as const) : []),
     ...(optionalApp ? (["totp-app"] as const) : []),
   ];
+  const mandatory = allMandatory ? kinds : kinds.filter((kind) => kind === stepUp);
   const seconds = kinds.map((kind) => driveableFactor(kind, enrollments, credentials) as AuthSecondFactorService);
   const driven = driveableFactor("email-otp", enrollments) as AuthIdentifyingFactorService;
   let challenged = 0;
@@ -857,7 +860,7 @@ function flowMount(
   };
   const factors = createFactorRegistry(
     enrollments,
-    seconds.length === 0 ? { primary } : { primary, second: createFakeSecondFactorOffering(seconds, stepUp === null ? [] : [stepUp]) },
+    seconds.length === 0 ? { primary } : { primary, second: createFakeSecondFactorOffering(seconds, mandatory) },
   );
 
   const otpState: OtpStateStore = {
@@ -1352,7 +1355,8 @@ describe("a second factor, driven through the mount", () => {
   for (const stepUp of ["totp-app", "passkey"] as const) {
     it(`carries a visitor from sign-up to a guarded page with ${stepUp} as the second factor, without a loop`, async () => {
       const mounted = flowMount(stepUp);
-      const ada = visitor(mounted, env());
+      const bindings = env();
+      const ada = visitor(mounted, bindings);
 
       expect((await ada.form("/auth/signup", { email: "ada@example.com" })).headers.get("location")).toBe("/auth/verify");
       const signedIn = await ada.form("/auth/verify", { code: CODE });
@@ -1365,13 +1369,14 @@ describe("a second factor, driven through the mount", () => {
       const enrolled = stepUp === "totp-app" ? await enrollApp(ada) : await ada.ceremony(enrollAt);
       expect(enrolled.status).toBe(stepUp === "totp-app" ? 303 : 200);
 
-      expect((await ada.get("/account/factors")).headers.get("location")).toBe("/auth/verify?next=%2Faccount%2Ffactors");
-      const stepped = stepUp === "totp-app" ? await ada.form("/auth/verify", { code: CODE }) : await ada.ceremony("/auth/verify");
-      expect(stepped.status).toBe(stepUp === "totp-app" ? 303 : 200);
-
       const settled = await ada.get("/account/factors");
       expect(settled.status).toBe(200);
       expect(/<title>([^<]*)<\/title>/.exec(await settled.text())?.[1]).toBe("Sign-in methods");
+
+      const returning = visitor(mounted, bindings);
+      await returning.form("/auth/signin", { email: "ada@example.com" });
+      expect((await returning.form("/auth/verify", { code: CODE })).headers.get("location")).toBe("/auth/verify");
+      expect((await returning.get("/account/factors")).headers.get("location")).toBe("/auth/verify?next=%2Faccount%2Ffactors");
     });
   }
 
@@ -1517,7 +1522,7 @@ describe("a second factor, driven through the mount", () => {
   });
 
   for (const stepUp of ["passkey", "totp-app"] as const) {
-    it(`carries a new account that must enroll ${stepUp} from the page it asked for, through sign-up, verify and enrollment, back to that page`, async () => {
+    it(`carries a new account that must enroll ${stepUp} from the page it asked for, through sign-up, the emailed code and enrollment, back to that page`, async () => {
       const ada = visitor(flowMount(stepUp), env());
       const authorize = "/app/dashboard?client_id=app&state=s1";
       const next = `next=${encodeURIComponent(authorize)}`;
@@ -1529,17 +1534,11 @@ describe("a second factor, driven through the mount", () => {
       const signedIn = await ada.form(started.headers.get("location") ?? "", { code: CODE });
       const enrollPage = signedIn.headers.get("location") ?? "";
       const detour = (await ada.get(`/auth/verify?${next}`)).headers.get("location");
-      const enrolled =
+      const landed =
         stepUp === "passkey"
           ? attrOf(await (await ada.get(enrollPage)).text(), PASSKEY_VERIFY_PATH_ATTR, PASSKEY_REDIRECT_ATTR).replaceAll("&amp;", "&")
           : await enrollAppFrom(ada, enrollPage);
       if (stepUp === "passkey") expect((await ada.ceremony(enrollPage)).status).toBe(200);
-      const verifyAt = stepUp === "passkey" ? ((await ada.get(enrolled)).headers.get("location") ?? "") : enrolled;
-      const landed =
-        stepUp === "passkey"
-          ? attrOf(await (await ada.get(verifyAt)).text(), PASSKEY_VERIFY_PATH_ATTR, PASSKEY_REDIRECT_ATTR).replaceAll("&amp;", "&")
-          : ((await ada.form(verifyAt, { code: CODE })).headers.get("location") ?? "");
-      if (stepUp === "passkey") expect((await ada.ceremony(verifyAt)).status).toBe(200);
       const codesPage = await ada.get(landed);
 
       expect({
@@ -1548,8 +1547,6 @@ describe("a second factor, driven through the mount", () => {
         verify: started.headers.get("location"),
         enroll: enrollPage,
         detour,
-        enrolled,
-        stepUp: verifyAt,
         landed,
         codes: [codesPage.status, urlOn(await codesPage.text(), "action", "/account/recovery-codes")],
         dashboard: await (await ada.get(authorize)).text(),
@@ -1559,14 +1556,39 @@ describe("a second factor, driven through the mount", () => {
         verify: `/auth/verify?${next}`,
         enroll: `${enrollAt}?${next}`,
         detour: `${enrollAt}?${next}`,
-        enrolled: stepUp === "passkey" ? `/account/recovery-codes?${next}` : `/auth/verify?${next}`,
-        stepUp: stepUp === "passkey" ? `/auth/verify?next=${encodeURIComponent(`/account/recovery-codes?${next}`)}` : `/auth/verify?${next}`,
         landed: `/account/recovery-codes?${next}`,
         codes: [200, `/account/recovery-codes?${next}`],
         dashboard: "dashboard",
       });
     });
   }
+
+  it.each([
+    { first: "totp-app", second: "passkey", offered: { passkey: true } },
+    { first: "passkey", second: "totp-app", offered: { optionalApp: true } },
+  ] as const)("enrolls a mandatory $first and then a mandatory $second with no verify page between, keeping the return-to", async (scene) => {
+    const mounted = flowMount(scene.first, { ...scene.offered, allMandatory: true });
+    const ada = visitor(mounted, env());
+    const next = "next=%2Fapp%2Fdashboard";
+    const onwardFrom = async (kind: AuthSecondFactorKind, page: string): Promise<string> => {
+      if (kind === "totp-app") return enrollAppFrom(ada, page);
+      const html = await (await ada.get(page)).text();
+      expect((await ada.ceremony(page)).status).toBe(200);
+      return attrOf(html, PASSKEY_VERIFY_PATH_ATTR, PASSKEY_REDIRECT_ATTR).replaceAll("&amp;", "&");
+    };
+
+    const started = await ada.form(`/auth/signup?${next}`, { email: "ada@example.com" });
+    const firstPage = (await ada.form(started.headers.get("location") ?? "", { code: CODE })).headers.get("location") ?? "";
+    const secondPage = await onwardFrom(scene.first, firstPage);
+    const landed = await onwardFrom(scene.second, secondPage);
+
+    expect({ firstPage, secondPage, landed, codes: (await ada.get(landed)).status }).toEqual({
+      firstPage: `${ENROLL_PAGES[scene.first]}?${next}`,
+      secondPage: `${ENROLL_PAGES[scene.second]}?${next}`,
+      landed: `/account/recovery-codes?${next}`,
+      codes: 200,
+    });
+  });
 
   it("carries the return-to through an owed enrollment under a custom `AuthWebOptions.returnParam`, never under `next`", async () => {
     const ada = visitor(flowMount("totp-app", { returnParam: "back" }), env());
@@ -1579,20 +1601,16 @@ describe("a second factor, driven through the mount", () => {
     const html = await (await ada.get(enrollPage)).text();
     const begun = await ada.form(enrollPage, {}, "/auth/enroll/totp/begin");
     const enrolled = await ada.form(begun.headers.get("location") ?? "", { code: CODE });
-    const verifyAt = enrolled.headers.get("location") ?? "";
-    const landed = (await ada.form(verifyAt, { code: CODE })).headers.get("location") ?? "";
 
     expect({
       refused: [refused.status, enrollPage],
       begin: urlOn(html, "action", "/auth/enroll/totp/begin"),
       begun: begun.headers.get("location"),
-      enrolled: verifyAt,
-      landed,
+      landed: enrolled.headers.get("location"),
     }).toEqual({
       refused: [303, `/auth/enroll/totp?${back}`],
       begin: `/auth/enroll/totp/begin?${back}`,
       begun: `/auth/enroll/totp?${back}`,
-      enrolled: `/auth/verify?${back}`,
       landed: `/account/recovery-codes?${back}`,
     });
   });
@@ -1625,6 +1643,9 @@ describe("a second factor, driven through the mount", () => {
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
     await enrollApp(ada);
+    await ada.form("/auth/signout", {});
+    await ada.form("/auth/signin", { email: "ada@example.com" });
+    await ada.form("/auth/verify", { code: CODE });
 
     const page = await (await ada.get("/auth/verify")).text();
     expect(textOf(page, "p", 'data-slot="auth-step-description"')).toBe(
@@ -1696,21 +1717,10 @@ describe("a sign-in gone stale before its first second factor, driven through th
       const signedIn = await ada.form(started.headers.get("location") ?? "", { code: CODE });
       const page = signedIn.headers.get("location") ?? "";
       const enrolled = kind === "passkey" ? (await ada.ceremony(page)).status : await enrollAppFrom(ada, page);
-      const verify = await follow(ada, "/app/dashboard");
-      const stepped = kind === "passkey" ? (await ada.ceremony(verify.at)).status : (await ada.form(verify.at, { code: CODE })).status;
 
-      expect({
-        page,
-        enrolled,
-        verify: [verify.at, verify.status],
-        stepped,
-        landed: (await follow(ada, "/app/dashboard")).html,
-        rows: await mounted.factorRows(),
-      }).toEqual({
+      expect({ page, enrolled, landed: (await follow(ada, "/app/dashboard")).html, rows: await mounted.factorRows() }).toEqual({
         page: `${enroll}?next=%2Fapp%2Fdashboard`,
-        enrolled: kind === "passkey" ? 200 : "/auth/verify?next=%2Fapp%2Fdashboard",
-        verify: ["/auth/verify?next=%2Fapp%2Fdashboard", 200],
-        stepped: kind === "passkey" ? 200 : 303,
+        enrolled: kind === "passkey" ? 200 : "/account/recovery-codes?next=%2Fapp%2Fdashboard",
         landed: "dashboard",
         rows: [{ kind, confirmed: true }],
       });
@@ -1889,7 +1899,6 @@ describe("a sign-out whose token aged past the policy's day, driven through the 
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
     await enrollApp(ada);
-    await ada.form("/auth/verify", { code: CODE });
     expect(answerOf(await ada.get("/app/dashboard"))).toEqual(DASHBOARD);
     return ada;
   }
@@ -2502,7 +2511,6 @@ describe("beginning an authenticator-app setup, driven through the mount", () =>
     await ada.form("/auth/verify", { code: CODE });
     if (settled) {
       await enrollApp(ada);
-      await ada.form("/auth/verify", { code: CODE });
     }
     return ada;
   }
@@ -2632,7 +2640,6 @@ describe("adding a passkey from the account pages, driven through the mount", ()
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
     await enrollApp(ada);
-    await ada.form("/auth/verify", { code: CODE });
     expect((await ada.get("/account/factors")).status).toBe(200);
     return ada;
   }
@@ -2709,7 +2716,6 @@ describe("the account home, driven through the mount", () => {
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
     await enrollApp(ada);
-    await ada.form("/auth/verify", { code: CODE });
     return ada;
   }
 
@@ -2807,7 +2813,6 @@ describe("the recent activity page, driven through the mount", () => {
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
     await enrollApp(ada);
-    await ada.form("/auth/verify", { code: CODE });
 
     const res = await ada.get("/account/activity");
     const html = await res.text();
@@ -2834,7 +2839,6 @@ describe("managing several passkeys from the account list, driven through the mo
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
     await enrollApp(ada);
-    await ada.form("/auth/verify", { code: CODE });
     for (const label of labels) expect((await ada.ceremony("/account/passkeys/new", label)).status).toBe(200);
     return ada;
   }
@@ -2927,7 +2931,6 @@ describe("removing the last passkey, driven through the mount", () => {
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
     expect((await ada.ceremony(enrollAt, "Work laptop")).status).toBe(200);
-    if (enrollAt === "/auth/enroll/passkey") expect((await ada.ceremony("/auth/verify")).status).toBe(200);
     const [row = ""] = elementsOf(await (await ada.get("/account/passkeys")).text(), "li", 'data-ref="credential"');
     expect((await ada.hx(row, "POST")).status).toBe(204);
 
@@ -2952,7 +2955,6 @@ describe("the session list, driven through the mount", () => {
     await ada.form("/auth/signup", { email: "ada@example.com" });
     await ada.form("/auth/verify", { code: CODE });
     await enrollApp(ada);
-    await ada.form("/auth/verify", { code: CODE });
     const other = visitor(mounted, env());
     await other.form("/auth/signin", { email: "ada@example.com" });
     await other.form("/auth/verify", { code: CODE });
@@ -4530,7 +4532,7 @@ describe("a pending authenticator-app setup, driven through the mount over SQLit
       begunTo: "/auth/enroll/totp",
       shown: true,
       elsewhere: "",
-      confirmedTo: "/auth/verify",
+      confirmedTo: "/account/recovery-codes",
       rows: ["confirmed"],
     });
   });

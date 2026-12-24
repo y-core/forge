@@ -151,10 +151,7 @@ test(
     await reloadAt(page, `${fleet.issuer}/auth/enroll/totp`);
     await page.getByRole("button", { name: "Set up authenticator app" }).click();
     const totpUri = readQrCode(await page.locator("[data-ref='totp-qr']").evaluate((svg) => svg.outerHTML));
-    const t0 = Date.now();
-    await confirmCode(page, "Enter the 6-digit code from the app", (await deriveTotpCodes(totpUri, t0)).current, "Confirm the code");
-    await reloadAt(page, `${fleet.issuer}/auth/verify`);
-    await confirmCode(page, "Authenticator app code", (await deriveTotpCodes(totpUri, t0 + 30_000)).current, "Verify code");
+    await confirmCode(page, "Enter the 6-digit code from the app", (await deriveTotpCodes(totpUri, Date.now())).current, "Confirm the code");
 
     await expect(page).toHaveURL(startsWith(`${fleet.issuer}/account/recovery-codes`));
     await page.getByRole("button", { name: "Generate recovery codes" }).click();
