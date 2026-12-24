@@ -57,6 +57,14 @@ describe("hotpCode", () => {
     expect(code.length).toBe(8);
   });
 
+  it("writes the whole truncated value at 10 digits, the most accepted, zero-padded where it is shorter", async () => {
+    // RFC 4226 Appendix D's truncated decimals for counters 0 and 2: 1284755224 and 137359152.
+    expect([await hotpCode(rfc4226Secret, 0, { digits: 10 }), await hotpCode(rfc4226Secret, 2, { digits: 10 })]).toEqual([
+      "1284755224",
+      "0137359152",
+    ]);
+  });
+
   it("refuses a digit count outside 6 to 10", () => {
     expect(hotpCode(rfc4226Secret, 0, { digits: 5 })).rejects.toThrow("hotpCode: digits must be an integer between 6 and 10");
     expect(hotpCode(rfc4226Secret, 0, { digits: 11 })).rejects.toThrow("hotpCode: digits must be an integer between 6 and 10");
@@ -85,6 +93,10 @@ describe("totpCode", () => {
     const secret = RFC_6238_SECRETS["SHA-1"];
     const options = { digits: 8, hash: "SHA-1" } as const;
     expect(await totpCode(secret, 1_000_000_059, { ...options, epoch: 1_000_000_000 })).toBe("94287082");
+  });
+
+  it("accepts a period of one second, and a reading at the epoch as counter 0", async () => {
+    expect([await totpCode(rfc4226Secret, 5, { period: 1 }), await totpCode(rfc4226Secret, 20, { epoch: 20 })]).toEqual(["254676", "755224"]);
   });
 
   it("refuses a non-positive period and a reading before the epoch", () => {

@@ -4,6 +4,7 @@ import { Forge } from "../../app/forge-app";
 import { createKeyRingResolver } from "../../crypto/keyring/resolver";
 import { importKeyRing } from "../../crypto/keyring/ring";
 import type { KeyRingResolver } from "../../crypto/keyring/types";
+import { createSignedCookie } from "../../session/cookie";
 import { mapHandler } from "../../testing/route";
 import { createFlash } from "./flash-cookie";
 import type { FlashMessage } from "./types";
@@ -170,6 +171,25 @@ describe("get", () => {
     mapHandler(app, "GET", "/", async (c) => Response.json(await flash.get(c)));
     const res = await app.request("/");
     expect(await res.json()).toEqual([]);
+  });
+
+  it("returns empty array for a genuinely signed cookie holding JSON that is no array, or no JSON, and clears it", async () => {
+    const flash = createFlash({ ring: () => ring });
+    const signer = createSignedCookie("flash", { ring, maxAge: 60 });
+    const app = new Forge();
+    mapHandler(app, "GET", "/", async (c) => Response.json(await flash.get(c)));
+
+    const read = async (value: string) => {
+      const cookie = extractCookieValue(await signer.serialize(value));
+      const res = await app.request("/", { headers: { Cookie: `flash=${cookie}` } });
+      return { messages: await res.json(), setCookie: res.headers.getSetCookie() };
+    };
+    const cleared = { messages: [], setCookie: ["flash=; HttpOnly; Max-Age=0; Path=/; SameSite=Lax; Secure"] };
+
+    for (const value of ['{"type":"info","text":"one"}', '"text"', "7", "null", "[truncated"]) {
+      expect({ value, ...(await read(value)) }).toEqual({ value, ...cleared });
+    }
+    expect((await read('[{"type":"info","text":"one"}]')).messages).toEqual([{ type: "info", text: "one" }]);
   });
 
   it("returns empty array for a tampered cookie value", async () => {

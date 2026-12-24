@@ -43,4 +43,18 @@ describe("sanitizeUrl", () => {
       expect(sanitizeUrl(input)).toBe(expected);
     }
   });
+
+  it("reads past every C0 and C1 control, the space and DEL inside a scheme, and no character beside those ranges", () => {
+    const readPast = Array.from({ length: 0x101 }, (_, code) => code).filter(
+      (code) => sanitizeUrl(`java${String.fromCharCode(code)}script:alert(1)`) === "#",
+    );
+    const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index);
+    // A scheme character makes another unknown scheme, and `:` ends one named `java`; both are refused as well.
+    const schemeCharacters = [0x2b, 0x2d, 0x2e, ...range(0x30, 0x39), 0x3a, ...range(0x41, 0x5a), ...range(0x61, 0x7a)];
+    expect(readPast).toEqual([...range(0x00, 0x20), ...schemeCharacters, ...range(0x7f, 0x9f)]);
+  });
+
+  it("keeps a relative URL whose path or query names a scheme after its start", () => {
+    expect(["/docs/javascript:void", "?next=javascript:x"].map(sanitizeUrl)).toEqual(["/docs/javascript:void", "?next=javascript:x"]);
+  });
 });

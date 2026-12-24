@@ -34,7 +34,7 @@ function secretsStep(deps: ApplyCommandDeps): ApplyStep {
       const sections = [describeSecretStatus(report)];
       const n = report.blocking;
       if (n === 0) return { kind: "done", sections, report };
-      const reason = `${n} provided secret${n === 1 ? " is" : "s are"} missing or invalid on the deployed Worker, which only a person sets`;
+      const reason = `${n} row${n === 1 ? "" : "s"} above need${n === 1 ? "s" : ""} a person before sync can run: a provided value missing on the deployed Worker, or a config edit \`forge cf sync\` cannot make`;
       return { kind: "failing", reason, sections, report };
     },
   };

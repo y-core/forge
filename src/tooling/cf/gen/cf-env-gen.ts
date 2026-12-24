@@ -8,29 +8,29 @@ function getPath(obj: unknown, path: string): unknown {
   }, obj);
 }
 
-function bindingEntry(name: string, def: BindingDef, item: Record<string, unknown>, opts: GenOptions): Entry {
+function bindingSchema(def: BindingDef, item: Record<string, unknown>, opts: GenOptions): string {
   const tsType = typeof def.tsType === "string" ? def.tsType : def.tsType(item);
-  const base = `v.pipe(v.custom<${tsType}>(() => true), createVouchedCheck(${opts.bindingCheck}, ${JSON.stringify(def.message)}))`;
-  return { name, expr: opts.optional.has(name) ? `v.optional(${base})` : base };
+  return `v.pipe(v.custom<${tsType}>(() => true), createVouchedCheck(${opts.bindingCheck}, ${JSON.stringify(def.message)}))`;
 }
 
-/** Collect binding entries from `cfg`, walking `bindingRegistry` in order. @internal */
-export function collectBindings(cfg: Record<string, unknown>, opts: GenOptions): Entry[] {
-  const entries: Entry[] = [];
-  for (const def of bindingRegistry) {
+function listBindings(cfg: Record<string, unknown>, opts: GenOptions): { name: string; schema: string }[] {
+  return bindingRegistry.flatMap((def) => {
     const node = getPath(cfg, def.configKey);
-    if (def.shape === "list") {
-      const list = Array.isArray(node) ? node : [];
-      for (const item of list) {
-        const name = (item as Record<string, unknown> | null)?.[def.nameField];
-        if (typeof name === "string" && name) entries.push(bindingEntry(name, def, item as Record<string, unknown>, opts));
-      }
-      continue;
-    }
-    const name = (node as Record<string, unknown> | null)?.[def.nameField];
-    if (node && typeof name === "string" && name) entries.push(bindingEntry(name, def, node as Record<string, unknown>, opts));
-  }
-  return entries;
+    const items: unknown[] = def.shape === "list" ? (Array.isArray(node) ? node : []) : [node];
+    return items.flatMap((item) => {
+      const name = (item as Record<string, unknown> | null | undefined)?.[def.nameField];
+      return typeof name === "string" && name !== "" ? [{ name, schema: bindingSchema(def, item as Record<string, unknown>, opts) }] : [];
+    });
+  });
+}
+
+/** Collect binding entries from `cfg`, walking `bindingRegistry` in order; a name a named environment gives another type takes the union. @internal */
+export function collectBindings(cfg: Record<string, unknown>, opts: GenOptions): Entry[] {
+  const envSchemas = collectNamedEnvSchemas(cfg, opts);
+  return listBindings(cfg, opts).map(({ name, schema }) => {
+    const expr = refineAll(name, [schema, ...(envSchemas.get(name) ?? [])], opts);
+    return { name, expr: opts.optional.has(name) ? `v.optional(${expr})` : expr };
+  });
 }
 
 function namedEnvs(cfg: Record<string, unknown>): Record<string, unknown>[] {
@@ -38,15 +38,13 @@ function namedEnvs(cfg: Record<string, unknown>): Record<string, unknown>[] {
   return envs.filter((env): env is Record<string, unknown> => env !== null && typeof env === "object");
 }
 
-/** The bindings only a named environment declares, each optional on the Env as `wrangler types` makes it. @internal */
+/** The bindings only a named environment declares, each optional on the Env as `wrangler types` makes it, typed as the union of what each environment gives it. @internal */
 export function collectNamedEnvBindings(cfg: Record<string, unknown>, declared: ReadonlySet<string>, opts: GenOptions): Entry[] {
-  const entries = new Map<string, Entry>();
-  for (const env of namedEnvs(cfg)) {
-    for (const entry of collectBindings(env, { ...opts, optional: new Set() })) {
-      if (!declared.has(entry.name) && !entries.has(entry.name)) entries.set(entry.name, { name: entry.name, expr: `v.optional(${entry.expr})` });
-    }
-  }
-  return [...entries.values()];
+  const schemas = collectNamedEnvSchemas(cfg, opts);
+  const names = new Set(namedEnvs(cfg).flatMap((env) => listBindings(env, opts).map(({ name }) => name)));
+  return [...names]
+    .filter((name) => !declared.has(name))
+    .map((name) => ({ name, expr: `v.optional(${refineAll(name, schemas.get(name) ?? [], opts)})` }));
 }
 
 function varSchema(value: unknown): string {
@@ -69,11 +67,12 @@ function refineAll(name: string, bases: readonly string[], opts: GenOptions): st
   return members.length === 1 ? (members[0] ?? "v.string()") : `v.union([${members.join(", ")}])`;
 }
 
-/** Each var and required secret name a named environment declares, with the schema of every value it takes there, in declaration order. @internal */
-export function collectNamedEnvSchemas(cfg: Record<string, unknown>): Map<string, string[]> {
+/** Each binding, var and required secret name a named environment declares, with the schema of every value it takes there, in declaration order. @internal */
+export function collectNamedEnvSchemas(cfg: Record<string, unknown>, opts: GenOptions): Map<string, string[]> {
   const schemas = new Map<string, string[]>();
   const add = (name: string, schema: string) => schemas.set(name, [...(schemas.get(name) ?? []), schema]);
   for (const env of namedEnvs(cfg)) {
+    for (const { name, schema } of listBindings(env, opts)) add(name, schema);
     const vars = env.vars;
     for (const [name, value] of Object.entries(vars !== null && typeof vars === "object" ? vars : {})) add(name, varSchema(value));
     const required = getPath(env, "secrets.required");
@@ -120,7 +119,7 @@ export function collectVars(
 
 /** The vars and required secrets only a named environment declares, each optional on the Env as `wrangler types` makes it, typed as the union of what each environment gives it; a secret is a string. @internal */
 export function collectNamedEnvVars(cfg: Record<string, unknown>, declared: ReadonlySet<string>, opts: GenOptions): Entry[] {
-  return [...collectNamedEnvSchemas(cfg)]
+  return [...collectNamedEnvSchemas(cfg, opts)]
     .filter(([name]) => !declared.has(name))
     .map(([name, bases]) => ({ name, expr: `v.optional(${refineAll(name, bases, opts)})` }));
 }

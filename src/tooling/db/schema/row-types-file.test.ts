@@ -134,6 +134,7 @@ describe("generateRowTypes()", () => {
 
     expect((await generateRowTypes(run, WRITE)).path).toBe(`${ROOT}/src/db/rows.ts`);
     expect(io.files.get(`${ROOT}/src/db/rows.ts`)).toBe(USERS_POSTS_TEXT);
+    expect(io.lockVerbs).toEqual(["types"]);
   });
 
   it("refuses while another run holds the desired scratch, loading nothing and writing nothing", async () => {
@@ -142,7 +143,7 @@ describe("generateRowTypes()", () => {
     const { run, io } = context({ ...SCHEMA_FILES, [lock]: held });
 
     await expect(generateRowTypes(run, { check: false, cache: false })).rejects.toThrow(
-      `Another types holds ${lock} (pid 4242, since 2026-09-11T09:59:00.000Z)`,
+      `Another forge db command holds ${lock} (pid 4242, since 2026-09-11T09:59:00.000Z)`,
     );
     expect([io.d1Calls, io.files.has(TYPES), io.files.get(lock)]).toEqual([[], false, held]);
   });

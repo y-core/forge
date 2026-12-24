@@ -20,7 +20,9 @@ import type {
   PdfArtworkPath,
   PdfCursor,
   PdfCursorOptions,
+  PdfDestination,
   PdfLetterhead,
+  PdfLink,
   PdfPage,
   PdfResolvedPage,
   PdfScopeFrame,
@@ -52,9 +54,18 @@ export function letterheadTop(letterhead: PdfLetterhead | undefined, paper: PdfR
 /** What `newPage` raises at a cursor's ceiling; `paginateWithin` is the only thing that catches it. @internal */
 export class PdfPageCeiling extends Error {}
 
+interface LinkArea {
+  owner: symbol;
+  target: PdfDestination;
+  box: { x: number; width: number };
+  link: PdfLink;
+  at: number;
+  low: number;
+}
+
 /** A cursor over a fresh document, repeating `letterhead` at the head of every page it opens. @internal */
 export function createCursor(letterhead: PdfLetterhead | undefined, options: PdfCursorOptions = {}): PdfCursor {
-  const { channel = {}, paper = resolvePdfPage(), header, measure, typesetting = BASE14_TYPESETTING, ceiling } = options;
+  const { channel = {}, paper = resolvePdfPage(), header, measure, typesetting = BASE14_TYPESETTING, ceiling, cellLinks = false } = options;
   const bottom = options.bottom ?? computePdfContentBox(paper).bottom;
   const content = computePdfContentBox(paper);
   const pages: PdfPage[] = [];
@@ -62,16 +73,27 @@ export function createCursor(letterhead: PdfLetterhead | undefined, options: Pdf
   let page: PdfPage = { nodes: [], links: [], y: content.top, letterheadNodes: 0 };
   let tag: PdfTag = "value";
   let alt: string | undefined;
-  let linking: number | undefined;
+  let areas: readonly LinkArea[] = [];
+  let backing = false;
   let scope: readonly PdfScopeFrame[] = [];
   let artifact: PdfArtifact | undefined;
-  const marked = (): { tag: PdfTag; alt?: string; scope?: readonly PdfScopeFrame[]; artifact?: PdfArtifact; link?: number } => ({
-    tag: linking === undefined ? tag : "link",
-    ...(alt === undefined ? {} : { alt }),
-    ...(scope.length === 0 ? {} : { scope }),
-    ...(artifact === undefined ? {} : { artifact }),
-    ...(linking === undefined ? {} : { link: linking }),
-  });
+  const marked = (): { tag: PdfTag; alt?: string; scope?: readonly PdfScopeFrame[]; artifact?: PdfArtifact; link?: number; decoration?: true } => {
+    const linking = areas.at(-1)?.at;
+    return {
+      tag: linking === undefined ? tag : "link",
+      ...(alt === undefined ? {} : { alt }),
+      ...(scope.length === 0 ? {} : { scope }),
+      ...(artifact === undefined ? {} : { artifact }),
+      ...(linking === undefined ? {} : { link: linking }),
+      ...(linking !== undefined && (backing || tag === "rule") ? { decoration: true } : {}),
+    };
+  };
+  const linkHere = (owner: symbol, target: PdfDestination, box: { x: number; width: number }): LinkArea => {
+    const link: PdfLink = { owner, target, x: box.x, y: page.y, width: box.width, height: 0 };
+    const links = (page.links ??= []);
+    links.push(link);
+    return { owner, target, box, link, at: links.length - 1, low: page.y };
+  };
 
   const cursor: PdfCursor = {
     pages,
@@ -86,6 +108,8 @@ export function createCursor(letterhead: PdfLetterhead | undefined, options: Pdf
     },
     set y(value: number) {
       page.y = value;
+      // A row moves back up between its children, so an area ends at the lowest baseline it reached.
+      for (const area of areas) area.low = Math.max(area.low, value);
     },
     get empty() {
       return page.nodes.length === page.letterheadNodes;
@@ -95,6 +119,12 @@ export function createCursor(letterhead: PdfLetterhead | undefined, options: Pdf
       [tag, alt] = [next, describe];
       draw();
       [tag, alt] = [wasTag, wasAlt];
+    },
+    backdrop(draw) {
+      const was = backing;
+      backing = true;
+      draw();
+      backing = was;
     },
     grouped(frame, draw) {
       const was = scope;
@@ -123,15 +153,19 @@ export function createCursor(letterhead: PdfLetterhead | undefined, options: Pdf
         ...(set === undefined ? {} : { embedded: set }),
       });
     },
-    linked(target, box, draw) {
-      const was = linking;
-      const from = page.y;
-      const link = { target, x: box.x, y: from, width: box.width, height: 0 };
-      linking = page.links?.length ?? 0;
-      page.links?.push(link);
+    linked(owner, target, box, draw) {
+      const depth = areas.length;
+      areas = [...areas, linkHere(owner, target, box)];
       draw();
-      link.height = page.y - from;
-      linking = was;
+      // Read back rather than held: a page opened inside `draw` moves every open area onto it.
+      const link = areas[depth]?.link;
+      if (link !== undefined) link.height = page.y - link.y;
+      areas = areas.slice(0, depth);
+    },
+    cell(box, draw) {
+      const around = areas.at(-1);
+      if (!cellLinks || around === undefined) draw();
+      else cursor.linked(around.owner, around.target, box, draw);
     },
     path(commands, paint = {}) {
       page.nodes.push({ kind: "path", ...marked(), commands, ...paint });
@@ -182,6 +216,10 @@ export function createCursor(letterhead: PdfLetterhead | undefined, options: Pdf
     },
     newPage() {
       if (ceiling !== undefined && !(pages.length < ceiling)) throw new PdfPageCeiling();
+      const open = areas;
+      for (const area of open) area.link.height = area.low - area.link.y;
+      // A letterhead or header drawn here is no part of a link whose content broke the page.
+      areas = [];
       page = { nodes: [], links: [], y: content.top, letterheadNodes: 0 };
       pages.push(page);
       if (letterhead !== undefined) {
@@ -200,6 +238,7 @@ export function createCursor(letterhead: PdfLetterhead | undefined, options: Pdf
       }
       top = page.y;
       page.letterheadNodes = page.nodes.length;
+      areas = open.map(({ owner, target, box }) => linkHere(owner, target, box));
     },
     reserve(height) {
       if (page.y + height > bottom) cursor.newPage();

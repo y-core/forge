@@ -6,6 +6,7 @@ import { kernedArray } from "./embed";
 import { readPdfEmbeddedFonts } from "./fonts/embedded";
 import { embeddedWidth } from "./measure";
 import { createPdfRenderer } from "./renderer";
+import { Table } from "./table";
 import { openPdfElement } from "./tree";
 import type { PdfDocument, PdfEmbeddedFont } from "./types";
 
@@ -243,5 +244,43 @@ describe("breakWord reaches an embedded face too", () => {
       .map((character) => (glyphs.get(character.codePointAt(0) ?? 0) ?? 0).toString(16).toUpperCase().padStart(4, "0"))
       .join("");
     expect(ids).toBe(expected);
+  });
+});
+
+describe("a Text's own face is the one `fonts` holds under its name", () => {
+  const OTHER: PdfEmbeddedFont = {
+    ...FONT,
+    sfnt: Uint8Array.from([...FONT.sfnt, 0]),
+    metrics: { ...FONT.metrics, advances: new Map([...FONT.metrics.advances].map(([code, advance]) => [code, advance * 2])) },
+  };
+  const refusal = {
+    ok: false,
+    error: {
+      kind: "font",
+      message: "a Text is set in a face named `oswald`, and `fonts` holds another face under that name — pass the same face to both, or rename one",
+    },
+  };
+  const text = (font: PdfEmbeddedFont | readonly PdfEmbeddedFont[]) => Text({ children: "Declaration", font });
+  const renderWith = (doc: Partial<PdfDocument>) => createPdfRenderer({ fonts: [FONT] }).render({ title: "D", content: null, ...doc });
+
+  test("refuses other bytes under that name wherever the Text sits, since it would be measured with one and drawn with the other", async () => {
+    const places: Partial<PdfDocument>[] = [
+      { content: [text(OTHER)] },
+      { content: [Stack({ children: [Table({ rows: [[text([FONT, OTHER])]] })] })] },
+      { header: [text(OTHER)] },
+      { footer: [text(OTHER)] },
+    ];
+    for (const place of places) expect(await renderWith(place)).toEqual(refusal);
+  });
+
+  test("refuses a face of the same length whose last byte alone differs", async () => {
+    const sfnt = Uint8Array.from(FONT.sfnt);
+    sfnt[sfnt.length - 1] = (sfnt.at(-1) ?? 0) ^ 1;
+    expect(await renderWith({ content: [text({ ...FONT, sfnt })] })).toEqual(refusal);
+  });
+
+  test("takes the same face parsed twice, and the very same object", async () => {
+    const again: PdfEmbeddedFont = { ...FONT, sfnt: Uint8Array.from(FONT.sfnt) };
+    expect([(await renderWith({ content: [text(again)] })).ok, (await renderWith({ content: [text(FONT)] })).ok]).toEqual([true, true]);
   });
 });

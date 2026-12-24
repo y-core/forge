@@ -204,5 +204,6 @@ describe("a letterhead mark at render time", () => {
 
   test("still renders a well-formed mark", async () => {
     expect((await render({ ...LETTERHEAD, mark: VALID, markWidth: 40 })).ok).toBe(true);
+    expect((await render({ ...LETTERHEAD, mark: VALID, markWidth: 0.5 })).ok).toBe(true);
   });
 });

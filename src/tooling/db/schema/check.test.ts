@@ -220,7 +220,7 @@ describe("checkSchemaDrift()", () => {
       wire(io, { baseline: [USERS], desired: [USERS] });
 
       await expect(checkSchemaDrift(run, { replay: true, cache: false })).rejects.toThrow(
-        `Another schema check holds ${scratchLock(side)} (pid 4242, since 2026-09-11T09:59:00.000Z)`,
+        `Another forge db command holds ${scratchLock(side)} (pid 4242, since 2026-09-11T09:59:00.000Z)`,
       );
       expect([io.d1Calls, io.files.get(scratchLock(side))]).toEqual([[], HELD]);
     });
@@ -229,7 +229,7 @@ describe("checkSchemaDrift()", () => {
   it("refuses a --replay of a checkout that composes nothing while another run holds the desired scratch", async () => {
     const { run, io } = context({ ...schemaAt(SCHEMA, [USERS]), [scratchLock("desired")]: HELD });
 
-    await expect(checkSchemaDrift(run, { replay: true, cache: true })).rejects.toThrow(`Another schema check holds ${scratchLock("desired")}`);
+    await expect(checkSchemaDrift(run, { replay: true, cache: true })).rejects.toThrow(`Another forge db command holds ${scratchLock("desired")}`);
     expect(io.d1Calls).toEqual([]);
   });
 
@@ -239,6 +239,7 @@ describe("checkSchemaDrift()", () => {
 
     await checkSchemaDrift(run, { replay: true, cache: false });
     expect([io.files.has(scratchLock("baseline")), io.files.has(scratchLock("desired"))]).toEqual([false, false]);
+    expect(io.lockVerbs).toEqual(["schema check", "schema check"]);
   });
 
   it("checks that the declarations execute, and holds nothing to a snapshot, for a checkout that composes nothing", async () => {

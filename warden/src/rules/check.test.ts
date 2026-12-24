@@ -339,7 +339,7 @@ describe("matchRulePatterns", () => {
     const run = (...args: string[]) => spawnSync("git", args, { cwd: root, encoding: "utf-8" });
     run("init", "-q");
     run("add", ".");
-    run("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base");
+    run("-c", "maintenance.auto=false", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base");
     writeFileSync(resolve(root, "src/edited.ts"), "ok\n");
     writeFileSync(resolve(root, "src/new.ts"), "ok\n");
 
@@ -353,7 +353,7 @@ describe("matchRulePatterns", () => {
     const run = (...args: string[]) => spawnSync("git", args, { cwd: top, encoding: "utf-8" });
     run("init", "-q");
     run("add", ".");
-    run("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base");
+    run("-c", "maintenance.auto=false", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "base");
     writeFileSync(resolve(top, "app/src/old.ts"), "ok\n");
     writeFileSync(resolve(top, "other/src/x.ts"), "ok\n");
 

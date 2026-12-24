@@ -3,7 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { createCursor, letterheadTop } from "./cursor";
 import { MARGIN, PAGE_HEIGHT } from "./geometry";
 import { resolvePdfPage } from "./page";
-import type { PdfArtwork, PdfLetterhead, PdfPathCommand } from "./types";
+import { createPdfPen } from "./path";
+import type { Ink, PdfArtwork, PdfArtworkPath, PdfLetterhead, PdfPathCommand } from "./types";
 
 const MARK: PdfLetterhead = { name: "Meridian", tagline: "Practice", email: "a@b.example", phone: "+27 21 555 0143" };
 
@@ -81,6 +82,56 @@ describe("the letterhead", () => {
     ]);
   });
 
+  test("states a stroke ink once per run that shares it, and resets the stroke channel alone after artwork that never fills", () => {
+    const stroked = (stroke: Ink): PdfArtworkPath => ({ commands: SHAPE, stroke, weight: 1 });
+    const mark: PdfArtwork = { width: 100, height: 100, paths: [stroked([1, 0, 0]), stroked([1, 0, 0]), stroked([0, 0, 1])] };
+    const cursor = createCursor({ ...MARK, mark });
+    cursor.newPage();
+    const drawn = (cursor.pages[0]?.nodes ?? []).filter((node) => node.tag === "artwork");
+    expect(drawn.map((node) => (node.kind === "ink" ? [node.channel, node.ink] : node.kind))).toEqual([
+      ["stroke", [1, 0, 0]],
+      "path",
+      "path",
+      ["stroke", [0, 0, 1]],
+      "path",
+      ["stroke", [0, 0, 0]],
+    ]);
+  });
+
+  test("splits a path whose fill and stroke differ in alpha into a fill then a stroke, each at its own alpha, and keeps one that shares an alpha whole", () => {
+    const drawnAs = (path: Omit<PdfArtworkPath, "commands">) => {
+      const cursor = createCursor({ ...MARK, mark: { width: 100, height: 100, paths: [{ commands: SHAPE, ...path }] }, markWidth: 50 });
+      cursor.newPage();
+      return (cursor.pages[0]?.nodes ?? []).flatMap((node) =>
+        node.kind === "path" && node.tag === "artwork"
+          ? [{ paint: node.paint, alpha: node.alpha, weight: node.weight, points: node.commands.length }]
+          : [],
+      );
+    };
+
+    expect({
+      translucentFill: drawnAs({ fill: [1, 0, 0, 0.5], stroke: [0, 0, 1], weight: 4 }),
+      twoAlphas: drawnAs({ fill: [1, 0, 0, 0.5], stroke: [0, 0, 1, 0.25], weight: 4 }),
+      oneAlpha: drawnAs({ fill: [1, 0, 0, 0.5], stroke: [0, 0, 1, 0.5], weight: 4 }),
+      opaque: drawnAs({ fill: [1, 0, 0], stroke: [0, 0, 1], weight: 4 }),
+      fillOnly: drawnAs({ fill: [1, 0, 0, 0.5] }),
+      strokeOnly: drawnAs({ stroke: [0, 0, 1, 0.25], weight: 4 }),
+    }).toEqual({
+      translucentFill: [
+        { paint: "fill", alpha: 0.5, weight: undefined, points: 3 },
+        { paint: "stroke", alpha: undefined, weight: 2, points: 3 },
+      ],
+      twoAlphas: [
+        { paint: "fill", alpha: 0.5, weight: undefined, points: 3 },
+        { paint: "stroke", alpha: 0.25, weight: 2, points: 3 },
+      ],
+      oneAlpha: [{ paint: "fill-stroke", alpha: 0.5, weight: 2, points: 3 }],
+      opaque: [{ paint: "fill-stroke", alpha: undefined, weight: 2, points: 3 }],
+      fillOnly: [{ paint: "fill", alpha: 0.5, weight: undefined, points: 3 }],
+      strokeOnly: [{ paint: "stroke", alpha: 0.25, weight: 2, points: 3 }],
+    });
+  });
+
   test("draws no artwork where the letterhead carries no mark, since forge holds none of its own", () => {
     const cursor = createCursor(MARK);
     cursor.newPage();
@@ -110,6 +161,48 @@ describe("the letterhead", () => {
     const [drawn] = (cursor.pages[0]?.nodes ?? []).filter((node) => node.kind === "path" && node.tag === "artwork");
     const corner = drawn?.kind === "path" ? drawn.commands[1] : undefined;
     expect(corner).toMatchObject({ x: MARGIN + 25 });
+  });
+});
+
+describe("drawing and paging", () => {
+  test("draws a polyline as one move and then a line to each later point", () => {
+    const cursor = createCursor(undefined);
+    cursor.newPage();
+    cursor.polyline(
+      [
+        [1, 2],
+        [3, 4],
+        [5, 6],
+      ],
+      2,
+    );
+    const [drawn] = cursor.pages[0]?.nodes ?? [];
+    expect(drawn?.kind === "path" ? [drawn.paint, drawn.weight, drawn.commands] : null).toEqual([
+      "stroke",
+      2,
+      createPdfPen().move(1, 2).line(3, 4).line(5, 6).commands(),
+    ]);
+  });
+
+  test("keeps the letterhead as content on the first page and marks each repeat as a pagination artifact", () => {
+    const cursor = createCursor(MARK);
+    for (let page = 0; page < 3; page += 1) cursor.newPage();
+    expect(cursor.pages.map(({ nodes }) => [...new Set(nodes.map((node) => node.artifact))])).toEqual([
+      [undefined],
+      ["pagination"],
+      ["pagination"],
+    ]);
+  });
+
+  test("reserves a height that ends exactly at the bottom on the same page, and opens a page for more", () => {
+    const pagesAfter = (height: number) => {
+      const cursor = createCursor(undefined, { bottom: 500 });
+      cursor.newPage();
+      cursor.y = 400;
+      cursor.reserve(height);
+      return cursor.pages.length;
+    };
+    expect([pagesAfter(100), pagesAfter(101)]).toEqual([1, 2]);
   });
 });
 

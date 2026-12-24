@@ -36,6 +36,25 @@ describe("createAutolinkLiteralScanner", () => {
     expect([scanned("www.a_b.com"), scanned("www")]).toEqual([null, null]);
   });
 
+  test("links http:// and https:// in any case, and no other name that starts with an h or runs on past them", () => {
+    expect([scanned("HTTP://a.com"), scanned("hTTpS://a.com")]).toEqual([
+      { end: 12, url: "HTTP://a.com" },
+      { end: 13, url: "hTTpS://a.com" },
+    ]);
+    const others = ["htt://a.com", "hxxp://a.com", "httpx://a.com", "httpss://a.com", "h://a.com"];
+    expect(others.filter((source) => scanned(source) !== null)).toEqual([]);
+  });
+
+  test("links no protocol missing its colon or either slash, or a domain after them", () => {
+    const broken = ["http//a.com", "http:a.com", "http:/a.com", "http:x/a.com", "http://", "https://", "http://a_b.com"];
+    expect(broken.filter((source) => scanned(source) !== null)).toEqual([]);
+  });
+
+  test("links no protocol whose domain starts with a control character, a space or punctuation", () => {
+    const starts = ["\u0001", "\u001f", " ", "\u007f", "-", "."];
+    expect(starts.filter((start) => scanned(`http://${start}a.com`) !== null)).toEqual([]);
+  });
+
   test("leaves ftp:// to CommonMark, as micromark does", () => {
     expect(scanned("ftp://a.com")).toBeNull();
   });

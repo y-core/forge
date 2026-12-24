@@ -13,14 +13,13 @@ function referenced(from: string, key: string): number | undefined {
 function structElement(id: number, dict: string): PdfStructElement | undefined {
   const type = /\/S \/(\w+)/.exec(dict)?.[1];
   if (type === undefined) return undefined;
-  const kids = /\/K \[([^\]]*)\]/.exec(dict)?.[1] ?? "";
-  // `/K 3` and `/K [3 << /OBJR … >>]` mark content while `/K [n 0 R …]` names children, so a bracket's first number is an id only with no `0 R` after it.
-  const marked = /\/K (\d+)/.exec(dict)?.[1] ?? /^\s*(\d+)\s+<</.exec(kids)?.[1] ?? undefined;
+  // An `/OBJR` names an annotation and no child. What is left is `n 0 R` for a child and a bare `n` for a run the element holds itself.
+  const kids = (/\/K (\d+)/.exec(dict)?.[1] ?? /\/K \[([^\]]*)\]/.exec(dict)?.[1] ?? "").replaceAll(/<<.*?>>/g, "");
   return {
     id,
     type,
-    children: marked === undefined ? [...kids.matchAll(/(\d+) 0 R/g)].map((found) => Number(found[1])) : [],
-    ...(marked === undefined ? {} : { mcid: Number(marked) }),
+    children: [...kids.matchAll(/(\d+) 0 R/g)].map((found) => Number(found[1])),
+    marks: [...kids.replaceAll(/\d+ 0 R/g, "").matchAll(/\d+/g)].map((found) => Number(found[0])),
     ...(/\/Alt \(/.test(dict) || /\/Alt </.test(dict) ? { alt: true } : {}),
     ...(referenced(dict, "Pg") === undefined ? {} : { page: referenced(dict, "Pg") }),
   };
@@ -93,6 +92,11 @@ export async function conformPdf(bytes: Uint8Array<ArrayBuffer>): Promise<PdfCon
   }
 
   findings.push(...unresolvedMarks(file, elements));
+  parentTree(file).keys.forEach((key, at, keys) => {
+    const before = keys[at - 1];
+    if (before === undefined || key > before) return;
+    findings.push(finding("parent-tree-keys", `/Nums lists key ${key} after key ${before}, and each key must be greater than the one before it`));
+  });
   findings.push(...annotationFindings(file, elements, parentTree(file).annots));
   findings.push(...archivalFindings(file));
   findings.push(...metadataFindings(file));
@@ -104,7 +108,7 @@ function rootOf(file: PdfParsedFile): string {
   return file.objects.get(referenced(catalog, "StructTreeRoot") ?? 0)?.dict ?? "";
 }
 
-function parentTree(file: PdfParsedFile): { pages: Map<number, number[]>; annots: Map<number, number> } {
+function parentTree(file: PdfParsedFile): { pages: Map<number, number[]>; annots: Map<number, number>; keys: number[] } {
   // A page's `/Nums` key holds an array indexed by marked-content id, and an annotation's holds exactly one reference.
   const nums = /\/Nums \[([\S\s]*?)\] >>/.exec(file.objects.get(referenced(rootOf(file), "ParentTree") ?? 0)?.dict ?? "")?.[1] ?? "";
   const pages = new Map(
@@ -117,7 +121,9 @@ function parentTree(file: PdfParsedFile): { pages: Map<number, number[]>; annots
   // that separates them, and a pattern consuming it matches only every other one.
   const scalars = nums.replaceAll(/\d+ \[[^\]]*\]/g, "");
   const annots = new Map([...scalars.matchAll(/(\d+) (\d+) 0 R/g)].map((found) => [Number(found[1]), Number(found[2])]));
-  return { pages, annots };
+  // Read apart from the maps, which keep one value a key and so would hide a key listed twice.
+  const keys = [...nums.matchAll(/(\d+) (?:\[[^\]]*\]|\d+ 0 R)/g)].map((found) => Number(found[1]));
+  return { pages, annots, keys };
 }
 
 function unresolvedMarks(file: PdfParsedFile, elements: ReadonlyMap<number, PdfStructElement>): PdfConformFinding[] {
@@ -132,7 +138,7 @@ function unresolvedMarks(file: PdfParsedFile, elements: ReadonlyMap<number, PdfS
     const listed = byKey.get(key) ?? [];
     for (const mcid of opened) {
       const owner = elements.get(listed[mcid] ?? 0);
-      if (owner?.mcid === mcid && owner.page === id) continue;
+      if (owner?.marks.includes(mcid) === true && owner.page === id) continue;
       findings.push(finding("mcid-unresolved", `page ${id} opens /MCID ${mcid}, which no element at offset ${mcid} of key ${key} owns`));
     }
     if (opened.length !== listed.length) {
@@ -144,9 +150,9 @@ function unresolvedMarks(file: PdfParsedFile, elements: ReadonlyMap<number, PdfS
   return findings;
 }
 
-function wordsOfMark(stream: string, mcid: number): string {
+function wordsOfMark(stream: string, mcid: number): string[] {
   const opened = new RegExp(String.raw`<< /MCID ${mcid} >> BDC\n([\S\s]*?)\nEMC`).exec(stream)?.[1] ?? "";
-  return [...opened.matchAll(/\(((?:\\.|[^()\\])*)\) Tj/g)].map((found) => found[1] ?? "").join(" ");
+  return [...opened.matchAll(/\(((?:\\.|[^()\\])*)\) Tj/g)].map((found) => found[1] ?? "");
 }
 
 function annotationFindings(
@@ -184,7 +190,8 @@ function annotationFindings(
       continue;
     }
     const declared = /\/Contents \(((?:\\.|[^()\\])*)\)/.exec(object.dict)?.[1];
-    const painted = owner.page === undefined || owner.mcid === undefined ? "" : wordsOfMark(streams.get(owner.page) ?? "", owner.mcid);
+    const stream = streams.get(owner.page ?? 0) ?? "";
+    const painted = owner.marks.flatMap((mark) => wordsOfMark(stream, mark)).join(" ");
     if (declared !== undefined && declared !== painted) {
       findings.push(
         finding("annot-contents", `annotation ${id} is described as ${declared}, but the element it owns paints ${painted || "nothing"}`),

@@ -133,6 +133,9 @@ and before the drop, are lost while the seed is recorded as applied.
 **`forge db standby reset` holds it from before it removes the state until its last seed ran**, so no run finds the standby half built. **A
 rehearsal locks its scratch database** (§6f), which a second rehearsal would clear.
 
+**A local `forge db restore` takes it too**, so no other run changes the database under the import. A deployed restore takes it only when `--into`
+names the target's own database, because the lock covers no other.
+
 ### 6c. `status --check` exit conditions
 
 A database holds an applied history that no apply ever certified after a restore over the migrations route. A first apply that stopped before its

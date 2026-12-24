@@ -1,6 +1,7 @@
 import { CliError } from "../../cli/errors";
 import { sha256 } from "../digest";
 import { sqlColumnAffinity } from "../sql";
+import type { SqlAffinity } from "../types";
 import { bareSqlName, mentionsSqlIdentifier, sqlIdentifierEquals, sqlIdentifierKey } from "./normalize";
 import {
   closingSqlParen,
@@ -13,6 +14,7 @@ import {
   sqlColumnHasNonNullDefault,
   sqlColumnRefusesOwnNull,
   sqlTokensAtDepthZero,
+  unwrapSqlParens,
 } from "./nullability";
 import type {
   DataDependentStep,
@@ -25,6 +27,7 @@ import type {
   SchemaModel,
   SchemaRename,
   SchemaTable,
+  SqlToken,
   TableChange,
 } from "./types";
 
@@ -63,12 +66,20 @@ export function checkSchemaRenames(baseline: SchemaModel, renames: readonly Sche
 
 function refusesNullUndefaulted(column: SchemaColumn): boolean {
   const tokens = spokenSqlTokens(column.definitionSource);
-  return sqlColumnRefusesOwnNull(tokens) && !sqlColumnHasNonNullDefault(tokens);
+  // A table-level key holds its columns NOT NULL under STRICT and WITHOUT ROWID, which only `notnull` says.
+  return (column.notnull || sqlColumnRefusesOwnNull(tokens)) && !sqlColumnHasNonNullDefault(tokens);
+}
+
+function keywordsOf(column: SchemaColumn): string {
+  // Each string and quoted name is blanked, so that `DEFAULT 'UNIQUE'` declares no key.
+  return spokenSqlTokens(column.definition)
+    .map((token) => (token.kind === "word" || token.kind === "punct" ? token.text : "?"))
+    .join(" ");
 }
 
 /** Why SQLite would refuse `ALTER TABLE … ADD COLUMN` for this column, or null when it would accept it. @internal */
 export function refuseAddColumn(column: SchemaColumn): string | null {
-  const d = column.definition;
+  const d = keywordsOf(column);
   if (/\bPRIMARY KEY\b/.test(d)) return "a PRIMARY KEY column cannot be added";
   if (/\bUNIQUE\b/.test(d)) return "a UNIQUE column cannot be added";
   if (refusesNullUndefaulted(column)) return "a column that refuses NULL with no non-NULL DEFAULT cannot be added";
@@ -86,7 +97,7 @@ export function refuseDropColumn(table: SchemaTable, name: string, model: Schema
   if (column === undefined) return null;
   if (column.pk > 0) return "a PRIMARY KEY column cannot be dropped";
   if (column.hidden !== 0) return "a generated column cannot be dropped";
-  if (/\bUNIQUE\b/.test(column.definition)) return "a UNIQUE column cannot be dropped";
+  if (/\bUNIQUE\b/.test(keywordsOf(column))) return "a UNIQUE column cannot be dropped";
   const index = model.indexes.find(
     (candidate) =>
       sqlIdentifierEquals(candidate.table, table.name) &&
@@ -115,27 +126,162 @@ function namedChanges<T extends { name: string; normalized: string }>(baseline: 
 }
 
 const REHEARSE = "rehearse it on `standby` first";
-const TABLE_CHECK = /^(CONSTRAINT \S+ )?CHECK\s*\(/i;
+
+function unnamedConstraint(clause: string): SqlToken[] {
+  const tokens = spokenSqlTokens(clause);
+  // A quoted name may hold spaces, so it is passed over as a token.
+  return isSqlWord(tokens[0], "CONSTRAINT") ? tokens.slice(2) : tokens;
+}
 
 function checksOf(definition: string): string[] {
-  const out: string[] = [];
-  const pattern = /\bCHECK\s*\(/gi;
-  for (let match = pattern.exec(definition); match !== null; match = pattern.exec(definition)) {
-    let depth = 0;
-    for (let i = match.index + match[0].length - 1; i < definition.length; i += 1) {
-      if (definition[i] === "(") depth += 1;
-      else if (definition[i] === ")" && (depth -= 1) === 0) {
-        out.push(definition.slice(match.index, i + 1));
-        pattern.lastIndex = i + 1;
-        break;
-      }
+  const tokens = spokenSqlTokens(definition);
+  return tokens.flatMap((token, i) => {
+    if (!isSqlWord(token, "CHECK") || !isSqlPunct(tokens[i + 1], "(")) return [];
+    return [definition.slice(token.start, tokens[closingSqlParen(tokens, i + 1)]?.end)];
+  });
+}
+
+function generatedAs(column: SchemaColumn): string | null {
+  if (column.hidden === 0) return null;
+  const tokens = spokenSqlTokens(column.definition);
+  const at = tokens.findIndex((token, i) => isSqlWord(token, "AS") && isSqlPunct(tokens[i + 1], "("));
+  return column.definition.slice(tokens[at]?.start, tokens[closingSqlParen(tokens, at + 1)]?.end);
+}
+
+function namesIn(sql: string): string[] {
+  return spokenSqlTokens(sql)
+    .filter(isSqlName)
+    .map((token) => sqlIdentifierKey(bareSqlName(token)));
+}
+
+interface Recollation {
+  readonly column: string;
+  readonly from: string;
+  readonly to: string;
+}
+
+function recollatedColumns(baseline: SchemaTable, desired: SchemaTable): ReadonlyMap<string, Recollation> {
+  const before = new Map(baseline.columns.map((column) => [sqlIdentifierKey(column.name), collationOf(column)]));
+  return new Map(
+    desired.columns.flatMap((column): [string, Recollation][] => {
+      const key = sqlIdentifierKey(column.name);
+      const [from, to] = [before.get(key), collationOf(column)];
+      return from === undefined || from === to ? [] : [[key, { column: column.name, from, to }]];
+    }),
+  );
+}
+
+const COMPARISON_WORDS = ["IS", "IN", "BETWEEN", "CASE", "NULLIF", "MIN", "MAX"];
+const PATTERN_WORDS = ["LIKE", "GLOB", "REGEXP", "MATCH"];
+// A word before a parenthesis that is no function, or one whose arguments SQLite compares by their collation.
+const COLLATING_CALLS = [
+  ...COMPARISON_WORDS,
+  ...PATTERN_WORDS,
+  "CHECK",
+  "AS",
+  "WHERE",
+  "AND",
+  "OR",
+  "NOT",
+  "WHEN",
+  "THEN",
+  "ELSE",
+  "FROM",
+  "ESCAPE",
+];
+
+const isOneOf = (token: SqlToken | undefined, words: readonly string[]): boolean => words.some((word) => isSqlWord(token, word));
+
+function isFunctionArgument(tokens: readonly SqlToken[], i: number): boolean {
+  if (!["(", ","].some((mark) => isSqlPunct(tokens[i - 1], mark)) || ![")", ","].some((mark) => isSqlPunct(tokens[i + 1], mark))) return false;
+  let open = i - 1;
+  while (open >= 0 && !(isSqlPunct(tokens[open], "(") && closingSqlParen(tokens, open) > i)) open -= 1;
+  const call = tokens[open - 1];
+  return isSqlName(call) && !isOneOf(call, COLLATING_CALLS);
+}
+
+function namesCompared(tokens: readonly SqlToken[]): string[] {
+  const compares = tokens.some((token) => (token.kind === "punct" && /[<>=]/.test(token.text)) || isOneOf(token, COMPARISON_WORDS));
+  if (!compares) return [];
+  return tokens.flatMap((token, i) => {
+    if (!isSqlName(token) || isFunctionArgument(tokens, i)) return [];
+    // A null test, a pattern match, a `||` and a `COLLATE` of its own each leave the column's collation out.
+    const next = isSqlWord(tokens[i + 1], "NOT") || isSqlWord(tokens[i + 1], "IS") ? i + 2 : i + 1;
+    const nullTest =
+      isOneOf(tokens[next], ["NULL", "ISNULL", "NOTNULL"]) || (isSqlWord(tokens[next], "NOT") && isSqlWord(tokens[next + 1], "NULL"));
+    const joined = [tokens[i - 1], tokens[i + 1]].some((mark) => isSqlPunct(mark, "||"));
+    if (nullTest || joined || isOneOf(tokens[next], [...PATTERN_WORDS, "COLLATE"])) return [];
+    return [sqlIdentifierKey(bareSqlName(token))];
+  });
+}
+
+function recomputedColumns(baseline: SchemaTable, desired: SchemaTable): ReadonlySet<string> {
+  const before = new Map(baseline.columns.map((column) => [sqlIdentifierKey(column.name), column]));
+  const recollated = recollatedColumns(baseline, desired);
+  const recomputed = new Set<string>();
+  // A generated column may read one declared after it, so the walk repeats until it adds none.
+  for (let size = -1; size !== recomputed.size;) {
+    size = recomputed.size;
+    for (const column of desired.columns) {
+      const key = sqlIdentifierKey(column.name);
+      const [was, reads] = [before.get(key), generatedAs(column)];
+      if (reads === null) continue;
+      const kept = was !== undefined && generatedAs(was) === reads && storedAffinity(baseline, was) === storedAffinity(desired, column);
+      const compared = namesCompared(spokenSqlTokens(reads));
+      if (!kept || namesIn(reads).some((name) => recomputed.has(name)) || compared.some((name) => recollated.has(name))) recomputed.add(key);
     }
   }
-  return out;
+  return recomputed;
+}
+
+const MAKES_BLOB = /\b(?:\w*BLOB|UNHEX|JSONB\w*)\b|\bX ?'/i;
+
+function typeHeld(baseline: SchemaTable, desired: SchemaTable, column: SchemaColumn): string[] {
+  const type = columnTypeKey(column.type);
+  if (!baseline.strict || !desired.strict || type === "ANY") return [];
+  const reads = generatedAs(column) ?? "";
+  const names = namesIn(reads);
+  const readsBlob = desired.columns.some((other) => names.includes(sqlIdentifierKey(other.name)) && storedAffinity(desired, other) === "BLOB");
+  // A TEXT column takes every value but a blob.
+  return type === "TEXT" && !readsBlob && !MAKES_BLOB.test(reads) ? [] : [`STRICT ${type}`];
+}
+
+function computedSteps(
+  baseline: SchemaTable,
+  desired: SchemaTable,
+  was: SchemaColumn | undefined,
+  column: SchemaColumn,
+  recomputed: ReadonlySet<string>,
+): DataDependentStep[] {
+  if (column.hidden === 0) return [];
+  const kept = recomputed.has(sqlIdentifierKey(column.name)) ? undefined : was;
+  const had = kept === undefined ? [] : checksOf(kept.definition);
+  const refused = [
+    // A value kept from an ANY column was held to no type.
+    ...(kept === undefined || columnTypeKey(kept.type) === "ANY" ? typeHeld(baseline, desired, column) : []),
+    ...(column.notnull && kept?.notnull !== true ? ["NOT NULL"] : []),
+    ...checksOf(column.definition).filter((check) => !had.includes(check)),
+  ];
+  return refused.map((constraint) => ({ kind: "computed", table: desired.name, column: column.name, constraint }));
+}
+
+function heldChecks(baseline: SchemaTable, desired: SchemaTable, recomputed: ReadonlySet<string>): string[] {
+  const before = new Map(baseline.columns.map((column) => [sqlIdentifierKey(column.name), checksOf(column.definition)]));
+  return [
+    ...desired.columns
+      .filter((column) => !recomputed.has(sqlIdentifierKey(column.name)))
+      .flatMap((column) => checksOf(column.definition).filter((check) => before.get(sqlIdentifierKey(column.name))?.includes(check) === true)),
+    ...desired.constraints.filter((clause) => baseline.constraints.includes(clause)).flatMap(checksOf),
+  ];
 }
 
 /** A declared column type with case and runs of whitespace folded. @internal */
 export const columnTypeKey = (type: string): string => type.toUpperCase().replace(/\s+/g, " ").trim();
+
+/** The affinity `table` stores `column` under: STRICT keeps an `ANY` value as given, where another table reads the word as NUMERIC. @internal */
+export function storedAffinity(table: SchemaTable, column: SchemaColumn): SqlAffinity {
+  return table.strict && columnTypeKey(column.type) === "ANY" ? "BLOB" : sqlColumnAffinity(column.type);
+}
 
 function dataDependentSteps(baseline: SchemaTable, desired: SchemaTable, common: readonly string[]): DataDependentStep[] {
   const before = new Map(baseline.columns.map((column) => [sqlIdentifierKey(column.name), column]));
@@ -153,10 +299,10 @@ function dataDependentSteps(baseline: SchemaTable, desired: SchemaTable, common:
     }
     if (desired.strict && columnTypeKey(b.type) !== columnTypeKey(a.type))
       steps.push({ kind: "strict-type", table, column: a.name, from: b.type, to: a.type });
-    const [from, to] = [sqlColumnAffinity(b.type), sqlColumnAffinity(a.type)];
+    const [from, to] = [storedAffinity(baseline, b), storedAffinity(desired, a)];
     if (!desired.strict && from !== to) steps.push({ kind: "affinity", table, column: a.name, from, to });
   }
-  for (const check of desired.constraints.filter((c) => TABLE_CHECK.test(c) && !baseline.constraints.includes(c))) {
+  for (const check of desired.constraints.filter((c) => isSqlWord(unnamedConstraint(c)[0], "CHECK") && !baseline.constraints.includes(c))) {
     steps.push({ kind: "table-check", table, column: null, check });
   }
   if (!baseline.strict && desired.strict) steps.push({ kind: "becomes-strict", table, column: null });
@@ -169,8 +315,50 @@ function collationOf(column: SchemaColumn): string {
   return top.some((token) => isSqlWord(token, "COLLATE")) && named !== undefined ? bareSqlName(named).toUpperCase() : "BINARY";
 }
 
+interface KeyTerm {
+  readonly column: string | null;
+  readonly collated: boolean;
+}
+
+function keyTerm(term: readonly SqlToken[]): KeyTerm {
+  let [inner, collated] = [term, false];
+  // SQLite reads a column through its parentheses, and each may hold a `COLLATE` or a direction of its own.
+  for (let size = -1; size !== inner.length;) {
+    size = inner.length;
+    inner = unwrapSqlParens(inner);
+    if (isOneOf(inner.at(-1), ["ASC", "DESC"])) inner = inner.slice(0, -1);
+    if (!isSqlWord(inner.at(-2), "COLLATE")) continue;
+    [inner, collated] = [inner.slice(0, -2), true];
+  }
+  const [name, ...rest] = inner;
+  // SQLite takes a string for a column's name here, so `UNIQUE ('a')` is a key over `a`.
+  const named = rest.length === 0 && (name?.kind === "string" || isSqlName(name));
+  return { column: named ? sqlIdentifierKey(bareSqlName(name)) : null, collated };
+}
+
+interface KeyCollation {
+  readonly keyed: readonly string[];
+  readonly terms: readonly string[];
+  readonly expressions: readonly string[];
+}
+
+function keyCollation(tokens: readonly SqlToken[]): KeyCollation {
+  const open = tokens.findIndex((token) => isSqlPunct(token, "("));
+  const close = closingSqlParen(tokens, open);
+  const terms = splitSqlAtDepthZero(tokens.slice(open + 1, close), ",");
+  const read = terms.map(keyTerm);
+  return {
+    keyed: read.flatMap(({ column }) => (column === null ? [] : [column])),
+    terms: read.flatMap(({ column, collated }) => (column === null || collated ? [] : [column])),
+    expressions: [...terms.flatMap(namesCompared), ...namesCompared(tokens.slice(close + 1))],
+  };
+}
+
 interface UniqueKey {
   readonly columns: readonly string[] | null;
+  readonly reads: readonly string[];
+  readonly collated: KeyCollation;
+  readonly identity: string;
   readonly constraint: string;
 }
 
@@ -179,21 +367,40 @@ function constraintKey(clause: string): UniqueKey[] {
   const at = tokens.findIndex((token, i) => isSqlWord(token, "UNIQUE") || isSqlPrimaryKeyAt(tokens, i));
   const open = isSqlWord(tokens[at], "UNIQUE") ? at + 1 : at + 2;
   if (at === -1 || !isSqlPunct(tokens[open], "(")) return [];
-  const terms = splitSqlAtDepthZero(tokens.slice(open + 1, closingSqlParen(tokens, open)), ",");
-  const names = terms.flatMap((term) => (isSqlName(term[0]) ? [sqlIdentifierKey(bareSqlName(term[0]))] : []));
-  const collated = terms.some((term) => term.some((token) => isSqlWord(token, "COLLATE")));
+  const terms = splitSqlAtDepthZero(tokens.slice(open + 1, closingSqlParen(tokens, open)), ",").map(keyTerm);
+  const names = terms.flatMap(({ column }) => (column === null ? [] : [column]));
+  const collated = terms.some((term) => term.collated);
   // Null where the key says more than its columns, each compared under its own collation.
-  return [{ columns: collated ? null : names, constraint: clause }];
+  return [{ columns: collated ? null : names, reads: names, collated: keyCollation(tokens.slice(at)), identity: clause, constraint: clause }];
 }
 
 function indexKey(index: SchemaIndex): UniqueKey {
   const plain = !index.partial && index.columns.every((name) => name !== "") && !/\bCOLLATE\b/.test(index.normalized);
-  return { columns: plain ? index.columns.map(sqlIdentifierKey) : null, constraint: `UNIQUE INDEX ${index.name}` };
+  const reads = namesIn(index.normalized.slice(index.normalized.indexOf("(")));
+  const collated = keyCollation(spokenSqlTokens(index.normalized));
+  return {
+    columns: plain ? index.columns.map(sqlIdentifierKey) : null,
+    reads,
+    collated,
+    identity: index.normalized,
+    constraint: `UNIQUE INDEX ${index.name}`,
+  };
 }
 
 function uniqueKeys(table: SchemaTable, model: SchemaModel): UniqueKey[] {
   const spelled = new Map(table.columns.map((column) => [sqlIdentifierKey(column.name), column.name]));
-  const named = (kind: string, columns: readonly string[]) => `${kind} (${columns.map((key) => spelled.get(key) ?? key).join(", ")})`;
+  const plain = (kind: string, columns: readonly string[]): UniqueKey => ({
+    columns,
+    reads: columns,
+    collated: { keyed: columns, terms: columns, expressions: [] },
+    identity: JSON.stringify([kind, ...columns]),
+    constraint: `${kind} (${columns.map((key) => spelled.get(key) ?? key).join(", ")})`,
+  });
+  const isPrimary = (clause: string) => isSqlPrimaryKeyAt(unnamedConstraint(clause), 0);
+  const inConstraints = (kind: string, clauses: readonly string[]) =>
+    clauses.flatMap(constraintKey).map((key) => (key.columns === null ? key : plain(kind, key.columns)));
+  // A table's own clause may give a term a collation, which `pk` does not say and a rowid alias, always an integer, ignores.
+  const stated = rowidAlias(table) !== undefined ? [] : inConstraints("PRIMARY KEY", table.constraints.filter(isPrimary));
   const primary = [...table.columns]
     .filter((column) => column.pk > 0)
     .sort((a, b) => a.pk - b.pk)
@@ -203,12 +410,12 @@ function uniqueKeys(table: SchemaTable, model: SchemaModel): UniqueKey[] {
     return top.some((token) => isSqlWord(token, "UNIQUE")) ? [[sqlIdentifierKey(column.name)]] : [];
   });
   return [
-    ...(primary.length === 0 ? [] : [{ columns: primary, constraint: named("PRIMARY KEY", primary) }]),
-    ...declared.map((columns) => ({ columns, constraint: named("UNIQUE", columns) })),
-    ...table.constraints
-      .filter((clause) => !/^(CONSTRAINT \S+ )?PRIMARY KEY\b/.test(clause))
-      .flatMap(constraintKey)
-      .map((key) => (key.columns === null ? key : { ...key, constraint: named("UNIQUE", key.columns) })),
+    ...(stated.length > 0 || primary.length === 0 ? stated : [plain("PRIMARY KEY", primary)]),
+    ...declared.map((columns) => plain("UNIQUE", columns)),
+    ...inConstraints(
+      "UNIQUE",
+      table.constraints.filter((clause) => !isPrimary(clause)),
+    ),
     ...model.indexes.filter((index) => index.unique && sqlIdentifierEquals(index.table, table.name)).map(indexKey),
   ];
 }
@@ -217,6 +424,20 @@ function keyColumns(model: SchemaModel, fk: SchemaForeignKey): string[] {
   const parent = model.tables.find((table) => sqlIdentifierEquals(table.name, fk.table));
   const primary = (parent?.columns ?? []).filter((column) => column.pk > 0).sort((a, b) => a.pk - b.pk);
   return fk.to.map((name, i) => name ?? primary[i]?.name ?? "");
+}
+
+function referenceKey(model: SchemaModel, fk: SchemaForeignKey): string {
+  return JSON.stringify([fk.table, ...fk.from, ...keyColumns(model, fk)].map(sqlIdentifierKey));
+}
+
+function rowidAlias(table: SchemaTable): string | undefined {
+  const alias = table.columns.find((column) => isRowidAlias(table, column));
+  return alias === undefined ? undefined : sqlIdentifierKey(alias.name);
+}
+
+function coversKey(old: UniqueKey, key: UniqueKey): boolean {
+  if (key.columns === null) return old.identity === key.identity;
+  return old.columns?.every((column) => key.columns?.includes(column)) === true;
 }
 
 function keyDependentSteps(baseline: SchemaTable, desired: SchemaTable, from: SchemaModel, to: SchemaModel): DataDependentStep[] {
@@ -230,24 +451,60 @@ function keyDependentSteps(baseline: SchemaTable, desired: SchemaTable, from: Sc
     if (column === undefined || before.has(key) || column.hidden !== 0) return false;
     return isRowidAlias(desired, column) || !sqlColumnHasNonNullDefault(spokenSqlTokens(column.definitionSource));
   };
-
-  const had = uniqueKeys(baseline, from);
-  const unchanged = new Set(from.indexes.map((index) => index.normalized));
-  const changedIndexes = new Set(to.indexes.filter((index) => !unchanged.has(index.normalized)).map((index) => indexKey(index).constraint));
-  const keys = uniqueKeys(desired, to);
-  for (const { columns, constraint } of keys) {
-    if (columns === null) {
-      if (constraint.startsWith("UNIQUE INDEX ") ? !changedIndexes.has(constraint) : had.some((key) => key.constraint === constraint)) continue;
-    } else if (columns.some(addedUnfilled) || had.some((key) => key.columns?.every((column) => columns.includes(column)) === true)) continue;
-    steps.push({ kind: "unique", table, column: null, constraint });
+  const recomputed = recomputedColumns(baseline, desired);
+  const recollated = recollatedColumns(baseline, desired);
+  for (const [key, column] of after) steps.push(...computedSteps(baseline, desired, before.get(key), column, recomputed));
+  for (const check of heldChecks(baseline, desired, recomputed)) {
+    const names = namesIn(check);
+    const column = after.get(names.find((name) => recomputed.has(name)) ?? "");
+    const changed = recollated.get(namesCompared(spokenSqlTokens(check)).find((name) => recollated.has(name)) ?? "");
+    if (column !== undefined) steps.push({ kind: "computed", table, column: column.name, constraint: check });
+    else if (changed !== undefined) steps.push({ kind: "check-collation", table, ...changed, check });
   }
 
-  const reference = (model: SchemaModel, fk: SchemaForeignKey) =>
-    JSON.stringify([fk.table, ...fk.from, ...keyColumns(model, fk)].map(sqlIdentifierKey));
-  const referenced = new Set(baseline.foreignKeys.map((fk) => reference(from, fk)));
+  const anewIn = (reads: readonly string[]): string | undefined => {
+    const column = after.get(reads.find((name) => recomputed.has(name)) ?? "");
+    return column === undefined ? undefined : `${table}.${column.name}`;
+  };
+  const had = uniqueKeys(baseline, from);
+  const keys = uniqueKeys(desired, to);
+  // A rowid alias holds a different integer in each row, which no collation makes equal.
+  const aliases = [rowidAlias(baseline), rowidAlias(desired)];
+  for (const key of keys) {
+    // A key that held says nothing of the values a column computes anew.
+    const held = had.some((old) => coversKey(old, key) && anewIn(old.reads) === undefined);
+    const distinct = key.collated.keyed.some((column) => column === aliases[0] && !recomputed.has(column));
+    if (held || distinct || key.columns?.some(addedUnfilled) === true) continue;
+    const stood = had.some((old) => old.identity === key.identity);
+    steps.push({ kind: "unique", table, column: null, constraint: key.constraint, ...(stood ? { anew: anewIn(key.reads) } : {}) });
+  }
+
+  const became = aliases[1] === aliases[0] ? undefined : after.get(aliases[1] ?? "");
+  const formerly = before.get(aliases[1] ?? "");
+  // Only STRICT keeps text and fractions out of a column that is no alias, and only NOT NULL keeps out NULL.
+  const integers = formerly?.notnull === true && baseline.strict && ["INT", "INTEGER"].includes(columnTypeKey(formerly.type));
+  if (became !== undefined && formerly !== undefined && !integers) steps.push({ kind: "becomes-rowid", table, column: became.name });
+
+  const stoodIn = (was: SchemaTable, fk: SchemaForeignKey) => was.foreignKeys.some((old) => referenceKey(from, old) === referenceKey(to, fk));
   for (const fk of desired.foreignKeys) {
-    if (referenced.has(reference(to, fk)) || fk.from.some((name) => addedUnfilled(sqlIdentifierKey(name)))) continue;
-    steps.push({ kind: "foreign-key", table, column: null, from: fk.from, parent: fk.table, to: keyColumns(to, fk) });
+    const columns = fk.from.map(sqlIdentifierKey);
+    const anew = anewIn(columns);
+    const stood = stoodIn(baseline, fk);
+    if ((stood && anew === undefined) || columns.some(addedUnfilled)) continue;
+    steps.push({ kind: "foreign-key", table, column: null, from: fk.from, parent: fk.table, to: keyColumns(to, fk), ...(stood ? { anew } : {}) });
+  }
+
+  for (const child of to.tables) {
+    const was = from.tables.find((candidate) => sqlIdentifierEquals(candidate.name, child.name));
+    if (was === undefined) continue;
+    const childAnew = recomputedColumns(was, child);
+    for (const fk of child.foreignKeys.filter((candidate) => sqlIdentifierEquals(candidate.table, table))) {
+      const key = keyColumns(to, fk);
+      const anew = anewIn(key.map(sqlIdentifierKey));
+      // A reference that is new, or whose own columns are computed anew, is named with the child's own steps.
+      if (anew === undefined || !stoodIn(was, fk) || fk.from.some((name) => childAnew.has(sqlIdentifierKey(name)))) continue;
+      steps.push({ kind: "foreign-key", table: child.name, column: null, from: fk.from, parent: fk.table, to: key, anew });
+    }
   }
 
   const parentKey = new Set(
@@ -255,22 +512,17 @@ function keyDependentSteps(baseline: SchemaTable, desired: SchemaTable, from: Sc
       child.foreignKeys.filter((fk) => sqlIdentifierEquals(fk.table, table)).flatMap((fk) => keyColumns(to, fk).map(sqlIdentifierKey)),
     ),
   );
-  for (const [key, column] of after) {
-    const was = before.get(key);
-    if (was === undefined || !keys.some((unique) => unique.columns?.includes(key) === true)) continue;
-    const [old, now] = [collationOf(was), collationOf(column)];
-    // BINARY tells apart every value another collation does, so only a reference can stop matching under it.
-    if (old !== now && (now !== "BINARY" || parentKey.has(key)))
-      steps.push({ kind: "key-collation", table, column: column.name, from: old, to: now });
+  for (const [key, changed] of recollated) {
+    // BINARY tells apart every value another collation does, so only a reference or an index's own expression can turn on it.
+    const compared =
+      !aliases.includes(key) && (changed.to !== "BINARY" || parentKey.has(key)) && keys.some(({ collated }) => collated.terms.includes(key));
+    if (compared || keys.some(({ collated }) => collated.expressions.includes(key))) steps.push({ kind: "key-collation", table, ...changed });
   }
 
   for (const [key, column] of after) {
-    if (before.has(key)) continue;
+    if (before.has(key) || column.hidden !== 0) continue;
     for (const check of checksOf(column.definition)) {
-      const names = spokenSqlTokens(check)
-        .filter(isSqlName)
-        .map((token) => sqlIdentifierKey(bareSqlName(token)));
-      if (names.some((name) => name !== key && after.has(name))) steps.push({ kind: "added-check", table, column: column.name, check });
+      if (namesIn(check).some((name) => name !== key && after.has(name))) steps.push({ kind: "added-check", table, column: column.name, check });
     }
   }
   return steps;
@@ -293,21 +545,33 @@ export function formatDataDependentStep(step: DataDependentStep): string {
       return `${step.table} gains ${step.check} — every existing row must already satisfy it; ${REHEARSE}`;
     case "becomes-strict":
       return `${step.table} becomes STRICT — the rebuild converts each existing value its column's declared type can take, and fails on one it cannot; ${REHEARSE}`;
+    case "becomes-rowid":
+      return `${step.table}.${step.column} becomes INTEGER PRIMARY KEY, which holds integers alone — an existing value that is not one fails the copy, and a NULL takes a number another row may hold; ${REHEARSE}`;
     case "unique":
-      return `${step.table} gains ${step.constraint} — two existing rows that hold the same key fail it; ${REHEARSE}`;
+      return step.anew === undefined
+        ? `${step.table} gains ${step.constraint} — two existing rows that hold the same key fail it; ${REHEARSE}`
+        : `${step.table} keeps ${step.constraint}, and ${step.anew} under it is computed anew — two existing rows that come to hold the same key fail it; ${REHEARSE}`;
     case "foreign-key":
-      return `${step.table} (${step.from.join(", ")}) now references ${step.parent} (${step.to.join(", ")}) — an existing value with no row there fails it; ${REHEARSE}`;
+      return step.anew === undefined
+        ? `${step.table} (${step.from.join(", ")}) now references ${step.parent} (${step.to.join(", ")}) — an existing value with no row there fails it; ${REHEARSE}`
+        : `${step.table} (${step.from.join(", ")}) still references ${step.parent} (${step.to.join(", ")}), and ${step.anew} is computed anew — an existing value left with no row there fails it; ${REHEARSE}`;
     case "key-collation":
       return `${step.table}.${step.column} changes collation from ${step.from} to ${step.to} under a key — existing values that satisfied the key may not under ${step.to}; ${REHEARSE}`;
+    case "check-collation":
+      return `${step.table}.${step.column} changes collation from ${step.from} to ${step.to} under ${step.check} — an existing value that satisfied it may not under ${step.to}; ${REHEARSE}`;
     case "added-check":
       return `${step.table}.${step.column} is added with ${step.check} — every existing row must already satisfy it; ${REHEARSE}`;
+    case "computed":
+      return `${step.table}.${step.column} is generated under ${step.constraint} — the value it computes for every existing row must satisfy it; ${REHEARSE}`;
   }
 }
 
 /** Whether `column` is the table's rowid alias, which SQLite never holds NULL in; `INTEGER PRIMARY KEY DESC` is not one. @internal */
 export function isRowidAlias(table: SchemaTable, column: SchemaColumn): boolean {
-  const sole = column.pk === 1 && table.columns.every((other) => other === column || other.pk === 0);
-  return sole && !table.withoutRowid && columnTypeKey(column.type) === "INTEGER" && !/\bPRIMARY KEY\s+DESC\b/.test(column.definition);
+  const clause = table.constraints.map(unnamedConstraint).find((tokens) => isSqlPrimaryKeyAt(tokens, 0)) ?? [];
+  // The terms are counted, since `PRIMARY KEY (id, id)` is no alias and SQLite reports one column for it.
+  const sole = column.pk === 1 && splitSqlAtDepthZero(clause.slice(3, closingSqlParen(clause, 2)), ",").length === 1;
+  return sole && !table.withoutRowid && columnTypeKey(column.type) === "INTEGER" && !/\bPRIMARY KEY\s+DESC\b/.test(keywordsOf(column));
 }
 
 function compareTable(

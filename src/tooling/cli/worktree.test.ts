@@ -237,8 +237,7 @@ describe("worktreeHash()", () => {
     const nested = join(root, "vendor/inner");
     mkdirSync(nested, { recursive: true });
     writeFileSync(join(nested, "n.txt"), "nested\n");
-    gitIn(nested, ["init", "-q"]);
-    gitIn(nested, ["add", "-A"]);
+    gitWorkTree(nested, { track: ["n.txt"] });
     gitIn(nested, ["-c", "user.name=gate", "-c", "user.email=gate@fixture.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "nested"]);
     const committed = worktreeHash(root);
     writeFileSync(join(nested, "n.txt"), "edited\n");
@@ -426,6 +425,59 @@ describe("worktreeSourceAt()", () => {
 
     expect(worktreeSourceAt(root, "a.txt")).toBeUndefined();
     expect(worktreeSourceAt(fixtureRoot(FILES), "a.txt")).toBeUndefined();
+  });
+});
+
+describe("the work tree fixtures", () => {
+  const commit = (root: string): void =>
+    gitIn(root, [
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@fixture.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "x",
+    ]);
+
+  // Runs `act` with git's own trace on, and answers what the trace recorded.
+  function traced(act: () => void): string {
+    const log = join(fixtureRoot(), "trace");
+    const was = process.env.GIT_TRACE;
+    process.env.GIT_TRACE = log;
+    try {
+      act();
+    } finally {
+      if (was === undefined) delete process.env.GIT_TRACE;
+      else process.env.GIT_TRACE = was;
+    }
+    return readFileSync(log, "utf-8");
+  }
+
+  it("start no background maintenance, in the fixture's own commit or in a later one in its clone", () => {
+    let root = "";
+    const made = traced(() => {
+      root = worktreeRoot(FILES);
+    });
+    const clone = cloneWorktree(root);
+    roots.push(clone);
+    const later = traced(() => commit(clone));
+
+    expect(made).toContain("commit");
+    expect(later).toContain("commit");
+    expect(`${made}${later}`).not.toContain("maintenance run");
+  });
+
+  it("would show maintenance in the trace of a repository that leaves it on", () => {
+    const root = fixtureRoot();
+    gitIn(root, ["init", "-q"]);
+    gitIn(root, ["config", "maintenance.auto", "true"]);
+
+    expect(traced(() => commit(root))).toContain("maintenance run");
   });
 });
 

@@ -162,7 +162,7 @@ describe("a tagged document carries the tree its own display-list tags describe"
 describe("a link is an annotation the page lists, and an element the tree reaches", () => {
   const linked = (target: PdfLink["target"]): PdfPage => ({
     nodes: [{ kind: "text", tag: "link", link: 0, x: 10, y: 20, run: "Terms", face: "regular", size: 10, tracking: 0 }],
-    links: [{ target, x: 10, y: 10, width: 40, height: 12 }],
+    links: [{ owner: Symbol("link"), target, x: 10, y: 10, width: 40, height: 12 }],
     y: 0,
     letterheadNodes: 0,
   });

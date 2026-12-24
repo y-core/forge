@@ -196,6 +196,12 @@ describe("isBoundScriptUrl", () => {
     expect(["hx-get-inherited", "data-hx-post_append"].map((attribute) => isBoundScriptUrl(attribute, "js:alert(1)"))).toEqual([true, true]);
   });
 
+  it("reads past every C0 and C1 control, the space, DEL and a brace inside the scheme, and no other character", () => {
+    const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index);
+    const readPast = range(0x00, 0x101).filter((code) => isBoundScriptUrl("hx-get", `j${String.fromCharCode(code)}s:alert(1)`));
+    expect(readPast).toEqual([...range(0x00, 0x20), 0x7b, 0x7d, ...range(0x7f, 0x9f)]);
+  });
+
   it("ignores an htmx attribute outside the request set", () => {
     expect(isBoundScriptUrl("hx-push-url", "js:alert(1)")).toBe(false);
   });
@@ -281,6 +287,28 @@ describe("isScriptConfirm", () => {
       "": false,
     });
   });
+});
+
+describe("hxBaseName", () => {
+  const cases: readonly { attribute: string; base: string }[] = [
+    { attribute: "hx-vals:my-event", base: "hx-vals" },
+    { attribute: "hx-status-4", base: "hx-status" },
+    { attribute: "hx-status-4x", base: "hx-status" },
+    { attribute: "hx-status-404", base: "hx-status" },
+    { attribute: "hx-status-4040", base: "hx-status-4040" },
+    { attribute: "hx-status-x04", base: "hx-status-x04" },
+    { attribute: "hx-vals-inherited", base: "hx-vals" },
+    { attribute: "hx-vals_append.inherited", base: "hx-vals" },
+    { attribute: "hx-valsinherited", base: "hx-valsinherited" },
+    { attribute: "hx-vals-inheritedx", base: "hx-vals-inheritedx" },
+    { attribute: "hx-vals-append-later", base: "hx-vals-append-later" },
+  ];
+
+  for (const { attribute, base } of cases) {
+    it(`reads ${attribute} as ${base}`, () => {
+      expect(hxBaseName(attribute)).toBe(base);
+    });
+  }
 });
 
 describe("parseHxBase", () => {

@@ -6,6 +6,7 @@ import { ATTACHMENT_RELATIONSHIPS, DEFAULT_ORPHANS, DEFAULT_PDF_MAX_PAGES, DEFAU
 import { computePdfContentBox, resolvePdfPage } from "./page";
 import { paginateWithin } from "./paginate";
 import { pdfInkNames } from "./palette";
+import { markedRuns } from "./structure";
 import { uncovered, winAnsiByte } from "./text";
 import { convertToPdfElements, walkPdfBlocks } from "./tree";
 import type {
@@ -17,6 +18,8 @@ import type {
   PdfInfo,
   PdfInkName,
   PdfLetterhead,
+  PdfLink,
+  PdfNode,
   PdfPage,
   PdfPalette,
   PdfPrepared,
@@ -24,6 +27,7 @@ import type {
   PdfRendererOptions,
   PdfResolvedPage,
   PdfResult,
+  PdfTag,
 } from "./types";
 import { resolveTypesetting } from "./typesetting";
 import { substitutedRun } from "./writer/content-stream";
@@ -199,7 +203,7 @@ function unlaidGeometry(pages: readonly PdfPage[]): PdfRenderError | undefined {
     const field =
       nonFiniteField(page.nodes, `page ${index + 1}'s nodes`) ??
       nonFiniteField(
-        (page.links ?? []).map(({ target: _target, ...rect }) => rect),
+        (page.links ?? []).map(({ owner: _owner, target: _target, ...rect }) => rect),
         `page ${index + 1}'s links`,
       );
     if (field !== undefined) return unmeasurable(field);
@@ -251,6 +255,78 @@ function furnitureLink(doc: PdfDocument, tagged: boolean): PdfRenderError | unde
   return undefined;
 }
 
+function mismatchedFace(doc: PdfDocument, fonts: PdfDocumentFonts = []): PdfRenderError | undefined {
+  const held = new Map(fonts.map((font) => [font.name, font.sfnt]));
+  // A copy of a face is compared once per name, not once per Text: a face is hundreds of kilobytes.
+  const matched = new Map<Uint8Array, string>();
+  const elements = [doc.header, doc.content, doc.footer].flatMap((content) => convertToPdfElements(content));
+  for (const block of walkPdfBlocks(elements)) {
+    for (const face of block.audit?.faces ?? []) {
+      const sfnt = held.get(face.name);
+      if (sfnt === undefined || matched.get(face.sfnt) === face.name) continue;
+      if (sameBytes(sfnt, face.sfnt)) {
+        matched.set(face.sfnt, face.name);
+        continue;
+      }
+      return {
+        kind: "font",
+        message: `a Text is set in a face named \`${face.name}\`, and \`fonts\` holds another face under that name — pass the same face to both, or rename one`,
+      };
+    }
+  }
+  return undefined;
+}
+
+function sameBytes(one: Uint8Array, other: Uint8Array): boolean {
+  return one === other || (one.length === other.length && one.every((byte, at) => byte === other[at]));
+}
+
+function isAnnounced(node: PdfNode): boolean {
+  return node.kind === "text" ? node.run.trim() !== "" : node.kind !== "ink" && node.decoration !== true;
+}
+
+function unlinkedTag(node: PdfNode): PdfTag {
+  if (node.kind === "text") return "value";
+  // A list's marks have an alternate text, and any other bare drawing is decoration.
+  return node.alt === undefined ? "rule" : "mark";
+}
+
+function settledPage(page: PdfPage): PdfPage {
+  const links = page.links ?? [];
+  if (links.length === 0) return page;
+  const answering = new Set<PdfNode>();
+  const named = new Set<number>();
+  for (const run of markedRuns(page)) {
+    if (run.type !== "Link" || run.link === undefined || (links[run.link]?.height ?? 0) <= 0) continue;
+    const nodes = page.nodes.slice(run.from, run.to + 1);
+    if (!nodes.some(isAnnounced)) continue;
+    named.add(run.link);
+    for (const node of nodes) answering.add(node);
+  }
+  const kept = [...links.keys()].filter((at) => named.has(at));
+  const renumbered = new Map(kept.map((at, index) => [at, index]));
+  const nodes = page.nodes.map((node): PdfNode => {
+    if (node.link === undefined) return node;
+    const { link, ...rest } = node;
+    const at = answering.has(node) ? renumbered.get(link) : undefined;
+    return at === undefined ? { ...rest, tag: unlinkedTag(node) } : { ...rest, link: at };
+  });
+  return { ...page, nodes, links: links.filter((_link, at) => named.has(at)) };
+}
+
+function settleLinks(pages: readonly PdfPage[]): PdfResult<PdfPage[]> {
+  const settled = pages.map(settledPage);
+  const linksOf = (of: readonly PdfPage[]): PdfLink[] => of.flatMap((page) => page.links ?? []);
+  const kept = new Set(linksOf(settled).map((link) => link.owner));
+  const bare = linksOf(pages).find((link) => !kept.has(link.owner));
+  if (bare === undefined) return ok(settled);
+  const to = "uri" in bare.target ? bare.target.uri : `page ${bare.target.page}`;
+  return err({
+    kind: "link",
+    message: `the Link to \`${to}\` wraps nothing a tagged document can mark as a link — wrap text or a drawing outside any list or inner Link, or set tagged: false`,
+  });
+}
+
 function uncountable(maxPages: number): PdfRenderError | undefined {
   if (maxPages >= 1) return undefined;
   return { kind: "max-pages", message: `maxPages is ${maxPages} — pass a page count of 1 or more, or leave it unset` };
@@ -286,30 +362,40 @@ export function preparePdfRender(doc: PdfDocument, options: PdfRendererOptions):
   if (unmarked !== undefined) return err(unmarked);
   const misdated = undated(options.info);
   if (misdated !== undefined) return err(misdated);
-  const refusedElement = undrawable(doc) ?? furnitureLink(doc, pdfTaggingOn(options));
+  const tagged = pdfTaggingOn(options);
+  const refusedElement = undrawable(doc) ?? furnitureLink(doc, tagged) ?? mismatchedFace(doc, options.fonts);
   if (refusedElement !== undefined) return err(refusedElement);
   const paper = resolvePdfPage(options.page);
   const unmeasured = unmeasurable(nonFiniteField(paper, "the page"));
   if (unmeasured !== undefined) return err(unmeasured);
   const cramped = roomless(paper);
   if (cramped !== undefined) return err(cramped);
-  const { pages, over, overflow } = paginateWithin(
+  const {
+    pages: laid,
+    over,
+    overflow,
+  } = paginateWithin(
     doc,
     channelFor(options.palette),
     paper,
     { orphans: options.orphans ?? DEFAULT_ORPHANS, widows: options.widows ?? DEFAULT_WIDOWS },
     resolveTypesetting(options.fonts, options.defaultFont),
     maxPages,
+    tagged,
   );
-  const misplaced = unlaidGeometry(pages);
+  const misplaced = unlaidGeometry(laid);
   if (misplaced !== undefined) return err(misplaced);
   if (overflow !== undefined) return err(overflowing(overflow.height, overflow.room));
-  const unramped = unrampable(pages);
+  const unramped = unrampable(laid);
   if (unramped !== undefined) return err(unramped);
-  const misdrawn = unwrittenImage(pages);
+  const misdrawn = unwrittenImage(laid);
   if (misdrawn !== undefined) return err(misdrawn);
-  const unreached = unreachable(pages, over);
+  const unreached = unreachable(laid, over);
   if (unreached !== undefined) return err(unreached);
+  // Past the ceiling a Link's words may be on a page never laid out, and the render is refused for the ceiling anyway.
+  const linked = tagged && !over ? settleLinks(laid) : ok(laid);
+  if (!linked.ok) return linked;
+  const pages = linked.data;
   const unset = unsettable(pages, options.fonts);
   if (unset !== undefined) return err(unset);
   const broken = options.archival === undefined ? [] : conformanceViolations(pages, options, options.archival);

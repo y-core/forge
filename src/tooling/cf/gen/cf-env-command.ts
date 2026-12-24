@@ -104,7 +104,7 @@ export async function renderEnvSchema(
   const options = await loadOptions(root, configured ? configPath : undefined);
 
   refuseOptionalVars(cfg.vars ?? {}, options);
-  const envSchemas = collectNamedEnvSchemas(cfg);
+  const envSchemas = collectNamedEnvSchemas(cfg, options);
   const optionalSecrets = await declaredOptionalSecrets(wranglerPath);
   const secretNames = [...new Set([...collectSecretNames(cfg), ...optionalSecrets])];
   const declared = [...collectBindings(cfg, options), ...collectVars(secretNames, cfg.vars ?? {}, options, envSchemas, new Set(optionalSecrets))];

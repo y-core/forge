@@ -75,16 +75,17 @@ needs some row but no particular value. That covers a stale deferred foreign-key
 empties a kept table, and a value the copy loses. **When a constraint refuses the seed itself, the proof runs without rows and compose warns**,
 because a seed failure is the seed's limit, not the migration's.
 
-**A step that depends on particular values is warned, not refused.** The seed holds only a row both schemas accept. It cannot show a step one
-schema accepts and the other refuses:
+**The proof holds no row of a table with a step its seeded row may fail, nor of a child whose required parent holds none.** Compose evaluates no
+SQL expression, so only a rehearsal shows a lost row there. `leftOutTables` in `src/tooling/db/schema/proof.ts` owns which tables those are.
 
-- a new `CHECK`, or an added column whose `CHECK` names another column
-- a new `UNIQUE`, `PRIMARY KEY`, unique index or foreign key
-- a changed collation under a key
-- a move to `STRICT`, or a column that becomes `NOT NULL`
+**A step that depends on particular values is warned, not refused**, because the seed holds only a row both schemas accept. `DataDependentStep` in
+`src/tooling/db/schema/types.ts` lists the steps.
 
-Nor can it show a value the copy converts, as a `STRICT` change from `TEXT` to `INTEGER` turns `'007'` into `7`. The proof against real rows is
-`forge db migrate --rehearse` ([`DATABASE_MANAGEMENT.md` §6f](./DATABASE_MANAGEMENT.md#6f-rehearsing-against-real-rows)).
+**A warning says that a row may fail the step, not that one can.** Compose reads the DDL, not the rows, so it warns wherever a
+recollated column stands in a comparison. A needless warning costs a rehearsal, and a missed one fails the migration.
+
+Nor can the seed show a value the copy converts, as a `STRICT` change from `TEXT` to `INTEGER` turns `'007'` into `7`. The proof against real rows
+is `forge db migrate --rehearse` ([`DATABASE_MANAGEMENT.md` §6f](./DATABASE_MANAGEMENT.md#6f-rehearsing-against-real-rows)).
 
 **Identifier case is not a change**: SQLite resolves `Email` and `email` as one name, and so does every comparison compose makes. Renaming for real
 is `--rename` (§5).

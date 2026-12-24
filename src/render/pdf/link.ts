@@ -5,6 +5,7 @@ import type { LinkProps, PdfElement } from "./types";
 /** Takes a reader somewhere when they activate the run it wraps, and says so to the structure tree. @public */
 export function Link(props: LinkProps): PdfElement {
   const children = convertToPdfElements(props.children);
+  const owner = Symbol("link");
   const inner = openPdfElement(Stack({ children }));
   return sealPdfElement({
     ...pdfContainer(children),
@@ -14,7 +15,7 @@ export function Link(props: LinkProps): PdfElement {
       return inner.fragments(box, set).map((fragment) => ({
         ...fragment,
         paint(cursor) {
-          cursor.linked(props.to, box, () => {
+          cursor.linked(owner, props.to, box, () => {
             fragment.paint(cursor);
           });
         },

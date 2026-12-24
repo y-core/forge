@@ -97,7 +97,7 @@ describe("runStandbyReset()", () => {
       wire(io);
       acquireApplyLock(io, run.home);
 
-      await expect(runStandbyReset(run, { ...OPTIONS, empty })).rejects.toThrow(`Another standby reset holds ${applyLockPath(run.home)}`);
+      await expect(runStandbyReset(run, { ...OPTIONS, empty })).rejects.toThrow(`Another apply holds ${applyLockPath(run.home)}`);
       expect([io.exists(STATE), io.closed, io.d1Calls]).toEqual([true, [], []]);
     });
   }
@@ -124,6 +124,7 @@ describe("runStandbyReset()", () => {
 
     await runStandbyReset(run, OPTIONS);
 
+    expect(io.lockVerbs[0]).toBe("standby reset");
     expect([claims, new Set(held), io.exists(lock)]).toEqual([[lock], new Set([true]), false]);
   });
 

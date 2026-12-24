@@ -8,9 +8,9 @@ import { parseDialect } from "./dialect.fixture";
 import { createUnitCache, parseMarkdown } from "./document";
 import { renderMarkdownHtml } from "./html";
 import { MARKDOWN_ELEMENTS } from "./html-schema";
-import { commonmark } from "./syntax";
+import { commonmark, defineMarkdownSyntax, HIGHLIGHT_DELIMITER } from "./syntax";
 import { shapeOf } from "./tree.fixture";
-import type { HtmlSchema, UnitCache } from "./types";
+import type { HtmlSchema, MarkdownSyntax, UnitCache } from "./types";
 import { isSafeUrl } from "./url-policy";
 
 const SEED = 261003;
@@ -112,6 +112,23 @@ describe("parseMarkdown with a unit cache", () => {
       parseMarkdown(first, commonmark, cache);
       expect(parseMarkdown(second, commonmark, cache)).toEqual(parseMarkdown(second));
     }
+  });
+
+  test("does not reuse a unit parsed under another syntax, in either order", () => {
+    const highlighting = defineMarkdownSyntax({ delimiters: [HIGHLIGHT_DELIMITER] });
+    const source = "==x==\n";
+    const firstInline = (syntax: MarkdownSyntax, cache: UnitCache) => {
+      const node = parseMarkdown(source, syntax, cache).units[0]?.node;
+      return node?.type === "paragraph" ? node.children[0]?.type : undefined;
+    };
+    const inOrder = (...syntaxes: readonly MarkdownSyntax[]) => {
+      const cache = createUnitCache();
+      return syntaxes.map((syntax) => firstInline(syntax, cache));
+    };
+    expect([inOrder(commonmark, highlighting), inOrder(highlighting, commonmark)]).toEqual([
+      ["text", "highlight"],
+      ["highlight", "text"],
+    ]);
   });
 
   test("gives the same document after a random edit as parsing without one", async () => {

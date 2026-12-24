@@ -21,17 +21,21 @@ function lay(box: PdfBox, tracks: readonly PdfTrack[], gap: number, set?: PdfTyp
     rowHeight,
     paintRow(cursor, cells, header = false) {
       const top = cursor.y;
+      const height = rowHeight(cells);
       cursor.grouped({ kind: "row" }, () => {
         cells.forEach((cell, index) => {
           const own = boxes[index];
           if (own === undefined) return;
           cursor.y = top;
           cursor.grouped({ kind: "cell", ...(header ? { header } : {}) }, () => {
-            for (const fragment of openPdfElement(cell).fragments(own, set)) fragment.paint(cursor);
+            cursor.cell(own, () => {
+              for (const fragment of openPdfElement(cell).fragments(own, set)) fragment.paint(cursor);
+              cursor.y = top + height;
+            });
           });
         });
       });
-      cursor.y = top + rowHeight(cells);
+      cursor.y = top + height;
     },
     splitRow(cells, headerHeight) {
       const row: PdfScopeFrame = { kind: "row" };
@@ -48,7 +52,9 @@ function lay(box: PdfBox, tracks: readonly PdfTrack[], gap: number, set?: PdfTyp
           paint(cursor: PdfCursor) {
             cursor.grouped(row, () => {
               cursor.grouped(frame, () => {
-                fragment.paint(cursor);
+                cursor.cell(own, () => {
+                  fragment.paint(cursor);
+                });
               });
             });
           },

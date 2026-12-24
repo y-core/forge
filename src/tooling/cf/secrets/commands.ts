@@ -38,7 +38,8 @@ const STATUS_FLAGS = {
   remote: { type: "boolean" as const, description: "Check the top-level deployed Worker instead of the local files" },
   check: {
     type: "boolean" as const,
-    description: "With --env or --remote, exit non-zero only on a missing or invalid provided value, never on config drift",
+    description:
+      "With --env or --remote, exit non-zero only on what a person must settle: a missing provided value, a selector that is neither A nor B, or a var that takes a secret's name",
   },
   json: { type: "boolean" as const, description: "Print the rows as one JSON document instead of a table, never a value" },
 };
@@ -141,7 +142,7 @@ export function createSecretCommand(deps: SecretCommandDeps = {}): CommandBase {
   const status = createCommand({
     name: "status",
     description:
-      "Show each declared secret's local state under .forge/secrets — ok, missing, invalid or generated on first run — with the next step for each that is not ready, and each stray secret file. With --env X or --remote, show the deployed Worker's instead, with the ordered steps that make it ready to deploy. Exits non-zero while any step remains; under --check, only while a provided value is missing",
+      "Show each declared secret's local state under .forge/secrets — ok, missing, invalid or generated on first run — with the next step for each that is not ready, and each stray secret file. With --env X or --remote, show the deployed Worker's instead, with the ordered steps that make it ready to deploy. Exits non-zero while any step remains; under --check, only while a step remains that `forge cf sync --commit` cannot settle",
     flags: STATUS_FLAGS,
     async run(_args, flags, ctx) {
       const remote = isRemoteTarget(flags);

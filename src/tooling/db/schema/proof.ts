@@ -5,7 +5,7 @@ import { executeFile, queryBatches } from "../d1";
 import { insertStatement, SqlReal, sqlValueExpression, UnsupportedValue } from "../literal";
 import { quoteSqlIdentifier, sqlColumnAffinity } from "../sql";
 import type { DbRunContext, Home, SqlAffinity } from "../types";
-import { columnTypeKey } from "./diff";
+import { storedAffinity } from "./diff";
 import { orderTablesByForeignKeys } from "./emit";
 import { describeSchemaDifference, readSchemaModel } from "./introspect";
 import { sqlIdentifierEquals, sqlIdentifierKey } from "./normalize";
@@ -51,14 +51,14 @@ function renameLookup(renames: readonly SchemaRename[]): RenameLookup {
   return { table, column };
 }
 
-function tightenedColumns(steps: readonly DataDependentStep[]): Set<string> {
-  return new Set(steps.flatMap((step) => (step.kind === "not-null" ? [`${sqlIdentifierKey(step.table)}\0${sqlIdentifierKey(step.column)}`] : [])));
+function columnsUnder(kind: "not-null" | "becomes-rowid", steps: readonly DataDependentStep[]): Set<string> {
+  return new Set(steps.flatMap((step) => (step.kind === kind ? [`${sqlIdentifierKey(step.table)}\0${sqlIdentifierKey(step.column)}`] : [])));
 }
 
-function leftOutTables(baseline: SchemaModel, steps: readonly DataDependentStep[], renamed: RenameLookup): Set<string> {
-  const seedable = new Set<DataDependentStep["kind"]>(["not-null", "affinity", "unique", "key-collation"]);
+function leftOutTables(baseline: SchemaModel, steps: readonly DataDependentStep[], renamed: RenameLookup, unfit: ReadonlySet<string>): Set<string> {
+  const seedable = new Set<DataDependentStep["kind"]>(["not-null", "affinity", "unique", "key-collation", "becomes-rowid"]);
   const blocked = new Set(steps.filter((step) => !seedable.has(step.kind)).map((step) => sqlIdentifierKey(step.table)));
-  const tightened = tightenedColumns(steps);
+  const tightened = columnsUnder("not-null", steps);
   const present = new Set(baseline.tables.map((table) => sqlIdentifierKey(table.name)));
   // The seed cannot write a generated column, so nothing keeps its expression from giving the NULL a tightening refuses.
   const computesTightened = (table: SchemaTable) =>
@@ -69,7 +69,9 @@ function leftOutTables(baseline: SchemaModel, steps: readonly DataDependentStep[
     );
   const left = new Set(
     baseline.tables
-      .filter((table) => blocked.has(sqlIdentifierKey(renamed.table(table.name))) || computesTightened(table))
+      .filter(
+        (table) => unfit.has(sqlIdentifierKey(table.name)) || blocked.has(sqlIdentifierKey(renamed.table(table.name))) || computesTightened(table),
+      )
       .map((table) => sqlIdentifierKey(table.name)),
   );
   const required = (table: SchemaTable, name: string) => {
@@ -157,9 +159,14 @@ function fallbackInsert(table: string, columns: readonly string[], values: reado
 }
 
 /** One synthetic row per eligible baseline table, consistent with its foreign keys and valid under both schemas, in parent-first order. @internal */
-export function seedRows(baseline: SchemaModel, renames: readonly SchemaRename[], steps: readonly DataDependentStep[]): RowSeed {
+export function seedRows(
+  baseline: SchemaModel,
+  renames: readonly SchemaRename[],
+  steps: readonly DataDependentStep[],
+  unfit: ReadonlySet<string> = new Set(),
+): RowSeed {
   const renamed = renameLookup(renames);
-  const left = leftOutTables(baseline, steps, renamed);
+  const left = leftOutTables(baseline, steps, renamed, unfit);
   const seeded = baseline.tables.filter((table) => !left.has(sqlIdentifierKey(table.name)));
   const byKey = new Map(seeded.map((table) => [sqlIdentifierKey(table.name), table]));
   const referenced = new Set(
@@ -173,13 +180,17 @@ export function seedRows(baseline: SchemaModel, renames: readonly SchemaRename[]
       }),
     ),
   );
+  const aliased = columnsUnder("becomes-rowid", steps);
+  const becomesAlias = (table: SchemaTable, name: string) =>
+    aliased.has(`${sqlIdentifierKey(renamed.table(table.name))}\0${sqlIdentifierKey(renamed.column(table.name, name))}`);
   const isKey = (table: SchemaTable, name: string, pk: number) =>
     pk > 0 ||
+    becomesAlias(table, name) ||
     table.foreignKeys.some((fk) => fk.from.some((from) => sqlIdentifierEquals(from, name))) ||
     referenced.has(`${sqlIdentifierKey(table.name)}\0${sqlIdentifierKey(name)}`);
   const checks = new Map(seeded.map((table) => [sqlIdentifierKey(table.name), readSeedChecks(table)]));
   const requirements = linkedRequirements(seeded, byKey, checks);
-  const tightened = tightenedColumns(steps);
+  const tightened = columnsUnder("not-null", steps);
   const seedsNull = (table: SchemaTable, column: SchemaColumn) =>
     !column.notnull &&
     !isKey(table, column.name, column.pk) &&
@@ -207,7 +218,9 @@ export function seedRows(baseline: SchemaModel, renames: readonly SchemaRename[]
   const affinityOf = (table: SchemaTable, name: string) =>
     sqlColumnAffinity(table.columns.find((column) => sqlIdentifierEquals(column.name, name))?.type ?? "");
 
-  for (let pass = 0, changed = true; changed && pass <= seeded.length; pass += 1) {
+  // One pass may settle one reference alone, and a table may reference itself, so the limit counts references and not tables.
+  const links = seeded.reduce((total, table) => total + table.foreignKeys.length, 0);
+  for (let pass = 0, changed = true; changed && pass <= links; pass += 1) {
     changed = false;
     for (const table of seeded) {
       const row = values.get(sqlIdentifierKey(table.name));
@@ -244,6 +257,15 @@ export function seedRows(baseline: SchemaModel, renames: readonly SchemaRename[]
     };
     values.set(key, satisfySeedComparisons(row, comparisons, adjustable));
   }
+
+  // A rowid alias takes a whole number alone, and only the settled row says whether the column holds one.
+  const refused = seeded.filter((table) =>
+    table.columns.some((column) => {
+      const value = values.get(sqlIdentifierKey(table.name))?.get(sqlIdentifierKey(column.name));
+      return becomesAlias(table, column.name) && !Number.isInteger(value instanceof SqlReal ? value.value : value);
+    }),
+  );
+  if (refused.length > 0) return seedRows(baseline, renames, steps, new Set([...unfit, ...refused.map((table) => sqlIdentifierKey(table.name))]));
 
   const ordered = orderTablesByForeignKeys(seeded);
   const statements = ordered.flatMap((table) => {
@@ -333,7 +355,7 @@ function survivalChecks(tables: readonly string[], proof: ComposeProofInput): Su
     if (before === undefined || after === undefined) return [];
     const kept = before.columns.flatMap((was) => {
       const now = after.columns.find((candidate) => sqlIdentifierEquals(candidate.name, renamed.column(before.name, was.name)));
-      if (now === undefined || now.hidden !== 0 || columnTypeKey(was.type) !== columnTypeKey(now.type)) return [];
+      if (now === undefined || now.hidden !== 0 || storedAffinity(before, was) !== storedAffinity(after, now)) return [];
       return [{ column: { before: was.name, after: now.name }, pk: was.pk }];
     });
     const keyCount = before.columns.filter((column) => column.pk > 0).length;

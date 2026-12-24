@@ -926,7 +926,7 @@ describe("assessRemoteSecrets — the rows and the ordered steps before a deploy
         ],
         steps: [REMOVE_API_KEY, DEPLOY_STAGING],
         remaining: 1,
-        blocking: 0,
+        blocking: 1,
       },
     },
     {
@@ -948,7 +948,7 @@ describe("assessRemoteSecrets — the rows and the ordered steps before a deploy
         ],
         steps: [SET_SELECTOR, DEPLOY_STAGING],
         remaining: 1,
-        blocking: 0,
+        blocking: 1,
       },
     },
   ];
@@ -962,6 +962,12 @@ describe("assessRemoteSecrets — the rows and the ordered steps before a deploy
       });
     });
   }
+
+  it("names the sync step when one stale name to delete is all that is pending", () => {
+    const remote = ["APP_KEY_A", "APP_KEY_B", "API_KEY", "OLD_KEY"];
+    const plan = planSecrets({ definitions: REMOTE_DEFINITIONS, target: STAGING, remote, prune: ["OLD_KEY"] });
+    expect(assessRemoteSecrets({ plan, definitions: REMOTE_DEFINITIONS, config: REMOTE_CONFIG }).steps).toEqual([SYNC_STAGING, DEPLOY_STAGING]);
+  });
 
   it("leaves out the drift of a block it does not target: the top level's missing `secrets` block and selector under a staging report", () => {
     const plan = planSecrets({ definitions: REMOTE_DEFINITIONS, target: STAGING, remote: ["APP_KEY_A", "APP_KEY_B", "API_KEY"] });
@@ -1030,6 +1036,9 @@ describe("pruneFlag", () => {
     { name: "TURNSTILE_SECRET_KEY", expected: "--prune" },
     { name: "OLD_ROOT_C", expected: "--prune" },
     { name: "old_root_a", expected: "--prune" },
+    { name: "old_ROOT_A", expected: "--prune" },
+    { name: "OLD_ROOT_AB", expected: "--prune" },
+    { name: "old_APP_KEY_RING", expected: "--prune" },
     { name: "_A", expected: "--prune" },
     { name: "KEY_RING", expected: "--prune" },
     { name: "APP_KEY_RINGS", expected: "--prune" },
@@ -1067,7 +1076,7 @@ describe("renderSecretStatus — a deployed Worker", () => {
         "1. API_KEY — source: the provider's dashboard; then run `forge cf secret set API_KEY --env staging` on the host or in the dashboard, never in a workspace",
         "2. run `forge cf sync --env staging --commit`",
         "3. deploy it: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard",
-        "2 rows stand between app-staging and a deploy, 1 of them a provided value only a person can set",
+        "2 rows stand between app-staging and a deploy, 1 of them only a person can settle",
       ].join("\n"),
     );
   });

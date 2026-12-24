@@ -113,6 +113,34 @@ describe("createApplySteps — the steps and their order", () => {
   });
 });
 
+describe("the secrets step", () => {
+  const SECRETS = `import { defineSecrets } from ${JSON.stringify(join(import.meta.dir, "../../../config/secrets.ts"))};
+export const secrets = defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } });
+`;
+  const reply = (async () =>
+    Response.json({
+      success: true,
+      errors: [],
+      messages: [],
+      result: ["APP_KEY_A", "APP_KEY_B"].map((name) => ({ name, type: "secret_text" })),
+    })) as unknown as typeof globalThis.fetch;
+  const remote = { fetch: reply, env: { CLOUDFLARE_API_TOKEN: "token", CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef" } };
+
+  it("stops the run at its first step on a selector sync cannot settle, saying why", async () => {
+    const root = appRoot({
+      ...WORKER,
+      "wrangler.jsonc": JSON.stringify({ name: "t", secrets: { required: ["APP_KEY_A", "APP_KEY_B"] }, vars: { APP_KEY_ACTIVE: "C" } }),
+      "src/app/secrets.ts": SECRETS,
+    });
+    const report = await runApply(inputFor(root, { commit: true, processEnv: { WORKERS_CI: "1" } }), createApplySteps({ spawn, remote }));
+    expect([report.stoppedAt, report.steps[0]?.status, report.steps[0]?.detail]).toEqual([
+      "secrets",
+      "failed",
+      "1 row above needs a person before sync can run: a provided value missing on the deployed Worker, or a config edit `forge cf sync` cannot make",
+    ]);
+  });
+});
+
 describe("the deploy step — refused outside Workers Builds", () => {
   const deploy = stepNamed(createApplySteps({ spawn }), "deploy");
 

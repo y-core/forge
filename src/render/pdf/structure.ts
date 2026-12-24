@@ -85,23 +85,46 @@ function wordsOf(page: PdfPage, run: PdfMarkedRun): string | undefined {
   return runs.length === 0 ? undefined : runs.join(" ");
 }
 
-/** Every structure element a document declares, each naming the page and the run it covers. @internal */
+function elementRuns(page: PdfPage): PdfMarkedRun[][] {
+  const groups: PdfMarkedRun[][] = [];
+  const areas = new Map<number, PdfMarkedRun[]>();
+  for (const run of markedRuns(page)) {
+    if (run.type === undefined) continue;
+    // An annotation's key resolves to one element, so every run of its area belongs to that element, wherever the page paints them.
+    const area = run.type === "Link" && run.link !== undefined ? areas.get(run.link) : undefined;
+    if (area !== undefined) {
+      area.push(run);
+      continue;
+    }
+    const group = [run];
+    groups.push(group);
+    if (run.type === "Link" && run.link !== undefined) areas.set(run.link, group);
+  }
+  return groups;
+}
+
+/** Every structure element a document declares, each naming the page and the run it covers, or every run of its link area. @internal */
 export function structureElements(pages: readonly PdfPage[]): readonly PdfStructureElement[] {
   return pages.flatMap((page, index) =>
-    markedRuns(page)
-      .filter((run) => run.type !== undefined)
-      .map((run) => {
-        const text = wordsOf(page, run);
-        return {
+    elementRuns(page).flatMap((runs) => {
+      const [run] = runs;
+      if (run === undefined) return [];
+      const words = runs.flatMap((one) => wordsOf(page, one) ?? []);
+      const covered =
+        runs.length === 1
+          ? { mcid: run.mcid, ...(run.alt === undefined ? {} : { alt: run.alt }) }
+          : { pieces: runs.map(({ mcid, alt }) => ({ mcid, ...(alt === undefined ? {} : { alt }) })) };
+      return [
+        {
           type: run.type ?? "P",
           page: index,
-          mcid: run.mcid,
-          ...(run.alt === undefined ? {} : { alt: run.alt }),
-          ...(text === undefined ? {} : { text }),
+          ...covered,
+          ...(words.length === 0 ? {} : { text: words.join(" ") }),
           ...(run.scope === undefined ? {} : { scope: run.scope }),
           ...(run.link === undefined ? {} : { link: run.link }),
-        };
-      }),
+        },
+      ];
+    }),
   );
 }
 

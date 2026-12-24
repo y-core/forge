@@ -228,6 +228,12 @@ describe("registerDevMailboxWith — the bearer token", () => {
     expect([res.status, await res.json()]).toEqual([200, { messages: [BOB] }]);
   });
 
+  it("reads the scheme in any case and past several spaces, as RFC 9110 has it", async () => {
+    const app = buildApp(await filledMailbox(), { kind: "armed" });
+    const res = await app.request("/__dev/mail?to=bob@example.com", { headers: { authorization: `bEARER   ${MAILBOX_TOKEN}` } });
+    expect([res.status, await res.json()]).toEqual([200, { messages: [BOB] }]);
+  });
+
   it("answers the configured token on a non-loopback host", async () => {
     const app = buildApp(await filledMailbox(), { kind: "armed" });
     const res = await app.request("http://192.168.1.5/__dev/mail?to=bob@example.com", { headers: BEARER });
@@ -239,6 +245,8 @@ describe("registerDevMailboxWith — the bearer token", () => {
     { name: "a wrong token", url: "/__dev/mail", headers: { authorization: "Bearer wrong" } },
     { name: "a token one character longer", url: "/__dev/mail", headers: { authorization: `Bearer ${MAILBOX_TOKEN}x` } },
     { name: "the token under the Basic scheme", url: "/__dev/mail", headers: { authorization: `Basic ${MAILBOX_TOKEN}` } },
+    { name: "the token after another credential", url: "/__dev/mail", headers: { authorization: `Basic x, Bearer ${MAILBOX_TOKEN}` } },
+    { name: "the token followed by another word", url: "/__dev/mail", headers: { authorization: `Bearer ${MAILBOX_TOKEN} x` } },
     { name: "the token as a query value", url: `/__dev/mail?token=${MAILBOX_TOKEN}`, headers: {} },
   ];
   for (const { name, url, headers } of refused) {

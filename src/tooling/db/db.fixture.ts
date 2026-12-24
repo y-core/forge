@@ -55,6 +55,8 @@ export interface FakeRestCall {
 export interface FakeDbIo extends DbIo {
   files: Map<string, string>;
   logs: string[];
+  /** The verb each apply lock was claimed under, in order. */
+  lockVerbs: string[];
   d1Calls: FakeD1Call[];
   d1Rules: FakeD1Rule[];
   restRules: FakeRestRule[];
@@ -197,6 +199,7 @@ export function createFakeDbIo(
   const io: FakeDbIo = {
     files,
     logs: [],
+    lockVerbs: [],
     d1Calls: [],
     d1Rules: [],
     restRules: [],
@@ -254,6 +257,7 @@ export function createFakeDbIo(
     createExclusive: (p, text) => {
       if (files.has(p)) return false;
       files.set(p, text);
+      if (p.endsWith("/.forge/db-apply.lock")) io.lockVerbs.push((JSON.parse(text) as { verb: string }).verb);
       return true;
     },
     readDir: (p) => {

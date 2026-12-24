@@ -470,7 +470,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     io.files.set(lock, held);
     const calls = io.d1Calls.length;
 
-    expect((await refusal(() => executeReset(run, plan))).message).toStartWith(`Another reset holds ${lock} (pid 4242`);
+    expect((await refusal(() => executeReset(run, plan))).message).toStartWith(`Another forge db command holds ${lock} (pid 4242`);
     expect([io.exists(join(root, ".wrangler", "state", ...STATE, "db.sqlite")), io.d1Calls.length, io.files.get(lock)]).toEqual([
       true,
       calls,
@@ -478,11 +478,11 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     ]);
   });
 
-  it("gives the apply lock back once the state is removed", async () => {
+  it("claims the apply lock as `reset`, and gives it back once the state is removed", async () => {
     const root = appRoot();
     const io = await database(root, LIVE, [sidecar()]);
     await runReset(await context(root, io), { expect: "app-db", allowUnbacked: false });
-    expect(io.exists(join(root, ".forge", "db-apply.lock"))).toBe(false);
+    expect([io.lockVerbs, io.exists(join(root, ".forge", "db-apply.lock"))]).toEqual([["reset"], false]);
   });
 
   it("empties an unbacked database when allowUnbacked says so, and reports no dump", async () => {

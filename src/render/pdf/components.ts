@@ -83,6 +83,7 @@ export function Text(props: TextProps): PdfElement {
     return { segments, widthOf, resort, wrap: (width: number) => wrapBy(props.children, width, widthOf, props.breakWord ?? false) };
   };
   return sealPdfElement({
+    ...(own.length === 0 ? {} : { audit: { faces: own } }),
     measure(width, set) {
       const { widthOf, wrap } = setting(set);
       // Per line, because an embedded face gives `\n` a near-zero advance and so measures a whole run as its lines laid end to end.

@@ -565,7 +565,7 @@ describe("db seed apply locking", () => {
   const lockPath = (root: string) => join(root, ".forge", "db-apply.lock");
   const heldLock = JSON.stringify({ pid: 4242, startedAt: NOW.getTime() - 60_000 });
   const heldMessage = (root: string) =>
-    `Another seed holds ${lockPath(root)} (pid 4242, since 2026-09-11T09:59:00.000Z). Wait for it to finish, or delete that file if the process is gone.`;
+    `Another forge db command holds ${lockPath(root)} (pid 4242, since 2026-09-11T09:59:00.000Z). Wait for it to finish, or delete that file if the process is gone.`;
 
   it("holds the lock across every seed it loads, and removes it once they are in", async () => {
     const root = appRoot();
@@ -584,6 +584,7 @@ describe("db seed apply locking", () => {
 
     expect(cli.code).toBe(null);
     expect(heldWhileLoading).toEqual([true, true]);
+    expect(io.lockVerbs).toContain("seed");
     expect(io.files.has(lockPath(root))).toBe(false);
   });
 
@@ -695,6 +696,7 @@ describe("db seed reset", () => {
 
     expect(sent(io, "--command").filter((command) => command.startsWith("DELETE"))).toEqual(["DELETE FROM _forge_seed_history"]);
     expect(cli.out).toEqual(["seed history cleared — the rows the seeds wrote are untouched"]);
+    expect(io.lockVerbs).toEqual(["seed"]);
   });
 
   it("forgets the declared directory's records when --dir spells it `seeds/`, rather than deleting none", async () => {

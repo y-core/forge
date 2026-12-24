@@ -178,12 +178,12 @@ describe("rehearseMigrations()", () => {
     const home = { dir: `${ROOT}/.forge/scratch/rehearse` };
     const { run, io } = await context([await sidecar()]);
     const release = acquireApplyLock(io, home);
-    expect(await capture(() => rehearseMigrations(run, PENDING, {}, APPLIED))).toContain(`Another rehearsal holds ${applyLockPath(home)}`);
+    expect(await capture(() => rehearseMigrations(run, PENDING, {}, APPLIED))).toContain(`Another apply holds ${applyLockPath(home)}`);
     expect([io.closed, scratch(io)]).toEqual([[], []]);
     release();
 
     await rehearseMigrations(run, PENDING, {}, APPLIED);
-    expect(io.exists(applyLockPath(home))).toBe(false);
+    expect([io.lockVerbs, io.exists(applyLockPath(home))]).toEqual([["apply", "rehearsal"], false]);
     const failing = await context([await sidecar()], { failApply: true });
     await capture(() => rehearseMigrations(failing.run, PENDING, {}, APPLIED));
     expect(failing.io.exists(applyLockPath(home))).toBe(false);

@@ -44,6 +44,11 @@ describe("readDesiredState", () => {
     });
   });
 
+  it("reads a file that is not named .sql as its own text, rather than as a directory", () => {
+    const { io } = context({ "/app/config/schema.ddl": "CREATE TABLE users (id INTEGER PRIMARY KEY);\n" });
+    expect(readDesiredState(io, declaredPath("/app", "config/schema.ddl"))?.files).toEqual(["/app/config/schema.ddl"]);
+  });
+
   it("concatenates a directory's .sql files in name order under a banner each", () => {
     const first = "CREATE TABLE users (id INTEGER PRIMARY KEY) STRICT;\n";
     const second = "CREATE TABLE notes (id INTEGER PRIMARY KEY) STRICT;\n";

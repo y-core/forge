@@ -368,6 +368,7 @@ describe("refuseSchemaChangingSeeds()", () => {
       await refuseSchemaChangingSeeds(run, [seedOf("001_rows", "INSERT INTO t (a) VALUES (1);")], new Map(), fixedInventory).catch(() => {});
 
       expect(statementsOnCopy(io)).toContain("INSERT INTO t (a) VALUES (1)");
+      expect(io.lockVerbs).toEqual(["seed check"]);
       expect(removed.slice(-2)).toEqual([
         [`${COPY}/.wrangler/state/v3/d1/miniflare-D1DatabaseObject`, io.d1Calls.length],
         [`${COPY}/.forge/db-apply.lock`, io.d1Calls.length],
@@ -382,7 +383,7 @@ describe("refuseSchemaChangingSeeds()", () => {
     io.files.set(`${COPY}/.forge/db-apply.lock`, held);
 
     await expect(refuseSchemaChangingSeeds(run, [seedOf("001_rows", "INSERT INTO t (a) VALUES (1);")], new Map(), fixedInventory)).rejects.toThrow(
-      `Another seed check holds ${COPY}/.forge/db-apply.lock (pid 4242`,
+      `Another forge db command holds ${COPY}/.forge/db-apply.lock (pid 4242`,
     );
     expect([statementsOnCopy(io), io.files.get(`${COPY}/.forge/db-apply.lock`)]).toEqual([[], held]);
   });

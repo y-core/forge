@@ -300,7 +300,7 @@ describe("composeMigration()", () => {
       wire(io, { baseline: [USERS], desired: [USERS_WITH_NICKNAME] });
 
       await expect(composeMigration(run, OPTIONS)).rejects.toThrow(
-        `Another schema compose holds ${lock} (pid 4242, since 2026-09-11T09:59:00.000Z)`,
+        `Another forge db command holds ${lock} (pid 4242, since 2026-09-11T09:59:00.000Z)`,
       );
       expect([io.d1Calls, io.files.has(SNAPSHOT), io.files.get(lock)]).toEqual([[], false, held]);
     });
@@ -312,6 +312,7 @@ describe("composeMigration()", () => {
 
     await composeMigration(run, OPTIONS);
     expect(["baseline", "desired"].map((side) => io.files.has(`/app/.forge/scratch/compose/${side}/.forge/db-apply.lock`))).toEqual([false, false]);
+    expect(io.lockVerbs).toEqual(["schema compose", "schema compose"]);
   });
 
   it("writes the declared tables' row types when the migrations already produce the desired state", async () => {

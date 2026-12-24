@@ -179,6 +179,31 @@ describe("scanBlocks definitions", () => {
   });
 });
 
+describe("the footnote definition label cap", () => {
+  const registered = (label: string) => [...scanBlocks(`[^${label}]: x\n`).footnoteDefinitions].length;
+
+  test("registers a label of 999 characters and none of 1000, a backslash escape counting as two", () => {
+    expect([registered("a".repeat(999)), registered("a".repeat(1000))]).toEqual([1, 0]);
+    expect([registered(`${"a".repeat(997)}\\]`), registered(`${"a".repeat(998)}\\]`)]).toEqual([1, 0]);
+  });
+
+  test("registers no label holding a space, a tab or an opening bracket", () => {
+    expect(["a b", "a\tb", "a[b"].map(registered)).toEqual([0, 0, 0]);
+  });
+});
+
+describe("the ordered list marker cap", () => {
+  test("opens a list on nine digits and reads ten as a paragraph, on either delimiter", () => {
+    const opened = (source: string) => scanBlocks(source).units.map(({ node }) => node.type);
+    expect(["999999999. x", "999999999) x", "1234567890. x", "1234567890) x"].map(opened)).toEqual([
+      ["listItem"],
+      ["listItem"],
+      ["paragraph"],
+      ["paragraph"],
+    ]);
+  });
+});
+
 describe("the container depth cap", () => {
   test(`nests block quotes ${MAX_CONTAINER_DEPTH} deep and reads the next marker as paragraph text`, () => {
     const { units, source } = scanBlocks("> ".repeat(MAX_CONTAINER_DEPTH + 1) + "a\n");

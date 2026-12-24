@@ -96,10 +96,9 @@ refusal comes before any config or credential is read, so the answer is the same
 there, because a local value is throwaway.
 
 **`forge cf deploy`, `upload` and `preview` check the deployed Worker's secrets before they build**, `--check` included. An uploaded version can be
-promoted and a preview runs under the same secrets, so neither may skip the check deploy runs. **`forge cf secret status --check` fails only where a
-provided value is missing or invalid**. Sync with `--commit` settles every other row but a selector that is neither `A` nor `B` and a var that takes
-a secret's name, whose row names the hand edit. A pipeline therefore runs status, sync and deploy in that order, and a first deploy passes. The
-pipeline is [`src/tooling/cf/README.md`](../src/tooling/cf/README.md#before-deploying-an-environment)'s.
+promoted and a preview runs under the same secrets, so neither may skip the check deploy runs. **`forge cf secret status --check` fails only on what
+`forge cf sync --commit` cannot settle**, so a pipeline runs status, sync and deploy in that order, and a first deploy passes. The pipeline is
+[`src/tooling/cf/README.md`](../src/tooling/cf/README.md#before-deploying-an-environment)'s.
 
 ### 1f. Forge owns only its marked rules
 

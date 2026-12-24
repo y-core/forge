@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { createRouter } from "@remix-run/fetch-router";
 import type { Middleware } from "@remix-run/fetch-router";
 import { form, get, post, Route, route } from "@remix-run/fetch-router/routes";
+import type { RequestMethod } from "@remix-run/fetch-router/routes";
 
 import { Forge } from "../app/forge-app";
 import { mapHandler } from "../testing/route";
@@ -110,6 +111,14 @@ describe("createMethodFilter", () => {
 
     expect((await app.request("/api/thing", { method: "POST" })).status).toBe(403);
     expect((await app.request("/api/thing", { method: "DELETE" })).status).toBe(403);
+    expect((await app.request("/api/thing")).status).toBe(200);
+  });
+
+  it("applies the guard for a method named in lower case, which a caller outside the types can pass", async () => {
+    const app = bothMethodsApp();
+    app.use("/api/thing", createMethodFilter("post" as RequestMethod, deny));
+
+    expect((await app.request("/api/thing", { method: "POST" })).status).toBe(403);
     expect((await app.request("/api/thing")).status).toBe(200);
   });
 

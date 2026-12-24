@@ -525,12 +525,20 @@ describe("runMigrate()", () => {
     ]);
   });
 
+  it("claims the target's lock as `apply`", async () => {
+    const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit });
+    wire(io);
+
+    await runMigrate(run, OPTIONS);
+    expect(io.lockVerbs).toContain("apply");
+  });
+
   it("refuses to start while another apply holds the lock", async () => {
     const held = JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() });
     const { run, io } = context({ [`${MIGRATIONS}/0001_init.sql`]: fixedInit, [LOCK]: held });
     wire(io);
 
-    await expect(runMigrate(run, OPTIONS)).rejects.toThrow(`Another apply holds ${LOCK} (pid 4242, since 2026-09-11T10:00:00.000Z)`);
+    await expect(runMigrate(run, OPTIONS)).rejects.toThrow(`Another forge db command holds ${LOCK} (pid 4242, since 2026-09-11T10:00:00.000Z)`);
   });
 
   it("writes nothing to stdout in JSON mode, sending the undo line to stderr", async () => {
@@ -819,6 +827,7 @@ describe("lintPendingMigrations()", () => {
     wire(io, [{ ...APPLIED_INIT, sha256: migrationChecksum(composed("DELETE FROM users;")) }]);
 
     expect(await lintPendingMigrations(run)).toEqual({ pending: ["0002_next"], findings: [], approved: [] });
+    expect(io.lockVerbs).toEqual(["migration analysis"]);
   });
 
   it("returns the lint findings without analyzing", async () => {
@@ -973,7 +982,7 @@ describe("lintPendingMigrations()", () => {
     const { run, io } = context({ ...files(fixedNext), [scratchLock]: held });
     wire(io, [APPLIED_INIT]);
 
-    await expect(lintPendingMigrations(run)).rejects.toThrow(`Another migration analysis holds ${scratchLock} (pid 4242`);
+    await expect(lintPendingMigrations(run)).rejects.toThrow(`Another forge db command holds ${scratchLock} (pid 4242`);
     expect([io.d1Calls.filter((call) => call.home === "scratch:compose-analysis"), io.files.get(scratchLock)]).toEqual([[], held]);
   });
 });

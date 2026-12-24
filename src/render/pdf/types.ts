@@ -161,6 +161,8 @@ interface PdfTagged {
   artifact?: PdfArtifact | undefined;
   /** Which of its page's links this node was drawn inside. */
   link?: number | undefined;
+  /** Set on a rule or a backdrop drawn inside a link, whose own tag the link's replaced. */
+  decoration?: true | undefined;
 }
 
 /** A run of type at an absolute position, measured down from the page's top edge. @internal */
@@ -340,11 +342,19 @@ export interface PdfMarkedRun {
   link?: number | undefined;
 }
 
+interface PdfStructurePiece {
+  mcid: number;
+  alt?: string | undefined;
+}
+
 /** One entry of the structure tree: what it is, which page carries it, and the run it covers. @internal */
 export interface PdfStructureElement {
   type: string;
   page: number;
-  mcid: number;
+  /** The one run this element covers; unset where it covers `pieces`. */
+  mcid?: number | undefined;
+  /** The runs of a link area that covers more than one, in the order they are painted; a described drawing's holds its alternate text. */
+  pieces?: readonly PdfStructurePiece[] | undefined;
   alt?: string | undefined;
   /** The run's own words, which an outline entry is titled with. */
   text?: string | undefined;
@@ -354,7 +364,7 @@ export interface PdfStructureElement {
   link?: number | undefined;
 }
 
-/** One node of the nested structure tree: a container with children, or a leaf naming the run it covers. @internal */
+/** One node of the nested structure tree: a container with children, or a leaf naming what it covers. @internal */
 export interface PdfStructureNode {
   type: string;
   children: PdfStructureNode[];
@@ -362,6 +372,7 @@ export interface PdfStructureNode {
   attributes?: string | undefined;
   page?: number | undefined;
   mcid?: number | undefined;
+  pieces?: readonly PdfStructurePiece[] | undefined;
   alt?: string | undefined;
   text?: string | undefined;
   link?: number | undefined;
@@ -372,6 +383,8 @@ export type PdfDestination = { page: number } | { uri: string };
 
 /** One link annotation: the rectangle a reader activates, and where it takes them. @internal */
 export interface PdfLink {
+  /** The `Link` this is a piece of; a target cannot say, because two links may share one. */
+  owner: symbol;
   target: PdfDestination;
   x: number;
   y: number;
@@ -424,6 +437,8 @@ export interface PdfCursorOptions {
   typesetting?: PdfTypesetting | undefined;
   /** The most pages this cursor opens; a cursor naming none opens as many as it is asked for. */
   ceiling?: number | undefined;
+  /** Whether each cell of a linked table has a link area of its own, which a tagged render needs: one element cannot span cells. */
+  cellLinks?: boolean | undefined;
 }
 
 /** The surface every draw routine writes through: it owns the page, the baseline and the breaks. @internal */
@@ -437,6 +452,8 @@ export interface PdfCursor {
   y: number;
   readonly empty: boolean;
   tagged(tag: PdfTag, draw: () => void, alt?: string): void;
+  /** Marks what `draw` paints as a backdrop, which gives a link around it nothing to announce. */
+  backdrop(draw: () => void): void;
   /** Draws inside a grouping, which every node `draw` paints records. */
   grouped(frame: PdfScopeFrame, draw: () => void): void;
   /** Draws page furniture, which a reader skips rather than announcing once per page. */
@@ -457,8 +474,10 @@ export interface PdfCursor {
   polyline(points: readonly (readonly [number, number])[], weight: number): void;
   roundedRect(x: number, y: number, size: number, radius: number, weight: number): void;
   path(commands: readonly PdfPathCommand[], paint?: PdfPathPaint): void;
-  /** Records an annotation over what `draw` paints, and marks everything it paints as a link. */
-  linked(target: PdfDestination, box: { x: number; width: number }, draw: () => void): void;
+  /** Records an annotation over what `draw` paints, one on each page it reaches, and marks everything it paints as a link. */
+  linked(owner: symbol, target: PdfDestination, box: { x: number; width: number }, draw: () => void): void;
+  /** Draws a table cell, under a link area of its own where `cellLinks` is set and a link surrounds it. */
+  cell(box: { x: number; width: number }, draw: () => void): void;
   image(of: PdfImage, x: number, y: number, width: number, height: number, alpha?: number): void;
   ink(color: Ink, onto?: "fill" | "stroke"): void;
   painted(ink: Ink | undefined, draw: () => void): void;
@@ -717,6 +736,8 @@ interface PdfElementAudit {
   table?: { header: boolean } | undefined;
   drawing?: { alt: boolean } | undefined;
   link?: true | undefined;
+  /** The faces a run is measured with, which `fonts` must hold under the same names. */
+  faces?: readonly PdfEmbeddedFont[] | undefined;
 }
 
 /** How few lines may be stranded either side of a page break. @internal */

@@ -9,11 +9,15 @@ import { SPEC_SCHEMA } from "./spec-schema.fixture";
 import { commonmark } from "./syntax";
 import type { MarkdownInline, MarkdownParagraph } from "./types";
 
-function inlines(text: string, isDefined: (label: string) => boolean = () => false): MarkdownInline[] {
+function inlines(
+  text: string,
+  isDefined: (label: string) => boolean = () => false,
+  isFootnoteDefined: (label: string) => boolean = () => false,
+): MarkdownInline[] {
   const leaf: MarkdownParagraph = { type: "paragraph", start: 0, end: text.length, segments: [0, text.length, 0], children: [] };
   return parseInline(text, 0, leaf.segments, {
     isDefined,
-    isFootnoteDefined: () => false,
+    isFootnoteDefined,
     tableCell: false,
     syntax: commonmark,
     leaf,
@@ -46,6 +50,61 @@ describe("link label lookahead", () => {
       return false;
     });
     expect(asked).toEqual([MAX_LABEL_LENGTH]);
+  });
+});
+
+describe("footnote call label lookahead", () => {
+  test("reads a call whose label holds at most 999 characters, a backslash escape counting as two", () => {
+    const looked = (label: string) => {
+      const asked: number[] = [];
+      const nodes = inlines(
+        `[^${label}]`,
+        () => false,
+        (found) => {
+          asked.push(found.length);
+          return true;
+        },
+      );
+      return { asked, types: nodes.map((node) => node.type) };
+    };
+    const read = { asked: [999], types: ["footnoteReference"] };
+    const text = { asked: [], types: ["text"] };
+    expect([looked("a".repeat(999)), looked("a".repeat(1000))]).toEqual([read, text]);
+    expect([looked(`${"a".repeat(997)}\\]`), looked(`${"a".repeat(998)}\\]`)]).toEqual([read, text]);
+  });
+
+  test("reads no call whose label holds a space, a tab, a line ending or a bracket, or whose closing bracket is escaped", () => {
+    const calls = ["[^a b]", "[^a\tb]", "[^a\nb]", "[^a[b]", "[^a\\]"];
+    const read = calls.filter((call) => {
+      const nodes = inlines(
+        call,
+        () => false,
+        () => true,
+      );
+      return nodes.some((node) => node.type === "footnoteReference");
+    });
+    expect(read).toEqual([]);
+  });
+});
+
+describe("autolink scheme length", () => {
+  const linked = (scheme: string) => inlines(`<${scheme}:x>`).map((node) => (node.type === "link" ? node.url : node.type));
+
+  test("links a scheme of 2 to 32 characters, CommonMark's bounds, and leaves 1 or 33 as text", () => {
+    const [longest, tooLong] = ["a".repeat(32), "a".repeat(33)];
+    expect([linked("a"), linked("ab"), linked(longest), linked(tooLong)]).toEqual([["text"], ["ab:x"], [`${longest}:x`], ["text"]]);
+  });
+
+  test("leaves a scheme that does not start with a letter as text", () => {
+    expect([linked("1ab"), linked("+ab")]).toEqual([["text"], ["text"]]);
+  });
+});
+
+describe("U+0000", () => {
+  test("is written as U+FFFD in text, a code span, a link's text, an indented code block and a fence", () => {
+    expect(render("a\u0000b `c\u0000d` [e\u0000f](g)\n\n    h\u0000i\n\n```\nj\u0000k\n```\n")).toBe(
+      '<p>a\u{fffd}b <code>c\u{fffd}d</code> <a href="g">e\u{fffd}f</a></p>\n<pre><code>h\u{fffd}i\n</code></pre>\n<pre><code>j\u{fffd}k\n</code></pre>',
+    );
   });
 });
 

@@ -11,7 +11,8 @@ export interface PdfStructElement {
   id: number;
   type: string;
   children: number[];
-  mcid?: number | undefined;
+  /** The marked runs this element holds itself, beside those its children hold. */
+  marks: number[];
   alt?: boolean | undefined;
   page?: number | undefined;
 }
@@ -33,6 +34,7 @@ export type PdfConformRule =
   | "font-not-embedded"
   | "info-xmp-mismatch"
   | "page-tabs"
+  | "parent-tree-keys"
   | "parent-tree-next-key"
   | "table-shape";
 

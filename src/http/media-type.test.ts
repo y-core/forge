@@ -60,7 +60,25 @@ describe("mediaTypeEssence", () => {
   });
 });
 
+describe("mediaTypeEssence — the characters of a quoted value", () => {
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index);
+  const refused = (quoted: (character: string) => string) =>
+    range(0x00, 0x101).filter((code) => mediaTypeEssence(`text/plain; x="${quoted(String.fromCharCode(code))}"`) === null);
+  // RFC 9110 §5.6.4 leaves out every control but HTAB, DEL, and anything past one octet.
+  const NEVER_QUOTED = [...range(0x00, 0x08), ...range(0x0a, 0x1f), 0x7f, 0x100, 0x101];
+
+  it("refuses each control but the tab, DEL and a character past U+00FF, bare or escaped", () => {
+    expect(refused((character) => `a\\${character}b`)).toEqual(NEVER_QUOTED);
+    expect(refused((character) => `a${character}b`)).toEqual([...NEVER_QUOTED, 0x22].sort((one, other) => one - other));
+  });
+});
+
 describe("isMediaTypeToken", () => {
+  it("accepts exactly RFC 9110's token characters", () => {
+    const accepted = Array.from({ length: 0x101 }, (_, code) => String.fromCharCode(code)).filter(isMediaTypeToken);
+    expect(accepted.join("")).toBe("!#$%&'*+-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ^_`abcdefghijklmnopqrstuvwxyz|~");
+  });
+
   it("accepts a bare token and refuses one carrying a comma, quote, space or separator", () => {
     expect(isMediaTypeToken("utf-8")).toBe(true);
     expect(isMediaTypeToken("ISO-8859-1")).toBe(true);

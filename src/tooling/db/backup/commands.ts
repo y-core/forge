@@ -4,8 +4,9 @@ import { confirm } from "../../cli/confirm";
 import { CliError } from "../../cli/errors";
 import type { CliContext, CommandBase } from "../../cli/types";
 import { resolveConfirmPrinter, SHARED_DB_FLAGS, withDbRun } from "../context";
+import { acquireApplyLock } from "../migrate/lock";
 import { DATABASE_NAME, isRemotePlace } from "../target";
-import type { DbContextOverrides, SharedDbFlags } from "../types";
+import type { DbContextOverrides, DbRunContext, SharedDbFlags } from "../types";
 import { listDumps, pullDump, pushDump } from "./copy";
 import { describeResetPlan, describeRestore, describeSidecar } from "./describe";
 import { DEFAULT_BACKUP_BINDING, openBackupPorts, resolveDumpSource } from "./dumps";
@@ -14,6 +15,7 @@ import { restoreReportKey } from "./report";
 import { executeReset, prepareReset } from "./reset";
 import { restoreD1Backup } from "./restore";
 import { D1PruneError, takeD1Backup } from "./run";
+import type { D1RestoreOptions, D1RestoreReport, DumpSource, WritableBackupBucket } from "./types";
 
 function readKeep(value: string | undefined): number | undefined {
   if (value === undefined) return undefined;
@@ -26,6 +28,26 @@ function rerun(error: unknown, verb: "backup" | "restore"): unknown {
   const left = verb === "backup" ? "no sidecar was written, so this run left no complete dump" : "the restore did not finish";
   const into = verb === "restore" ? " into a new or empty database" : "";
   return new CliError("external", `${error.message}\n${left} — run \`forge db ${verb}\` again${into}`, { cause: error });
+}
+
+async function restoreUnderLock(
+  run: DbRunContext,
+  source: DumpSource,
+  key: string,
+  into: D1RestoreOptions["into"],
+): Promise<{ bucket: WritableBackupBucket; report: D1RestoreReport }> {
+  // The lock covers the target's own database, which a deployed restore writes to only when `--into` names its id.
+  const own = !isRemotePlace(run.config.target.place) || ("standby" in into && into.standby === run.home.databaseId);
+  const release = own ? acquireApplyLock(run.io, run.home, "restore") : () => {};
+  try {
+    const { bucket, transfer } = await openBackupPorts(run, source);
+    const report = await restoreD1Backup({ bucket, key, into, transfer }).catch((error: unknown) => {
+      throw rerun(error, "restore");
+    });
+    return { bucket, report };
+  } finally {
+    release();
+  }
 }
 
 function readInto(value: string | undefined): string | null {
@@ -161,13 +183,10 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
           );
         }
         const source = resolveDumpSource(run, flags);
-        const ports = await openBackupPorts(run, source);
-        const report = await restoreD1Backup({ bucket: ports.bucket, key: flags.from, into, transfer: ports.transfer }).catch((error: unknown) => {
-          throw rerun(error, "restore");
-        });
+        const { bucket, report } = await restoreUnderLock(run, source, flags.from, into);
         const reportKey = restoreReportKey({ prefix: source.prefix, databaseId: source.databaseId, restoredId: report.databaseId });
         const failures = report.mismatches.length > 0 ? [`${report.name} differs from the dump's sidecar; the live database is untouched`] : [];
-        await ports.bucket.put(reportKey, JSON.stringify(report), { httpMetadata: { contentType: "application/json" } }).catch((error: unknown) => {
+        await bucket.put(reportKey, JSON.stringify(report), { httpMetadata: { contentType: "application/json" } }).catch((error: unknown) => {
           failures.push(
             `the restore into ${report.name} (${report.databaseId}) finished, but its report could not be stored at ${reportKey}, so \`forge db promote --restored\` refuses this database: ${error instanceof Error ? error.message : String(error)}`,
           );

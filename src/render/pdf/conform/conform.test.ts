@@ -143,6 +143,14 @@ describe("the checker holds the annotation edge the tree depends on", () => {
     const broken = mutated(clean, "/StructParent 2 ", "/StructParent 1 ");
     expect((await conformPdf(broken)).map((found) => found.rule)).toContain("annot-key");
   });
+
+  test("a /Nums that lists one key twice, or its keys out of order", async () => {
+    const clean = await rendered(CONFORMANT, false);
+    const twice = mutated(clean, /\] (\d+) (\d+) 0 R\]/, "] $1 $2 0 R $1 $2 0 R]");
+    expect((await conformPdf(twice)).map((found) => found.rule)).toEqual(["parent-tree-keys"]);
+    const unordered = mutated(clean, /\/Nums \[(.*\]) (\d+ \d+ 0 R)\]/, "/Nums [$2 $1]");
+    expect((await conformPdf(unordered)).map((found) => found.rule)).toEqual(["parent-tree-keys"]);
+  });
 });
 
 describe("the annotation rules see a link described with another link's words", () => {

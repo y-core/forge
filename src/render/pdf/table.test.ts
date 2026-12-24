@@ -313,3 +313,58 @@ describe("a table past the argument count an engine can spread", () => {
     expect(openPdfElement(Table({ rows: [cells] })).measure(MEASURE.width).height).toBe(3);
   });
 });
+
+describe("the room a Table asks for", () => {
+  const lines = (count: number): PdfElement => cell(Array.from({ length: count }, () => "x").join("\n"));
+  const roomsOf = (table: PdfElement, height: number) =>
+    openPdfElement(table)
+      .fragments({ ...MEASURE, height })
+      .map(({ reserve, advance }) => [reserve, advance]);
+
+  test("its header reserves the first row with it, and each row asks for its own height alone", () => {
+    const table = Table({ header: [cell("h")], rows: [[lines(2)], [lines(3)]] });
+    expect(roomsOf(table, 700)).toEqual([
+      [LINE * 3, LINE],
+      [LINE * 2, LINE * 2],
+      [LINE * 3, LINE * 3],
+    ]);
+  });
+
+  test("a header with no rows is still drawn, and reserves itself alone", () => {
+    const table = Table({ header: [cell("h")], rows: [] });
+    expect(roomsOf(table, 700)).toEqual([[LINE, LINE]]);
+    expect(textOf(nodesOf(table)).map((node) => node.run)).toEqual(["h"]);
+  });
+
+  test("a row is as tall as its cells wrapped to their own columns, not to the table's width", () => {
+    const words = cell("one two three");
+    const narrow = openPdfElement(words).measure(MEASURE.width / 12).height;
+    expect([openPdfElement(words).measure(MEASURE.width).height, narrow > LINE]).toEqual([LINE, true]);
+    const table = Table({ tracks: [1, 11], rows: [[words, cell("x")]] });
+    expect(roomsOf(table, 700)).toEqual([[narrow, narrow]]);
+  });
+
+  test("a row that fills the page exactly stays whole, under a header and without one", () => {
+    expect(roomsOf(Table({ header: [cell("h")], rows: [[lines(3)]] }), LINE * 4)).toEqual([
+      [LINE * 4, LINE],
+      [LINE * 3, LINE * 3],
+    ]);
+    expect(roomsOf(Table({ rows: [[lines(3)]] }), LINE * 3)).toEqual([[LINE * 3, LINE * 3]]);
+  });
+
+  test("in a row that splits, only the first cell that draws gives up the header's room", () => {
+    const kept = (): PdfElement => KeepTogether({ children: lines(4) });
+    const splitting = (first: PdfElement) => roomsOf(Table({ header: [cell("h")], rows: [[first, kept()]] }), LINE * 4).slice(1);
+    expect(splitting(cell("a"))).toEqual([
+      [LINE, LINE],
+      [LINE * 4, LINE * 4],
+    ]);
+    expect(splitting(Stack({ children: [] }))).toEqual(Array.from({ length: 4 }, () => [LINE, LINE]));
+  });
+
+  test("its minimum width is its widest cell's, wherever that cell sits", () => {
+    const wide = openPdfElement(cell("Rondebosch")).measure(MEASURE.width).minimum;
+    expect(wide).toBeGreaterThan(1);
+    expect(openPdfElement(Table({ rows: [[cell("Rondebosch"), cell("i")], [cell("i")]] })).measure(MEASURE.width).minimum).toBe(wide);
+  });
+});

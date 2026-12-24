@@ -72,6 +72,7 @@ describe("readSeedChecks()", () => {
       { name: "c > N as an open minimum", check: "c > 5", expected: { c: value(5, null, true) } },
       { name: "c > N alone in its own parentheses", check: "(c > 5)", expected: { c: value(5, null, true) } },
       { name: "the mirrored N < c", check: "5 < c", expected: { c: value(5, null, true) } },
+      { name: "the mirrored -N < c", check: "-5 < c", expected: { c: value(-5, null, true) } },
       { name: "c > a fractional bound, kept as written", check: "c > 0.5", expected: { c: value(0.5, null, true) } },
       { name: "c > N AND c < M as an open range", check: "c > 0 AND c < 1", expected: { c: value(0, 1, true, true) } },
       { name: "a signed bound", check: "c >= -1 AND d <= +3", expected: { c: value(-1, null), d: value(null, 3) } },
@@ -130,6 +131,12 @@ describe("readSeedChecks()", () => {
         names: ["MixedCase"],
         expected: { mixedcase: length(3, 3) },
       },
+      {
+        name: "naming a column called length",
+        sql: "CREATE TABLE t (length INTEGER CHECK (length > 5))",
+        names: ["length"],
+        expected: { length: value(5, null, true) },
+      },
       { name: "naming a qualified t.c", sql: "CREATE TABLE t (c TEXT CHECK (length(t.c) = 2))", names: ["c"], expected: { c: length(2, 2) } },
     ];
 
@@ -155,6 +162,16 @@ describe("readSeedChecks()", () => {
       { name: "<> against a literal", check: "c <> 'forge-seed'" },
       { name: "= between two columns", check: "c = d" },
       { name: "a length compared with a length", check: "length(c) > length(d)" },
+      { name: "<> against a number", check: "c <> 5" },
+      { name: "a bound under ~, which is not a sign", check: "c > ~5" },
+      { name: "a bound under two signs", check: "c > - -5" },
+      { name: "a bound with an exponent", check: "c > 1e5" },
+      { name: "a function other than length() against a number", check: "abs(c) > 5" },
+      { name: "BETWEEN over a function other than length()", check: "abs(c) BETWEEN 1 AND 5" },
+      { name: "BETWEEN with a column as its lower bound", check: "c BETWEEN d AND 5" },
+      { name: "BETWEEN with a column as its upper bound", check: "c BETWEEN 1 AND d" },
+      { name: "an OR of two bounds on one column", check: "(c > 5 OR c < 2)" },
+      { name: "an OR whose first side is IS against a literal", check: "(c IS 'x' OR length(c) <= 3)" },
     ];
 
     for (const { name, check } of cases) {
@@ -179,6 +196,30 @@ describe("readSeedChecks()", () => {
     for (const { name, check, expected } of cases) {
       it(name, () => {
         expect([...readSeedChecks(table(tableCheck(check), ["c", "d", "z"])).unread].sort()).toEqual(expected);
+      });
+    }
+  });
+
+  describe("reads an IS NULL OR whose other side it reads only in part", () => {
+    const cases: { name: string; check: string; columns: Record<string, SeedRequirement>; unread: string[] }[] = [
+      {
+        name: "when the part it cannot read names the same column",
+        check: "c IS NULL OR (length(c) <= 3 AND upper(c) = 'X')",
+        columns: { c: length(null, 3) },
+        unread: ["c"],
+      },
+      {
+        name: "not when that part names another column",
+        check: "c IS NULL OR (length(c) <= 3 AND upper(d) = 'X')",
+        columns: {},
+        unread: ["c", "d"],
+      },
+    ];
+
+    for (const { name, check, columns, unread } of cases) {
+      it(name, () => {
+        const checks = readSeedChecks(table(tableCheck(check), ["c", "d", "z"]));
+        expect({ columns: Object.fromEntries(checks.columns), unread: [...checks.unread].sort() }).toEqual({ columns, unread });
       });
     }
   });
@@ -243,6 +284,9 @@ describe("deriveSeedValue()", () => {
       { name: "REAL at the midpoint of an open range", requirement: value(0, 1, true, true), affinity: "REAL", expected: new SqlReal(0.5) },
       { name: "REAL one above an open minimum", requirement: value(5, null, true), affinity: "REAL", expected: new SqlReal(6) },
       { name: "REAL one below an open maximum", requirement: value(null, 0, false, true), affinity: "REAL", expected: new SqlReal(-1) },
+      { name: "REAL below a negative open maximum", requirement: value(null, -5, false, true), affinity: "REAL", expected: new SqlReal(-6) },
+      { name: "REAL keeping 1 under a maximum above it", requirement: value(null, 5), affinity: "REAL", expected: new SqlReal(1) },
+      { name: "REAL keeping 1 over a minimum below it", requirement: value(0.5, null), affinity: "REAL", expected: new SqlReal(1) },
       {
         name: "REAL keeping 1 inside an open range that holds it",
         requirement: value(0, 2, true, true),
@@ -287,6 +331,18 @@ describe("deriveSeedValue()", () => {
         requirement: choices([new SqlReal(1.5)], [2, new SqlReal(1.5)]),
         affinity: "REAL",
         expected: new SqlReal(1.5),
+      },
+      {
+        name: "the REAL constant when the lists hold different SqlReals",
+        requirement: choices([new SqlReal(2.5)], [new SqlReal(3.5)]),
+        affinity: "REAL",
+        expected: new SqlReal(1),
+      },
+      {
+        name: "a string by its length in code points, as SQLite's length() counts",
+        requirement: { ...length(null, 1), choices: [["ab", "\u{1F600}"]] },
+        affinity: "TEXT",
+        expected: "\u{1F600}",
       },
       { name: "past an INTEGER literal past 2^53", requirement: choices([2 ** 63, 2]), affinity: "INTEGER", expected: 2 },
       { name: "the INTEGER constant when the only literal is past 2^53", requirement: choices([2 ** 63]), affinity: "INTEGER", expected: 1 },
@@ -456,6 +512,73 @@ describe("satisfySeedComparisons()", () => {
       comparisons: [{ kind: "distinct", left: "a", right: "b" }],
       adjustable: all,
       expected: { a: new Uint8Array(2), b: new Uint8Array([0, 1]) },
+    },
+    {
+      name: "changes only the last byte of a blob",
+      row: { a: new Uint8Array([2, 5]), b: new Uint8Array([2, 5]) },
+      comparisons: [{ kind: "distinct", left: "a", right: "b" }],
+      adjustable: all,
+      expected: { a: new Uint8Array([2, 5]), b: new Uint8Array([2, 4]) },
+    },
+    {
+      name: "changes the byte of a one-byte blob",
+      row: { a: new Uint8Array([5]), b: new Uint8Array([5]) },
+      comparisons: [{ kind: "distinct", left: "a", right: "b" }],
+      adjustable: all,
+      expected: { a: new Uint8Array([5]), b: new Uint8Array([4]) },
+    },
+    {
+      name: "gives one of two empty blobs a byte",
+      row: { a: new Uint8Array(0), b: new Uint8Array(0) },
+      comparisons: [{ kind: "distinct", left: "a", right: "b" }],
+      adjustable: all,
+      expected: { a: new Uint8Array(0), b: new Uint8Array([1]) },
+    },
+    {
+      name: "leaves an empty blob and an empty string, which SQLite holds distinct",
+      row: { a: new Uint8Array(0), b: "" },
+      comparisons: [{ kind: "distinct", left: "a", right: "b" }],
+      adjustable: all,
+      expected: { a: new Uint8Array(0), b: "" },
+    },
+    {
+      name: "leaves an order whose lesser side is NULL, which the CHECK admits",
+      row: { a: 0, b: null },
+      comparisons: [{ kind: "order", greater: "a", lesser: "b", strict: true }],
+      adjustable: all,
+      expected: { a: 0, b: null },
+    },
+    {
+      name: "orders a chain of three listed from its greatest pair, one pair settling per pass",
+      row: { a: 1, b: 1, c: 1, d: 1 },
+      comparisons: [
+        { kind: "order", greater: "a", lesser: "b", strict: true },
+        { kind: "order", greater: "b", lesser: "c", strict: true },
+        { kind: "order", greater: "c", lesser: "d", strict: true },
+      ],
+      adjustable: all,
+      expected: { a: 4, b: 3, c: 2, d: 1 },
+    },
+    {
+      name: "meets a set that takes one pass more than it has comparisons",
+      row: { a: 0, b: 1, c: 2 },
+      comparisons: [
+        { kind: "order", greater: "c", lesser: "b", strict: false },
+        { kind: "distinct", left: "a", right: "b" },
+        { kind: "order", greater: "a", lesser: "b", strict: false },
+      ],
+      adjustable: (name) => name !== "c",
+      expected: { a: 3, b: 2, c: 2 },
+    },
+    {
+      name: "changes a string again when a later distinct pair made it equal to its neighbor",
+      row: { a: "x", b: "x", c: "x" },
+      comparisons: [
+        { kind: "distinct", left: "b", right: "c" },
+        { kind: "distinct", left: "a", right: "b" },
+      ],
+      adjustable: all,
+      expected: { a: "x", b: "y", c: "x" },
     },
     {
       name: "makes two equal numbers distinct, keeping a SqlReal",

@@ -12,7 +12,9 @@ import { createFakeDbIo, schemaModelRows } from "../db.fixture";
 import type { FakeDbIo } from "../db.fixture";
 import { appHome } from "../home";
 import type { DbConfig, DbRunContext } from "../types";
+import { diffSchemaModels } from "./diff";
 import { assembleSchemaModel, schemaModelSelects } from "./introspect";
+import { modelFromSql } from "./introspect.fixture";
 import { proveComposed, seedRows } from "./proof";
 import type { DataDependentStep, SchemaColumn, SchemaForeignKey, SchemaInputs, SchemaModel, SchemaRename, SchemaTable } from "./types";
 
@@ -99,6 +101,16 @@ describe("seedRows()", () => {
     expect(Object.keys(valuesOf(seedRows(model([t]), [], []).statements, "t"))).toEqual(["id", "plain", "nulled"]);
   });
 
+  it("leaves out a column whose DEFAULT expression only starts or ends with NULL", () => {
+    const t = table("t", [
+      key("id"),
+      column("starts", "TEXT", { defaultExpr: "nullif('a','b')" }),
+      column("ends", "INTEGER", { defaultExpr: "1 IS NULL" }),
+    ]);
+
+    expect(Object.keys(valuesOf(seedRows(model([t]), [], []).statements, "t"))).toEqual(["id"]);
+  });
+
   it("keeps a defaulted key, a defaulted FK column and a defaulted column a FK points at", () => {
     const parent = table("parent", [key("id"), column("code", "TEXT", { defaultExpr: "'p'" })]);
     const child = table(
@@ -140,6 +152,24 @@ describe("seedRows()", () => {
     const child = table("child", [key("id"), column("parent_code", "TEXT")], [references("parent", ["parent_code"], [null])]);
 
     expect(valuesOf(seedRows(model([parent, child]), [], []).statements, "child")).toEqual({ id: "1", parent_code: "'forge-seed'" });
+  });
+
+  it("copies the parent's key, not a column listed before it, into an FK that names no column", () => {
+    const parent = table("parent", [column("label", "TEXT"), key("id")]);
+    const child = table("child", [key("id"), column("parent_id", "INTEGER")], [references("parent", ["parent_id"], [null])]);
+
+    expect(valuesOf(seedRows(model([parent, child]), [], []).statements, "child")).toEqual({ id: "1", parent_id: "1" });
+  });
+
+  it("keeps the value a child's own CHECK requires where its FK names no column and the parent has no primary key", () => {
+    const parent = table("parent", [column("a", "TEXT")]);
+    const child = table(
+      "child",
+      [key("id"), column("parent_a", "TEXT", { definitionSource: "parent_a TEXT CHECK (length(parent_a) = 3)" })],
+      [references("parent", ["parent_a"], [null])],
+    );
+
+    expect(valuesOf(seedRows(model([parent, child]), [], []).statements, "child")).toEqual({ id: "1", parent_a: "'for'" });
   });
 
   it("copies every column of a composite FK, by key order where the reference names none", () => {
@@ -189,6 +219,44 @@ describe("seedRows()", () => {
       'INSERT INTO "a" ("id","b_id") VALUES (1,1);',
       `INSERT INTO "b" ("id","a_id") VALUES (1,'1');`,
     ]);
+  });
+
+  it("seeds two tables whose keys reference each other", () => {
+    const a = table("a", [key("id")], [references("b", ["id"], ["id"])]);
+    const b = table("b", [key("id")], [references("a", ["id"], ["id"])]);
+
+    expect(seedRows(model([a, b]), [], []).statements.toSorted()).toEqual([
+      'INSERT INTO "a" ("id") VALUES (1);',
+      'INSERT INTO "b" ("id") VALUES (1);',
+    ]);
+  });
+
+  it("carries a value through two references of one table, the one that depends on the other listed first", () => {
+    const t = table(
+      "t",
+      [key("id"), column("a", "TEXT"), column("b", "TEXT"), column("c", "REAL")],
+      [references("t", ["a"], ["b"]), references("t", ["b"], ["c"])],
+    );
+
+    expect(valuesOf(seedRows(model([t]), [], []).statements, "t")).toEqual({ id: "1", a: "'1.0'", b: "'1.0'", c: "1.0" });
+  });
+
+  it("carries a value through three references of one table, listed from the last to depend on it", () => {
+    const t = table(
+      "t",
+      [key("id"), column("a", "TEXT"), column("b", "TEXT"), column("c", "TEXT"), column("d", "REAL")],
+      [references("t", ["a"], ["b"]), references("t", ["b"], ["c"]), references("t", ["c"], ["d"])],
+    );
+
+    expect(valuesOf(seedRows(model([t]), [], []).statements, "t")).toEqual({ id: "1", a: "'1.0'", b: "'1.0'", c: "'1.0'", d: "1.0" });
+  });
+
+  it("ends on a cycle of keys whose types never agree on one value", () => {
+    const a = table("a", [key("k", "INTEGER")], [references("b", ["k"], ["k"])]);
+    const b = table("b", [key("k", "TEXT")], [references("c", ["k"], ["k"])]);
+    const c = table("c", [key("k", "BLOB")], [references("a", ["k"], ["k"])]);
+
+    expect(seededTables(model([a, b, c])).toSorted()).toEqual(["a", "b", "c"]);
   });
 
   it("seeds nothing for a baseline with no tables", () => {
@@ -245,6 +313,20 @@ describe("seedRows()", () => {
       };
 
       expect(valuesOf(seedRows(model([parent, child]), [], []).statements, "child")).toEqual({ id: "1", parent_id: "1", n: "0" });
+    });
+
+    it("lowers the non-key side of a comparison whose other side is one column of a composite FK", () => {
+      const parent = table("parent", [column("a", "INTEGER", { pk: 1 }), column("b", "TEXT", { pk: 2 })]);
+      const child = {
+        ...table(
+          "child",
+          [key("id"), column("pa", "INTEGER"), column("pb", "TEXT"), column("n", "INTEGER")],
+          [references("parent", ["pa", "pb"], ["a", "b"])],
+        ),
+        sql: "CREATE TABLE child (id INTEGER, pa INTEGER, pb TEXT, n INTEGER, CHECK (pa > n))",
+      };
+
+      expect(valuesOf(seedRows(model([parent, child]), [], []).statements, "child")).toEqual({ id: "1", pa: "1", pb: "'forge-seed'", n: "0" });
     });
 
     it("leaves a defaulted non-key column out of the insert, and gives a defaulted key the value it requires", () => {
@@ -492,6 +574,16 @@ describe("seedRows()", () => {
     const leftOut: { name: string; step: DataDependentStep }[] = [
       { name: "a column CHECK", step: { kind: "column-check", table: "t", column: "a", check: "CHECK(A <> '')" } },
       { name: "a table CHECK", step: { kind: "table-check", table: "t", column: null, check: "CHECK(A <> '')" } },
+      { name: "a foreign key", step: { kind: "foreign-key", table: "t", column: null, from: ["a"], parent: "other", to: ["id"] } },
+      {
+        name: "a changed collation under a CHECK",
+        step: { kind: "check-collation", table: "t", column: "a", from: "BINARY", to: "NOCASE", check: "CHECK(A <> '')" },
+      },
+      { name: "an added column's CHECK over another", step: { kind: "added-check", table: "t", column: "b", check: "CHECK(B <> A)" } },
+      {
+        name: "a constraint on a generated column computed anew",
+        step: { kind: "computed", table: "t", column: "g", constraint: "STRICT INTEGER" },
+      },
       { name: "becoming STRICT", step: { kind: "becomes-strict", table: "t", column: null } },
       { name: "a type change under STRICT", step: { kind: "strict-type", table: "t", column: "a", from: "TEXT", to: "INTEGER" } },
     ];
@@ -517,10 +609,86 @@ describe("seedRows()", () => {
       expect(seededTables(baseline, [{ kind: "affinity", table: "t", column: "a", from: "TEXT", to: "INTEGER" }])).toEqual(["other", "t"]);
     });
 
+    describe("of a table whose column becomes the rowid alias", () => {
+      const seedOf = (before: string, id = "id INTEGER PRIMARY KEY", rest = "") => {
+        const [was, now] = [modelFromSql(`CREATE TABLE t (${before});${rest}`), modelFromSql(`CREATE TABLE t (${id}, b TEXT);${rest}`)];
+        const steps = diffSchemaModels(was, now).dataDependent;
+        expect(steps.map((step) => step.kind)).toContain("becomes-rowid");
+        return seedRows(was, [], steps);
+      };
+      const child = "CREATE TABLE c (id INTEGER PRIMARY KEY, t_id INT NOT NULL REFERENCES t (id) ON DELETE CASCADE);";
+
+      it("seeds it and a child that requires it, since the seed gives the column an integer", () => {
+        expect(seedOf("id INT PRIMARY KEY, b TEXT", undefined, child)).toEqual({
+          tables: ["t", "c"],
+          statements: [`INSERT INTO "t" ("id","b") VALUES (1,'forge-seed');`, `INSERT INTO "c" ("id","t_id") VALUES (1,1);`],
+        });
+      });
+
+      it("gives the column an integer where it was no key, had a DEFAULT or held a CHECK the seed cannot read", () => {
+        const statements = ["id INT, b TEXT", "id INT DEFAULT 'x', b TEXT", "id INT CHECK (abs(id) < 9), b TEXT"].map(
+          (sql) => seedOf(sql).statements,
+        );
+        const seeded = [`INSERT INTO "t" ("id","b") VALUES (1,'forge-seed');`];
+        expect(statements).toEqual([seeded, seeded, seeded]);
+      });
+
+      it("seeds one that was REAL, whose whole number the copy takes", () => {
+        expect(seedOf("id REAL PRIMARY KEY, b TEXT").tables).toEqual(["t"]);
+      });
+
+      it("leaves it and the child out where the seed gives the column text or a fraction, or cannot write it", () => {
+        const before = [
+          "id TEXT PRIMARY KEY, b TEXT",
+          "id INT PRIMARY KEY CHECK (id IN ('x')), b TEXT",
+          "id REAL PRIMARY KEY CHECK (id IN (1.5)), b TEXT",
+          "b TEXT, id INT AS (length(b)) UNIQUE",
+        ];
+        expect(before.map((sql) => seedOf(sql, undefined, child).tables)).toEqual([[], [], [], []]);
+      });
+
+      it("leaves out a second table that the first one's absence makes unfit, and settles", () => {
+        const was = modelFromSql("CREATE TABLE p (id TEXT, k INT UNIQUE);CREATE TABLE c (id INT REFERENCES p (k));");
+        const now = modelFromSql("CREATE TABLE p (id INTEGER PRIMARY KEY, k INT UNIQUE);CREATE TABLE c (id INTEGER PRIMARY KEY REFERENCES p (k));");
+        expect(seedRows(was, [], diffSchemaModels(was, now).dataDependent)).toEqual({ statements: [], tables: [] });
+      });
+
+      it("reads the column under the names a --rename gives it and its table", () => {
+        const was = modelFromSql("CREATE TABLE t (k TEXT PRIMARY KEY);CREATE TABLE u (k INT PRIMARY KEY);");
+        const renames: SchemaRename[] = ["t", "u"].flatMap((name): SchemaRename[] => [
+          { kind: "table", from: name, to: `${name}2` },
+          { kind: "column", table: name, from: "k", to: "id" },
+        ]);
+        const steps = ["t2", "u2"].map((name): DataDependentStep => ({ kind: "becomes-rowid", table: name, column: "id" }));
+        expect(seededTables(was, steps, renames)).toEqual(["u"]);
+      });
+    });
+
     it("leaves out a table by the name a table --rename gives it", () => {
       const step: DataDependentStep = { kind: "becomes-strict", table: "renamed", column: null };
 
       expect(seededTables(baseline, [step], [{ kind: "table", from: "t", to: "renamed" }])).toEqual(["other"]);
+    });
+
+    it("reads a column --rename for the table it names alone, by its old name or its new one, and never as a table's", () => {
+      const computed = model([table("t", [key("id"), column("a", "TEXT", { hidden: 3 })]), other]);
+      const tightened = (name: string, of: string): DataDependentStep => ({ kind: "not-null", table: name, column: of, defaulted: true });
+      const moved: SchemaRename = { kind: "table", from: "t", to: "renamed" };
+
+      expect(seededTables(computed, [tightened("t", "a")], [{ kind: "column", table: "other", from: "a", to: "b" }])).toEqual(["other"]);
+      expect(seededTables(computed, [tightened("t", "a")], [{ kind: "column", table: "other", from: "t", to: "x" }])).toEqual(["other"]);
+      for (const named of ["t", "renamed"]) {
+        const renames: SchemaRename[] = [moved, { kind: "column", table: named, from: "a", to: "b" }];
+        expect(seededTables(computed, [tightened("renamed", "b")], renames)).toEqual(["other"]);
+      }
+    });
+
+    it("seeds a reference whose CHECK it cannot read, rather than NULL", () => {
+      const parent = table("parent", [key("id")]);
+      const unread = { definition: "P INTEGER CHECK(ABS(P) < 5)", definitionSource: "p INTEGER CHECK (abs(p) < 5)" };
+      const child = table("child", [key("id"), column("p", "INTEGER", unread)], [references("parent", ["p"], ["id"])]);
+
+      expect(valuesOf(seedRows(model([parent, child]), [], []).statements, "child")).toEqual({ id: "1", p: "1" });
     });
 
     describe("a child whose FK points into a left-out table", () => {
@@ -529,6 +697,12 @@ describe("seedRows()", () => {
 
       it("is left out when the FK column is NOT NULL in the baseline", () => {
         const child = table("child", [key("id"), required("parent_id")], [references("parent", ["parent_id"], ["id"])]);
+
+        expect(seededTables(model([parent, child]), [strict])).toEqual([]);
+      });
+
+      it("is left out when the FK column is its primary key", () => {
+        const child = table("child", [key("parent_id")], [references("parent", ["parent_id"], ["id"])]);
 
         expect(seededTables(model([parent, child]), [strict])).toEqual([]);
       });
@@ -634,7 +808,7 @@ interface Introspected {
 interface DeclaredTable {
   name: string;
   sql: string;
-  columns: { name: string; type: string; notnull?: boolean; pk?: number; dflt?: string }[];
+  columns: { name: string; type: string; notnull?: boolean; pk?: number; dflt?: string; hidden?: number }[];
   references?: { from: string; parent: string; to: string }[];
 }
 
@@ -650,7 +824,7 @@ function introspected(tables: DeclaredTable[]): Introspected {
         notnull: c.notnull === true ? 1 : 0,
         dflt_value: c.dflt ?? null,
         pk: c.pk ?? 0,
-        hidden: 0,
+        hidden: c.hidden ?? 0,
       })),
     ),
     foreignKeys: tables.flatMap((t) =>
@@ -886,6 +1060,66 @@ describe("proveComposed()", () => {
       ],
     };
 
+    it("names the table or trigger that holds the refused expression, past one listed before it that does not", async () => {
+      const LAST: DeclaredTable = {
+        name: "z_last",
+        sql: "CREATE TABLE z_last (id INTEGER PRIMARY KEY, n INTEGER CHECK (abs(n) > 5))",
+        columns: [
+          { name: "id", type: "INTEGER", pk: 1 },
+          { name: "n", type: "INTEGER" },
+        ],
+      };
+      const after = introspected([PARENT, LAST]);
+      const trigger = (name: string, on: string, message: string) => ({
+        name,
+        table: on,
+        sql: `CREATE TRIGGER ${name} BEFORE INSERT ON ${on} BEGIN SELECT RAISE(ABORT, '${message}'); END`,
+        normalized: "",
+      });
+      const baseline: SchemaModel = {
+        ...assembled(after),
+        triggers: [trigger("first", "parent", "refused by first"), trigger("second", "z_last", "refused by second")],
+      };
+      const warningsFor = async (error: Error) => {
+        const { run } = proving({ after, seedFails: (statement) => (statement.startsWith("INSERT") ? error : null) });
+        return (await proveComposed(run, INPUTS, proof(baseline, assembled(after)))).warnings;
+      };
+
+      expect([
+        await warningsFor(constraintError("CHECK constraint failed: abs(n) > 5", "SQLITE_CONSTRAINT_CHECK")),
+        await warningsFor(constraintError("refused by second", "SQLITE_CONSTRAINT_TRIGGER")),
+      ]).toEqual([
+        ["warning: the proof ran without rows — seeding z_last failed: CHECK abs(n) > 5"],
+        ["warning: the proof ran without rows — seeding z_last failed: refused by second (SQLITE_CONSTRAINT_TRIGGER)"],
+      ]);
+    });
+
+    it("names no table or trigger the seed left out, though it holds the refused expression too", async () => {
+      const LEFT: DeclaredTable = { ...PARENT, name: "a_left", sql: "CREATE TABLE a_left (id INTEGER PRIMARY KEY, a TEXT CHECK (abs(a) > 5))" };
+      const HELD: DeclaredTable = { ...LEFT, name: "held", sql: LEFT.sql.replace("a_left", "held") };
+      const after = introspected([LEFT, HELD]);
+      const trigger = (name: string, on: string) => ({
+        name,
+        table: on,
+        sql: `CREATE TRIGGER ${name} BEFORE INSERT ON ${on} BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+        normalized: "",
+      });
+      const baseline: SchemaModel = { ...assembled(after), triggers: [trigger("first", "a_left"), trigger("second", "held")] };
+      const steps: DataDependentStep[] = [{ kind: "becomes-strict", table: "a_left", column: null }];
+      const warningsFor = async (error: Error) => {
+        const { run } = proving({ after, seedFails: (statement) => (statement.startsWith("INSERT") ? error : null) });
+        return (await proveComposed(run, INPUTS, proof(baseline, assembled(after), { steps }))).warnings;
+      };
+
+      expect([
+        await warningsFor(constraintError("CHECK constraint failed: abs(a) > 5", "SQLITE_CONSTRAINT_CHECK")),
+        await warningsFor(constraintError("refused", "SQLITE_CONSTRAINT_TRIGGER")),
+      ]).toEqual([
+        ["warning: the proof ran without rows — seeding held failed: CHECK abs(a) > 5"],
+        ["warning: the proof ran without rows — seeding held failed: refused (SQLITE_CONSTRAINT_TRIGGER)"],
+      ]);
+    });
+
     for (const { name, error, warning, watched } of cases) {
       it(`falls back to an empty replay and warns once: ${name}`, async () => {
         const { run, timeline } = proving({ after: fixedFamily, seedFails: (statement) => (statement.startsWith("INSERT") ? error : null) });
@@ -1052,6 +1286,36 @@ describe("proveComposed()", () => {
       });
     }
 
+    it("compares a column whose type is only respelled, which converts nothing", async () => {
+      const respelled = introspected([
+        {
+          ...PARENT,
+          sql: "CREATE TABLE parent (id INTEGER PRIMARY KEY, a VARCHAR)",
+          columns: [PARENT.columns[0] ?? { name: "id", type: "INTEGER" }, { name: "a", type: "VARCHAR" }],
+        },
+        CHILD,
+      ]);
+      const { run } = proving({ after: respelled, stored: { ...SEEDED_FAMILY, parent: [{ id: "1", a: "NULL" }] } });
+
+      await expect(proveComposed(run, INPUTS, proof(family, assembled(respelled)))).rejects.toThrow(
+        lost(["parent.a was seeded 'forge-seed' and reads NULL"]),
+      );
+    });
+
+    it("skips an ordinary column made generated, whose values are computed anew", async () => {
+      const computed = introspected([
+        {
+          ...PARENT,
+          sql: "CREATE TABLE parent (id INTEGER PRIMARY KEY, a TEXT AS (id))",
+          columns: [PARENT.columns[0] ?? { name: "id", type: "INTEGER" }, { name: "a", type: "TEXT", hidden: 2 }],
+        },
+        CHILD,
+      ]);
+      const { run } = proving({ after: computed, stored: { ...SEEDED_FAMILY, parent: [{ id: "1", a: "'1'" }] } });
+
+      await expect(proveComposed(run, INPUTS, proof(family, assembled(computed)))).resolves.toEqual({ model: assembled(computed), warnings: [] });
+    });
+
     it("skips a column whose declared type changed", async () => {
       const retyped = introspected([
         {
@@ -1064,6 +1328,23 @@ describe("proveComposed()", () => {
       const { run } = proving({ after: retyped, stored: { ...SEEDED_FAMILY, parent: [{ id: "1", a: "0" }] } });
 
       await expect(proveComposed(run, INPUTS, proof(family, assembled(retyped)))).resolves.toEqual({ model: assembled(retyped), warnings: [] });
+    });
+
+    it("skips an ANY column whose table stops being STRICT, since the copy converts the value it was given", async () => {
+      const loose = introspected([
+        {
+          ...PARENT,
+          sql: "CREATE TABLE parent (id INTEGER PRIMARY KEY, a ANY CHECK (a IN ('2')))",
+          columns: [PARENT.columns[0] ?? { name: "id", type: "INTEGER" }, { name: "a", type: "ANY" }],
+        },
+        CHILD,
+      ]);
+      const desired = assembled(loose);
+      const strict: SchemaModel = { ...desired, tables: desired.tables.map((held) => ({ ...held, strict: held.name === "parent" })) };
+      const seeded = { ...SEEDED_FAMILY, parent: [{ id: "1", a: "'2'" }] };
+      const { run } = proving({ after: loose, seeded, stored: { ...seeded, parent: [{ id: "1", a: "2" }] } });
+
+      await expect(proveComposed(run, INPUTS, proof(strict, desired))).resolves.toEqual({ model: desired, warnings: [] });
     });
 
     it("skips a column the desired schema drops, and reads nothing for a dropped table", async () => {
@@ -1202,6 +1483,15 @@ describe("proveComposed()", () => {
           lines: ["audit.action was seeded 'created' and reads 'deleted'"],
         },
         {
+          name: "names a changed value and an added row apart",
+          audit: [
+            { id: "1", action: "'forge-seed'" },
+            { id: "2", action: "'deleted'" },
+            { id: "3", action: "'created'" },
+          ],
+          lines: ["audit.action was seeded 'created' and reads 'deleted'", "audit holds a row it was not seeded with: id = 3, action = 'created'"],
+        },
+        {
           name: "names a row the trigger wrote that is gone",
           audit: [{ id: "1", action: "'forge-seed'" }],
           lines: ["a row seeded into audit is gone: id = 2, action = 'created'"],
@@ -1307,6 +1597,19 @@ describe("proveComposed()", () => {
         await expect(proveComposed(run, INPUTS, proof(assembled(PAIR), assembled(HALVED)))).rejects.toThrow(
           lost(["a row seeded into pair is gone: a = 1, note = 'forge-seed'", "pair holds a row it was not seeded with: a = 1, note = NULL"]),
         );
+      });
+
+      it("reads the value of a table's only column, and a bare row where that column is not kept", async () => {
+        const only = (type: string) => introspected([{ name: "t", sql: `CREATE TABLE t (a ${type})`, columns: [{ name: "a", type }] }]);
+        const held: Stored = { t: [{ a: "'forge-seed'" }] };
+        const readsOf = async (after: Introspected) => {
+          const { run, reads } = proving({ after, seeded: held, stored: held });
+          await proveComposed(run, INPUTS, proof(assembled(only("TEXT")), assembled(after)));
+          return [reads.seeded, reads.migrated];
+        };
+
+        expect(await readsOf(only("TEXT"))).toEqual([['SELECT quote("a") AS "a" FROM "t"'], ['SELECT quote("a") AS "a" FROM "t"']]);
+        expect(await readsOf(only("INTEGER"))).toEqual([['SELECT NULL AS "row" FROM "t"'], ['SELECT NULL AS "row" FROM "t"']]);
       });
 
       it("still counts the rows of a table none of whose columns is kept", async () => {

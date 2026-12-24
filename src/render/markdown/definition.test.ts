@@ -21,6 +21,12 @@ describe("scanDefinition caps", () => {
     expect(scanDefinition(`[a]: ${nested(33)}`, 0)).toBeNull();
   });
 
+  test("refuses a bare destination with a parenthesis left open or closed too soon, and takes one escaped or in angle brackets", () => {
+    const read = (destination: string) => scanDefinition(`[a]: ${destination}`, 0)?.url ?? null;
+    expect(["(x", "x(y", "((x)", "x)", "(x))", "x)("].map(read)).toEqual([null, null, null, null, null, null]);
+    expect(["(x)", "\\(x", "x\\)", "<(x>"].map(read)).toEqual(["(x)", "(x", "x)", "(x"]);
+  });
+
   test("refuses a label holding only whitespace", () => {
     expect(scanDefinition("[ \t]: /u", 0)).toBeNull();
   });

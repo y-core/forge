@@ -153,7 +153,9 @@ export type DataDependentStep =
   | { readonly kind: "affinity"; readonly table: string; readonly column: string; readonly from: SqlAffinity; readonly to: SqlAffinity }
   | { readonly kind: "table-check"; readonly table: string; readonly column: null; readonly check: string }
   | { readonly kind: "becomes-strict"; readonly table: string; readonly column: null }
-  | { readonly kind: "unique"; readonly table: string; readonly column: null; readonly constraint: string }
+  | { readonly kind: "becomes-rowid"; readonly table: string; readonly column: string }
+  // `anew` is the `table.column` computed anew under a key or reference that already stood; unset where the constraint is new.
+  | { readonly kind: "unique"; readonly table: string; readonly column: null; readonly constraint: string; readonly anew?: string | undefined }
   | {
       readonly kind: "foreign-key";
       readonly table: string;
@@ -161,9 +163,19 @@ export type DataDependentStep =
       readonly from: readonly string[];
       readonly parent: string;
       readonly to: readonly string[];
+      readonly anew?: string | undefined;
     }
   | { readonly kind: "key-collation"; readonly table: string; readonly column: string; readonly from: string; readonly to: string }
-  | { readonly kind: "added-check"; readonly table: string; readonly column: string; readonly check: string };
+  | {
+      readonly kind: "check-collation";
+      readonly table: string;
+      readonly column: string;
+      readonly from: string;
+      readonly to: string;
+      readonly check: string;
+    }
+  | { readonly kind: "added-check"; readonly table: string; readonly column: string; readonly check: string }
+  | { readonly kind: "computed"; readonly table: string; readonly column: string; readonly constraint: string };
 
 /** Everything that separates a baseline model from a desired one. @internal */
 export interface SchemaDiff {

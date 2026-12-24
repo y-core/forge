@@ -643,7 +643,7 @@ export const secrets = defineSecrets({
       [
         "1. API_KEY — source: the provider's dashboard; then run `forge cf secret set API_KEY --env staging` on the host or in the dashboard, never in a workspace",
         "2. deploy it: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard",
-        "1 row stands between t-staging and a deploy, 1 of them a provided value only a person can set",
+        "1 row stands between t-staging and a deploy, 1 of them only a person can settle",
       ],
     ]);
   });

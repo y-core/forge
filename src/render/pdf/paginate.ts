@@ -116,6 +116,7 @@ export function paginateWithin(
   limits: PdfBreakLimits = {},
   set: PdfTypesetting = BASE14_TYPESETTING,
   ceiling?: number,
+  tagged = false,
 ): { pages: PdfPage[]; over: boolean; overflow?: PdfOverflow } {
   const page = computePdfContentBox(paper);
   const full: PdfBox = { x: page.x, width: page.width, height: page.bottom - page.top };
@@ -132,6 +133,7 @@ export function paginateWithin(
     measure,
     bottom,
     typesetting: set,
+    cellLinks: tagged,
     ...(ceiling === undefined ? {} : { ceiling }),
   });
   try {

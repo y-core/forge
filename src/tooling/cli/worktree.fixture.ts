@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { gateFixtureRoot } from "../gate/checks/gate.fixture";
@@ -10,10 +10,17 @@ function gitIn(root: string, args: string[]): void {
   if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed in ${root}: ${result.stderr ?? ""}`);
 }
 
+function initIn(root: string): void {
+  gitIn(root, ["init", "-q"]);
+  // A commit otherwise leaves maintenance running detached, and its lock can vanish while a copy walks `.git`. A clone inherits this file.
+  const config = join(root, ".git", "config");
+  writeFileSync(config, `${readFileSync(config, "utf-8")}[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n`, "utf-8");
+}
+
 /** A throwaway git repository holding exactly `files`, all committed. */
 export function worktreeFixture(files: Record<string, string> = {}): string {
   const root = gateFixtureRoot(files, "forge-worktree-");
-  gitIn(root, ["init", "-q"]);
+  initIn(root);
   gitIn(root, ["add", "-A"]);
   gitIn(root, [
     "-c",
@@ -33,7 +40,7 @@ export function worktreeFixture(files: Record<string, string> = {}): string {
 
 /** Makes `root` a git work tree with nothing committed, writing `ignore` as its `.gitignore` when given and adding each of `track` to the index. */
 export function gitWorkTree(root: string, options: { ignore?: string; track?: readonly string[] } = {}): void {
-  gitIn(root, ["init", "-q"]);
+  initIn(root);
   if (options.ignore !== undefined) writeFileSync(join(root, ".gitignore"), options.ignore, "utf-8");
   if (options.track !== undefined && options.track.length > 0) gitIn(root, ["add", "-f", "--", ...options.track]);
 }

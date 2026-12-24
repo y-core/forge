@@ -122,8 +122,10 @@ export function Panel(props: PanelProps): PdfElement {
           advance: height,
           paint(cursor) {
             const top = cursor.y;
-            cursor.tagged("artwork", () => {
-              draw(cursor, { x: box.x, y: top }, roundedBoxCommands(box.x, top, box.width, height, radius), props);
+            cursor.backdrop(() => {
+              cursor.tagged("artwork", () => {
+                draw(cursor, { x: box.x, y: top }, roundedBoxCommands(box.x, top, box.width, height, radius), props);
+              });
             });
             for (const fragment of own) fragment.paint(cursor);
             cursor.y = top + height;

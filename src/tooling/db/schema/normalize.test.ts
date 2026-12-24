@@ -48,6 +48,24 @@ describe("scanSql()", () => {
   });
 });
 
+describe("scanSql() token bounds", () => {
+  const cases: { name: string; sql: string; expected: string[] }[] = [
+    { name: "ends an empty string at its second quote", sql: "'','a'", expected: ["''", ",", "'a'"] },
+    { name: "ends a string whose last character is a doubled quote", sql: "'it''',1", expected: ["'it'''", ",", "1"] },
+    { name: "ends an empty block comment at its own mark", sql: "/**/a/* b */", expected: ["/**/", "a", "/* b */"] },
+    { name: "ends an empty bracketed name at its own bracket", sql: "[],[a]", expected: ["[]", ",", "[a]"] },
+    { name: "takes a run of space as one token", sql: "a \t\n b  c", expected: ["a", " \t\n ", "b", "  ", "c"] },
+    { name: "runs an unclosed block comment to the end, as SQLite does", sql: "a /* b c", expected: ["a", " ", "/* b c"] },
+    { name: "runs an unclosed bracketed name to the end", sql: "a [b c", expected: ["a", " ", "[b c"] },
+  ];
+
+  for (const { name, sql, expected } of cases) {
+    it(name, () => {
+      expect(scanSql(sql).map((token) => token.text)).toEqual(expected);
+    });
+  }
+});
+
 describe("scanSql() over names outside ASCII", () => {
   const spoken = (sql: string) =>
     scanSql(sql)
@@ -76,6 +94,10 @@ describe("maskSqlProse()", () => {
     expect(maskSqlProse("DROP 'x'\n-- DELETE FROM t\nSELECT")).toBe("DROP    \n                \nSELECT");
   });
 
+  it("keeps a newline inside a block comment and a literal", () => {
+    expect(maskSqlProse("/* a\nb */ x 'c\nd'")).toBe("    \n     x   \n  ");
+  });
+
   it("blanks quoted identifiers only when asked", () => {
     expect(maskSqlProse('SELECT "delete from"')).toBe('SELECT "delete from"');
     expect(maskSqlProse('SELECT "delete from"', { identifiers: true })).toBe("SELECT              ");
@@ -98,6 +120,37 @@ describe("normalizeDdlText()", () => {
     expect(normalizeDdlText('x TEXT DEFAULT "abc"')).not.toBe(normalizeDdlText('x TEXT DEFAULT "ABC"'));
     expect(normalizeDdlText('x TEXT DEFAULT "abc"')).toBe('X TEXT DEFAULT "abc"');
     expect(normalizeDdlText('x TEXT CHECK (x <> "abc")')).not.toBe(normalizeDdlText('x TEXT CHECK (x <> "ABC")'));
+  });
+
+  it("folds a bracketed name inside CHECK, which SQLite never reads as a string", () => {
+    expect(normalizeDdlText("x TEXT CHECK (x <> [abc])")).toBe("X TEXT CHECK(X <> ABC)");
+  });
+
+  it("keeps a double-quoted token verbatim only up to the end of the DEFAULT or CHECK that holds it", () => {
+    const cases: [string, string][] = [
+      ['x TEXT DEFAULT "a" REFERENCES "P"("Id")', 'X TEXT DEFAULT "a" REFERENCES P(ID)'],
+      ['x TEXT CHECK (x <> "a") REFERENCES "P"("Id")', 'X TEXT CHECK(X <> "a") REFERENCES P(ID)'],
+      ['x TEXT CHECK ((x <> "a") AND x <> "b") REFERENCES "P"("Id")', 'X TEXT CHECK((X <> "a") AND X <> "b") REFERENCES P(ID)'],
+    ];
+    expect(cases.map(([sql]) => normalizeDdlText(sql))).toEqual(cases.map(([, expected]) => expected));
+  });
+
+  it("normalizes text cut short after DEFAULT or inside CHECK, rather than throwing", () => {
+    expect(normalizeDdlText("x TEXT DEFAULT")).toBe("X TEXT DEFAULT");
+    expect(normalizeDdlText('x TEXT CHECK (x <> "a"')).toBe('X TEXT CHECK(X <> "a"');
+  });
+
+  it("in an index, keeps verbatim each double-quoted token SQLite may read as a string, and folds every other name", () => {
+    const cases: [string, string][] = [
+      ['CREATE INDEX "i" ON "t" ("a") WHERE "t"."b" = "Open"', 'CREATE INDEX I ON T("a") WHERE T."b" = "Open"'],
+      ['CREATE UNIQUE INDEX "i" ON "t" ("a" COLLATE "nocase", "lower"("b"))', 'CREATE UNIQUE INDEX I ON T("a" COLLATE NOCASE, LOWER("b"))'],
+    ];
+    expect(cases.map(([sql]) => normalizeDdlText(sql))).toEqual(cases.map(([, expected]) => expected));
+  });
+
+  it("drops IF NOT EXISTS after CREATE UNIQUE INDEX, and keeps a NOT EXISTS condition", () => {
+    expect(normalizeDdlText("CREATE UNIQUE INDEX IF NOT EXISTS i ON t (a)")).toBe("CREATE UNIQUE INDEX I ON T(A)");
+    expect(normalizeDdlText("CREATE VIEW v AS SELECT 1 WHERE NOT EXISTS (SELECT 2)")).toBe("CREATE VIEW V AS SELECT 1 WHERE NOT EXISTS(SELECT 2)");
   });
 
   it("folds a quoted token inside DEFAULT or CHECK that names one of the table's own columns", () => {
@@ -143,6 +196,10 @@ describe("identifiers", () => {
     expect(unquoteSqlIdentifier("'a''b'")).toBe("a'b");
   });
 
+  it("unquotes an empty name to nothing, and an unclosed one to all of its text", () => {
+    expect(['""', '"abc', "[abc"].map(unquoteSqlIdentifier)).toEqual(["", "abc", "abc"]);
+  });
+
   it("reads the bare name a word or a quoted token carries, its qualifier dropped", () => {
     expect(
       scanSql(`t.x "a""b" main.users`)
@@ -169,6 +226,11 @@ describe("identifiers", () => {
     expect(mentionsSqlIdentifier('CREATE INDEX I ON T("two words")', "two words")).toBe(true);
     expect(mentionsSqlIdentifier('CREATE TRIGGER T AFTER UPDATE ON "Users" BEGIN SELECT 1; END', "users")).toBe(true);
     expect(mentionsSqlIdentifier("CREATE TRIGGER T AFTER UPDATE ON 'users' BEGIN SELECT 1; END", "users")).toBe(false);
+  });
+
+  it("does not find a name that is not simple where it is absent, or where a string spells it in quotes", () => {
+    expect(mentionsSqlIdentifier("CREATE VIEW V AS SELECT A FROM T", "two words")).toBe(false);
+    expect(mentionsSqlIdentifier(`CREATE VIEW V AS SELECT '"TWO WORDS"'`, "two words")).toBe(false);
   });
 });
 
@@ -207,6 +269,23 @@ describe("splitCreateTableBody()", () => {
     expect(parts.clauses.map((clause) => clause.normalized)).toEqual(["X INT"]);
   });
 
+  it("finds the body after a quoted, schema-qualified name", () => {
+    const parts = splitCreateTableBody('CREATE TABLE "main"."t" (x INT)');
+    expect(parts.clauses.map((clause) => clause.normalized)).toEqual(["X INT"]);
+  });
+
+  it("reads the options with no space before them, and none from a trailing semicolon alone", () => {
+    expect(["CREATE TABLE t (x INT)STRICT", "CREATE TABLE t (x INT);"].map((sql) => splitCreateTableBody(sql).options)).toEqual(["STRICT", ""]);
+  });
+
+  it("names a table it cannot split by the first 60 characters of its statement", () => {
+    const head = `CREATE TABLE ${"n".repeat(47)}`;
+    expect(() => splitCreateTableBody(`${head}xyz AS SELECT 1`)).toThrow(
+      new CliError("invalid-args", `no column list in \`${head}…\` — a table created AS SELECT has no declared shape to compose against`),
+    );
+    expect(() => splitCreateTableBody(`${head}xyz (x INT`)).toThrow(new CliError("invalid-args", `unbalanced parentheses in \`${head}…\``));
+  });
+
   it("refuses a table with no column list", () => {
     expect(() => splitCreateTableBody("CREATE TABLE t AS SELECT 1")).toThrow("no column list");
     expect(() => splitCreateTableBody("CREATE TABLE t AS SELECT 1")).toThrow(CliError);
@@ -225,6 +304,12 @@ describe("declaredObjectNames()", () => {
   });
 });
 
+describe("declaredObjectNames() over statements that create no object it knows", () => {
+  it("skips a CREATE of another type, and one that names nothing", () => {
+    expect(declaredObjectNames("CREATE SCHEMA s; CREATE TABLE (x INT); CREATE TABLE a (x INT)")).toEqual([{ type: "table", name: "a" }]);
+  });
+});
+
 describe("readQualifiedObjectName()", () => {
   const read = (sql: string) =>
     readQualifiedObjectName(
@@ -238,6 +323,10 @@ describe("readQualifiedObjectName()", () => {
       { name: "users", start: 0, end: 12 },
       { name: "users", start: 0, end: 12 },
     ]);
+  });
+
+  it("is null where no name starts, and where a qualifier is followed by none", () => {
+    expect(["", "(x INT)", "main. (x INT)"].map(read)).toEqual([null, null, null]);
   });
 
   it("reads a string as a name, bare or on either side of a qualifier, since SQLite takes one", () => {

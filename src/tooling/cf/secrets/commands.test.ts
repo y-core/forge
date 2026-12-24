@@ -365,6 +365,21 @@ describe("forge cf secret status --env — a deployed Worker", () => {
     });
   }
 
+  const checkCases: { case: string; vars: Record<string, string>; exits: number[] }[] = [
+    { case: "a selector that is neither A nor B", vars: { APP_KEY_ACTIVE: "C" }, exits: [1] },
+    { case: "a var that takes a secret's name", vars: { APP_KEY_ACTIVE: "A", TURNSTILE_SECRET_KEY: "plain" }, exits: [1] },
+    { case: "a missing selector, which sync adds", vars: {}, exits: [] },
+  ];
+
+  for (const { case: name, vars, exits } of checkCases) {
+    it(`exits ${exits.length === 0 ? 0 : 1} under --check with ${name}`, async () => {
+      const app = deployedApp();
+      writeFileSync(join(app, "wrangler.jsonc"), JSON.stringify({ name: "app", ...SETTLED_BLOCK, env: { staging: { ...SETTLED_BLOCK, vars } } }));
+      const { fetch } = cloudflare(ALL);
+      expect((await runStatus(app, ["--env", "staging", "--check"], { fetch, env: READ_ENV })).exits).toEqual(exits);
+    });
+  }
+
   it("exits 0 when the provided value is only unverified, and prints the ready verdict with the deploy step", async () => {
     const { fetch } = cloudflare(ALL);
     const { exits, out } = await runStatus(deployedApp(), ["--env", "staging"], { fetch, env: READ_ENV });
@@ -385,7 +400,7 @@ describe("forge cf secret status --env — a deployed Worker", () => {
         "1. TURNSTILE_SECRET_KEY — source: the Turnstile widget's settings page; then run `forge cf secret set TURNSTILE_SECRET_KEY --env staging` on the host or in the dashboard, never in a workspace; this drafts the Worker, which does not exist yet",
         "2. run `forge cf sync --env staging --commit`",
         "3. deploy it: push the commit to the branch its Workers Builds connection deploys, or retry that build in the dashboard",
-        "3 rows stand between app-staging and a deploy, 1 of them a provided value only a person can set",
+        "3 rows stand between app-staging and a deploy, 1 of them only a person can settle",
       ],
       [],
     ]);

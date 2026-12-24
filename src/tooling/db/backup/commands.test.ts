@@ -701,6 +701,95 @@ describe("forge db restore --from", () => {
     });
   });
 
+  describe("the apply lock of a local restore", () => {
+    const HELD = JSON.stringify({ pid: 4242, startedAt: nowMs - 60_000, verb: "seed" });
+    const restoreArgs = (root: string) => ["restore", "--root", root, "--from", DUMP_KEY, "--into", "standby:STANDBY"];
+    const lockIn = (root: string) => join(root, ".forge", "db-apply.lock");
+
+    it("refuses while another run holds the lock, before the database is opened, leaving that lock", async () => {
+      const root = appRoot();
+      const { io, bucket } = await localTarget("");
+      io.files.set(lockIn(root), HELD);
+      const buffer = await runDbCli(io, restoreArgs(root));
+
+      expect([buffer.err, buffer.code]).toEqual([
+        [
+          `Error: Another seed holds ${lockIn(root)} (pid 4242, since 2026-09-11T09:59:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
+        ],
+        1,
+      ]);
+      expect([io.bindingCalls, reportKeys(bucket), io.files.get(lockIn(root))]).toEqual([[], [], HELD]);
+    });
+
+    it("locks the generated standby home, not the app's, under --target standby", async () => {
+      const root = appRoot();
+      const { io } = await localTarget("");
+      const lock = join(root, ".forge", "standby", "app-db-standby", ".forge", "db-apply.lock");
+      io.files.set(lock, HELD);
+      const buffer = await runDbCli(io, [...restoreArgs(root), "--target", "standby"]);
+
+      expect([buffer.err[0]?.startsWith(`Error: Another seed holds ${lock} (pid 4242`), buffer.code]).toEqual([true, 1]);
+    });
+
+    it("holds it as `restore` from the emptiness check to the sidecar comparison, then gives it back", async () => {
+      const root = appRoot();
+      const { io } = await localTarget("");
+      const held: { query: string; verb: string | undefined }[] = [];
+      const database = io.database;
+      io.database = async (home, binding) => {
+        const opened = await database(home, binding);
+        return {
+          ...opened,
+          batch: (statements) => opened.batch(statements),
+          prepare: (query) => {
+            const lock = io.files.get(lockIn(root));
+            held.push({ query, verb: lock === undefined ? undefined : (JSON.parse(lock) as { verb: string }).verb });
+            return opened.prepare(query);
+          },
+        };
+      };
+      const buffer = await runDbCli(io, restoreArgs(root));
+
+      expect([buffer.err, buffer.code]).toEqual([[], null]);
+      expect(held.at(0)?.query).toContain("sqlite_master");
+      expect(held.at(-1)?.query).toContain("_forge_migrations");
+      expect([...new Set(held.map(({ verb }) => verb))]).toEqual(["restore"]);
+      expect(io.files.has(lockIn(root))).toBe(false);
+    });
+
+    it("gives it back after a restore that fails", async () => {
+      const root = appRoot();
+      const { io } = await localTarget("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT);");
+      const buffer = await runDbCli(io, restoreArgs(root));
+
+      expect([buffer.code, io.files.has(lockIn(root))]).toEqual([1, false]);
+    });
+
+    it("refuses while another run holds the lock when a deployed restore names the target's own database", async () => {
+      const root = appRoot();
+      const { io } = await deployedTarget();
+      io.files.set(lockIn(root), HELD);
+      const buffer = await runDbCli(io, [
+        ...["restore", "--root", root, "--target", "remote", "--from", DUMP_KEY],
+        ...["--into", `standby:${REMOTE_ID}`],
+      ]);
+
+      expect([buffer.err[0]?.startsWith(`Error: Another seed holds ${lockIn(root)} (pid 4242`), buffer.code, io.restCalls]).toEqual([true, 1, []]);
+    });
+
+    it("takes no lock for a deployed restore into another database", async () => {
+      const root = appRoot();
+      const { io } = await deployedTarget();
+      io.files.set(lockIn(root), HELD);
+      const args = ["restore", "--root", root, "--target", "remote", "--from", DUMP_KEY];
+      const buffer = await runDbCli(io, args);
+
+      expect([buffer.err, buffer.code, io.files.get(lockIn(root))]).toEqual([[], null, HELD]);
+      const named = await runDbCli(io, [...args, "--into", "standby:another-database-id"]);
+      expect([named.err.filter((line) => line.includes("holds")), io.files.get(lockIn(root)), io.restCalls.length > 0]).toEqual([[], HELD, true]);
+    });
+  });
+
   it("refuses a local fresh restore before any request", async () => {
     const root = appRoot();
     const { io, bucket } = await localTarget("");

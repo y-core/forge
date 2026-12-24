@@ -176,6 +176,14 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   assertion.
 - **A field control's own `aria-invalid`, `aria-busy`, `data-invalid` and `data-busy` win over its `invalid` and `busy` props**, on every control
   from `Input` to `RadioGroup.Item`. Remove the attribute where the prop was meant to override it.
+- **A tagged PDF refuses a `Link` that wraps only space, decoration, a list or another `Link`**, with kind `"link"`. Its area named no element, which broke
+  the file's PDF/UA claim. Wrap text or a drawing, or set `tagged: false`.
+- **`render` refuses a `Text` whose `font` is not the face `fonts` holds under that name**, with kind `"font"`. It was measured with one and drawn
+  with the other. Pass the same face to both, or rename one.
+- **`forge cf secret status --check`, and so the first step of `forge cf apply`, fails on a selector that is neither `A` nor `B` and on a var that
+  takes a secret's name.** Sync cannot settle either; make the edit the row names. A missing selector still passes.
+- **`forge cf gen env` types a binding as the union of the types its environments give it.** It kept the first one, so code written for that type
+  failed where the other was bound. Regenerate the module, and narrow the binding where you use it.
 
 ### Added
 
@@ -349,6 +357,26 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`verify --reuse` runs the gate again when an `.env` file sets `WRANGLER_BUILD_CONDITIONS` with a colon or in quotes that span lines.** Only a
   one-line `NAME=value` counted, so a pass recorded before the change was reused.
 - **The seeded `CLAUDE.md` no longer promises that the review agents cannot write.** They are told to edit no file, but they hold Bash.
+- **A tagged PDF drops the link areas that cover no words or drawing**, such as a `Spacer` beside the text or a `Stack`'s `gap`. A `TickList` below
+  the text of a `Link` is no longer clickable in a tagged document, because its items cannot be link elements.
+- **A screen reader finds the whole of a tagged PDF `Link` around a `Row`, `KeepTogether` or `Panel`.** A described drawing between its words split it
+  into several elements that claimed one area, so the file broke its PDF/UA claim and the area was described by its last words alone.
+- **Each cell of a linked `Table` has a link area of its own in a tagged PDF**, as one element cannot span cells. An untagged one keeps an area for
+  each row.
+- **Words after a `PageBreak` inside a linked `KeepTogether`, `Row` or `Panel` go to that link's target.** They went to the next `Link`'s, or to none.
+- **A `forge db` command refused by the lock names the command that holds it**, not itself.
+- **A database lock whose start time is no real date is judged by the file's age.** Every `forge db` command that takes the lock failed on it with
+  `Invalid Date`.
+- **A local `forge db restore` holds the database's lock**, so a migrate, seed or reset cannot run during it.
+- **`forge db compose` warns of more steps that rows already there can fail**: a generated column computed anew under a constraint or a `STRICT` type,
+  a changed collation that a `CHECK` or a partial index compares, a column that becomes the `INTEGER PRIMARY KEY` rowid alias, and a table with an
+  `ANY` column that stops being `STRICT`. Rehearse a migration it warns of (`docs/SCHEMA_COMPOSITION.md` §4).
+- **`forge db compose` refuses an added column with no `DEFAULT` when a table-level key on a `STRICT` or `WITHOUT ROWID` table holds it NOT NULL**,
+  as it did for a key on the column itself. The migration failed on any existing row.
+- **`forge db compose` reads a constraint name with a space in it, a parenthesis inside a string, `UNIQUE ('a')` and `PRIMARY KEY (id, id)` as SQLite
+  does.** It left out a warning for a new constraint, or gave one for a constraint that did not change. A column with `DEFAULT 'UNIQUE'` no longer
+  causes a rebuild.
+- **`forge db compose` no longer reports a value converted by leaving `STRICT` as a forge bug.**
 
 ### Changed
 

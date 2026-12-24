@@ -75,6 +75,20 @@ describe("hkdfExpand", () => {
     expect(bytesToHex(first)).not.toBe(bytesToHex(second));
   });
 
+  it("accepts one byte, the shortest output, as the first byte of a longer one", async () => {
+    const [basic] = RFC_5869_CASES;
+    const prk = hexToBytes(basic?.prk ?? "");
+    expect(bytesToHex(await hkdfExpand(prk, basic?.info ?? new Uint8Array(0), 1))).toBe("3c");
+  });
+
+  it("accepts 8160 bytes, the longest output RFC 5869 allows, and matches WebCrypto's own HKDF there", async () => {
+    const ikm = hexToBytes("0b".repeat(22));
+    const [salt, info] = [new Uint8Array(0), hexToBytes("f0f1f2f3f4f5f6f7f8f9")];
+    const key = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+    const native = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, 8160 * 8);
+    expect(bytesToHex(await hkdfExpand(await hkdfExtract(ikm, salt), info, 8160))).toBe(bytesToHex(new Uint8Array(native)));
+  });
+
   it("refuses a length outside RFC 5869's 1..255*HashLen range", async () => {
     const prk = await hkdfExtract(new Uint8Array(32), new Uint8Array(0));
     expect(hkdfExpand(prk, new Uint8Array(0), 0)).rejects.toThrow("hkdfExpand: length must be between 1 and 8160");

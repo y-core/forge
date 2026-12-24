@@ -52,14 +52,15 @@ export function structureTree(
 ): string {
   const rootId = manager.reserve();
   const byPage: number[][] = pages.map(() => []);
-  const annotNums: string[] = [];
+  const annotNums: { key: number; id: number }[] = [];
 
   const write = (node: PdfStructureNode, parent: number): number => {
     const id = manager.reserve();
     const kids = node.children.map((child) => write(child, id));
     const alt = node.alt === undefined ? "" : ` /Alt ${pdfTextString(node.alt)}`;
     const declared = node.attributes === undefined ? "" : ` ${node.attributes}`;
-    if (node.page === undefined || node.mcid === undefined) {
+    const pieces = node.pieces ?? (node.mcid === undefined ? [] : [{ mcid: node.mcid }]);
+    if (node.page === undefined || pieces.length === 0) {
       const listed = kids.map((kid) => `${kid} 0 R`).join(" ");
       manager.fill(id, `<< /Type /StructElem /S /${node.type} /P ${parent} 0 R /K [${listed}]${alt}${declared} >>`);
       return id;
@@ -68,10 +69,17 @@ export function structureTree(
     const annot = at === undefined ? undefined : annots[node.page]?.[at];
     if (at !== undefined) {
       const key = annotKeys[node.page]?.[at];
-      if (key !== undefined) annotNums.push(`${key} ${id} 0 R`);
+      if (key !== undefined) annotNums.push({ key, id });
     }
-    const marks = annot === undefined ? `${node.mcid}` : `[${node.mcid} << /Type /OBJR /Obj ${annot} 0 R >>]`;
-    (byPage[node.page] ?? [])[node.mcid] = id;
+    const owners = byPage[node.page] ?? [];
+    const held = pieces.map(({ mcid, alt: described }) => {
+      // An `/Alt` on the link itself would replace the words of its other pieces, so a described drawing keeps its own on a `/Figure`.
+      const owner = described === undefined ? id : write({ type: "Figure", children: [], page: node.page, mcid, alt: described }, id);
+      owners[mcid] = owner;
+      return owner === id ? `${mcid}` : `${owner} 0 R`;
+    });
+    const listed = [...held, ...(annot === undefined ? [] : [`<< /Type /OBJR /Obj ${annot} 0 R >>`])];
+    const marks = listed.length === 1 ? listed.join("") : `[${listed.join(" ")}]`;
     manager.fill(id, `<< /Type /StructElem /S /${node.type} /P ${parent} 0 R /Pg ${pageId(node.page)} 0 R /K ${marks}${alt}${declared} >>`);
     return id;
   };
@@ -79,7 +87,9 @@ export function structureTree(
   const documentId = write(document, rootId);
   const numbers = byPage.map((page, index) => `${index} [${page.map((id) => `${id} 0 R`).join(" ")}]`).join(" ");
   const next = pages.length + annotKeys.reduce((total, page) => total + page.length, 0);
-  const parentTree = manager.allocate(`<< /Nums [${[numbers, ...annotNums].join(" ")}] >>`);
+  // A number tree is searched by key, and a link painted inside another reaches the tree before the one around it.
+  const linkNumbers = annotNums.toSorted((one, other) => one.key - other.key).map(({ key, id }) => `${key} ${id} 0 R`);
+  const parentTree = manager.allocate(`<< /Nums [${[numbers, ...linkNumbers].join(" ")}] >>`);
   manager.fill(rootId, `<< /Type /StructTreeRoot /K [${documentId} 0 R] /ParentTree ${parentTree} 0 R /ParentTreeNextKey ${next} >>`);
   return (
     ` /StructTreeRoot ${rootId} 0 R /MarkInfo << /Marked true >> /Lang (${pdfString(tagging.lang)})` +

@@ -117,7 +117,7 @@ describe("await composeSeedFixture()", () => {
     const held = JSON.stringify({ pid: 4242, startedAt: io.now().getTime() });
     io.writeText(lock, held);
 
-    await expect(composeSeedFixture(run, OPTIONS)).rejects.toThrow(`Another seed fixture holds ${lock} (pid 4242`);
+    await expect(composeSeedFixture(run, OPTIONS)).rejects.toThrow(`Another forge db command holds ${lock} (pid 4242`);
     expect([io.d1Calls, io.files.has(FIXTURE), io.files.get(lock)]).toEqual([[], false, held]);
   });
 
@@ -126,7 +126,7 @@ describe("await composeSeedFixture()", () => {
     wire(io);
 
     await composeSeedFixture(run, OPTIONS);
-    expect(io.files.has("/app/.forge/scratch/compose/fixture/.forge/db-apply.lock")).toBe(false);
+    expect([io.lockVerbs, io.files.has("/app/.forge/scratch/compose/fixture/.forge/db-apply.lock")]).toEqual([["seed fixture"], false]);
   });
 
   it("composes the same rows to the same hash twice, since nothing in the text is stamped with the run", async () => {

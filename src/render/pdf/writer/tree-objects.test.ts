@@ -15,7 +15,7 @@ function leaf(type: string, over: Partial<PdfStructureNode> = {}): PdfStructureN
   return { type, children: [], ...over };
 }
 
-const EXTERNAL: PdfLink = { x: 10, y: 20, width: 100, height: 12, target: { uri: "https://example.org/terms" } };
+const EXTERNAL: PdfLink = { owner: Symbol("link"), x: 10, y: 20, width: 100, height: 12, target: { uri: "https://example.org/terms" } };
 
 describe("whether a page draws anything an archival file must declare a blend space for", () => {
   test("finds a translucent ink, a translucent image and a shaded path", () => {
@@ -26,7 +26,8 @@ describe("whether a page draws anything an archival file must declare a blend sp
     expect(pageIsTransparent(pageOf([{ kind: "path", tag: "artwork", commands: [], shading: {} as never }]))).toBe(true);
   });
 
-  test("says no for a page of solid ink, so a file of solid inks declares nothing it does not need", () => {
+  test("says no for a page of solid ink or an opaque image, so such a file declares nothing it does not need", () => {
+    expect(pageIsTransparent(pageOf([{ kind: "image", tag: "artwork", x: 0, y: 0, width: 1, height: 1, image: {} as never }]))).toBe(false);
     expect(pageIsTransparent(pageOf([{ kind: "ink", tag: "artwork", channel: "fill", ink: [0, 0, 0] }]))).toBe(false);
   });
 });
@@ -110,11 +111,18 @@ describe("the outline as objects", () => {
     expect(manager.objects()).toEqual([]);
   });
 
-  test("links siblings both ways and leaves the ends open", () => {
+  test("links each sibling to the ones beside it and leaves the ends open", () => {
     const manager = createObjectManager();
-    outlineFor(manager, ITEMS, pageId);
-    const bodies = manager.objects().map((object) => String(object.body));
-    expect(bodies.some((body) => body.includes("/Title (One)") && body.includes("/Next") && !body.includes("/Prev"))).toBe(true);
-    expect(bodies.some((body) => body.includes("/Title (Two)") && body.includes("/Prev") && !body.includes("/Next"))).toBe(true);
+    outlineFor(
+      manager,
+      ["One", "Two", "Three"].map((title, page) => ({ title, page, children: [] })),
+      pageId,
+    );
+    expect(manager.objects().map((object) => object.body)).toEqual([
+      "<< /Type /Outlines /First 2 0 R /Last 4 0 R /Count 3 >>",
+      "<< /Title (One) /Parent 1 0 R /Next 3 0 R /Dest [10 0 R /Fit] >>",
+      "<< /Title (Two) /Parent 1 0 R /Prev 2 0 R /Next 4 0 R /Dest [11 0 R /Fit] >>",
+      "<< /Title (Three) /Parent 1 0 R /Prev 3 0 R /Dest [12 0 R /Fit] >>",
+    ]);
   });
 });

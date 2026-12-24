@@ -150,6 +150,7 @@ describe("collectSecretNames", () => {
     { name: "no names when environments exist but none declares secrets", cfg: { env: { staging: { vars: { MODE: "staging" } } } }, expected: [] },
     { name: "only `secrets.required` once the top level declares secrets", cfg: { secrets: { required: ["API_KEY"] } }, expected: ["API_KEY"] },
     { name: "no names for an empty `secrets` block", cfg: { secrets: {} }, expected: [] },
+    { name: "no names for a null `secrets`", cfg: { secrets: null }, expected: [] },
     { name: "no names when `secrets.required` is not an array", cfg: { secrets: { required: "API_KEY" } }, expected: [] },
     {
       name: "no names when only env.staging declares secrets",
@@ -194,6 +195,23 @@ describe("collectVars", () => {
     ]);
   });
 
+  it("reads a null `vars` or `env` as none, and a null var as no object", () => {
+    expect([
+      collectNamedEnvVars({ env: null }, new Set(), OPTIONS),
+      collectNamedEnvVars({ env: { dev: { vars: null } } }, new Set(), OPTIONS),
+    ]).toEqual([[], []]);
+    expect([...collectNamedEnvSchemas({ env: null }, OPTIONS), ...collectNamedEnvSchemas({ env: { dev: { vars: null } } }, OPTIONS)]).toEqual([]);
+    expect(collectVars([], { EMPTY: null }, OPTIONS)).toEqual([{ name: "EMPTY", expr: "v.string()" }]);
+  });
+
+  it("puts no minLength on a refined name whose var holds a number", () => {
+    expect(collectVars([], { SESSION_SECRET: 5 }, OPTIONS)).toEqual([{ name: "SESSION_SECRET", expr: "v.number()" }]);
+  });
+
+  it("reads no binding from an entry whose name is empty", () => {
+    expect(collectBindings({ kv_namespaces: [{ binding: "", id: "x" }] }, OPTIONS)).toEqual([]);
+  });
+
   it("types a JSON object or array var as the parsed value the Worker receives, never as a string", () => {
     const wranglerVars = { FLAGS: { beta: true }, ORIGINS: ["https://a.example"] };
     const entries = collectVars([], wranglerVars, OPTIONS);
@@ -219,16 +237,24 @@ describe("collectVars", () => {
     expect(result).toEqual([{ name: "BASE_URL", expr: "v.string()" }]);
   });
 
+  it("types a secret as a string though a colliding var holds a number", () => {
+    expect(collectVars(["PORT"], { PORT: 8080 }, OPTIONS)).toEqual([{ name: "PORT", expr: "v.string()" }]);
+  });
+
+  it("lists a secret name given twice once", () => {
+    expect(collectVars(["API_KEY", "API_KEY"], {}, OPTIONS)).toEqual([{ name: "API_KEY", expr: "v.string()" }]);
+  });
+
   it("types a top-level var a named environment gives another type as the union, so validation passes in that environment too", () => {
     const cfg = { vars: { PORT: "8080" }, env: { production: { vars: { PORT: 8080 } } } };
-    expect(collectVars([], cfg.vars, DEFAULT_OPTIONS, collectNamedEnvSchemas(cfg))).toEqual([
+    expect(collectVars([], cfg.vars, DEFAULT_OPTIONS, collectNamedEnvSchemas(cfg, OPTIONS))).toEqual([
       { name: "PORT", expr: "v.union([v.string(), v.number()])" },
     ]);
   });
 
   it("keeps one schema, refined, when every environment gives a name the same type", () => {
     const cfg = { secrets: { required: ["SESSION_SECRET"] }, env: { production: { secrets: { required: ["SESSION_SECRET"] } } } };
-    expect(collectVars(collectSecretNames(cfg), {}, OPTIONS, collectNamedEnvSchemas(cfg))).toEqual([
+    expect(collectVars(collectSecretNames(cfg), {}, OPTIONS, collectNamedEnvSchemas(cfg, OPTIONS))).toEqual([
       { name: "SESSION_SECRET", expr: "v.pipe(v.string(), v.minLength(32))" },
     ]);
   });
@@ -349,6 +375,55 @@ describe("collectNamedEnvBindings", () => {
   });
 });
 
+describe("a name whose type differs between environments", () => {
+  const vouched = (type: string, message: string) => `v.pipe(v.custom<${type}>(() => true), createVouchedCheck(${CHECK}, "${message}"))`;
+  const KV = vouched("KVNamespace", "must be a KV namespace binding");
+  const R2 = vouched("R2Bucket", "must be an R2 bucket binding");
+  const kv = (binding: string) => ({ kv_namespaces: [{ binding, id: "x" }] });
+  const r2 = (binding: string) => ({ r2_buckets: [{ binding, bucket_name: "x" }] });
+
+  function entriesOf(cfg: Record<string, unknown>, opts: GenOptions = OPTIONS): Entry[] {
+    const vars = (cfg.vars ?? {}) as Record<string, unknown>;
+    const declared = [...collectBindings(cfg, opts), ...collectVars([], vars, opts, collectNamedEnvSchemas(cfg, opts))];
+    const bound = [...declared, ...collectNamedEnvBindings(cfg, new Set(declared.map((entry) => entry.name)), opts)];
+    return [...bound, ...collectNamedEnvVars(cfg, new Set(bound.map((entry) => entry.name)), opts)];
+  }
+
+  const cases: { name: string; cfg: Record<string, unknown>; expr: string }[] = [
+    {
+      name: "a top-level binding one environment redeclares as another kind",
+      cfg: { ...kv("STORE"), env: { production: r2("STORE"), staging: kv("STORE") } },
+      expr: `v.union([${KV}, ${R2}])`,
+    },
+    {
+      name: "a binding two environments type differently",
+      cfg: { env: { production: r2("STORE"), staging: kv("STORE") } },
+      expr: `v.optional(v.union([${R2}, ${KV}]))`,
+    },
+    {
+      name: "a top-level binding that is a var in an environment",
+      cfg: { ...kv("STORE"), env: { staging: { vars: { STORE: "none" } } } },
+      expr: `v.union([${KV}, v.string()])`,
+    },
+    {
+      name: "a top-level var that is a binding in an environment",
+      cfg: { vars: { STORE: "none" }, env: { staging: kv("STORE") } },
+      expr: `v.union([v.string(), ${KV}])`,
+    },
+  ];
+
+  for (const { name, cfg, expr } of cases) {
+    it(`takes the union for ${name}`, () => {
+      expect(entriesOf(cfg)).toEqual([{ name: "STORE", expr }]);
+    });
+  }
+
+  it("keeps a policy-optional binding's union inside v.optional", () => {
+    const cfg = { ...kv("STORE"), env: { production: r2("STORE") } };
+    expect(entriesOf(cfg, { ...OPTIONS, optional: new Set(["STORE"]) })).toEqual([{ name: "STORE", expr: `v.optional(v.union([${KV}, ${R2}]))` }]);
+  });
+});
+
 describe("collectPolicyVars", () => {
   const policy = (optional: string[]): GenOptions => ({ ...OPTIONS, optional: new Set(optional) });
 
@@ -414,6 +489,12 @@ describe("collectRateLimits", () => {
   const empty: { name: string; cfg: Record<string, unknown> }[] = [
     { name: "a config with no ratelimits", cfg: {} },
     { name: "an empty ratelimits list", cfg: { ratelimits: [] } },
+    { name: "a null env", cfg: { env: null } },
+    { name: "entries that are no object", cfg: { ratelimits: [null, "LOGIN_LIMITER", 7] } },
+    {
+      name: "entries whose name is missing, empty or no string",
+      cfg: { ratelimits: [{}, { name: "" }, { name: 7 }].map((entry) => ({ ...entry, simple: { limit: 1, period: 10 } })) },
+    },
     {
       name: "a binding declared only inside a named env",
       cfg: { env: { staging: { ratelimits: [{ name: "STAGING_ONLY", simple: { limit: 1, period: 10 } }] } } },

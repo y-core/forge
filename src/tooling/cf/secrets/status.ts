@@ -249,7 +249,8 @@ export function assessRemoteSecrets(input: { plan: SecretsPlan; definitions: Sec
     rows,
     steps: remoteSteps(plan, drift, definitions),
     remaining: rows.filter((row) => !REMOTE_SETTLED.has(row.state)).length,
-    blocking: rows.filter((row) => row.kind === "provided" && (row.state === "missing" || row.state === "invalid")).length,
+    blocking:
+      rows.filter((row) => row.kind === "provided" && row.state === "missing").length + drift.filter(({ byHand }) => byHand !== undefined).length,
   };
 }
 
@@ -290,6 +291,6 @@ function verdictOf(report: SecretStatusReport): string {
   const verdict =
     n === 0
       ? `ready: every declared secret is set on ${target.scriptName}`
-      : `${n} row${n === 1 ? " stands" : "s stand"} between ${target.scriptName} and a deploy, ${report.blocking} of them a provided value only a person can set`;
+      : `${n} row${n === 1 ? " stands" : "s stand"} between ${target.scriptName} and a deploy, ${report.blocking} of them only a person can settle`;
   return `${steps}\n${verdict}`;
 }

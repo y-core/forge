@@ -158,6 +158,20 @@ import { Link, Text } from "@y-core/forge/render/pdf";
 A link works in a `header` or `footer` too, unless the document is tagged: `render` then fails with kind `"link"`, because page furniture has no
 place in the structure tree. Move the link into `content`, or set `tagged: false`.
 
+In a tagged document, wrap a `Link` around something a screen reader can announce as a link: text, a drawing with `alt`, or a row or table holding
+them. A drawing without `alt` renders as a link too, but a screen reader finds no name for it. These do not count:
+
+- space, such as a `Spacer`, a `Stack`'s `gap` or blank text;
+- decoration, such as a `Divider` or the background of a `Panel`;
+- the items of a `TickList` or `OptionGroup`, which the structure tree holds as list items;
+- a `Link` inside it, which stays a link to its own target.
+
+A `Link` around nothing else fails the render with kind `"link"`. Beside text, a line or element that holds nothing else is left out of the link.
+
+Keep linked content on one page, with no `PageBreak` inside. A screen reader then announces each cell of a `Table` as a link of its
+own. It announces a `Row`, `KeepTogether` or `Panel` as one link, which also covers the space and any inner `Link` it holds. Content that breaks
+across pages is announced as several links.
+
 ## Setting colors with a palette
 
 `createPdfPalette` takes colors as `#rrggbb` or `#rrggbbaa`, keyed by the names in `pdfInkNames`. A role the palette does not name keeps the default
@@ -285,7 +299,7 @@ const embedded = readPdfEmbeddedFonts(packJson, (path) => bytesOf(path), (one) =
 ```
 
 Give each face a name of its own. `readPdfEmbeddedFonts` and `render` refuse two faces under one name with kind `"font"`, because a run finds its
-face by that name.
+face by that name. For the same reason `render` refuses a `Text` whose `font` differs from the face `fonts` holds under that name.
 
 ### Making a tagged document conform
 

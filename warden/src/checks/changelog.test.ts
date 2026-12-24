@@ -346,7 +346,8 @@ describe("a released version is not deleted", () => {
 
 describe("checkChangelog() — against the repository's release tags", () => {
   const git = (cwd: string, ...args: string[]): void => {
-    const result = spawnSync("git", args, { cwd, stdio: "ignore" });
+    // A commit otherwise leaves maintenance running detached in a directory the test then removes.
+    const result = spawnSync("git", ["-c", "maintenance.auto=false", ...args], { cwd, stdio: "ignore" });
     if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed`);
   };
 

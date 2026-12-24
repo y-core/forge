@@ -5,6 +5,8 @@ import { Field } from "./form";
 import { Image, Panel, Path } from "./graphics";
 import { DEFAULT_PDF_MAX_PAGES, LINK_SCHEMES } from "./limits";
 import { Link } from "./link";
+import { resolvePdfPage } from "./page";
+import { createPdfPalette } from "./palette";
 import { createPdfPen } from "./path";
 import { attachmentFaults, preparePdfRender } from "./prepare";
 import { createPdfRenderer } from "./renderer";
@@ -187,7 +189,7 @@ describe("a link target is judged by its scheme, since a PDF annotation is what 
     });
   }
 
-  for (const uri of ["javascript:alert(1)", "file:///etc/passwd", "example.org/terms"]) {
+  for (const uri of ["javascript:alert(1)", "file:///etc/passwd", "example.org/terms", "terms https://example.org"]) {
     test(`refuses \`${uri}\`, naming the link by its place rather than quoting its target`, () => {
       const prepared = preparePdfRender(linking(uri), {});
       expect(prepared.ok).toBe(false);
@@ -213,6 +215,18 @@ describe("a link target is judged by its scheme, since a PDF annotation is what 
 
   test("takes an address past ASCII, which the writer percent-encodes", () => {
     expect(preparePdfRender(linking("https://example.com/中"), {}).ok).toBe(true);
+  });
+
+  test("judges a URI that follows a link to a page of the document", () => {
+    const text = Text({ children: "Terms" });
+    const links = [Link({ to: { page: 0 }, children: [text] }), Link({ to: { uri: "javascript:alert(1)" }, children: [text] })];
+    expect(preparePdfRender({ title: "Declaration", content: links }, {})).toEqual({
+      ok: false,
+      error: {
+        kind: "link",
+        message: "link 2 on page 1 targets a URI outside the http, https, mailto schemes — rewrite it to one of them or drop it",
+      },
+    });
   });
 
   test("cannot be widened from outside: pushing to the exported list refuses the target still", () => {
@@ -592,4 +606,69 @@ describe("a gradient's stops each sit at their own point from 0 to 1", () => {
       });
     });
   }
+});
+
+describe("the options that shape a page reach the page", () => {
+  const lines = (count: number): PdfElement => Text({ children: Array.from({ length: count }, (_line, at) => `x${at}`).join("\n") });
+  const counts = (content: PdfElement[], options: PdfRendererOptions): number[] => {
+    const prepared = preparePdfRender({ title: "Declaration", content }, options);
+    if (!prepared.ok) throw new Error(prepared.error.message);
+    return prepared.data.pages.map((page) => page.nodes.filter((node) => node.kind === "text" && node.run.startsWith("x")).length);
+  };
+
+  test("a palette's heading color is set before the title it paints", () => {
+    const palette = createPdfPalette({ heading: "#ff0000" });
+    if (!palette.ok) throw new Error(palette.error.message);
+    const inksWith = (options: PdfRendererOptions) => {
+      const prepared = preparePdfRender({ title: "Declaration", content: null }, options);
+      return prepared.ok ? prepared.data.pages[0]?.nodes.flatMap((node) => (node.kind === "ink" ? [node.ink] : [])) : undefined;
+    };
+    expect(inksWith({ palette: palette.data })?.[0]).toEqual([1, 0, 0]);
+    expect(inksWith({})).toEqual([]);
+  });
+
+  test("widows sets how many lines a break carries over, two where it is unset", () => {
+    const [full = 0] = counts([lines(200)], {});
+    expect(counts([lines(full + 1)], {})).toEqual([full - 1, 2]);
+    expect(counts([lines(full + 1)], { widows: 10 })).toEqual([full - 9, 10]);
+  });
+
+  test("orphans sets how many lines a break must leave behind, two where it is unset", () => {
+    const [full = 0] = counts([lines(200)], {});
+    const paragraphs = [Spacer({ height: 13 * (full - 3) }), lines(20)];
+    expect(counts(paragraphs, {})).toEqual([3, 17]);
+    expect(counts(paragraphs, { orphans: 5 })).toEqual([0, 20]);
+  });
+
+  test("margins may leave a content box with no width, and no less", () => {
+    const { width } = resolvePdfPage();
+    const between = (left: number) => preparePdfRender({ title: "", content: null }, { page: { margin: { left, right: 0 } } });
+    expect(between(width).ok).toBe(true);
+    expect(between(width + 1)).toMatchObject({ ok: false, error: { kind: "overflow" } });
+  });
+
+  test("a content box with no height is refused for the element it cannot hold, and one with less for its margins", () => {
+    const { height } = resolvePdfPage();
+    const refusal = (top: number) => {
+      const prepared = preparePdfRender({ title: "", content: null }, { page: { margin: { left: 0, right: 0, top, bottom: 0 } } });
+      return prepared.ok ? null : prepared.error.message;
+    };
+    expect([refusal(height), refusal(height + 1)]).toEqual([
+      "an element that cannot break is 18 pt tall, and a page holds 0 pt — make it shorter or split it into several",
+      "the page's margins leave a 595 × -1 pt content box — make each pair of opposite margins narrower than the page",
+    ]);
+  });
+
+  test("a number that is not finite is named by its place on a later page, on a node or on a link", () => {
+    const refusal = (last: PdfElement) => preparePdfRender({ title: "Declaration", content: [lines(1), PageBreak(), last] }, {});
+    const after = "not a finite number — pass finite widths, offsets and sizes in the document's props";
+    expect(refusal(Text({ children: "x", tracking: Number.NaN }))).toEqual({
+      ok: false,
+      error: { kind: "geometry", message: `page 2's nodes.0.tracking is NaN, ${after}` },
+    });
+    expect(refusal(Link({ to: { page: 0 }, children: [Spacer({ height: Number.NaN })] }))).toEqual({
+      ok: false,
+      error: { kind: "geometry", message: `page 2's links.0.height is NaN, ${after}` },
+    });
+  });
 });

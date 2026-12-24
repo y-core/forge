@@ -44,10 +44,10 @@ describe("applyLockPath()", () => {
 });
 
 describe("acquireApplyLock()", () => {
-  it("writes the holder's pid and start instant, and removes the file on release", () => {
+  it("writes the holder's pid, start instant and verb, and removes the file on release", () => {
     const io = createFakeDbIo({}, { now: fixedNow });
     const release = acquireApplyLock(io, home);
-    expect(JSON.parse(io.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime() });
+    expect(JSON.parse(io.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime(), verb: "apply" });
     release();
     expect(io.files.has(LOCK)).toBe(false);
   });
@@ -56,15 +56,34 @@ describe("acquireApplyLock()", () => {
     const held = JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - 60_000 });
     const io = createFakeDbIo({ [LOCK]: held }, { now: fixedNow });
     expect(() => acquireApplyLock(io, home)).toThrow(
-      `Another apply holds ${LOCK} (pid 4242, since 2026-09-11T09:59:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
+      `Another forge db command holds ${LOCK} (pid 4242, since 2026-09-11T09:59:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
     );
     expect(io.files.get(LOCK)).toBe(held);
   });
 
-  it("names the verb it was given, so a backup is not reported as an apply", () => {
-    const io = createFakeDbIo({ [LOCK]: JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - 60_000 }) }, { now: fixedNow });
-    expect(() => acquireApplyLock(io, home, "backup")).toThrow(
-      `Another backup holds ${LOCK} (pid 4242, since 2026-09-11T09:59:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
+  it("names the verb of the run that holds the lock, not of the one that asks", () => {
+    const io = createFakeDbIo({}, { now: fixedNow });
+    acquireApplyLock(io, home, "seed");
+    expect(() => acquireApplyLock(io, home, "restore")).toThrow(
+      `Another seed holds ${LOCK} (pid ${process.pid}, since 2026-09-11T10:00:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
+    );
+  });
+
+  for (const verb of [undefined, 7, true, "", "seed\u001b[2J", "\u001b[2Jseed"]) {
+    it(`says another forge db command holds a lock whose verb reads ${JSON.stringify(verb)}`, () => {
+      const held = JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - 60_000, verb });
+      const io = createFakeDbIo({ [LOCK]: held }, { now: fixedNow });
+      expect(() => acquireApplyLock(io, home, "backup")).toThrow(
+        `Another forge db command holds ${LOCK} (pid 4242, since 2026-09-11T09:59:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
+      );
+    });
+  }
+
+  it("prints pid 0 for a lock whose pid is no number, rather than what the file holds", () => {
+    const held = JSON.stringify({ pid: "\u001b[2J", startedAt: fixedNow.getTime() - 60_000, verb: "seed" });
+    const io = createFakeDbIo({ [LOCK]: held }, { now: fixedNow });
+    expect(() => acquireApplyLock(io, home)).toThrow(
+      `Another seed holds ${LOCK} (pid 0, since 2026-09-11T09:59:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
     );
   });
 
@@ -76,6 +95,16 @@ describe("acquireApplyLock()", () => {
 
     release();
     expect(io.files.get(LOCK)).toBe(later);
+  });
+
+  it("leaves another process's lock alone though it started in the same millisecond", () => {
+    const io = createFakeDbIo({}, { now: fixedNow });
+    const release = acquireApplyLock(io, home);
+    const rival = JSON.stringify({ pid: process.pid + 1, startedAt: fixedNow.getTime(), verb: "seed" });
+    io.files.set(LOCK, rival);
+
+    release();
+    expect(io.files.get(LOCK)).toBe(rival);
   });
 
   it("leaves a successor's lock alone when a taken-over run releases", () => {
@@ -92,13 +121,70 @@ describe("acquireApplyLock()", () => {
   it("takes over a lock older than the hour", () => {
     const io = createFakeDbIo({ [LOCK]: JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 }) }, { now: fixedNow });
     acquireApplyLock(io, home);
-    expect(JSON.parse(io.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime() });
+    expect(JSON.parse(io.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime(), verb: "apply" });
+  });
+
+  it("takes over a lock exactly an hour old, and holds one a millisecond younger", () => {
+    const heldSince = (startedAt: number) => createFakeDbIo({ [LOCK]: JSON.stringify({ pid: 4242, startedAt }) }, { now: fixedNow });
+    const hourOld = heldSince(Date.parse("2026-09-11T09:00:00.000Z"));
+    acquireApplyLock(hourOld, home);
+    expect(JSON.parse(hourOld.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime(), verb: "apply" });
+    expect(() => acquireApplyLock(heldSince(Date.parse("2026-09-11T09:00:00.001Z")), home)).toThrow(
+      `Another forge db command holds ${LOCK} (pid 4242, since 2026-09-11T09:00:00.001Z). Wait for it to finish, or delete that file if the process is gone.`,
+    );
+  });
+
+  // `1e999` parses to Infinity, and a Date holds nothing past 8640000000000000.
+  for (const startedAt of ['"yesterday"', "1e999", "null", "8640000000000001", "-8640000000000001"]) {
+    it(`dates a lock whose start reads ${startedAt} by its file: held a millisecond short of the hour, taken over at the hour`, () => {
+      const text = `{"pid":4242,"startedAt":${startedAt},"verb":"seed"}`;
+      const modifiedAt = (instant: string) => {
+        const io = createFakeDbIo({ [LOCK]: text }, { now: fixedNow });
+        const mtime = io.mtime;
+        io.mtime = (p) => (p === LOCK ? Date.parse(instant) : mtime(p));
+        return io;
+      };
+      const young = modifiedAt("2026-09-11T09:00:00.001Z");
+      expect(() => acquireApplyLock(young, home)).toThrow(
+        `Another forge db command holds ${LOCK} (unreadable lock, modified 2026-09-11T09:00:00.001Z). Wait for it to finish, or delete that file if the process is gone.`,
+      );
+      expect(Object.fromEntries(young.files)).toEqual({ [LOCK]: text });
+
+      const hourOld = modifiedAt("2026-09-11T09:00:00.000Z");
+      acquireApplyLock(hourOld, home);
+      expect(JSON.parse(hourOld.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime(), verb: "apply" });
+    });
+  }
+
+  it("prints the last instant a Date can hold for a lock that starts there", () => {
+    const io = createFakeDbIo({ [LOCK]: '{"pid":4242,"startedAt":8640000000000000,"verb":"seed"}' }, { now: fixedNow });
+    expect(() => acquireApplyLock(io, home)).toThrow(
+      `Another seed holds ${LOCK} (pid 4242, since +275760-09-13T00:00:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
+    );
+  });
+
+  it("passes on the failure to read a lock file that is there, leaving it and no takeover mutex", () => {
+    const text = JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 });
+    const io = createFakeDbIo({ [LOCK]: text }, { now: fixedNow });
+    const readText = io.readText;
+    io.readText = (p) => {
+      if (p === LOCK) throw new Error(`EACCES: ${p}`);
+      return readText(p);
+    };
+    expect(() => acquireApplyLock(io, home)).toThrow(new Error(`EACCES: ${LOCK}`));
+    expect(Object.fromEntries(io.files)).toEqual({ [LOCK]: text });
+  });
+
+  it("takes a free lock without touching a takeover mutex another run left standing", () => {
+    const io = createFakeDbIo({ [MUTEX]: "another taker" }, { now: fixedNow });
+    acquireApplyLock(io, home)();
+    expect(Object.fromEntries(io.files)).toEqual({ [MUTEX]: "another taker" });
   });
 
   it("holds a lock file it cannot read as a lock while the file itself is younger than the hour", () => {
     const io = createFakeDbIo({ [LOCK]: "not json" }, { now: fixedNow });
     expect(() => acquireApplyLock(io, home)).toThrow(
-      `Another apply holds ${LOCK} (unreadable lock, modified 2026-09-11T10:00:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
+      `Another forge db command holds ${LOCK} (unreadable lock, modified 2026-09-11T10:00:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
     );
     expect(io.files.get(LOCK)).toBe("not json");
   });
@@ -107,7 +193,7 @@ describe("acquireApplyLock()", () => {
     const io = createFakeDbIo({ [LOCK]: JSON.stringify({ pid: 1, startedAt: "yesterday" }) }, { now: fixedNow });
     io.mtime = () => fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1;
     acquireApplyLock(io, home);
-    expect(JSON.parse(io.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime() });
+    expect(JSON.parse(io.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime(), verb: "apply" });
   });
 
   it("refuses a second acquire against the same home while the first still holds it", () => {
@@ -124,7 +210,7 @@ describe("acquireApplyLock()", () => {
     // Once the mutex is held and the stale lock removed, the create still loses: another run got there first and its file is unreadable here.
     io.createExclusive = (p, text) => (p === LOCK && io.files.has(MUTEX) && !io.files.has(LOCK) ? false : createExclusive(p, text));
     expect(() => acquireApplyLock(io, home)).toThrow(
-      `Another apply holds ${LOCK} (unreadable lock, modified 2026-09-11T10:00:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
+      `Another forge db command holds ${LOCK} (unreadable lock, modified 2026-09-11T10:00:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
     );
     expect([...io.files.keys()]).toEqual([]);
   });
@@ -133,7 +219,7 @@ describe("acquireApplyLock()", () => {
     const io = createFakeDbIo({ [LOCK]: JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 }) }, { now: fixedNow });
     acquireApplyLock(io, home);
     expect([...io.files.keys()]).toEqual([LOCK]);
-    expect(JSON.parse(io.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime() });
+    expect(JSON.parse(io.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime(), verb: "apply" });
   });
 
   it("leaves intact a fresh lock another taker wrote after the judgment under the mutex, and refuses naming that holder", () => {
@@ -142,7 +228,7 @@ describe("acquireApplyLock()", () => {
     const fresh = `${JSON.stringify({ pid: 7, startedAt: fixedNow.getTime() })}\n`;
     swapAfterFirstRead(io, fresh);
     expect(() => acquireApplyLock(io, home)).toThrow(
-      `Another apply holds ${LOCK} (pid 7, since 2026-09-11T10:00:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
+      `Another forge db command holds ${LOCK} (pid 7, since 2026-09-11T10:00:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
     );
     expect(io.files.get(LOCK)).toBe(fresh);
     expect([...io.files.keys()]).toEqual([LOCK]);
@@ -155,7 +241,7 @@ describe("acquireApplyLock()", () => {
     const fresh = `${JSON.stringify({ pid: 7, startedAt: fixedNow.getTime() })}\n`;
     swapAfterFirstRead(io, fresh);
     expect(() => acquireApplyLock(io, home)).toThrow(
-      `Another apply holds ${LOCK} (pid 7, since 2026-09-11T10:00:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
+      `Another forge db command holds ${LOCK} (pid 7, since 2026-09-11T10:00:00.000Z). Wait for it to finish, or delete that file if the process is gone.`,
     );
     expect(io.files.get(LOCK)).toBe(fresh);
     expect([...io.files.keys()]).toEqual([LOCK]);
@@ -171,7 +257,7 @@ describe("acquireApplyLock()", () => {
     const mtime = io.mtime;
     io.mtime = (p) => (p === MUTEX ? fixedNow.getTime() - ageMs : mtime(p));
     expect(() => acquireApplyLock(io, home)).toThrow(
-      `Another apply holds ${LOCK} (pid 4242, since 2026-09-11T08:59:59.999Z). Wait for it to finish, or delete that file if the process is gone.`,
+      `Another forge db command holds ${LOCK} (pid 4242, since 2026-09-11T08:59:59.999Z). Wait for it to finish, or delete that file if the process is gone.`,
     );
     expect(Object.fromEntries(io.files)).toEqual({ [LOCK]: stale, [MUTEX]: rival });
   });
@@ -185,7 +271,18 @@ describe("acquireApplyLock()", () => {
     io.mtime = (p) => (p === MUTEX ? fixedNow.getTime() - APPLY_TAKEOVER_STALE_MS - 1 : mtime(p));
     acquireApplyLock(io, home);
     expect([...io.files.keys()]).toEqual([LOCK]);
-    expect(JSON.parse(io.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime() });
+    expect(JSON.parse(io.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime(), verb: "apply" });
+  });
+
+  it("clears a takeover mutex exactly ten seconds old", () => {
+    const io = createFakeDbIo(
+      { [LOCK]: JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() - APPLY_LOCK_TTL_MS - 1 }), [MUTEX]: "left by a crashed taker" },
+      { now: fixedNow },
+    );
+    const mtime = io.mtime;
+    io.mtime = (p) => (p === MUTEX ? Date.parse("2026-09-11T09:59:50.000Z") : mtime(p));
+    acquireApplyLock(io, home);
+    expect([...io.files.keys()]).toEqual([LOCK]);
   });
 
   it("leaves intact a fresh taker's mutex that replaced the stale one before it was set aside, and refuses without touching the lock", () => {
@@ -200,7 +297,7 @@ describe("acquireApplyLock()", () => {
       return rename(from, to);
     };
     expect(() => acquireApplyLock(io, home)).toThrow(
-      `Another apply holds ${LOCK} (pid 4242, since 2026-09-11T08:59:59.999Z). Wait for it to finish, or delete that file if the process is gone.`,
+      `Another forge db command holds ${LOCK} (pid 4242, since 2026-09-11T08:59:59.999Z). Wait for it to finish, or delete that file if the process is gone.`,
     );
     expect(Object.fromEntries(io.files)).toEqual({ [LOCK]: stale, [MUTEX]: fresh });
   });
@@ -218,7 +315,9 @@ describe("acquireApplyLock()", () => {
       return rename(from, to);
     };
     acquireApplyLock(io, home);
-    expect(Object.fromEntries(io.files)).toEqual({ [LOCK]: `${JSON.stringify({ pid: process.pid, startedAt: fixedNow.getTime() })}\n` });
+    expect(Object.fromEntries(io.files)).toEqual({
+      [LOCK]: `${JSON.stringify({ pid: process.pid, startedAt: fixedNow.getTime(), verb: "apply" })}\n`,
+    });
   });
 
   it("refuses without touching the stale lock, leaving a successor's takeover mutex standing, when its own was cleared as crashed mid-takeover", () => {
@@ -236,7 +335,7 @@ describe("acquireApplyLock()", () => {
       return readText(p);
     };
     expect(() => acquireApplyLock(io, home)).toThrow(
-      `Another apply holds ${LOCK} (pid 4242, since 2026-09-11T08:59:59.999Z). Wait for it to finish, or delete that file if the process is gone.`,
+      `Another forge db command holds ${LOCK} (pid 4242, since 2026-09-11T08:59:59.999Z). Wait for it to finish, or delete that file if the process is gone.`,
     );
     expect(Object.fromEntries(io.files)).toEqual({ [LOCK]: stale, [MUTEX]: successor });
   });
@@ -262,7 +361,7 @@ describe("acquireApplyLock()", () => {
       return text;
     };
     expect(() => acquireApplyLock(io, home)).toThrow(
-      `Another apply holds ${LOCK} (pid 4242, since 2026-09-11T08:59:59.999Z). Wait for it to finish, or delete that file if the process is gone.`,
+      `Another forge db command holds ${LOCK} (pid 4242, since 2026-09-11T08:59:59.999Z). Wait for it to finish, or delete that file if the process is gone.`,
     );
     expect(Object.fromEntries(io.files)).toEqual({ [LOCK]: stale, [MUTEX]: bodyOfC });
   });
@@ -273,7 +372,7 @@ describe("acquireApplyLock()", () => {
     const startOfB = new Date("2026-09-11T10:00:11Z");
     const runB: DbIo = { ...io, now: () => startOfB, mtime: (p) => (io.files.has(p) ? fixedNow.getTime() : null) };
     const runC: DbIo = { ...io, now: () => new Date("2026-09-11T10:00:12Z") };
-    const bodyOfB = `${JSON.stringify({ pid: process.pid, startedAt: startOfB.getTime() })}\n`;
+    const bodyOfB = `${JSON.stringify({ pid: process.pid, startedAt: startOfB.getTime(), verb: "apply" })}\n`;
     const createExclusive = io.createExclusive;
     let releaseB: (() => void) | null = null;
     io.createExclusive = (p, text) => {
@@ -293,7 +392,7 @@ describe("acquireApplyLock()", () => {
     const io = createFakeDbIo({ [LOCK]: "not json" }, { now: fixedNow });
     io.mtime = () => null;
     acquireApplyLock(io, home);
-    expect(JSON.parse(io.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime() });
+    expect(JSON.parse(io.files.get(LOCK) ?? "{}")).toEqual({ pid: process.pid, startedAt: fixedNow.getTime(), verb: "apply" });
   });
 
   it("is re-acquirable once released", () => {
