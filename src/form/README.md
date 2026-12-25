@@ -54,7 +54,8 @@ without htmx.
 ## Minting a token for another path
 
 A token is bound to the path you pass, so a form that posts elsewhere mints for that path: `await issueCsrfToken(c, "/api/contact")`. It throws on a
-request the policy does not cover, so render shared chrome, such as a sign-out control, only on covered paths.
+request the policy does not cover, so render shared chrome, such as a sign-out control, only on covered paths. It also throws in an `onRefuse`
+that answers a guard group's origin or rate-limit refusal, which comes before the mint, so leave the control out there.
 
 ## Binding a token to the session
 

@@ -306,11 +306,11 @@ The key decides what is throttled ([`SECURITY_HARDENING.md`][sh-4d] §4d):
 | Strategy | Option | When |
 | --- | --- | --- |
 | Per IP, the default | none, under the chain's `trustCfHeaders: true` | Anonymous endpoints behind Cloudflare |
-| Per session | `key: (c) => sessionCtx.get(c).id` | A session-bearing app, after the session middleware |
+| Per session | `key: (c) => sessionCtx.get(c).id` | A session-bearing app, on a route's `rateLimit` ([§4e][sh-4e]) |
 | Per path | `keySuffix: (c) => new URL(c.request.url).pathname` | One binding shared by routes, each with its own budget |
 | Per route pattern | `keySuffix: deriveRouteKeySuffix` | A route with ids in its URL, so an id cannot mint a budget |
 
-Pass `key` or `keySuffix`, not both. A `key` that throws, such as `sessionCtx.get` before the session middleware, answers `503`.
+Pass `key` or `keySuffix`, not both. A `key` that throws answers `503`.
 
 ## Correlating requests in logs
 
@@ -470,5 +470,6 @@ key directory; `deriveJwkThumbprint(jwk)` answers an Ed25519 key's keyid. Log a 
 [sh-3e]: ../../docs/SECURITY_HARDENING.md#3e-origin-guard-tiering--which-guard-when
 [sh-3f]: ../../docs/SECURITY_HARDENING.md#3f-deriving-allowedorigins-in-dev
 [sh-4d]: ../../docs/SECURITY_HARDENING.md#4d-rate-limit-key-selection
+[sh-4e]: ../../docs/SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit
 [sh-5c]: ../../docs/SECURITY_HARDENING.md#5c-cloudflare-header-trust-boundary--trustcfheaders
 [wp-4e]: ../../warden/canon/apps/WORKERS_PLATFORM.md#4e-development-transport-posture

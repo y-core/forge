@@ -106,7 +106,7 @@ export async function issueCsrfToken(context: RequestContext<any, any>, path: st
   }
   const mint = csrfMinterCtx.get(
     context,
-    "issueCsrfToken: no CSRF minter on context — cover this route with the chain's `csrf` policy (its `paths`, outside its `exclude`), or mount createCsrfMintStage on it",
+    "issueCsrfToken: no CSRF minter on context — cover this route with the chain's `csrf` policy (its `paths`, outside its `exclude`), or mount createCsrfMintStage on it; a request refused by a guard group's `shape`, `origin` or `rateLimit` is answered before the mint",
   );
   return mint(path);
 }

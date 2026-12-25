@@ -22,6 +22,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 - **`createCloudflareWorkerSteps` always runs `validate-constant-casing` and `validate-fake-names`.** Delete your own `createConstantCasingStep`
   and `createFakeNamesStep` rows, because a tier refuses one label twice, and rename what the rows report.
+- **`applyMiddlewareChain` runs each guard group's `shape`, `origin` and `rateLimit` before the session, the CSRF mint and `globals`.** Those stages,
+  and an `onRefuse` answering an origin or rate-limit refusal, can no longer read `sessionCtx`, `authCtx` or a global's value, or mint a token. Move
+  a limit keyed by session or user to the route's `rateLimit`, and a global that must cover refused requests to `before`.
 
 ### Added
 

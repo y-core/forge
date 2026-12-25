@@ -14,9 +14,8 @@ defers:
 
 ## 1. The mount, in order
 
-**One order works: the session, then the `csrf` policy, then `globals`, then the guard groups, then the routes.** `applyMiddlewareChain` produces it
-with the chain's single `csrf` policy
-([`ROUTING_AND_MIDDLEWARE.md` §3e](./ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder)), and
+**One order works, and `applyMiddlewareChain` produces it** with the chain's single `csrf` policy
+([`ROUTING_AND_MIDDLEWARE.md` §3e](./ROUTING_AND_MIDDLEWARE.md#3e-applymiddlewarechain-canonical-chain-builder)). Mount the routes after it;
 [`src/auth/web/mount.test.ts`](../src/auth/web/mount.test.ts) is the whole mount.
 
 **`createAuthGuards` recovers two CSRF refusals itself**, because a bare 403 strands the visitor. An expired sign-out token would leave the session

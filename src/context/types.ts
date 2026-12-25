@@ -102,7 +102,7 @@ export type Refusal =
   /** A state-changing request whose step-up is outside `requireFreshStepUp`'s window; `returnTo` is the same-origin path the step-up would return to, `null` where it returns to none. */
   | { readonly guard: "step-up"; readonly status: 403; readonly reason: "stale"; readonly returnTo: string | null };
 
-/** Answers a refused request in the medium the app chooses, or declines with `undefined` so the next hook out, else forge's default, answers. @public */
+/** Answers a refused request in the medium the app chooses, or declines with `undefined` so the next hook out, else forge's default, answers; under `applyMiddlewareChain`, a guard group's origin and rate-limit refusals arrive before the session, the CSRF mint and `globals` have run. @public */
 export type RefuseHook<Bindings = Record<string, unknown>> = (
   c: AppContext<Bindings>,
   refusal: Refusal,

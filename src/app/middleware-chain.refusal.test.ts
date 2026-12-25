@@ -1,7 +1,12 @@
 import { describe, expect, it, spyOn } from "bun:test";
 
+import { createSession } from "@remix-run/session";
+
 import type { Refusal, RefuseHook } from "../context/types";
+import { importKeyRing } from "../crypto/keyring/ring";
+import { csrfMinterCtx } from "../form/csrf";
 import type { RateLimit } from "../security/types";
+import { brandSessionMiddleware, sessionCtx } from "../session/session";
 import { mapHandler } from "../testing/route";
 import { Forge } from "./forge-app";
 import { applyMiddlewareChain } from "./middleware-chain";
@@ -195,5 +200,47 @@ describe("the refusal line under declining hooks", () => {
     } finally {
       consoleLog.mockRestore();
     }
+  });
+});
+
+describe("what a guard group's onRefuse can read", () => {
+  it("is neither the session nor the CSRF minter on an origin refusal, and both on a CSRF refusal", async () => {
+    const ring = await importKeyRing(["5b0f6a1c93de47f2a8c16be07d5394ef21c87ab4603fd95e1874cb2ae06d3f59"]);
+    const seen: { guard: string; session: boolean; minter: boolean }[] = [];
+    const app = new Forge();
+    applyMiddlewareChain(app, {
+      securityHeaders: {},
+      session: brandSessionMiddleware((context, next) => {
+        sessionCtx.set(context, createSession("refusal-test-session"));
+        return next();
+      }, undefined),
+      csrf: { ring: () => ring, subject: "session" },
+      guards: [
+        {
+          paths: ["/staff/*"],
+          origin: { allowedOrigins: ["http://localhost"] },
+          onRefuse: (c, refusal) => {
+            seen.push({
+              guard: refusal.guard,
+              session: sessionCtx.getOptional(c) !== undefined,
+              minter: csrfMinterCtx.getOptional(c) !== undefined,
+            });
+            return new Response("group", { status: refusal.status });
+          },
+        },
+      ],
+    });
+    mapHandler(app, "POST", "/staff/save", () => new Response("saved"));
+
+    const crossSite = await app.request("/staff/save", CROSS_SITE);
+    const tokenless = await app.request("/staff/save", { method: "POST", headers: { origin: "http://localhost" } });
+
+    expect({ statuses: [crossSite.status, tokenless.status], seen }).toEqual({
+      statuses: [403, 403],
+      seen: [
+        { guard: "origin", session: false, minter: false },
+        { guard: "csrf", session: true, minter: true },
+      ],
+    });
   });
 });

@@ -340,7 +340,7 @@ export interface MiddlewareGlobal {
   exclude: readonly string[];
 }
 
-/** The app's one CSRF policy: minted on every request its `paths` match outside its `exclude`, verified after that request's origin check and rate limit. @public */
+/** The app's one CSRF policy: minted on every request its `paths` match outside its `exclude` that no guard group's `shape`, `origin` or `rateLimit` refused, and verified after `globals`. @public */
 export interface MiddlewareCsrfPolicy<Bindings = Record<string, unknown>> extends CsrfPolicyOptions<Bindings> {
   /** Path patterns, as accepted by `app.use`, the policy mints on; defaults to `["*"]`, and an empty list throws at registration. */
   readonly paths?: readonly string[];
@@ -370,9 +370,9 @@ export interface MiddlewareChainOptions<Bindings = Record<string, unknown>> {
   session?: SessionMiddleware;
   /** The app's one CSRF policy, minted right after `session` and verified after the request's origin check and rate limit; omitted, every mutation is refused, and `false` opts out. */
   csrf?: MiddlewareCsrfPolicy<NoInfer<Bindings>> | false;
-  /** Registered on `"*"` after `session` and before the guard groups — where anything reading the session belongs. */
+  /** Registered on `"*"` after `session`, the CSRF mint and every matching group's `shape`, `origin` and `rateLimit`, and before any group's `guards` — where anything reading the session belongs. */
   globals?: (Middleware | MiddlewareGlobal)[];
-  /** Per-path guard groups, registered after the global chain. */
+  /** Per-path guard groups: `shape`, `origin` and `rateLimit` run before `session`, and `guards` after `globals`. */
   guards?: MiddlewareGuardGroup<Bindings>[];
   /** Origins a WebSocket upgrade may come from besides the request's own, each checked as a guard group's `origin` is; `false` drops the check. */
   upgradeOrigin?: false | string[] | ((c: AppContext<Bindings>) => string[]);

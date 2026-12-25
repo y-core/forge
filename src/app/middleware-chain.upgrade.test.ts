@@ -211,11 +211,6 @@ describe("applyMiddlewareChain — an upgrade on a route in a guard group with i
       ...UPGRADE,
       origin: PARTNER,
     });
-    expect(outcome).toEqual({
-      status: 403,
-      body: "Forbidden",
-      ran: ["session"],
-      refusals: [{ guard: "origin", status: 403, reason: "disallowed" }],
-    });
+    expect(outcome).toEqual({ status: 403, body: "Forbidden", ran: [], refusals: [{ guard: "origin", status: 403, reason: "disallowed" }] });
   });
 });

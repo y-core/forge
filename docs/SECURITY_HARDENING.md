@@ -211,8 +211,8 @@ reports ([`FORGE_ERRORS.md`](./FORGE_ERRORS.md#3e-one-refusal-contract-for-every
 <!-- rule:forge-ratelimit-one-period --> The runtime sends one `period` per binding as `Retry-After`, so another environment's window would make the
 header wrong there.
 
-**A limit keyed before routing goes on a guard group; one keyed by identity or a route param goes on the route.** A group runs before params resolve
-and before its `guards[]` establish identity. It holds the address-keyed limit that
+**A limit keyed before routing goes on a guard group; one keyed by identity or a route param goes on the route.** A group's limit runs before
+params resolve and before the session or any identity exists. It holds the address-keyed limit that
 [`BOUNDARIES.md`](../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route) §2c orders ahead of CSRF. A route limit runs after CSRF and
 identity; the limit behind `requireBearer` is one.
 

@@ -127,16 +127,19 @@ Middleware adds response headers through the pending-header channel, which the o
 
 ```text
 before[] → createRequestIdMiddleware() → createSecurityHeaders(securityHeaders) → createRequestLogger(logging)
-  → validateBindings(bindings) → upgrade origin (a WebSocket upgrade only) → session
-  → csrf mint (the policy's paths, outside its exclude) → globals[]
+  → validateBindings(bindings) → upgrade origin (a WebSocket upgrade only)
   → every matching group's shape[] → origin → rateLimit
+  → session → csrf mint (the policy's paths, outside its exclude) → globals[]
   → csrf verify (in the first matching group with an origin check, a rate limit or guards) → every matching group's guards[]
   → [Forge] csrf verify of anything still armed
 ```
 
+A request refused on its headers or address costs no session or identity lookup
+([`BOUNDARIES.md`](../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route) §2c).
+
 <!-- rule:forge-action-validation-order --> After the router's final verify come the route's `middleware`, then a submission's `rateLimit`,
-Turnstile and schema. A group's limit spends before the token is checked, so its `key` cannot read what a guard sets. Which limit goes on the route
-is [`SECURITY_HARDENING.md`](./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit) §4e's.
+Turnstile and schema. Which limit goes on a group and which on the route is
+[`SECURITY_HARDENING.md`](./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit) §4e's.
 
 Each concern has one declaration site. Every refusal but the session's goes through one hook, and each status, reason and log field is
 [`FORGE_ERRORS.md`](./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard) §3e's.
@@ -208,7 +211,7 @@ slot derives none from another. Cookie primitives live in `http`, which owns hea
 ### 4a. `createContextVar` typed accessor
 
 Consumer code reads a namespace's published accessor, never an ad hoc slot (§5d). The mint stage sets `csrfFieldCtx` on every request the policy
-covers, refused or not.
+covers that no earlier stage refused (§3e).
 
 <!-- rule:forge-csrf-context-get-optional --> Its absence is the honest answer that no CSRF guard ran, which §2b depends on.
 

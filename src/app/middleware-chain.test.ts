@@ -384,7 +384,7 @@ describe("applyMiddlewareChain — canonical order", () => {
     expect(capturedId).toBe("ray-abc-IAD");
   });
 
-  it("runs `before` ahead of requestId, and `globals` after session and before the first guard group", async () => {
+  it("runs `before` ahead of requestId, and `globals` after session and before any group's `guards`", async () => {
     const order: string[] = [];
     let requestIdAtBefore: string | undefined;
     const app = new Forge();
@@ -1125,6 +1125,147 @@ function recordingHandler(label: string, events: string[]): () => Response {
     return new Response(label);
   };
 }
+
+describe("applyMiddlewareChain — canonical order of the header and address checks against the session and globals", () => {
+  let ring: KeyRing;
+  beforeAll(async () => {
+    ring = await importKeyRing([CSRF_SECRET]);
+  });
+
+  type OrderOptions = Pick<MiddlewareChainOptions<LimitedEnv>, "csrf" | "guards">;
+
+  function orderedApp(world: ReturnType<typeof csrfWorld>, options: Partial<OrderOptions> = {}): Forge<LimitedEnv> {
+    const app = new Forge<LimitedEnv>();
+    applyMiddlewareChain(app, {
+      ...DECLARES_LIMITER,
+      csrf: false,
+      securityHeaders: {},
+      trustCfHeaders: true,
+      session: sessionSlot(probe("session", world.events)),
+      globals: [probe("global", world.events)],
+      guards: [checkedGroup(world)],
+      contributions: [{ globals: [probe("contributed-global", world.events)] }],
+      ...options,
+    });
+    mapHandler(app, "POST", "/guarded", recordingHandler("handled", world.events));
+    mapHandler(app, "POST", "/guarded/open", recordingHandler("open", world.events));
+    return app;
+  }
+
+  function checkedGroup(world: ReturnType<typeof csrfWorld>): MiddlewareGuardGroup<LimitedEnv> {
+    return {
+      paths: ["/guarded", "/guarded/*"],
+      exclude: ["/guarded/open"],
+      shape: [probe("shape", world.events), requireFormContentType()],
+      origin: { allowedOrigins: ["http://localhost"] },
+      rateLimit: { binding: "LIMITER" },
+      guards: [probe("guard", world.events)],
+    };
+  }
+
+  const requests: {
+    name: string;
+    path?: string;
+    headers: Record<string, string>;
+    allowed?: boolean;
+    expected: { status: number; events: string[] };
+  }[] = [
+    {
+      name: "refuses a disallowed origin 403 before the limiter, the session and every global",
+      headers: CROSS_ORIGIN,
+      expected: { status: 403, events: ["shape"] },
+    },
+    {
+      name: "refuses a spent address limit 429 before the session and every global",
+      headers: SAME_ORIGIN,
+      allowed: false,
+      expected: { status: 429, events: ["shape", "limit"] },
+    },
+    {
+      name: "refuses a wrong content type 415 before the session and every global",
+      headers: { ...SAME_ORIGIN, "content-type": "application/json" },
+      expected: { status: 415, events: ["shape"] },
+    },
+    {
+      name: "runs shape, limit, session, globals, guards and the handler in that order for a request that passes",
+      headers: SAME_ORIGIN,
+      expected: { status: 200, events: ["shape", "limit", "session", "global", "contributed-global", "guard", "handler"] },
+    },
+    {
+      name: "runs the session and globals, and none of the group's stages, on a path the group excludes",
+      path: "/guarded/open",
+      headers: CROSS_ORIGIN,
+      expected: { status: 200, events: ["session", "global", "contributed-global", "handler"] },
+    },
+  ];
+
+  for (const { name, path = "/guarded", headers, allowed = true, expected } of requests) {
+    it(name, async () => {
+      const world = csrfWorld(ring);
+      const res = await orderedApp(world).request(path, world.post(headers), world.env(allowed));
+
+      expect({ status: res.status, events: world.events }).toEqual(expected);
+    });
+  }
+
+  it("runs every overlapping group's checks in declaration order, then the session and globals once, then every group's guards", async () => {
+    const world = csrfWorld(ring);
+    const group = (label: string, path: string): MiddlewareGuardGroup<LimitedEnv> => ({
+      paths: [path],
+      shape: [probe(`${label}-shape`, world.events)],
+      rateLimit: {
+        binding: "LIMITER",
+        key: () => {
+          world.events.push(`${label}-key`);
+          return label;
+        },
+      },
+      guards: [probe(`${label}-guard`, world.events)],
+    });
+    const app = orderedApp(world, { guards: [group("wide", "*"), group("narrow", "/guarded")] });
+
+    const res = await app.request("/guarded", world.post(SAME_ORIGIN), world.env());
+
+    expect({ status: res.status, events: world.events }).toEqual({
+      status: 200,
+      events: [
+        ...["wide-shape", "wide-key", "limit", "narrow-shape", "narrow-key", "limit"],
+        ...["session", "global", "contributed-global", "wide-guard", "narrow-guard", "handler"],
+      ],
+    });
+  });
+
+  it("verifies a session-bound token after the globals, answering a missing one through the group's hook", async () => {
+    const world = csrfWorld(ring);
+    const app = orderedApp(world, {
+      csrf: { ring: world.ring, subject: "session" },
+      guards: [{ ...checkedGroup(world), onRefuse: world.onRefuse("group") }],
+    });
+    const token = await createCsrfToken(ring, "/guarded", { subject: "chain-test-session" });
+
+    const refused = await app.request("/guarded", world.post(SAME_ORIGIN), world.env());
+    const refusedEvents = world.events.splice(0);
+    const passed = await app.request("/guarded", world.post({ ...SAME_ORIGIN, "x-csrf-token": token }), world.env());
+
+    const ahead = ["shape", "limit", "session", "global", "contributed-global"];
+    expect({
+      refused: { status: refused.status, body: await refused.text(), events: refusedEvents },
+      passed: { status: passed.status, body: await passed.text(), events: world.events },
+    }).toEqual({
+      refused: { status: 403, body: "group refused: missing-token", events: [...ahead, "body", "ring", "group:missing-token"] },
+      passed: { status: 200, body: "handled", events: [...ahead, "ring", "guard", "handler"] },
+    });
+  });
+
+  it("answers 503, without spending, for a group limit whose key reads the session", async () => {
+    const world = csrfWorld(ring);
+    const app = orderedApp(world, { guards: [{ paths: ["/guarded"], rateLimit: { binding: "LIMITER", key: (c) => sessionCtx.get(c).id } }] });
+
+    const res = await app.request("/guarded", world.post(SAME_ORIGIN), world.env());
+
+    expect({ status: res.status, events: world.events }).toEqual({ status: 503, events: [] });
+  });
+});
 
 describe("a csrf policy verified after a guard group's shape, origin and rate limit (BOUNDARIES §2c)", () => {
   let ring: KeyRing;
@@ -2339,7 +2480,7 @@ describe("the csrf policy's paths and exclude", () => {
 
       expect({ status: res.status, events: world.events }).toEqual({ status: 500, events: [] });
       expect(await res.text()).toBe(
-        "issueCsrfToken: no CSRF minter on context — cover this route with the chain's `csrf` policy (its `paths`, outside its `exclude`), or mount createCsrfMintStage on it",
+        "issueCsrfToken: no CSRF minter on context — cover this route with the chain's `csrf` policy (its `paths`, outside its `exclude`), or mount createCsrfMintStage on it; a request refused by a guard group's `shape`, `origin` or `rateLimit` is answered before the mint",
       );
     });
 

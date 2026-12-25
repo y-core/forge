@@ -409,10 +409,10 @@ export function applyMiddlewareChain<Bindings extends object = Record<string, un
   if (options.bindings) registrations.push(["*", [validateBindings(options.bindings)]]);
   if (specs.length > 0) registrations.push(["*", [validateBindings(createBindingSetSchema(specs))]]);
   if (upgradeStage) registrations.push(["*", [upgradeStage]]);
+  guards.forEach((group, index) => registrations.push([group.paths, stages[index]?.pre ?? []]));
   if (session) registrations.push(["*", [session, assertSessionSet]]);
   if (mint) registrations.push([mint.paths, mint.stages]);
   if (globalStages.length) registrations.push(["*", globalStages]);
-  guards.forEach((group, index) => registrations.push([group.paths, stages[index]?.pre ?? []]));
   guards.forEach((group, index) => {
     const guarded = stages[index]?.guarded ?? [];
     if (guarded.length) registrations.push([group.paths, guarded]);
