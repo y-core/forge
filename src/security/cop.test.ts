@@ -1,21 +1,32 @@
 import { describe, expect, it, spyOn } from "bun:test";
 
+import type { Middleware } from "@remix-run/fetch-router";
 import { createRouter } from "@remix-run/fetch-router";
 import { createRoutes, Route } from "@remix-run/fetch-router/routes";
 
 import { createApp } from "../app/app";
 import { Forge } from "../app/forge-app";
+import { applyMiddlewareChain } from "../app/middleware-chain";
+import type { MiddlewareChainOptions } from "../app/types";
 import { refuseHookCtx } from "../context/refusal";
-import type { Refusal } from "../context/types";
+import type { Refusal, RefuseHook } from "../context/types";
 import { requestLog } from "../logging/request-logger";
 import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
 import { checkCrossOriginProtection, createCrossOriginProtection, judgeCrossOrigin, createOriginProtection } from "./cop";
+import { createOriginGuard } from "./origin";
+import { loggedApp, originLine } from "./origin-guards.fixture";
 import type { OriginProtectionOptions, OriginRefusal } from "./types";
 
 function makeApp() {
   return createApp({
-    middleware: (app) => app.use("*", createCrossOriginProtection()),
+    middleware: (app) => {
+      app.use("*", (context, next) => {
+        requestLog.set(context, captureLogs().logger);
+        return next();
+      });
+      app.use("*", createCrossOriginProtection());
+    },
     routes: (app) => mapHandler(app, "ANY", "/test", () => new Response("ok")),
   });
 }
@@ -46,12 +57,6 @@ function loggedOriginApp(opts: OriginProtectionOptions) {
     },
   };
 }
-
-const originLine = (reason: OriginRefusal) => [
-  "warn",
-  "security.origin.refused",
-  { source: "security", refusedBy: "origin", status: 403, refusal: reason, routePattern: "/test", requestId: null },
-];
 
 const REFUSED: { reason: OriginRefusal; init: RequestInit }[] = [
   { reason: "cross-site", init: { method: "POST", headers: { "Sec-Fetch-Site": "cross-site", Origin: ALLOWED } } },
@@ -159,13 +164,46 @@ describe("createCrossOriginProtection middleware", () => {
     const routes = createRoutes({ r: new Route("ANY", "/test") });
     const router = createRouter({ middleware: [createCrossOriginProtection()] });
     router.map(routes.r, () => new Response("ok"));
-    const res = await router.fetch(new Request("https://example.com/test", { method: "DELETE" }));
-    expect(res.status).toBe(403);
+    const consoleLog = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const res = await router.fetch(new Request("https://example.com/test", { method: "DELETE" }));
+      const lines = consoleLog.mock.calls.map(([line]) => {
+        const { timestamp: _timestamp, ...rest } = JSON.parse(String(line)) as Record<string, unknown>;
+        return rest;
+      });
+      expect({ status: res.status, body: await res.text(), lines }).toEqual({
+        status: 403,
+        body: "Forbidden",
+        lines: [
+          {
+            level: "warn",
+            prefix: "security",
+            message: "security.origin.refused",
+            refusedBy: "origin",
+            status: 403,
+            refusal: "missing",
+            routePattern: null,
+            requestId: null,
+          },
+        ],
+      });
+    } finally {
+      consoleLog.mockRestore();
+    }
   });
 
   it("takes no options, so only a development build relaxes it", () => {
     // @ts-expect-error — `createCrossOriginProtection` takes no `dev` option
     createCrossOriginProtection({ dev: true });
+  });
+
+  it("takes no hook of its own, so one passed to it is never asked", async () => {
+    const asked: Refusal[] = [];
+    const own = { onRefuse: ((_c, refusal) => (asked.push(refusal), new Response("own", { status: 409 }))) satisfies RefuseHook };
+    // @ts-expect-error — `createCrossOriginProtection` takes no `onRefuse` option
+    const { app } = loggedApp(createCrossOriginProtection(own));
+    const res = await app.request("/test", { method: "POST", headers: { "Sec-Fetch-Site": "cross-site" } });
+    expect({ status: res.status, body: await res.text(), asked }).toEqual({ status: 403, body: "Forbidden", asked: [] });
   });
 });
 
@@ -503,4 +541,221 @@ describe("createOriginProtection refuses a signal-less mutation unless missing i
       expect({ status: res.status, body: await res.text() }).toEqual({ status: 403, body: "Forbidden" });
     });
   }
+});
+
+describe("createOriginProtection's static allowlist", () => {
+  const EXTENSION = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+
+  for (const entry of ["null", `${ALLOWED}/`, `${ALLOWED}/app`, `${ALLOWED}:443`, "https://*.example.com", "*"]) {
+    it(`throws at construction on ${entry}, naming the option and the entry`, () => {
+      expect(() => createOriginProtection({ allowedOrigins: [ALLOWED, entry] })).toThrow(
+        `createOriginProtection: allowedOrigins entry ${JSON.stringify(entry)} `,
+      );
+    });
+  }
+
+  for (const origin of ["http://localhost:8787", EXTENSION]) {
+    it(`builds with ${origin} and admits a request from it`, async () => {
+      const res = await makeOriginApp({ allowedOrigins: [origin] }).request("/test", { method: "POST", headers: { Origin: origin } });
+      expect({ status: res.status, body: await res.text() }).toEqual({ status: 200, body: "ok" });
+    });
+  }
+
+  it("builds with an empty list, which refuses every origin", async () => {
+    const res = await makeOriginApp({ allowedOrigins: [] }).request("/test", { method: "POST", headers: { Origin: ALLOWED } });
+    expect({ status: res.status, body: await res.text() }).toEqual({ status: 403, body: "Forbidden" });
+  });
+});
+
+describe("createOriginProtection with a per-request resolver answering null or a malformed entry", () => {
+  const RESOLVES_NULL: OriginProtectionOptions = { allowedOrigins: () => [ALLOWED, "null"] };
+  const OPAQUE: { name: string; init: RequestInit }[] = [
+    { name: "a POST with Origin: null", init: { method: "POST", headers: { Origin: "null" } } },
+    {
+      name: "a POST with Origin: null that Sec-Fetch-Site: same-origin vouches for",
+      init: { method: "POST", headers: { Origin: "null", "Sec-Fetch-Site": "same-origin" } },
+    },
+    { name: "a POST with a data: Referer", init: { method: "POST", headers: { Referer: "data:text/html,hello" } } },
+    { name: "a WebSocket upgrade with Origin: null", init: { method: "GET", headers: { ...UPGRADE, Origin: "null" } } },
+  ];
+
+  for (const { name, init } of OPAQUE) {
+    it(`refuses ${name} as disallowed though the resolver names null`, async () => {
+      const { app, seen } = hookedOriginApp(RESOLVES_NULL);
+      const hooked = await app.request("/test", init);
+      expect({ status: hooked.status, seen }).toEqual({ status: 418, seen: [{ guard: "origin", status: 403, reason: "disallowed" }] });
+      const bare = await makeOriginApp(RESOLVES_NULL).request("/test", init);
+      expect({ status: bare.status, body: await bare.text() }).toEqual({ status: 403, body: "Forbidden" });
+    });
+  }
+
+  it('refuses Origin: null under missing: "allow" too, since the request does carry a signal', async () => {
+    const res = await makeOriginApp({ ...RESOLVES_NULL, missing: "allow" }).request("/test", { method: "POST", headers: { Origin: "null" } });
+    expect({ status: res.status, body: await res.text() }).toEqual({ status: 403, body: "Forbidden" });
+  });
+
+  it("still admits the real origin the resolver names beside null", async () => {
+    const res = await makeOriginApp(RESOLVES_NULL).request("/test", { method: "POST", headers: { Origin: ALLOWED } });
+    expect({ status: res.status, body: await res.text() }).toEqual({ status: 200, body: "ok" });
+  });
+
+  it("does not check a resolver's list: a trailing slash refuses the origin it means with a 403, not a throw", async () => {
+    const res = await makeOriginApp({ allowedOrigins: () => [`${ALLOWED}/`] }).request("/test", { method: "POST", headers: { Origin: ALLOWED } });
+    expect({ status: res.status, body: await res.text() }).toEqual({ status: 403, body: "Forbidden" });
+  });
+});
+
+const METADATA_REFUSED: { name: string; reason: OriginRefusal; init: RequestInit }[] = [
+  { name: "a same-site POST", reason: "same-site", init: { method: "POST", headers: { "Sec-Fetch-Site": "same-site" } } },
+  { name: "a cross-site POST", reason: "cross-site", init: { method: "POST", headers: { "Sec-Fetch-Site": "cross-site" } } },
+  { name: "an unrecognized Sec-Fetch-Site", reason: "cross-site", init: { method: "POST", headers: { "Sec-Fetch-Site": "bogus" } } },
+  { name: "a POST with no Sec-Fetch-Site", reason: "missing", init: { method: "POST" } },
+  { name: "a cross-site upgrade", reason: "cross-site", init: { method: "GET", headers: { ...UPGRADE, "Sec-Fetch-Site": "cross-site" } } },
+];
+
+const METADATA_ADMITTED: { name: string; init: RequestInit }[] = [
+  { name: "a same-origin POST", init: { method: "POST", headers: { "Sec-Fetch-Site": "same-origin" } } },
+  { name: "a POST the visitor started", init: { method: "POST", headers: { "Sec-Fetch-Site": "none" } } },
+  { name: "a same-origin upgrade", init: { method: "GET", headers: { ...UPGRADE, "Sec-Fetch-Site": "same-origin" } } },
+  { name: "an exempt cross-site GET", init: { method: "GET", headers: { "Sec-Fetch-Site": "cross-site" } } },
+];
+
+describe("createCrossOriginProtection — what a refusal logs and which hook answers it", () => {
+  for (const { name, reason, init } of METADATA_REFUSED) {
+    it(`logs ${name} once as ${reason} and answers with the published hook`, async () => {
+      const seen: Refusal[] = [];
+      const logged = loggedApp(createCrossOriginProtection(), (_c, refusal) => (seen.push(refusal), new Response("chain", { status: 418 })));
+      const res = await logged.app.request("/test", init);
+      expect({ status: res.status, body: await res.text(), seen, warnings: logged.warnings, handled: logged.handled }).toEqual({
+        status: 418,
+        body: "chain",
+        seen: [{ guard: "origin", status: 403, reason }],
+        warnings: [originLine(reason)],
+        handled: [],
+      });
+    });
+
+    it(`logs ${name} once as ${reason} and answers 403 Forbidden when the published hook declines`, async () => {
+      const seen: Refusal[] = [];
+      const logged = loggedApp(createCrossOriginProtection(), (_c, refusal) => void seen.push(refusal));
+      const res = await logged.app.request("/test", init);
+      expect({ status: res.status, body: await res.text(), seen, warnings: logged.warnings, handled: logged.handled }).toEqual({
+        status: 403,
+        body: "Forbidden",
+        seen: [{ guard: "origin", status: 403, reason }],
+        warnings: [originLine(reason)],
+        handled: [],
+      });
+    });
+
+    it(`logs ${name} once as ${reason} and answers 403 Forbidden with no hook published`, async () => {
+      const logged = loggedApp(createCrossOriginProtection());
+      const res = await logged.app.request("/test", init);
+      expect({ status: res.status, body: await res.text(), warnings: logged.warnings, handled: logged.handled }).toEqual({
+        status: 403,
+        body: "Forbidden",
+        warnings: [originLine(reason)],
+        handled: [],
+      });
+    });
+  }
+
+  it("logs every refusal, a repeated one included", async () => {
+    const logged = loggedApp(createCrossOriginProtection());
+    await logged.app.request("/test", { method: "POST" });
+    await logged.app.request("/test", { method: "POST" });
+    expect(logged.warnings).toEqual([originLine("missing"), originLine("missing")]);
+  });
+
+  for (const { name, init } of METADATA_ADMITTED) {
+    it(`neither logs nor asks the hook for ${name}`, async () => {
+      const seen: Refusal[] = [];
+      const logged = loggedApp(createCrossOriginProtection(), (_c, refusal) => (seen.push(refusal), new Response("chain", { status: 418 })));
+      const res = await logged.app.request("/test", init);
+      expect({ status: res.status, seen, warnings: logged.warnings, handled: logged.handled }).toEqual({
+        status: 200,
+        seen: [],
+        warnings: [],
+        handled: [init.method],
+      });
+    });
+  }
+});
+
+const SINGLE_SIGNAL_GUARDS: { guard: string; build: () => Middleware }[] = [
+  { guard: "createCrossOriginProtection", build: () => createCrossOriginProtection() },
+  { guard: "createOriginGuard", build: () => createOriginGuard(["https://example.com"]) },
+];
+
+describe.each(SINGLE_SIGNAL_GUARDS)("$guard under applyMiddlewareChain", ({ build }) => {
+  const MOUNTS: { name: string; mount: (app: Forge, chain: MiddlewareChainOptions) => void }[] = [
+    { name: "a guard group", mount: (app, chain) => applyMiddlewareChain(app, { ...chain, guards: [{ paths: ["/test"], guards: [build()] }] }) },
+    { name: "globals", mount: (app, chain) => applyMiddlewareChain(app, { ...chain, globals: [build()] }) },
+    {
+      name: "app.use after the chain",
+      mount: (app, chain) => {
+        applyMiddlewareChain(app, chain);
+        app.use("/test", build());
+      },
+    },
+  ];
+
+  for (const { name, mount } of MOUNTS) {
+    it(`answers with the chain's onRefuse and logs once when mounted through ${name}`, async () => {
+      const capture = captureLogs();
+      const seen: Refusal[] = [];
+      const app = new Forge();
+      mount(app, {
+        csrf: false,
+        requestId: false,
+        securityHeaders: {},
+        before: [
+          (context, next) => {
+            requestLog.set(context, capture.logger);
+            return next();
+          },
+        ],
+        onRefuse: (_c, refusal) => (seen.push(refusal), new Response("chain", { status: 418 })),
+      });
+      mapHandler(app, "ANY", "/test", () => new Response("ok"));
+      const refused = await app.request("/test", { method: "POST" });
+      const admitted = await app.request("/test", { method: "POST", headers: { "Sec-Fetch-Site": "same-origin", Origin: "https://example.com" } });
+      expect({
+        refused: { status: refused.status, body: await refused.text() },
+        admitted: { status: admitted.status, body: await admitted.text() },
+        seen,
+        warnings: capture.records.map(({ level, message, data }) => [level, message, data]),
+      }).toEqual({
+        refused: { status: 418, body: "chain" },
+        admitted: { status: 200, body: "ok" },
+        seen: [{ guard: "origin", status: 403, reason: "missing" }],
+        warnings: [originLine("missing")],
+      });
+    });
+  }
+});
+
+describe("checkCrossOriginProtection as a pure check", () => {
+  it("logs nothing, whatever its verdict", () => {
+    const spies = (["log", "info", "warn", "error", "debug"] as const).map((method) => spyOn(console, method).mockImplementation(() => {}));
+    try {
+      const verdicts = [
+        checkCrossOriginProtection(new Request("https://example.com/test", { method: "POST", headers: { "Sec-Fetch-Site": "same-origin" } })),
+        checkCrossOriginProtection(new Request("https://example.com/test", { method: "POST", headers: { "Sec-Fetch-Site": "same-site" } })),
+        checkCrossOriginProtection(new Request("https://example.com/test", { method: "POST", headers: { "Sec-Fetch-Site": "cross-site" } })),
+        checkCrossOriginProtection(new Request("https://example.com/test", { method: "POST" })),
+      ];
+      expect({ verdicts, written: spies.flatMap((spy) => spy.mock.calls) }).toEqual({
+        verdicts: [
+          { ok: true },
+          { ok: false, error: "same-site" },
+          { ok: false, error: "cross-site" },
+          { ok: false, error: "missing-fetch-metadata" },
+        ],
+        written: [],
+      });
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
 });

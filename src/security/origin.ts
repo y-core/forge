@@ -6,7 +6,9 @@ import { EnvKey } from "../context/types";
 import { isWebSocketUpgrade } from "../http/upgrade";
 import { err, ok } from "../result/result";
 import { isSafeMethod } from "./content-type";
+import { createRefusalAnswer } from "./refusal";
 import type { OriginResult, RelaxExtraOrigins } from "./types";
+import { assertOrigins, OPAQUE_ORIGIN } from "./url";
 
 // A WebSocket handshake is a GET that opens a cookie-bearing channel, so it is never exempt.
 /** True when an origin guard lets the request through without looking at it. @internal */
@@ -20,12 +22,16 @@ export function appendExtraOrigins(context: RequestContext, allowedOrigins: stri
   return extra.length === 0 ? allowedOrigins : [...allowedOrigins, ...extra];
 }
 
-/** Pure function: checks Origin/Referer headers against the allowed list. @public */
+function isListed(origin: string, allowedOrigins: string[]): boolean {
+  return origin !== OPAQUE_ORIGIN && allowedOrigins.includes(origin);
+}
+
+/** Pure function: checks Origin/Referer headers against the allowed list; an origin of `null` is `disallowed` even when listed. @public */
 export function verifyOrigin(request: Request, allowedOrigins: string[]): OriginResult {
   const origin = request.headers.get("Origin");
 
   if (origin !== null) {
-    if (allowedOrigins.includes(origin)) return ok();
+    if (isListed(origin, allowedOrigins)) return ok();
     return err("disallowed");
   }
 
@@ -34,7 +40,7 @@ export function verifyOrigin(request: Request, allowedOrigins: string[]): Origin
   if (referer !== null) {
     try {
       const refererOrigin = new URL(referer).origin;
-      if (allowedOrigins.includes(refererOrigin)) return ok();
+      if (isListed(refererOrigin, allowedOrigins)) return ok();
       return err("disallowed");
     } catch {
       return err("disallowed");
@@ -44,12 +50,14 @@ export function verifyOrigin(request: Request, allowedOrigins: string[]): Origin
   return err("missing");
 }
 
-/** Middleware that 403s a disallowed or missing origin; safe methods are exempt unless they upgrade to a WebSocket. @public */
+/** Middleware that refuses a disallowed or missing origin, logging each refusal and answering with the chain's `onRefuse`, else a 403 "Forbidden"; safe methods are exempt unless they upgrade to a WebSocket. Throws on an entry that is not a serialized origin. @public */
 export function createOriginGuard(allowedOrigins: string[]): Middleware {
+  assertOrigins("createOriginGuard", "allowedOrigins", allowedOrigins);
+  const refuse = createRefusalAnswer();
   return async (context, next) => {
     if (isExemptFromOriginCheck(context.request)) return next();
     const result = verifyOrigin(context.request, appendExtraOrigins(context, allowedOrigins));
-    if (!result.ok) return new Response("Forbidden", { status: 403 });
+    if (!result.ok) return refuse(context, { guard: "origin", status: 403, reason: result.error });
     return next();
   };
 }

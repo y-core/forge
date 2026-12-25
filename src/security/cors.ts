@@ -3,6 +3,7 @@ import type { Middleware, RequestContext } from "@remix-run/fetch-router";
 import { memoizePerEnv } from "../context/env-memo";
 import { rebuildResponse } from "../http/rebuild";
 import type { CorsOptions } from "./types";
+import { assertOrigins, OPAQUE_ORIGIN } from "./url";
 
 /** The RFC 9110 token grammar a header name matches. @internal */
 export const HEADER_NAME_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
@@ -25,9 +26,9 @@ function compileOriginMatcher(patterns: readonly string[]): (origin: string) => 
   return (origin) => exact.has(origin) || regexes.some((re) => re.test(origin));
 }
 
-/** Pure function: tests whether an origin matches an exact string or a subdomain wildcard pattern. @public */
+/** Pure function: tests whether an origin matches an exact string or a subdomain wildcard pattern; `null` matches none. @public */
 export function matchOrigin(origin: string, patterns: readonly string[]): boolean {
-  return compileOriginMatcher(patterns)(origin);
+  return origin !== OPAQUE_ORIGIN && compileOriginMatcher(patterns)(origin);
 }
 
 interface OriginPolicy {
@@ -40,6 +41,7 @@ function compileOriginPolicy(origins: readonly string[], credentials: boolean): 
   if (credentials && wildcard) {
     throw new Error('createCors: cannot use wildcard origin "*" with credentials: true');
   }
+  assertOrigins("createCors", "origins", origins, { wildcards: true });
   const matchesOrigin = compileOriginMatcher(origins);
   return { acaoConstant: wildcard ? "*" : undefined, isAllowed: (origin) => wildcard || matchesOrigin(origin) };
 }
@@ -73,15 +75,34 @@ function refuseNonTokens(option: string, values: readonly string[], kind: string
   }
 }
 
-function refuseCredentialedWildcard(option: string, values: readonly string[], consequence: string): void {
-  if (values.includes("*")) {
+function refuseNonUppercaseMethods(methods: readonly string[]): void {
+  for (const method of methods) {
+    const uppercase = method.toUpperCase();
+    if (method !== uppercase) {
+      throw new Error(
+        `createCors: methods entry ${JSON.stringify(method)} is not uppercase — method names are case-sensitive, so it does not admit ${uppercase}. Write ${JSON.stringify(uppercase)}.`,
+      );
+    }
+  }
+}
+
+function refuseInvalidMaxAge(maxAge: number): void {
+  if (!Number.isSafeInteger(Math.floor(maxAge)) || maxAge < 0) {
     throw new Error(
-      `createCors: cannot use wildcard ${option} "*" with credentials: true — a credentialed response reads "*" as a header named "*", so ${consequence}.`,
+      `createCors: maxAge is ${maxAge}, which a browser cannot read as a count of seconds — give the seconds a browser may cache a preflight, or 0 to disable caching.`,
     );
   }
 }
 
-/** Middleware that adds CORS response headers for allowed origins. @public */
+function refuseCredentialedWildcard(option: string, values: readonly string[], kind: "header" | "method", consequence: string): void {
+  if (values.includes("*")) {
+    throw new Error(
+      `createCors: cannot use wildcard ${option} "*" with credentials: true — a credentialed response reads "*" as a ${kind} named "*", so ${consequence}.`,
+    );
+  }
+}
+
+/** Middleware that adds CORS response headers for allowed origins. Throws on an option a browser would misread, such as a malformed origin or a lowercase method. @public */
 export function createCors<Bindings = Record<string, unknown>>(options: CorsOptions<Bindings>): Middleware {
   const {
     origins,
@@ -96,9 +117,12 @@ export function createCors<Bindings = Record<string, unknown>>(options: CorsOpti
   refuseNonTokens("methods", methods, "method", "Access-Control-Allow-Methods");
   refuseNonTokens("allowedHeaders", allowedHeaders, "header name", "Access-Control-Allow-Headers");
   refuseNonTokens("exposedHeaders", exposedHeaders, "header name", "Access-Control-Expose-Headers");
+  refuseNonUppercaseMethods(methods);
+  refuseInvalidMaxAge(maxAge);
   if (credentials) {
-    refuseCredentialedWildcard("allowedHeaders", allowedHeaders, "a preflight would allow only the CORS-safelisted request headers");
-    refuseCredentialedWildcard("exposedHeaders", exposedHeaders, "it would expose nothing");
+    refuseCredentialedWildcard("methods", methods, "method", "a preflight would allow only the CORS-safelisted GET, HEAD and POST");
+    refuseCredentialedWildcard("allowedHeaders", allowedHeaders, "header", "a preflight would allow only the CORS-safelisted request headers");
+    refuseCredentialedWildcard("exposedHeaders", exposedHeaders, "header", "it would expose nothing");
   }
   const exposeHeaderValue = exposedHeaders.length > 0 ? exposedHeaders.join(", ") : undefined;
 

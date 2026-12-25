@@ -9,7 +9,7 @@ import { registerConfig, retrieveConfig } from "../config/registry";
 import { importKeyRing } from "../crypto/keyring/ring";
 import { createCsrfMintStage } from "../form/csrf";
 import type { SerializedError } from "../logging/types";
-import { createSecurityHeaders } from "../security/headers";
+import { createSecurityHeaders, getNonce } from "../security/headers";
 import { createRateLimiter } from "../security/rate-limit";
 import { createRequestIdMiddleware } from "../security/request-id";
 import { mapHandler } from "../testing/route";
@@ -18,6 +18,7 @@ import { createApp } from "./app";
 import { applyAssets } from "./assets";
 import { Forge } from "./forge-app";
 import { createHandlerFactory } from "./handler-factory";
+import { applyMiddlewareChain } from "./middleware-chain";
 
 const { definePage } = createHandlerFactory();
 
@@ -549,6 +550,72 @@ describe("security headers without a session", () => {
     const res = await app.request("/ok");
     expect(await res.text()).toBe("ok");
     expect(withoutNonce(res.headers.get("content-security-policy"))).toBe(DEFAULT_CSP);
+  });
+});
+
+describe("a page revalidated by the handler's own 304", () => {
+  const CSP = "content-security-policy";
+  const REPORT_ONLY = "content-security-policy-report-only";
+
+  interface PageOptions {
+    etag: string;
+    imgSrc?: string[];
+    own?: Record<string, string>;
+  }
+
+  function createPageApp({ etag, imgSrc = ["'self'"], own = {} }: PageOptions) {
+    let visits = 0;
+    return createApp({
+      middleware: (a) => applyMiddlewareChain(a, { csrf: false, securityHeaders: { imgSrc, reportOnly: { connectSrc: ["'none'"] } } }),
+      routes: (a) =>
+        mapHandler(a, "GET", "/", (context) => {
+          visits += 1;
+          const headers = { etag, "set-cookie": `visit=${visits}; Path=/; HttpOnly`, ...own };
+          if (context.request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
+          return new Response(`<script nonce="${getNonce(context)}">run()</script>`, { headers });
+        }),
+    });
+  }
+
+  const revalidate = (app: ReturnType<typeof createPageApp>, stored: Response) =>
+    app.request("/", { headers: { "if-none-match": stored.headers.get("etag") ?? "" } });
+
+  // RFC 9111 §3.2: each header field of a 304 replaces the stored one, and the stored body stays.
+  function freshen(stored: Response, notModified: Response): Headers {
+    const headers = new Headers(stored.headers);
+    for (const [name, value] of notModified.headers) headers.set(name, value);
+    return headers;
+  }
+
+  for (const own of [{}, { [CSP]: "sandbox allow-scripts" }, { [REPORT_ONLY]: "font-src 'none'" }]) {
+    it(`leaves the cached page the policies its nonce matches, own headers ${JSON.stringify(own)}`, async () => {
+      const app = createPageApp({ etag: '"v1"', own });
+
+      const first = await app.request("/");
+      const second = await revalidate(app, first);
+
+      expect([first.status, second.status]).toEqual([200, 304]);
+      expect(second.headers.get("etag")).toBe('"v1"');
+      expect([second.headers.get(CSP), second.headers.get(REPORT_ONLY)]).toEqual([null, null]);
+      expect(second.headers.get("strict-transport-security")).toBe("max-age=63072000; includeSubDomains; preload");
+      expect(second.headers.getSetCookie()).toEqual(["visit=2; Path=/; HttpOnly"]);
+
+      const cached = freshen(first, second);
+      const nonce = /'nonce-([^']+)'/.exec(cached.get(CSP) ?? "")?.[1];
+      expect(await first.text()).toBe(`<script nonce="${nonce}">run()</script>`);
+      expect(cached.get(CSP)).toBe(first.headers.get(CSP));
+      expect(cached.get(REPORT_ONLY)).toBe(first.headers.get(REPORT_ONLY));
+    });
+  }
+
+  it("delivers a changed policy only once the page's ETag changes too", async () => {
+    const first = await createPageApp({ etag: '"v1"' }).request("/");
+    const sameEtag = await revalidate(createPageApp({ etag: '"v1"', imgSrc: ["https://img.example.com"] }), first);
+    const newEtag = await revalidate(createPageApp({ etag: '"v2"', imgSrc: ["https://img.example.com"] }), first);
+
+    const imgSrc = (headers: Headers) => (headers.get(CSP) ?? "").split("; ").find((directive) => directive.startsWith("img-src "));
+    expect([sameEtag.status, imgSrc(freshen(first, sameEtag))]).toEqual([304, "img-src 'self'"]);
+    expect([newEtag.status, imgSrc(newEtag.headers)]).toEqual([200, "img-src https://img.example.com"]);
   });
 });
 

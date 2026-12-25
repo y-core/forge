@@ -251,6 +251,12 @@ applyMiddlewareChain(app, {
 ([`SECURITY_HARDENING.md`][sh-3e] §3e). For a one-off check in a handler, `verifyOrigin(request, allowedOrigins)` and
 `checkCrossOriginProtection` answer a `GuardResult`.
 
+### Writing an origin allowlist
+
+Write each entry as the browser sends it in `Origin`: `https://app.example.com`, `http://localhost:8787` or `chrome-extension://<id>`, with no
+path or trailing slash, and never `null` ([`SECURITY_HARDENING.md`][sh-3e] §3e). An origin guard does not check the list a resolver returns per
+request, so build that one from `BaseUrlConfigSchema`.
+
 ### Guarding a WebSocket upgrade
 
 The chain checks every upgrade against the request's own origin. List any other origin the socket serves in `upgradeOrigin`:
@@ -279,7 +285,8 @@ app.use("/api/*", createCors({ origins: ["https://app.example.com", "https://*.p
 app.use("/v2/*", createCors<Bindings>({ origins: (env) => configStore.get(env).site.url.allowedOrigins }));
 ```
 
-A `*` in an origin matches one DNS label. Name each response header a cross-origin script may read in `exposedHeaders`.
+A `*` in an origin matches one DNS label. A malformed entry in a resolver's list answers `500` to every request on the mount until it is
+corrected ([`SECURITY_HARDENING.md`][sh-3a] §3a). Name each response header a cross-origin script may read in `exposedHeaders`.
 
 ## Rate limiting a route
 
@@ -442,6 +449,8 @@ key directory; `deriveJwkThumbprint(jwk)` answers an Ed25519 key's keyid. Log a 
 - If HSTS is stored for bare `localhost`, every local project is forced onto https. Develop at a per-project hostname or `127.0.0.1`.
 - If a handler sets its own `Content-Security-Policy`, it can only tighten the app's policy. Loosen one route with
   `createRouteSecurityHeaders` ([`SECURITY_HARDENING.md`][sh-2f] §2f).
+- If a handler answers its own `304`, change the page's `ETag` when its CSP changes, or the cached page keeps the old one
+  ([`SECURITY_HARDENING.md`][sh-2a] §2a).
 
 ## See also
 
@@ -463,10 +472,12 @@ key directory; `deriveJwkThumbprint(jwk)` answers an Ed25519 key's keyid. Log a 
 [relax-readme]: ../relax/README.md
 [session-readme]: ../session/README.md
 [sh]: ../../docs/SECURITY_HARDENING.md
+[sh-2a]: ../../docs/SECURITY_HARDENING.md#2a-createsecurityheaders-factory-pattern
 [sh-2e]: ../../docs/SECURITY_HARDENING.md#2e-default-header-set
 [sh-2f]: ../../docs/SECURITY_HARDENING.md#2f-createroutesecurityheaders-and-the-handler-set-csp
 [sh-2g]: ../../docs/SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy
 [sh-2h]: ../../docs/SECURITY_HARDENING.md#2h-form-action-lists-every-form-destination
+[sh-3a]: ../../docs/SECURITY_HARDENING.md#3a-createcors-middleware-for-api-routes
 [sh-3e]: ../../docs/SECURITY_HARDENING.md#3e-origin-guard-tiering--which-guard-when
 [sh-3f]: ../../docs/SECURITY_HARDENING.md#3f-deriving-allowedorigins-in-dev
 [sh-4d]: ../../docs/SECURITY_HARDENING.md#4d-rate-limit-key-selection

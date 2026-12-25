@@ -190,6 +190,49 @@ describe("applyMiddlewareChain — upgradeOrigin", () => {
   });
 });
 
+describe("applyMiddlewareChain — an upgradeOrigin list's entries", () => {
+  const EXTENSION = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+
+  for (const entry of ["null", `${PARTNER}/`, `${PARTNER}/socket`, `${PARTNER}:443`, "https://*.partner.example", "*"]) {
+    it(`throws on ${entry}, naming the option and the entry, and registers nothing`, async () => {
+      const app = new Forge<Env>();
+      expect(() => applyMiddlewareChain<Env>(app, { csrf: false, securityHeaders: {}, upgradeOrigin: [PARTNER, entry] })).toThrow(
+        `applyMiddlewareChain: upgradeOrigin entry ${JSON.stringify(entry)} `,
+      );
+      mapHandler(app, "GET", "/socket", () => new Response("socket"));
+      const res = await app.request("/socket", {}, {});
+      expect({ status: res.status, nosniff: res.headers.get("x-content-type-options") }).toEqual({ status: 200, nosniff: null });
+    });
+  }
+
+  for (const origin of ["http://localhost:8787", EXTENSION]) {
+    it(`builds with ${origin} and passes an upgrade from it`, async () => {
+      expect(await socketApp({ upgradeOrigin: [origin] })({ ...UPGRADE, origin })).toEqual(passed);
+    });
+  }
+
+  it("builds with an empty list, which passes the app's own origin alone", async () => {
+    expect(await socketApp({ upgradeOrigin: [] })({ ...UPGRADE, origin: OWN })).toEqual(passed);
+    expect(await socketApp({ upgradeOrigin: [] })({ ...UPGRADE, origin: PARTNER })).toEqual(refused("disallowed"));
+  });
+
+  it("refuses Origin: null though a function names it, and passes the partner named beside it", async () => {
+    const upgradeOrigin = () => ["null", PARTNER];
+    expect(await socketApp({ upgradeOrigin })({ ...UPGRADE, origin: "null" })).toEqual(refused("disallowed"));
+    expect(await socketApp({ upgradeOrigin })({ ...UPGRADE, origin: PARTNER })).toEqual(passed);
+  });
+
+  it("does not check a function's list: a trailing slash refuses the partner with a 403, not a throw", async () => {
+    expect(await socketApp({ upgradeOrigin: () => [`${PARTNER}/`] })({ ...UPGRADE, origin: PARTNER })).toEqual(refused("disallowed"));
+  });
+
+  it("throws on a malformed entry in a guard group's own static allowlist too", () => {
+    expect(() => socketApp({ guards: [{ paths: ["/socket"], origin: { allowedOrigins: [OWN, "null"] } }] })).toThrow(
+      'createOriginProtection: allowedOrigins entry "null" ',
+    );
+  });
+});
+
 describe("applyMiddlewareChain — an upgrade on a route in a guard group with its own origin check", () => {
   const partnerGroup = { guards: [{ paths: ["/socket"], origin: { allowedOrigins: [OWN, PARTNER] } }] };
 

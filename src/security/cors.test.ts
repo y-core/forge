@@ -4,6 +4,15 @@ import { Forge } from "../app/forge-app";
 import { mapHandler } from "../testing/route";
 import { createCors, matchOrigin } from "./cors";
 
+function constructionRefusal(options: Parameters<typeof createCors>[0]): string {
+  try {
+    createCors(options);
+  } catch (err) {
+    return (err as Error).message;
+  }
+  throw new Error(`the options ${JSON.stringify(options)} were not refused`);
+}
+
 function makeApp(options: Parameters<typeof createCors>[0]) {
   const app = new Forge();
   app.use("*", createCors(options));
@@ -20,6 +29,11 @@ describe("matchOrigin", () => {
 
   it("returns true for an exact match", () => {
     expect(matchOrigin("https://example.com", ["https://example.com"])).toBe(true);
+  });
+
+  it("returns false for an origin of `null`, even when a pattern names or covers it", () => {
+    expect(matchOrigin("null", ["null"])).toBe(false);
+    expect(matchOrigin("null", ["*"])).toBe(false);
   });
 
   it("returns false for a non-matching exact origin", () => {
@@ -189,6 +203,62 @@ describe("createCors factory", () => {
       headers: { Origin: "https://example.com", "Access-Control-Request-Method": "POST" },
     });
     expect(res.headers.get("Access-Control-Allow-Methods")).toBe("GET, POST");
+  });
+});
+
+describe("createCors origins list", () => {
+  const ORIGIN = "https://app.example.com";
+  const EXTENSION = "chrome-extension://abcdefghijklmnopabcdefghijklmnop";
+
+  const REFUSED = [
+    "null",
+    `${ORIGIN}/`,
+    `${ORIGIN}/app`,
+    `${ORIGIN}:443`,
+    "https://*.example.com/",
+    "https://*.example.com/app",
+    "http://localhost:*/",
+    "*.example.com",
+  ];
+
+  for (const entry of REFUSED) {
+    it(`throws synchronously on ${entry}, naming the option and the entry`, () => {
+      expect(constructionRefusal({ origins: [ORIGIN, entry] })).toStartWith(`createCors: origins entry ${JSON.stringify(entry)} `);
+    });
+  }
+
+  it("throws on null listed beside a bare `*`, which does not excuse it", () => {
+    expect(constructionRefusal({ origins: ["*", "null"] })).toStartWith('createCors: origins entry "null" ');
+  });
+
+  for (const origins of [["*"], [`${ORIGIN}/`, "*"], ["null", "*"]]) {
+    it(`refuses ${JSON.stringify(origins)} with credentials as a credentialed wildcard, before any other entry is judged`, () => {
+      expect(constructionRefusal({ origins, credentials: true })).toBe('createCors: cannot use wildcard origin "*" with credentials: true');
+    });
+  }
+
+  const MATCHING: { entry: string; allowed: string; refused: string }[] = [
+    { entry: "http://localhost:8787", allowed: "http://localhost:8787", refused: "http://localhost:8788" },
+    { entry: EXTENSION, allowed: EXTENSION, refused: "chrome-extension://ponmlkjihgfedcbaponmlkjihgfedcba" },
+    { entry: "http://localhost:*", allowed: "http://localhost:5173", refused: "http://localhost.evil.com:5173" },
+    { entry: "https://*.example.com", allowed: "https://api.example.com", refused: "https://a.b.example.com" },
+  ];
+
+  for (const { entry, allowed, refused } of MATCHING) {
+    it(`builds with ${entry}, allowing ${allowed} and refusing ${refused} and null`, async () => {
+      const app = makeApp({ origins: [entry], credentials: true });
+      const answers: Record<string, string | null> = {};
+      for (const origin of [allowed, refused, "null"]) {
+        const res = await app.request("/test", { headers: { Origin: origin } });
+        answers[origin] = res.headers.get("Access-Control-Allow-Origin");
+      }
+      expect(answers).toEqual({ [allowed]: allowed, [refused]: null, null: null });
+    });
+  }
+
+  it("builds with an empty list, which allows no origin", async () => {
+    const res = await makeApp({ origins: [] }).request("/test", { headers: { Origin: ORIGIN } });
+    expect({ status: res.status, acao: res.headers.get("Access-Control-Allow-Origin") }).toEqual({ status: 200, acao: null });
   });
 });
 
@@ -458,6 +528,101 @@ describe("createCors allowedHeaders", () => {
   });
 });
 
+describe("createCors methods", () => {
+  const ORIGIN = "https://example.com";
+
+  async function allowedMethods(options: Partial<Parameters<typeof createCors>[0]>): Promise<string | null> {
+    const res = await makeApp({ origins: [ORIGIN], ...options }).request("/test", {
+      method: "OPTIONS",
+      headers: { Origin: ORIGIN, "Access-Control-Request-Method": "PATCH" },
+    });
+    return res.headers.get("Access-Control-Allow-Methods");
+  }
+
+  const MISCASED: { methods: string[]; entry: string; uppercase: string }[] = [
+    { methods: ["patch"], entry: "patch", uppercase: "PATCH" },
+    { methods: ["Patch"], entry: "Patch", uppercase: "PATCH" },
+    { methods: ["GET", "POST", "delete"], entry: "delete", uppercase: "DELETE" },
+    { methods: ["GET", "pROPFIND"], entry: "pROPFIND", uppercase: "PROPFIND" },
+    { methods: ["*", "m-search"], entry: "m-search", uppercase: "M-SEARCH" },
+  ];
+
+  for (const { methods, entry, uppercase } of MISCASED) {
+    for (const credentials of [false, true]) {
+      it(`throws synchronously on ${JSON.stringify(methods)} with credentials: ${credentials}, naming ${uppercase} as the fix`, () => {
+        const message = constructionRefusal({ origins: [ORIGIN], methods, credentials });
+        expect(message).toStartWith(`createCors: methods entry "${entry}" is not uppercase `);
+        expect(message).toEndWith(` Write "${uppercase}".`);
+      });
+    }
+  }
+
+  for (const methods of [["patch it"], ["GET", "get,post"], ["patch", "GET POST"]]) {
+    it(`refuses the non-token in ${JSON.stringify(methods)} as a non-token, whatever its case or its neighbor's`, () => {
+      const entry = methods.at(-1);
+      expect(constructionRefusal({ origins: [ORIGIN], methods })).toBe(
+        `createCors: methods entry ${JSON.stringify(entry)} is not a method — an RFC 9110 token has no whitespace, comma or control character, and one that did would split or corrupt Access-Control-Allow-Methods.`,
+      );
+    });
+  }
+
+  for (const methods of [["*"], ["GET", "*"], ["*", "PATCH"]]) {
+    it(`throws synchronously on ${JSON.stringify(methods)} with credentials, and sends it on the preflight without`, async () => {
+      expect(constructionRefusal({ origins: [ORIGIN], methods, credentials: true })).toBe(
+        'createCors: cannot use wildcard methods "*" with credentials: true — a credentialed response reads "*" as a method named "*", so a preflight would allow only the CORS-safelisted GET, HEAD and POST.',
+      );
+      expect(await allowedMethods({ methods })).toBe(methods.join(", "));
+    });
+  }
+
+  it("builds with credentials on the default methods, and on uppercase custom ones", async () => {
+    expect(await allowedMethods({ credentials: true })).toBe("GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS");
+    expect(await allowedMethods({ credentials: true, methods: ["PATCH", "M-SEARCH"] })).toBe("PATCH, M-SEARCH");
+  });
+
+  it("throws at construction under an origins resolver, before any request resolves one", () => {
+    let resolved = 0;
+    const origins = () => {
+      resolved++;
+      return [ORIGIN];
+    };
+    expect(constructionRefusal({ origins, methods: ["patch"] })).toEndWith(' Write "PATCH".');
+    expect(constructionRefusal({ origins, methods: ["*"], credentials: true })).toStartWith('createCors: cannot use wildcard methods "*" ');
+    expect(constructionRefusal({ origins, maxAge: -1 })).toStartWith("createCors: maxAge is -1,");
+    expect(resolved).toBe(0);
+  });
+});
+
+describe("createCors maxAge", () => {
+  const ORIGIN = "https://example.com";
+
+  for (const maxAge of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -5, -0.5, 1e21]) {
+    it(`throws synchronously on ${maxAge}, offering 0 to disable caching`, () => {
+      const message = constructionRefusal({ origins: [ORIGIN], maxAge });
+      expect(message).toStartWith(`createCors: maxAge is ${maxAge}, `);
+      expect(message).toEndWith(" or 0 to disable caching.");
+    });
+  }
+
+  const ANNOUNCED: { options: { maxAge?: number }; expected: string }[] = [
+    { options: { maxAge: 0 }, expected: "0" },
+    { options: { maxAge: 0.9 }, expected: "0" },
+    { options: { maxAge: 599.99 }, expected: "599" },
+    { options: { maxAge: 600 }, expected: "600" },
+    { options: {}, expected: "86400" },
+  ];
+
+  for (const { options, expected } of ANNOUNCED) {
+    it(`announces ${expected} on the preflight for ${JSON.stringify(options)}`, async () => {
+      const res = await makeApp({ origins: [ORIGIN], ...options }).request("/test", {
+        method: "OPTIONS",
+        headers: { Origin: ORIGIN, "Access-Control-Request-Method": "GET" },
+      });
+      expect({ status: res.status, maxAge: res.headers.get("Access-Control-Max-Age") }).toEqual({ status: 204, maxAge: expected });
+    });
+  }
+});
+
 describe("createCors origins resolver", () => {
   const ALLOWED = "https://app.example.com";
 
@@ -631,22 +796,13 @@ describe("createCors origins resolver", () => {
     });
   });
 
-  function staticWildcardRefusal(): string {
-    try {
-      createCors({ origins: ["*"], credentials: true });
-    } catch (err) {
-      return (err as Error).message;
-    }
-    throw new Error("the static wildcard-with-credentials list was not refused");
-  }
-
   it("keeps refusing a resolved wildcard with credentials on every request, with the construction-time error", async () => {
     const errors: string[] = [];
     const app = resolverApp(() => ["*"], true, errors);
     const env = { ORIGINS: "" };
     const first = await app.request("/test", { headers: { Origin: ALLOWED } }, env);
     const second = await app.request("/test", { headers: { Origin: ALLOWED } }, env);
-    const refusal = staticWildcardRefusal();
+    const refusal = constructionRefusal({ origins: ["*"], credentials: true });
     expect({ responses: [corsHeadersOf(first), corsHeadersOf(second)], errors }).toEqual({
       responses: [
         { status: 500, acao: null, credentials: null, vary: null },
@@ -665,12 +821,72 @@ describe("createCors origins resolver", () => {
     );
     expect({ headers: corsHeadersOf(res), errors }).toEqual({
       headers: { status: 500, acao: null, credentials: null, vary: null },
-      errors: [staticWildcardRefusal()],
+      errors: [constructionRefusal({ origins: ["*"], credentials: true })],
     });
   });
 
   it("serves a resolved explicit list with credentials, echoing the origin", async () => {
     const res = await resolverApp(() => [ALLOWED], true).request("/test", { headers: { Origin: ALLOWED } }, { ORIGINS: "" });
     expect(corsHeadersOf(res)).toEqual({ status: 200, acao: ALLOWED, credentials: "true", vary: "Origin" });
+  });
+
+  describe("answering a malformed list", () => {
+    const listOf = (env: { ORIGINS: string }) => env.ORIGINS.split(",");
+    const REFUSED_HEADERS = { status: 500, acao: null, credentials: null, vary: null };
+
+    for (const entry of ["null", `${ALLOWED}/`, "https://*.example.com/app"]) {
+      it(`fails the request and its preflight as a 500 with no CORS header on ${entry}, with the construction-time error`, async () => {
+        const errors: string[] = [];
+        const app = resolverApp(listOf, true, errors);
+        const env = { ORIGINS: `${ALLOWED},${entry}` };
+        const actual = await app.request("/test", { headers: { Origin: entry } }, env);
+        const preflight = await app.request(
+          "/test",
+          { method: "OPTIONS", headers: { Origin: ALLOWED, "Access-Control-Request-Method": "GET" } },
+          env,
+        );
+        const refusal = constructionRefusal({ origins: [ALLOWED, entry], credentials: true });
+        expect({ responses: [corsHeadersOf(actual), corsHeadersOf(preflight)], errors }).toEqual({
+          responses: [REFUSED_HEADERS, REFUSED_HEADERS],
+          errors: [refusal, refusal],
+        });
+      });
+    }
+
+    it("never reaches the handler", async () => {
+      let ran = 0;
+      const app = new Forge();
+      app.setOnError(() => new Response(null, { status: 500 }));
+      app.use("*", createCors({ origins: () => ["null"] }));
+      mapHandler(app, "POST", "/test", () => new Response(String(++ran)));
+      const res = await app.request("/test", { method: "POST", headers: { Origin: "null" } }, {});
+      expect({ status: res.status, ran }).toEqual({ status: 500, ran: 0 });
+    });
+
+    it("recovers under the same env once its list is corrected, then resolves no more", async () => {
+      let calls = 0;
+      const app = resolverApp((env) => {
+        calls++;
+        return listOf(env);
+      });
+      const env = { ORIGINS: "null" };
+      const ask = async () => corsHeadersOf(await app.request("/test", { headers: { Origin: ALLOWED } }, env));
+      const broken = [await ask(), await ask()];
+      env.ORIGINS = ALLOWED;
+      const corrected = [await ask(), await ask()];
+      const allowed = { status: 200, acao: ALLOWED, credentials: null, vary: "Origin" };
+      expect({ broken, corrected, calls }).toEqual({ broken: [REFUSED_HEADERS, REFUSED_HEADERS], corrected: [allowed, allowed], calls: 3 });
+    });
+
+    it("fails only the env whose list is malformed, whichever env is asked first", async () => {
+      const app = resolverApp(listOf);
+      const broken = { ORIGINS: `${ALLOWED}/` };
+      const sound = { ORIGINS: ALLOWED };
+      const statuses: number[] = [];
+      for (const env of [broken, sound, broken, sound]) {
+        statuses.push((await app.request("/test", { headers: { Origin: ALLOWED } }, env)).status);
+      }
+      expect(statuses).toEqual([500, 200, 500, 200]);
+    });
   });
 });

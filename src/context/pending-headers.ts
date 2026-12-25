@@ -71,12 +71,7 @@ function appendVaryTokens(headers: Headers, queued: string): void {
   if (tokens.length > 0) headers.set("vary", tokens.join(", "));
 }
 
-/** The response's headers with this request's queued ones folded in, or `null` when none are queued. @internal */
-// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant
-export function mergePendingHeaders(context: RequestContext<any, any>, response: Response): Headers | null {
-  const pending = pendingHeadersCtx.getOptional(context);
-  if (!pending) return null;
-  const headers = new Headers(response.headers);
+function foldPendingHeaders(headers: Headers, pending: Headers, response: Response): void {
   // `getSetCookie()` yields each cookie individually; `entries()` may comma-join them into one value.
   for (const cookie of pending.getSetCookie()) {
     headers.append("set-cookie", cookie);
@@ -91,5 +86,24 @@ export function mergePendingHeaders(context: RequestContext<any, any>, response:
     headers.set(name, value);
     if (own !== null) headers.append(name, own);
   }
+}
+
+const CSP_HEADERS = ["content-security-policy", "content-security-policy-report-only"] as const;
+
+/** Deletes both CSP headers from a `304`'s `headers`, so the browser keeps the policy whose nonces its cached body carries. @internal */
+export function dropNotModifiedCsp(status: number, headers: Headers): void {
+  if (status !== 304) return;
+  for (const name of CSP_HEADERS) headers.delete(name);
+}
+
+/** The response's headers with this request's queued ones folded in and a `304`'s CSP dropped, or `null` when neither changes them. @internal */
+// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant
+export function mergePendingHeaders(context: RequestContext<any, any>, response: Response): Headers | null {
+  const pending = pendingHeadersCtx.getOptional(context);
+  const carriesStaleCsp = response.status === 304 && CSP_HEADERS.some((name) => response.headers.has(name));
+  if (!pending && !carriesStaleCsp) return null;
+  const headers = new Headers(response.headers);
+  if (pending) foldPendingHeaders(headers, pending, response);
+  dropNotModifiedCsp(response.status, headers);
   return headers;
 }

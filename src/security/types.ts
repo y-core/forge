@@ -109,12 +109,12 @@ export interface DeriveAllowedOriginsOptions {
 /** Result of the Fetch-Metadata cross-origin check (`checkCrossOriginProtection`). @public */
 export type CrossOriginResult = GuardResult<"missing-fetch-metadata" | "cross-site" | "same-site">;
 
-/** Why `createOriginProtection` refused a request. @public */
+/** Why an origin guard refused a request. @public */
 export type OriginRefusal = Extract<Refusal, { guard: "origin" }>["reason"];
 
 /** Options for the Origin/Referer allowlist middleware, with per-request origin resolution. @public */
 export interface OriginProtectionOptions<Bindings = Record<string, unknown>> {
-  /** The app's own origin must appear here, or its own same-origin mutations are rejected. */
+  /** Serialized origins, and never `"null"`. The app's own origin must appear here, or its own same-origin mutations are rejected. */
   allowedOrigins: string[] | ((c: AppContext<Bindings>) => string[]);
   /** Answers a refused request in place of the chain's hook, or declines with `undefined` to it; with neither answering, a bare 403 "Forbidden". */
   onRefuse?: RefuseHook<Bindings>;
@@ -153,14 +153,15 @@ export type RateLimitOptions<Bindings = Record<string, unknown>> = {
 
 /** CORS middleware options: allowed origins, methods, allowed and exposed headers, credentials, and preflight cache. @public */
 export interface CorsOptions<Bindings = Record<string, unknown>> {
-  /** Exact allowed origins or subdomain patterns ("https://*.example.com"), or a resolver answering them once per `env` from that `env`. */
+  /** Exact serialized origins, never `"null"`, or subdomain patterns ("https://*.example.com"), or a resolver answering them once per `env` from that `env`. */
   origins: readonly string[] | ((env: Bindings) => readonly string[] | Promise<readonly string[]>);
+  /** Methods a preflight allows, in uppercase because a browser matches them case-sensitively; `"*"` is refused with `credentials`. */
   methods?: string[];
   allowedHeaders?: string[];
   /** Response headers a calling script may read, sent on allowed actual responses and never a preflight; `"*"` is refused with `credentials`. */
   exposedHeaders?: string[];
   credentials?: boolean;
-  /** Preflight cache duration in seconds. */
+  /** Preflight cache duration in seconds, rounded down; `0` disables caching, and a negative or non-finite value is refused. */
   maxAge?: number;
 }
 

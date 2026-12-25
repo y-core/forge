@@ -83,7 +83,7 @@ Without forge's client runtime, htmx discards a guard's plain text
 | --- | --- | --- | --- | --- |
 | `csrf` | `403` | a token failure; `unbound-subject`; `no-policy` (no `csrf` policy) | `Forbidden` | `security.csrf.refused` |
 | `csrf` | `413` / `400` | `too-large` / `unreadable-body` | `Payload Too Large` / `Bad Request` | `security.csrf.refused` |
-| `origin` | `403` | the `OriginRefusal`, the WebSocket upgrade check's included | `Forbidden` | `security.origin.refused` |
+| `origin` | `403` | the `OriginRefusal`, from every origin guard and the WebSocket upgrade check | `Forbidden` | `security.origin.refused` |
 | `rate-limit` | `429` | none; carries `retryAfter` where the period is known | `Too many requests. Please try again later.` | `security.rate-limit.refused`, collapsed |
 | `rate-limit` | `503` | `binding-absent`, `key-failed`, `binding-failed` | `Service Unavailable` | `security.rate-limit.refused` |
 | `admin` | `403` | none | `Forbidden`; problem+json in a `json` group | `security.admin.refused` |

@@ -1,7 +1,7 @@
 import type { Middleware, RequestContext } from "@remix-run/fetch-router";
 
 import { createContextVar } from "../context/accessor";
-import { setPendingHeader } from "../context/pending-headers";
+import { dropNotModifiedCsp, setPendingHeader } from "../context/pending-headers";
 import { base64urlEncode } from "../crypto/primitives/base64";
 import { randomBytes } from "../crypto/primitives/bytes";
 import { rebuildResponse } from "../http/rebuild";
@@ -411,7 +411,7 @@ function renderSecurityHeaders(precomputed: PrecomputedSecurityHeaders, nonce: s
   return [...renderCspHeaders(precomputed.cspEntries, nonce, []), ...precomputed.staticEntries];
 }
 
-/** Applies forge's security headers to `response`, minting a nonce when `options.nonce` is omitted. @public */
+/** Applies forge's security headers to `response`, a `304` getting no CSP, and mints a nonce when `options.nonce` is omitted. @public */
 export function applySecurityHeaders(response: Response, options?: ApplySecurityHeadersOptions): Response {
   const { nonce = generateNonce(), ...headerOptions } = options ?? {};
   if (!CSP_NONCE_VALUE.test(nonce)) {
@@ -424,10 +424,11 @@ export function applySecurityHeaders(response: Response, options?: ApplySecurity
     headers.set(name, value);
   }
   if (ownCsp !== null) headers.append("content-security-policy", ownCsp);
+  dropNotModifiedCsp(response.status, headers);
   return rebuildResponse(response, headers);
 }
 
-/** Middleware applying CSP with a per-request nonce, HSTS, and the rest of forge's security headers. @public */
+/** Middleware applying CSP with a per-request nonce, HSTS, and the rest of forge's security headers; a `304` carries no CSP. @public */
 export function createSecurityHeaders(options?: SecurityHeadersOptions): Middleware {
   const base = options ?? {};
   assertValidSecurityHeadersOptions(base);

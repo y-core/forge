@@ -27,6 +27,13 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   a limit keyed by session or user to the route's `rateLimit`, and a global that must cover refused requests to `before`.
 - **A `*` or `/*` entry in the `csrf` policy's `unboundPaths` throws at registration**, because it unbound every token from the session. Name the
   paths, or pass `subject: false`.
+- **An origin allowlist throws on an entry no browser sends**: `"null"`, a path or trailing slash, a default port, `wss://`, or a `*` outside `createCors`.
+  This covers `createOriginProtection`, `createOriginGuard`, `createCors` and the chain's `upgradeOrigin`. Write `https://app.example.com`.
+  Check what a `createCors` resolver returns before you upgrade: a bad entry there fails while serving, not at startup.
+- **`verifyOrigin`, `matchOrigin` and the origin guards refuse an `Origin` of `null` even when the list names it.** Serve the calling page from a
+  real origin.
+- **`createCors` throws on a `*` in `methods` with `credentials: true`, a method not in uppercase, and a negative or non-finite `maxAge`.** Name each
+  method, write `PATCH` for `patch`, and pass `maxAge: 0` to disable preflight caching.
 
 ### Added
 
@@ -42,6 +49,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **The canon names `CLAUDE.md` as the home of an app's required records when the app has no `docs/`**, and a fail-open exception is recorded by
   the app alone.
 - **The canon says that looking a visitor up is not a check**, so the lookup may run before CSRF, and the check that refuses may not.
+- **`createCrossOriginProtection` and `createOriginGuard` log each refusal as `security.origin.refused` and ask the chain's `onRefuse`.** With no
+  hook, or one that declines, the answer is still `403 Forbidden`. Return `undefined` for `guard: "origin"` to keep that answer.
 
 ### Fixed
 
@@ -51,6 +60,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   already read the body.
 - **`warden check` reports a `run_worker_first` list that takes every path without excluding `/assets/*`**, not only `true`.
 - **The error for a `context.url` rewritten after routing no longer quotes either path**, so an id in a URL stays out of its log record.
+- **A `304` carries no `Content-Security-Policy` or `Content-Security-Policy-Report-Only`**, so a revalidated page's scripts still match the nonces
+  in its cached policy. Change a page's `ETag` when its policy changes.
 
 ---
 

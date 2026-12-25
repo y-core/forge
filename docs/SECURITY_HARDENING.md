@@ -35,6 +35,10 @@ invalid option throws at construction, never on a request.
 **The headers are queued before `next()`.** A guard that throws further down still yields an error page with CSP and HSTS. A header the handler set
 on its own `Response` is overwritten, except `Content-Security-Policy` (§2f) and `Vary`, which is appended so every reader's header keys the cache.
 
+**A `304` carries no CSP, not even the handler's own.** The browser updates its cached headers from a `304` but keeps the cached body, so a fresh
+nonce would block that body's scripts. A handler's policy alone would replace the stored combined one. Both CSP headers are dropped and every
+other header still goes out. A changed policy therefore reaches a cached page only with its next `200`.
+
 <!-- rule:forge-security-headers-app-wide --> One registration at app level is what lets every route, error pages included, inherit the set.
 
 ### 2c. mergeSecurityHeaders for dev/prod split
@@ -131,6 +135,8 @@ checks first ([`ROUTING_AND_MIDDLEWARE.md`](./ROUTING_AND_MIDDLEWARE.md#3e-apply
 origin. `origins: ["*"]` without credentials is exempt, because its answer never depends on `Origin`: a request with no `Origin` gets the same
 headers, so a cached copy serves a later cross-origin read.
 
+**An option a browser would misread throws at construction**, because the browser reports the failure only in the caller's console.
+
 **Private Network Access is not offered.** Chrome 142 replaced its preflight with the Local Network Access permission, and a Worker is never the
 private-network target it was for.
 
@@ -150,6 +156,9 @@ private-network target it was for.
 | `createCrossOriginProtection()` | `Sec-Fetch-Site` only | No allowlist is wanted (§3d) |
 | `createOriginGuard(allowed)` | `Origin`/`Referer` only | A privileged browser-called endpoint, never a webhook receiver, which carries no origin signal |
 
+**Every tier logs each refusal and asks the chain's `onRefuse`**, so choosing a tier never costs the record or the app's own page. Only
+`createOriginProtection` takes a hook of its own ([`FORGE_ERRORS.md`](./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard) §3e).
+
 **The origin guards read browser-sent headers; they are not a CSRF token**, which is `@y-core/forge/form`'s. **`Sec-Fetch-Site` is a veto, not a
 pass.** `same-site` is refused, because any sibling subdomain produces it. A good value does not skip the allowlist, because a client that is not a
 browser can forge it.
@@ -161,6 +170,9 @@ origin a socket serves.
 **A caller that is not a browser is admitted by name, with `missing: "allow"`.** A browser sends `Origin` on every cross-origin `POST`, so a request
 with no signal carries no visitor's cookies. A named value keeps every admitting group greppable
 ([`NAMESPACES.md`](./NAMESPACES.md#5i-dev-only-relaxations-live-in-relax) §5i). It suits an endpoint that never authenticates by cookie.
+
+**`null` is never an allowed origin.** Every sandboxed iframe and local file sends `Origin: null`, so listing it would admit any page that can
+frame itself.
 
 ### 3f. Deriving allowedOrigins in dev
 

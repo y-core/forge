@@ -514,6 +514,141 @@ describe("applySecurityHeaders", () => {
   });
 });
 
+describe("applySecurityHeaders — a 304", () => {
+  const CSP = "content-security-policy";
+  const REPORT_ONLY = "content-security-policy-report-only";
+  const options: SecurityHeadersOptions = { reportOnly: { imgSrc: ["'none'"] }, reporting: { endpoint: R } };
+  const respond = (status: number, own: Record<string, string> = {}) => {
+    const headers = new Headers({ etag: '"v1"', vary: "Origin", ...own });
+    headers.append("set-cookie", "a=1; Path=/; HttpOnly");
+    headers.append("set-cookie", "b=2; Path=/");
+    return new Response(null, { status, headers });
+  };
+
+  it("carries every header the 200 does, except both CSP headers", () => {
+    const own = { [CSP]: "sandbox", [REPORT_ONLY]: "font-src 'none'" };
+    const fresh = applySecurityHeaders(respond(200, own), { ...options, nonce: "abc" }).headers;
+    const revalidated = applySecurityHeaders(respond(304, own), { ...options, nonce: "abc" });
+
+    expect(revalidated.status).toBe(304);
+    expect([...revalidated.headers]).toEqual([...fresh].filter(([name]) => name !== CSP && name !== REPORT_ONLY));
+    expect([fresh.has(CSP), fresh.has(REPORT_ONLY)]).toEqual([true, true]);
+  });
+
+  it("keeps its ETag, Vary and each Set-Cookie, and gains HSTS and Reporting-Endpoints", () => {
+    const { headers } = applySecurityHeaders(respond(304), options);
+
+    expect(headers.get("etag")).toBe('"v1"');
+    expect(headers.get("vary")).toBe("Origin");
+    expect(headers.getSetCookie()).toEqual(["a=1; Path=/; HttpOnly", "b=2; Path=/"]);
+    expect(headers.get("strict-transport-security")).toBe("max-age=63072000; includeSubDomains; preload");
+    expect(headers.get("reporting-endpoints")).toBe(`csp-endpoint="${R}"`);
+  });
+
+  for (const name of [CSP, REPORT_ONLY]) {
+    it(`drops its own ${name} when the options state no Report-Only policy`, () => {
+      const { headers } = applySecurityHeaders(respond(304, { [name]: "sandbox" }));
+
+      expect([headers.get(CSP), headers.get(REPORT_ONLY)]).toEqual([null, null]);
+    });
+  }
+
+  for (const status of [200, 302, 303]) {
+    it(`leaves a ${status} both policies, its own included`, () => {
+      const { headers } = applySecurityHeaders(respond(status, { [CSP]: "sandbox", [REPORT_ONLY]: "font-src 'none'" }), { nonce: "abc" });
+
+      expect([headers.get(CSP), headers.get(REPORT_ONLY)]).toEqual([`${D}, sandbox`, "font-src 'none'"]);
+    });
+  }
+
+  it("still refuses an invalid nonce, though the 304 would not carry it", () => {
+    expect(() => applySecurityHeaders(respond(304), { nonce: "abc' 'unsafe-inline" })).toThrow(
+      "Invalid CSP nonce: must be a non-empty base64 or base64url value (no quotes, whitespace or CSP separators)",
+    );
+  });
+
+  it("still refuses an invalid CSP directive, though the 304 would not carry it", () => {
+    expect(() => applySecurityHeaders(respond(304), { scriptSrc: ["'unsafe-inline'"] })).toThrow(
+      unsafeMessage("scriptSrc", "'unsafe-inline'", "unsafeInline"),
+    );
+  });
+
+  it("still refuses an invalid option outside the CSP", () => {
+    expect(() => applySecurityHeaders(respond(304), { hsts: { maxAge: -1 } })).toThrow(
+      "Invalid HSTS maxAge -1: must be a non-negative integer number of seconds",
+    );
+  });
+});
+
+describe("the security-header middleware — a handler's own 304", () => {
+  const CSP = "content-security-policy";
+  const REPORT_ONLY = "content-security-policy-report-only";
+
+  async function answer(status: number, extra: Middleware[], own: Record<string, string> = {}) {
+    const app = new Forge();
+    app.use("*", createSecurityHeaders({ reportOnly: { imgSrc: ["'none'"] }, reporting: { endpoint: R } }), ...extra);
+    app.use("*", (context, next) => {
+      setPendingHeader(context, "vary", "HX-Request", { append: true });
+      setPendingHeader(context, "set-cookie", "queued=1; Path=/; HttpOnly", { append: true });
+      return next();
+    });
+    mapHandler(app, "GET", "/", () => {
+      const headers = { etag: '"v1"', vary: "Origin", "set-cookie": "own=1; Path=/", ...own };
+      return new Response(null, { status, headers });
+    });
+    const res = await app.request("/");
+    expect(res.status).toBe(status);
+    return res.headers;
+  }
+
+  const chains: Array<{ name: string; extra: Middleware[]; scriptSrc: string }> = [
+    { name: "createSecurityHeaders", extra: [], scriptSrc: "script-src 'self' 'nonce-N'" },
+    {
+      name: "createRouteSecurityHeaders",
+      extra: [createRouteSecurityHeaders({ scriptSrc: [wasmUnsafeEval] })],
+      scriptSrc: "script-src 'self' 'nonce-N' 'wasm-unsafe-eval'",
+    },
+    {
+      name: "addFormActionOrigin",
+      extra: [
+        (context, next) => {
+          addFormActionOrigin(context, "https://auth.example.com");
+          return next();
+        },
+      ],
+      scriptSrc: "script-src 'self' 'nonce-N'",
+    },
+  ];
+
+  for (const { name, extra, scriptSrc } of chains) {
+    for (const own of [{}, { [CSP]: "sandbox" }, { [REPORT_ONLY]: "font-src 'none'" }]) {
+      it(`carries no CSP behind ${name}, own headers ${JSON.stringify(own)}, and keeps the rest`, async () => {
+        const headers = await answer(304, extra, own);
+
+        expect([headers.get(CSP), headers.get(REPORT_ONLY)]).toEqual([null, null]);
+        expect(headers.get("strict-transport-security")).toBe("max-age=63072000; includeSubDomains; preload");
+        expect(headers.get("reporting-endpoints")).toBe(`csp-endpoint="${R}"`);
+        expect(headers.get("x-content-type-options")).toBe("nosniff");
+        expect(headers.get("etag")).toBe('"v1"');
+        expect(headers.get("vary")).toBe("Origin, HX-Request");
+        expect(headers.getSetCookie()).toEqual(["own=1; Path=/", "queued=1; Path=/; HttpOnly"]);
+      });
+    }
+
+    for (const status of [200, 302]) {
+      it(`carries both policies on a ${status} behind ${name}, the handler's own CSP after the app's`, async () => {
+        const headers = await answer(status, extra, { [CSP]: "sandbox" });
+
+        const directives = (header: string) => (headers.get(header) ?? "").replace(/'nonce-[^']+'/, "'nonce-N'").split("; ");
+        expect(directives(CSP)).toContain(scriptSrc);
+        expect(directives(CSP).at(-1)).toEndWith(", sandbox");
+        expect(directives(REPORT_ONLY)).toContain(scriptSrc);
+        expect(directives(REPORT_ONLY)).toContain("img-src 'none'");
+      });
+    }
+  }
+});
+
 describe("createSecurityHeaders — permissions-policy", () => {
   it("defaults to fail-closed for all four features", async () => {
     const headers = await headersFor(createSecurityHeaders());

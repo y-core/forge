@@ -7,7 +7,8 @@ import { isWebSocketUpgrade } from "../http/upgrade";
 import { err, ok } from "../result/result";
 import { isExemptFromOriginCheck, verifyOrigin, appendExtraOrigins } from "./origin";
 import { createRefusalAnswer } from "./refusal";
-import type { CrossOriginResult, OriginProtectionOptions } from "./types";
+import type { CrossOriginResult, OriginProtectionOptions, OriginRefusal } from "./types";
+import { assertOrigins } from "./url";
 
 /** The Fetch Metadata verdict, with the missing-header allowance passed in. @internal */
 export function judgeCrossOrigin(request: Request, allowMissingHeader: boolean): CrossOriginResult {
@@ -38,19 +39,23 @@ export function checkCrossOriginProtection(request: Request): CrossOriginResult 
   return judgeCrossOrigin(request, admitsMissingFetchMetadata());
 }
 
-/** Middleware that rejects cross-site mutation requests via Fetch Metadata with a 403. @public */
+function toOriginRefusal(error: Extract<CrossOriginResult, { ok: false }>["error"]): OriginRefusal {
+  return error === "missing-fetch-metadata" ? "missing" : error;
+}
+
+/** Middleware that refuses cross-site mutation requests via Fetch Metadata, logging each refusal and answering with the chain's `onRefuse`, else a 403 "Forbidden". @public */
 export function createCrossOriginProtection(): Middleware {
+  const refuse = createRefusalAnswer();
   return async (context, next) => {
     const result = checkCrossOriginProtection(context.request);
-    if (!result.ok) {
-      return new Response("Forbidden", { status: 403 });
-    }
+    if (!result.ok) return refuse(context, { guard: "origin", status: 403, reason: toOriginRefusal(result.error) });
     return next();
   };
 }
 
-/** Combined cross-origin guard for mutating routes: Fetch Metadata and an Origin/Referer allowlist. @public */
+/** Combined cross-origin guard for mutating routes: Fetch Metadata and an Origin/Referer allowlist. Throws on a static entry that is not a serialized origin. @public */
 export function createOriginProtection<Bindings = Record<string, unknown>>(options: OriginProtectionOptions<Bindings>): Middleware {
+  if (typeof options.allowedOrigins !== "function") assertOrigins("createOriginProtection", "allowedOrigins", options.allowedOrigins);
   const refuse = createRefusalAnswer<Bindings>(options.onRefuse);
   const admitsSignalless = options.missing === "allow";
   const allowedFor = (context: Parameters<Middleware>[0]): string[] => {
@@ -64,7 +69,7 @@ export function createOriginProtection<Bindings = Record<string, unknown>>(optio
     // A browser sets a handshake's `Origin` itself and sends `Sec-Fetch-Site: cross-site` from every other origin, so a listed one decides first.
     if (upgrade && verifyOrigin(context.request, allowedFor(context)).ok) return next();
     const cop = judgeCrossOrigin(context.request, true);
-    if (!cop.ok) return refuse(context, { guard: "origin", status: 403, reason: cop.error === "missing-fetch-metadata" ? "missing" : cop.error });
+    if (!cop.ok) return refuse(context, { guard: "origin", status: 403, reason: toOriginRefusal(cop.error) });
     // `Sec-Fetch-Site` is a veto, not a pass: a good value must not short-circuit the allowlist,
     // or a non-browser client skips it by forging one `Sec-Fetch-Site: same-origin` header.
     const origin = verifyOrigin(context.request, allowedFor(context));

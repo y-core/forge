@@ -374,7 +374,7 @@ export interface MiddlewareChainOptions<Bindings = Record<string, unknown>> {
   globals?: (Middleware | MiddlewareGlobal)[];
   /** Per-path guard groups: `shape`, `origin` and `rateLimit` run before `session`, and `guards` after `globals`. */
   guards?: MiddlewareGuardGroup<Bindings>[];
-  /** Origins a WebSocket upgrade may come from besides the request's own, each checked as a guard group's `origin` is; `false` drops the check. */
+  /** Serialized origins a WebSocket upgrade may come from besides the request's own, each checked as a guard group's `origin` is; `false` drops the check. */
   upgradeOrigin?: false | string[] | ((c: AppContext<Bindings>) => string[]);
   /** Each owner's bindings, session, globals and guards, merged after this object's own in array order. */
   contributions?: readonly MiddlewareContribution<Bindings>[];

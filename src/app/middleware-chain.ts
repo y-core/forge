@@ -15,6 +15,7 @@ import { createRateLimiter, rateLimitsCtx } from "../security/rate-limit";
 import { composeRefuseHooks, createRefusalAnswer } from "../security/refusal";
 import { cfHeadersTrustedCtx, createRequestIdMiddleware } from "../security/request-id";
 import type { SecurityHeadersOptions } from "../security/types";
+import { assertOrigins } from "../security/url";
 import { sessionCtx } from "../session/session";
 import type { SessionMiddleware } from "../session/types";
 import type { Forge } from "./forge-app";
@@ -336,6 +337,7 @@ export function buildGuardChain<Bindings extends object = Record<string, unknown
 
 function upgradeOriginStage<Bindings extends object>(upgradeOrigin: MiddlewareChainOptions<Bindings>["upgradeOrigin"]): Middleware | null {
   if (upgradeOrigin === false) return null;
+  if (Array.isArray(upgradeOrigin)) assertOrigins("applyMiddlewareChain", "upgradeOrigin", upgradeOrigin);
   const extra = (c: AppContext<Bindings>): string[] =>
     upgradeOrigin === undefined ? [] : typeof upgradeOrigin === "function" ? upgradeOrigin(c) : upgradeOrigin;
   const guard = createOriginProtection<Bindings>({ allowedOrigins: (c) => [c.url.origin, ...extra(c)] });
