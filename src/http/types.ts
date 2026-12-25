@@ -1,3 +1,5 @@
+import type { Result } from "../result/types";
+
 /** `Set-Cookie` attributes, as defaults at construction or as a per-call override on `serialize`. @public */
 export interface CookieAttributes {
   domain?: string;
@@ -26,3 +28,21 @@ export interface UnsignedCookieOptions extends CookieAttributes {}
 
 /** Every cookie attribute resolved to the one value a call settled on, `undefined` where neither side named it. @internal */
 export type ResolvedAttributes = { [field in keyof Required<CookieAttributes>]: CookieAttributes[field] | undefined };
+
+/** Options for `readRequestBody`. @public */
+export interface RequestBodyOptions {
+  /** The largest body read, in bytes: a whole number of at least 1. */
+  maxBytes: number;
+}
+
+/** Why `readRequestBody` returned no bytes: the body passed the cap, or the client left before it had all arrived. @public */
+export type RequestBodyFailure =
+  | { readonly reason: "too-large"; readonly status: 413 }
+  | { readonly reason: "lost"; readonly status: 499; readonly cause: unknown };
+
+/** A body read chunk by chunk against a cap, answering `null` at its end; the caller cancels it after a refusal. @internal */
+export interface BodyMeter {
+  size(): number;
+  read(): Promise<Result<Uint8Array | null, RequestBodyFailure>>;
+  cancel(reason: unknown): Promise<void>;
+}

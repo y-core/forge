@@ -46,6 +46,24 @@ export default createApp<Bindings>({
 The hooks run as `middleware`, `routes`, `finalize`, then `assets`. The chain refuses every mutation with `403 no-policy` until you pass `csrf`, or
 `csrf: false` if you verify posts another way.
 
+## Building the app from env
+
+`createWorkerModule` builds the app on the first request, for wiring that needs `env`. Spread it beside your other handlers:
+
+```ts
+import { createApp, createWorkerModule } from "@y-core/forge/app";
+import { createConsoleChannel, createLogger } from "@y-core/forge/logging";
+
+const build = (env: Bindings) => createApp<Bindings>({ config: appConfig, routes: (app) => registerSiteRoutes(app, env.SITE_ORIGIN) });
+
+export default {
+  ...createWorkerModule(build, { logger: () => createLogger("app", { channels: [createConsoleChannel()] }) }),
+  scheduled: runNightlyCleanup,
+};
+```
+
+`build` is synchronous. Without `logger`, a failed build logs to the console.
+
 ## Wiring the middleware chain
 
 `applyMiddlewareChain` fixes the order, so you choose only which guards cover which paths:

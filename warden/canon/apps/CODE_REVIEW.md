@@ -206,5 +206,5 @@ it has found a pattern, not an attack.
 | A non-null assertion in a test file | The lint config relaxes it for tests only |
 | `@public` / `@internal` on a TSDoc line | Budgeted machine-readable markers (`CODE_RULES.md` §5a) |
 
-**An app's own `docs/` review doc extends this table, never replaces it**, adding repository-specific patterns such as a fail-open surface
+**An app's own record extends this table, never replaces it** (`AGENT_GUIDE.md` §8), adding repository-specific patterns such as a fail-open surface
 ratified under [`BOUNDARIES.md` §5d](./BOUNDARIES.md#5d-recording-a-fail-open-exception). A reviewer reads both.

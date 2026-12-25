@@ -18,6 +18,8 @@ export { mergeMeta, renderMetaTags } from "./meta";
 export type { PageShell, ShellDocument, ShellSlot } from "./types";
 export { createPageShell, renderShell } from "./shell";
 export { readTurnstileKey } from "./turnstile";
+export type { WorkerModule, WorkerModuleOptions } from "./types";
+export { createWorkerModule } from "./worker-module";
 export type {
   ActionDefinition,
   ActionTurnstileOptions,

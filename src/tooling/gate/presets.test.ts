@@ -133,6 +133,8 @@ describe("createCloudflareWorkerSteps() — shape", () => {
       "validate-deploy-unarmed",
       "validate-declared-imports",
       "validate-app-barrels",
+      "validate-constant-casing",
+      "validate-fake-names",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -161,6 +163,8 @@ describe("createCloudflareWorkerSteps() — shape", () => {
       "validate-deploy-unarmed",
       "validate-declared-imports",
       "validate-app-barrels",
+      "validate-constant-casing",
+      "validate-fake-names",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -254,6 +258,8 @@ describe("createCloudflareWorkerSteps() — the exposure row", () => {
       "validate-deploy-unarmed",
       "validate-declared-imports",
       "validate-app-barrels",
+      "validate-constant-casing",
+      "validate-fake-names",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -263,7 +269,7 @@ describe("createCloudflareWorkerSteps() — the exposure row", () => {
   it("orders it after validate-asset-root when both halves are configured", () => {
     const labels = labelsOf(workerRows({ assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" }));
 
-    expect(labels.slice(-10)).toEqual([
+    expect(labels.slice(-12)).toEqual([
       "validate-asset-root",
       "validate-exposure",
       "validate-compatibility",
@@ -271,6 +277,8 @@ describe("createCloudflareWorkerSteps() — the exposure row", () => {
       "validate-deploy-unarmed",
       "validate-declared-imports",
       "validate-app-barrels",
+      "validate-constant-casing",
+      "validate-fake-names",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -308,7 +316,7 @@ const DEV_MODULE_APP = {
 
 describe("createCloudflareWorkerSteps() — the dev-boundary row", () => {
   it("emits validate-dev-boundary on the static tier for an app that configures nothing", () => {
-    expect(entriesOf(appSteps().static).at(-5)).toBe("validate-dev-boundary");
+    expect(entriesOf(appSteps().static).at(-7)).toBe("validate-dev-boundary");
   });
 
   it("emits validate-deploy-unarmed directly after it, with no option that removes it", () => {
@@ -701,6 +709,8 @@ describe("createCloudflareWorkerSteps() — the test rows", () => {
       "validate-deploy-unarmed",
       "validate-declared-imports",
       "validate-app-barrels",
+      "validate-constant-casing",
+      "validate-fake-names",
       "validate-config-files",
       "test:unit",
       "test:seam",
@@ -769,6 +779,8 @@ describe("createCloudflareWorkerSteps() — the opt-in check rows", () => {
       "validate-deploy-unarmed",
       "validate-declared-imports",
       "validate-app-barrels",
+      "validate-constant-casing",
+      "validate-fake-names",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1039,6 +1051,8 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
       "validate-deploy-unarmed",
       "validate-declared-imports",
       "validate-app-barrels",
+      "validate-constant-casing",
+      "validate-fake-names",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1069,6 +1083,8 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
       "validate-deploy-unarmed",
       "validate-declared-imports",
       "validate-app-barrels",
+      "validate-constant-casing",
+      "validate-fake-names",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1099,6 +1115,8 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
       "validate-deploy-unarmed",
       "validate-declared-imports",
       "validate-app-barrels",
+      "validate-constant-casing",
+      "validate-fake-names",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1517,6 +1535,8 @@ describe("createCloudflareWorkerSteps() — the markdown row", () => {
       "validate-deploy-unarmed",
       "validate-declared-imports",
       "validate-app-barrels",
+      "validate-constant-casing",
+      "validate-fake-names",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -1560,6 +1580,8 @@ describe("createCloudflareWorkerSteps() — the warden step", () => {
       "validate-deploy-unarmed",
       "validate-declared-imports",
       "validate-app-barrels",
+      "validate-constant-casing",
+      "validate-fake-names",
       "validate-config-files",
       "test",
       "validate-dev-bundle",
@@ -2279,5 +2301,76 @@ describe("createCloudflareWorkerSteps() — the app-barrels row", () => {
     const result = await appBarrels({ "config/mod.ts": "export {};\n" }, { configFiles: false });
 
     expect(result).toMatchObject({ ok: true, summary: "2 files under `src/`, `tests/` hold no `mod` or `index` module" });
+  });
+});
+
+describe("createCloudflareWorkerSteps() — the naming rows", () => {
+  const WORKER = {
+    "src/worker.ts": "export default {};\n",
+    "tests/worker.test.ts": "export {};\n",
+    "config/x.config.ts": "export const x = {};\n",
+  };
+
+  async function flaggedBy(
+    label: string,
+    files: Record<string, string>,
+    options: CloudflareWorkerStepOptions = {},
+  ): Promise<(string | undefined)[]> {
+    const root = gateFixtureRoot({ ...WORKER, ...files }, "forge-presets-");
+    try {
+      const result = await runRow(workerRows({ root, ...options }), label);
+      return result.findings.flatMap((finding) => (finding.file === undefined ? [] : [finding.file]));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+
+  const MISCASED = "export const STORE = createStore();\n";
+  const MISNAMED = "const makeFakeStore = () => ({});\n";
+
+  it("judges constant casing over the table's sources and `config/`", async () => {
+    const files = { "src/a.ts": MISCASED, "tests/b.ts": MISCASED, "config/c.ts": MISCASED };
+
+    expect(await flaggedBy("validate-constant-casing", files)).toEqual(["config/c.ts", "src/a.ts", "tests/b.ts"]);
+    expect(await flaggedBy("validate-constant-casing", files, { configFiles: false })).toEqual(["src/a.ts", "tests/b.ts"]);
+  });
+
+  it("judges fake names in specs beside their source and under `tests/`", async () => {
+    const files = { "src/a.test.ts": MISNAMED, "tests/b.browser.ts": MISNAMED };
+
+    expect(await flaggedBy("validate-fake-names", files)).toEqual(["src/a.test.ts", "tests/b.browser.ts"]);
+  });
+
+  it("judges fake names in a test set the sources leave out", async () => {
+    const testSets = [{ label: "test:unit", sources: ["specs/"] }];
+
+    expect(await flaggedBy("validate-fake-names", { "specs/a.test.ts": MISNAMED }, { sources: ["src/"], testSets })).toEqual(["specs/a.test.ts"]);
+  });
+});
+
+describe("createCloudflareWorkerSteps() — the dead-code rows", () => {
+  const DEAD_CODE = ["validate-unused-exports", "validate-reachable-files"];
+  const deadCodeRows = (options: CloudflareWorkerStepOptions): Step[] => workerRows(options).filter((step) => DEAD_CODE.includes(step.label));
+
+  it("emits neither until its option is given", () => {
+    expect(labelsOf(deadCodeRows({}))).toEqual([]);
+    expect(labelsOf(deadCodeRows({ unusedExports: {} }))).toEqual(["validate-unused-exports"]);
+    expect(labelsOf(deadCodeRows({ reachableFiles: {} }))).toEqual(["validate-reachable-files"]);
+  });
+
+  it("scans the table's sources and `config/` unless the option names its own", () => {
+    const watched = (options: CloudflareWorkerStepOptions): (string | undefined)[] =>
+      deadCodeRows(options).map((step) => step.watches?.slice(0, 6).join(" "));
+
+    expect(watched({ unusedExports: {}, reachableFiles: {} })).toEqual([
+      "src src/** tests tests/** config config/**",
+      "src src/** tests tests/** config config/**",
+    ]);
+    expect(
+      deadCodeRows({ unusedExports: { sources: ["lib"] }, reachableFiles: { sources: ["lib"] } }).map((step) => step.watches?.slice(0, 3)),
+    ).toEqual([
+      ["lib", "lib/**", ".oxlintrc.json"],
+      ["lib", "lib/**", "package.json"],
+    ]);
   });
 });

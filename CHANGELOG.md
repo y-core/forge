@@ -18,7 +18,29 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Breaking Changes
+
+- **`createCloudflareWorkerSteps` always runs `validate-constant-casing` and `validate-fake-names`.** Delete your own `createConstantCasingStep`
+  and `createFakeNamesStep` rows, because a tier refuses one label twice, and rename what the rows report.
+
+### Added
+
+- **`createCloudflareWorkerSteps` takes `unusedExports` and `reachableFiles`**, each turning on its row over the preset's sources.
+- **`createWorkerModule` from `app` builds an app once from the first request's `env`**, and answers a build that throws with the hardened `500`
+  and one error record. Replace your own wrapper, and spread the result beside `scheduled`. `WorkerModule` and
+  `WorkerModuleOptions` are its types.
+- **`readRequestBody` from `http` reads a request body as bytes under a `maxBytes` cap**, refusing a larger one before buffering it. Use it in a
+  JSON endpoint in place of `request.arrayBuffer()` and a length check. `RequestBodyOptions` and `RequestBodyFailure` are its types.
+
+### Changed
+
+- **The canon names `CLAUDE.md` as the home of an app's required records when the app has no `docs/`**, and a fail-open exception is recorded by
+  the app alone.
+
+### Fixed
+
+- **`warden check` reports a `run_worker_first` list that takes every path without excluding `/assets/*`**, not only `true`.
+- **The error for a `context.url` rewritten after routing no longer quotes either path**, so an id in a URL stays out of its log record.
 
 ---
 

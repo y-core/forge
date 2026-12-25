@@ -142,6 +142,8 @@ The router installs an error boundary at two depths, so a route needs no `try/ca
 - **An out-of-chain throw**, in router internals or env resolution, never reaches the consumer's middleware, so the answer is a self-contained `500`
   carrying the baseline set `src/app/hardened-response.ts` owns. The boundary leaves off a baseline name the chain already queued, so the baseline
   CSP never stacks under the consumer's.
+- **A failed app build** under `createWorkerModule` is an out-of-chain throw, so it carries the same baseline. The build is synchronous, because a
+  request cannot await a promise another request started.
 - **The `404` and an advertised `405`** are not errors, but they carry the same baseline
   ([`ROUTING_AND_MIDDLEWARE.md`](./ROUTING_AND_MIDDLEWARE.md#1e-the-unmatched-url) §1e).
 - **A canceled request** is not an error. Once the running handler settles, the boundary answers a bodyless `499`, calls no `onError` and logs

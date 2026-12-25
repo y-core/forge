@@ -27,8 +27,8 @@ chain, the route map or the environment.
 
 ### 2a. Each repository states its test placement once
 
-**A repository records in its `docs/` whether tests sit beside their source or in a dedicated directory, and holds every test to it.** A mix of
-both leaves a reader unable to tell whether a missing neighbor means missing coverage.
+**A repository records whether tests sit beside their source or in a dedicated directory (`AGENT_GUIDE.md` §8), and holds every test to it.** A
+mix of both leaves a reader unable to tell whether a missing neighbor means missing coverage.
 
 **Wherever a test sits, its file name matches the source file it covers**: `headers.ts` is tested by `headers.test.ts`. A dedicated directory may
 group tests by the question they answer, but grouping governs placement, never names.
@@ -171,7 +171,7 @@ collaborator, so inject a fake service and assert the handler's branch on each o
 | Content type | Expected type → proceeds | Wrong or missing → 415 |
 | Body size | Under cap → proceeds | Over cap → 413 |
 
-**Keep a map in `docs/` naming the suite that covers each row**; an unmapped matrix is a checklist, not coverage.
+**Record a map naming the suite that covers each row** (`AGENT_GUIDE.md` §8); an unmapped matrix is a checklist, not coverage.
 
 ### 5b. One test per rejection path
 

@@ -33,7 +33,8 @@ result, such as a context var or a `cva` recipe; §7e sets how each is spelled. 
 A library refines these verbs against its layering in `NAMESPACE_DESIGN.md` §4a.
 
 <!-- rule:code-rules-config-class-factory --> Where a class is unavoidable, pair a `private constructor` with a `static create`, so a caller never
-holds a partly initialized configuration holder. A public-constructor carve-out exists only once recorded in `docs/` and in `CODE_REVIEW.md` §6.
+holds a partly initialized configuration holder. A public-constructor carve-out exists only once the repository records it
+(`AGENT_GUIDE.md` §8).
 
 ### 1e. Browser-only modules are exempt
 

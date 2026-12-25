@@ -14,7 +14,9 @@ import type {
   JsxCheckOptions,
   MarkdownCheckOptions,
   PlaywrightServerStatus,
+  ReachableFilesCheckOptions,
   SsrBoundaryCheckOptions,
+  UnusedExportsCheckOptions,
 } from "./checks/types";
 
 export type { ImportBoundaryCheckOptions } from "./checks/types";
@@ -195,6 +197,10 @@ export interface CloudflareWorkerStepOptions {
   design?: CloudflareWorkerDesignOptions;
   /** The markdown conventions to hold prose to; omit to emit no row. */
   markdown?: Omit<MarkdownCheckOptions, "root">;
+  /** Omit to emit no unused-exports row; `sources` defaults to the preset's own and `config/`, and `exports` to none. */
+  unusedExports?: Omit<Partial<UnusedExportsCheckOptions>, "root">;
+  /** Omit to emit no reachable-files row; `sources` defaults to the preset's own and `config/`. */
+  reachableFiles?: Omit<Partial<ReachableFilesCheckOptions>, "root">;
 }
 
 /** The fields `createLibrarySteps` reads from the consuming package's `package.json`. @public */

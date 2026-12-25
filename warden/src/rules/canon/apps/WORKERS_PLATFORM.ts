@@ -257,17 +257,21 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`"?run_worker_first"?\s*[:=]\s*true\b`,
+        pattern: String.raw`"?run_worker_first"?\s*[:=]\s*(?:true\b|\[(?![^\]]*["']!/assets/\*["'])[^\]]*["']/\*["'])`,
+        pcre: true,
         paths: ["wrangler.jsonc", "wrangler.json", "wrangler.toml"],
         level: "warn",
         triage:
-          "An app that holds every asset behind its own check, such as authorization on private files, may route assets through the Worker; doing so by default is the defect.",
+          "An app that holds every asset behind its own check, such as authorization on private files, may route assets through the Worker; doing so by default is the defect. A list may stand when the app builds nothing under `/assets/`. One spanning lines escapes the pattern and is review's.",
         examples: {
           hits: [
             ["wrangler.jsonc", '  "assets": { "directory": "public", "run_worker_first": true },'],
             ["wrangler.toml", "run_worker_first = true"],
+            ["wrangler.jsonc", '    "run_worker_first": ["/*", "!/static/*", "!/favicon.ico"],'],
+            ["wrangler.toml", "run_worker_first = ['/*']"],
           ],
           passes: [
+            ["wrangler.jsonc", '    "run_worker_first": ["/*", "!/assets/*", "!/robots.txt"],'],
             ["wrangler.jsonc", '  "assets": { "directory": "public", "run_worker_first": ["/api/*"] },'],
             ["wrangler.jsonc", '  "assets": { "directory": "public", "not_found_handling": "404-page" },'],
           ],

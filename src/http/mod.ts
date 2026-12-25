@@ -11,7 +11,7 @@ export type {
   SetCookieInit,
   VaryInit,
 } from "./headers";
-export type { CookieAttributes, UnsignedCookie, UnsignedCookieOptions } from "./types";
+export type { CookieAttributes, RequestBodyFailure, RequestBodyOptions, UnsignedCookie, UnsignedCookieOptions } from "./types";
 export { COOKIE_ATTRIBUTES_DEFAULT, createUnsignedCookie } from "./cookie";
 export {
   Accept,
@@ -29,5 +29,6 @@ export {
 } from "./headers";
 export { joinPath } from "./path";
 export { sanitizeRedirectPath } from "./redirect-path";
+export { readRequestBody } from "./request-body";
 export { createRedirectResponse, createFragmentResponse, createHtmlResponse, createJsonResponse, createPdfResponse } from "./response";
 export { isWebSocketUpgrade } from "./upgrade";

@@ -118,6 +118,16 @@ describe("parseFormData — byte limits", () => {
     expect(status).toBe(413);
   });
 
+  it("answers an oversized streamed body that is no form the 400 of a body that does not parse", async () => {
+    const request = new Request("http://localhost/test", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: streamOf(JSON.stringify({ name: "x".repeat(100) })),
+      duplex: "half",
+    } as RequestInit);
+    await expect(parseFormData(new RequestContext(request), { maxBytes: 10 })).rejects.toMatchObject({ status: 400 });
+  });
+
   it("throws on a maxBytes that is not a whole number of at least one, before reading the body", () => {
     for (const maxBytes of [Number.NaN, Number.POSITIVE_INFINITY, 1.5, 0, -1]) {
       const context = new RequestContext(new Request("http://localhost/test", { method: "POST", body: "name=x" }));

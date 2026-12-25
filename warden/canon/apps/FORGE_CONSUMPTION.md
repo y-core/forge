@@ -53,8 +53,8 @@ When the library falls short, ask in order. A capability implemented but not exp
 would need belongs upstream. One specific to this product is ordinary application code in its layer
 ([`APP_ARCHITECTURE.md` §2](./APP_ARCHITECTURE.md#2-the-layer-stack)).
 
-Only a "no" to all three leaves a local workaround. It is one named module that wraps the library rather than replacing it, recorded in the
-application's `docs/` with the gap it covers. It is deleted the release after the library ships the real thing.
+Only a "no" to all three leaves a local workaround. It is one named module that wraps the library rather than replacing it, recorded with the
+gap it covers (`AGENT_GUIDE.md` §8). It is deleted the release after the library ships the real thing.
 
 An upstream request carries the call site, the signature the app would use, and the namespace the library's placement rules give it. If the general
 form is unclear, say so and let the library choose it.

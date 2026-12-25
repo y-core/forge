@@ -186,7 +186,8 @@ prints it. The marker opens the paragraph, list item or cell that argues it, and
 `warden/src/rules/canon/<tree>/<DOC>.ts`, a repository's own in `config/rules.config.ts`. A finding cites a rule by id, and an id is permanent.
 
 A repository with no `docs/` states in `CLAUDE.md` that it keeps no register, and why. Its local rulings go in a budgeted comment at the code, or
-a `CLAUDE.md` line when the ruling is about the repository.
+a `CLAUDE.md` line when the ruling is about the repository. A record the canon asks a repository to keep goes in its `docs/`, or in
+`CLAUDE.md` when it has none.
 
 ### 8a. Normative words and their meanings
 

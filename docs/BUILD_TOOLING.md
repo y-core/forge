@@ -106,6 +106,10 @@ declares every tier in `GATE_TIERS`; `createWardenAppSteps` declares rows only a
 preset generates runtime types only (`--no-include-env`), because `Env` is the one `forge cf gen env` commits. Options exist only for real fleet
 disagreements.
 
+**A row whose rule binds every app has no option.** `validate-constant-casing` and `validate-fake-names` hold `CODE_RULES.md` §7e, so they always
+run. `validate-reachable-files` stays an option because the app must name what it loads by path, and `validate-unused-exports` because an app
+adopting it first writes a baseline or clears its unused exports.
+
 The `static` rows `validate-secrets-config`, `validate-stray-secret-files` and `validate-secrets-boundary` hold an app's secrets to its
 `defineSecrets` declaration, and `validate-dev-bundle` repeats the boundary on the bundle at `scheduled`.
 

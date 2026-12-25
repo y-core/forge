@@ -50,7 +50,7 @@ runs on Workers. `src/tooling/` is the build-time exception.
 | SSR component | `ui/core` (markup only) | `NAMESPACES.md` §5b, `UI_SSR_COMPONENTS.md` |
 | Browser controller, signal, lazy resource | `ui/client` — never imported from Worker code | `NAMESPACES.md` §5f |
 | A third pipeline builder beyond `definePage`/`defineAction` | a new `handler` namespace holding all of them | `NAMESPACES.md` §5c |
-| Response builder, header class, streaming | `http` — never `@remix-run/headers` directly | `NAMESPACES.md` §5d |
+| Response builder, header class, streaming, capped body read | `http` — never `@remix-run/headers` directly | `NAMESPACES.md` §5d |
 | Escaping, URL scheme checks, `SafeHtml` | `html` | `NAMESPACES.md` §5m |
 | A renderer or a construct inside one | a child of `render/` | `NAMESPACES.md` §5j |
 | A design rule or UI anti-pattern | `src/ui/design/`, not `docs/` | `UI_DESIGN_GUIDANCE.md` §5a |

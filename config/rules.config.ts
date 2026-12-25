@@ -2806,6 +2806,7 @@ export const rules = defineRules([
     detectors: [
       { kind: "test", path: "src/app/app.test.ts" },
       { kind: "test", path: "src/app/hardened-response.test.ts" },
+      { kind: "test", path: "src/app/worker-module.test.ts" },
     ],
   },
   {

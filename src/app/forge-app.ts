@@ -85,9 +85,9 @@ export function compileGuardMatcher(paths: readonly string[]): Matcher<string> |
   return multi;
 }
 
-function urlRewriteError(resolvedPath: string, rewrittenPath: string): Error {
+function urlRewriteError(): Error {
   return new Error(
-    `Forge: context.url changed after route resolution, from "${resolvedPath}" to "${rewrittenPath}" — it is read-only once forge has the request. Rewrite the URL in the Worker's fetch export and pass app.fetch a rebuilt Request.`,
+    "Forge: context.url changed after route resolution — it is read-only once forge has the request. Rewrite the URL in the Worker's fetch export and pass app.fetch a rebuilt Request.",
   );
 }
 
@@ -96,7 +96,7 @@ const resolvedUrlCtx = createContextVar<{ url: URL; href: string }>("forgeResolv
 function assertUrlUnchanged(context: RequestContext): void {
   const resolved = resolvedUrlCtx.getOptional(context);
   if (resolved === undefined || (resolved.url === context.url && resolved.href === context.url.href)) return;
-  throw urlRewriteError(new URL(resolved.href).pathname, context.url.pathname);
+  throw urlRewriteError();
 }
 
 function checkedStep(step: (...args: Parameters<Middleware>) => ReturnType<Middleware>): Middleware {
@@ -136,7 +136,7 @@ function memoizingMatcher(inner: MultiMatcher<MatchData>): MultiMatcher<MatchDat
         entry = { href: url.href };
         resolved.set(url, entry);
       } else if (entry.href !== url.href) {
-        throw urlRewriteError(new URL(entry.href).pathname, url.pathname);
+        throw urlRewriteError();
       }
       entry.matches ??= inner.matchAll(url);
       return entry.matches;

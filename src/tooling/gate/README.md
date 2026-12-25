@@ -100,7 +100,8 @@ To adopt it on a tree that already fails, pass `baseline: "config/comment-budget
 
 ## Gating unused exports
 
-List `createUnusedExportsStep({ root, sources, exports, packageName, baseline })` in your `static` tier; an application passes `exports: {}`.
+An application passes `unusedExports: { packageName, baseline }` to `createCloudflareWorkerSteps`. A library lists
+`createUnusedExportsStep({ root, sources, exports, packageName, baseline })` in its `static` tier.
 Write the first baseline with `bun run verify --only validate-unused-exports --fix`. If a tool reads an export by path and nothing imports
 it, put `/* dead-code-allow: unused-export — <reason> */` on its line ([`FORGE_STRUCTURE.md`][fs-11a] §11a).
 
@@ -111,13 +112,14 @@ List `createBarrelDisciplineStep({ root, packageName, exports, sources })` in yo
 
 ## Failing a file nothing loads
 
-List `createReachableFilesStep` in your `static` tier, and name in `appModules` each module a loader imports by a default path:
+Pass `reachableFiles` to `createCloudflareWorkerSteps`, and name in `appModules` each module a loader imports by a default path. A library lists
+`createReachableFilesStep` in its `static` tier with the same options, plus `root` and `sources`:
 
 ```ts
 // config/steps.config.ts
-import { createReachableFilesStep, DEFAULT_STEPS_CONFIG } from "@y-core/forge/tooling/gate";
+import { createCloudflareWorkerSteps, DEFAULT_STEPS_CONFIG } from "@y-core/forge/tooling/gate";
 
-createReachableFilesStep({ root: ROOT, sources: ["src", "tests", "config"], appModules: [DEFAULT_STEPS_CONFIG] });
+createCloudflareWorkerSteps({ reachableFiles: { appModules: [DEFAULT_STEPS_CONFIG] } });
 ```
 
 Import a published default path rather than spell it: `DEFAULT_RELEASE_CONFIG`, `DEFAULT_FEATURE_MANIFEST` and `SECRETS_MODULE_DEFAULT` come

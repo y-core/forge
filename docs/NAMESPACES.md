@@ -107,8 +107,8 @@ implementation seam (`ROUTING_AND_MIDDLEWARE.md` §2d).
 
 ### 5d. http — responses, headers and paths
 
-`http` is the home for response builders, header value classes and URL paths, never `@remix-run/headers` directly. A new output concern, such as
-streaming, goes here rather than where it is first needed. Escaping lives in `html` (§5m).
+`http` is the home for response builders, header value classes, URL paths and the capped read of a request body, never `@remix-run/headers`
+directly. A new output concern, such as streaming, goes here rather than where it is first needed. Escaping lives in `html` (§5m).
 
 ### 5e. Exported factory and type naming convention
 

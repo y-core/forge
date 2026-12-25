@@ -1231,14 +1231,10 @@ describe("Forge — a context.url rewritten after route resolution", () => {
     return { status: res.status, ran, logged };
   }
 
-  const refusalMessage = (from: string, to: string) =>
-    `Forge: context.url changed after route resolution, from "${from}" to "${to}" — it is read-only once forge has the request. Rewrite the URL in the Worker's fetch export and pass app.fetch a rebuilt Request.`;
+  const refusalMessage =
+    "Forge: context.url changed after route resolution — it is read-only once forge has the request. Rewrite the URL in the Worker's fetch export and pass app.fetch a rebuilt Request.";
 
-  const refused = (from: string, to: string) => ({
-    status: 500,
-    ran: [],
-    logged: [{ message: "Unhandled error", detail: refusalMessage(from, to) }],
-  });
+  const refused = { status: 500, ran: [], logged: [{ message: "Unhandled error", detail: refusalMessage }] };
 
   async function serve(setup: (app: Forge, ran: string[]) => void, path: string, init?: RequestInit) {
     const ran: string[] = [];
@@ -1258,41 +1254,41 @@ describe("Forge — a context.url rewritten after route resolution", () => {
     mapHandler(app, "GET", "/x", () => (ran.push("GET /x"), new Response("public")));
   }
 
-  const refusedAnswer = (from: string, to: string, ran: string[] = []) => ({
+  const refusedAnswer = (ran: string[] = []) => ({
     status: 500,
     body: renderErrorPage("An unexpected error occurred."),
     ran,
-    logged: [{ message: "Unhandled error", detail: refusalMessage(from, to) }],
+    logged: [{ message: "Unhandled error", detail: refusalMessage }],
   });
 
   const outcome = ({ records: _records, ...rest }: Awaited<ReturnType<typeof serve>>) => rest;
 
   it("refuses a prefix strip made in place, running neither the guard nor a handler", async () => {
-    expect(await refusal("/admin/x", (c) => void (c.url.pathname = "/x"))).toStrictEqual(refused("/admin/x", "/x"));
+    expect(await refusal("/admin/x", (c) => void (c.url.pathname = "/x"))).toStrictEqual(refused);
   });
 
   it("refuses a prefix strip made by reassigning context.url, running neither the guard nor a handler", async () => {
-    expect(await refusal("/admin/x", (c) => void (c.url = new URL("/x", c.url)))).toStrictEqual(refused("/admin/x", "/x"));
+    expect(await refusal("/admin/x", (c) => void (c.url = new URL("/x", c.url)))).toStrictEqual(refused);
   });
 
   it("refuses a rewrite onto a path no route serves, rather than answering 404", async () => {
-    expect(await refusal("/x", (c) => void (c.url.pathname = "/missing"))).toStrictEqual(refused("/x", "/missing"));
+    expect(await refusal("/x", (c) => void (c.url.pathname = "/missing"))).toStrictEqual(refused);
   });
 
   it("refuses a rewrite onto another method's path, rather than advertising its methods", async () => {
-    expect(await refusal("/x", (c) => void (c.url.pathname = "/post-only"))).toStrictEqual(refused("/x", "/post-only"));
+    expect(await refusal("/x", (c) => void (c.url.pathname = "/post-only"))).toStrictEqual(refused);
   });
 
   it("refuses a query-only rewrite", async () => {
-    expect(await refusal("/s", (c) => void (c.url.search = "?mode=b"))).toStrictEqual(refused("/s", "/s"));
+    expect(await refusal("/s", (c) => void (c.url.search = "?mode=b"))).toStrictEqual(refused);
   });
 
   it("refuses a fragment-only rewrite", async () => {
-    expect(await refusal("/s", (c) => void (c.url.hash = "#frag"))).toStrictEqual(refused("/s", "/s"));
+    expect(await refusal("/s", (c) => void (c.url.hash = "#frag"))).toStrictEqual(refused);
   });
 
   it("refuses a reassignment to an equal URL", async () => {
-    expect(await refusal("/x", (c) => void (c.url = new URL(c.url.href)))).toStrictEqual(refused("/x", "/x"));
+    expect(await refusal("/x", (c) => void (c.url = new URL(c.url.href)))).toStrictEqual(refused);
   });
 
   it("matches an unrewritten URL once across resolution and dispatch", async () => {
@@ -1329,7 +1325,7 @@ describe("Forge — a context.url rewritten after route resolution", () => {
     },
   ])("refuses a prefix strip made in $where before any handler runs", async ({ setup, ran }) => {
     const answer = await serve((app, r) => (setup(app, r), adminAndPublic(app, r)), "/admin/x");
-    expect(outcome(answer)).toStrictEqual(refusedAnswer("/admin/x", "/x", [...ran]));
+    expect(outcome(answer)).toStrictEqual(refusedAnswer([...ran]));
   });
 
   it.each([
@@ -1343,7 +1339,7 @@ describe("Forge — a context.url rewritten after route resolution", () => {
       });
       mapHandler(app, "GET", "/x", () => (ran.push("GET /x"), new Response("public")));
     }, "/admin/x");
-    expect(outcome(answer)).toStrictEqual(refusedAnswer("/admin/x", "/x", ["route middleware"]));
+    expect(outcome(answer)).toStrictEqual(refusedAnswer(["route middleware"]));
   });
 
   it.each([
@@ -1354,7 +1350,7 @@ describe("Forge — a context.url rewritten after route resolution", () => {
       mapHandler(app, "GET", "/admin/x", { middleware: [rewrite], handler: () => (ran.push("GET /admin/x"), new Response("admin")) });
       mapHandler(app, "GET", "/x", () => (ran.push("GET /x"), new Response("public")));
     }, "/admin/x");
-    expect(outcome(answer)).toStrictEqual(refusedAnswer("/admin/x", "/x"));
+    expect(outcome(answer)).toStrictEqual(refusedAnswer());
   });
 
   it.each([
@@ -1366,7 +1362,7 @@ describe("Forge — a context.url rewritten after route resolution", () => {
       app.use("*", probe("every-path guard", ran));
       adminAndPublic(app, ran);
     }, "/admin/x");
-    expect(outcome(answer)).toStrictEqual(refusedAnswer("/admin/x", "/x"));
+    expect(outcome(answer)).toStrictEqual(refusedAnswer());
   });
 
   it("refuses a rewrite restored in place before the skipped guard or the handler runs", async () => {
@@ -1379,7 +1375,7 @@ describe("Forge — a context.url rewritten after route resolution", () => {
       );
       adminAndPublic(app, ran);
     }, "/admin/x");
-    expect(outcome(answer)).toStrictEqual(refusedAnswer("/admin/x", "/x"));
+    expect(outcome(answer)).toStrictEqual(refusedAnswer());
   });
 
   it("refuses a rewrite restored by reassigning the original URL object before the skipped guard or the handler runs", async () => {
@@ -1399,23 +1395,36 @@ describe("Forge — a context.url rewritten after route resolution", () => {
       );
       adminAndPublic(app, ran);
     }, "/admin/x");
-    expect(outcome(answer)).toStrictEqual(refusedAnswer("/admin/x", "/x"));
+    expect(outcome(answer)).toStrictEqual(refusedAnswer());
   });
 
   it("refuses a rewritten HEAD request with a bodiless 500", async () => {
     const answer = await serve((app, ran) => (app.use("*", toX), adminAndPublic(app, ran)), "/admin/x", { method: "HEAD" });
-    expect(outcome(answer)).toStrictEqual({ ...refusedAnswer("/admin/x", "/x"), body: "" });
+    expect(outcome(answer)).toStrictEqual({ ...refusedAnswer(), body: "" });
   });
 
+  const REWRITTEN = "http://localhost/orders/rewritten-secret?token=rewritten-secret";
+  const leakedBy = (records: Partial<LogRecord>[]) => JSON.stringify(records).match(/secret/g);
+
   it.each([
-    { how: "in place", rewrite: (c: Parameters<Middleware>[0]) => void (c.url.href = "http://localhost/x?token=rewritten-secret") },
-    { how: "by reassignment", rewrite: (c: Parameters<Middleware>[0]) => void (c.url = new URL("/x?token=rewritten-secret", c.url)) },
-  ])("names both paths in a refusal made $how, and neither query", async ({ rewrite }) => {
-    const answer = await serve((app, ran) => (app.use("*", rewriting(rewrite)), adminAndPublic(app, ran)), "/admin/x?token=original-secret");
-    expect({ ...outcome(answer), leaked: JSON.stringify(answer.records).match(/secret/g) }).toStrictEqual({
-      ...refusedAnswer("/admin/x", "/x"),
-      leaked: null,
-    });
+    { how: "in place", rewrite: (c: Parameters<Middleware>[0]) => void (c.url.href = REWRITTEN) },
+    { how: "by reassignment", rewrite: (c: Parameters<Middleware>[0]) => void (c.url = new URL(REWRITTEN)) },
+  ])("names neither path nor query in a refusal made $how", async ({ rewrite }) => {
+    const answer = await serve((app) => app.use("*", rewriting(rewrite)), "/orders/original-secret?token=original-secret");
+    expect({ ...outcome(answer), leaked: leakedBy(answer.records) }).toStrictEqual({ ...refusedAnswer(), leaked: null });
+  });
+
+  it("names neither path when the URL changes between the check and the match", async () => {
+    const answer = await serve((app, ran) => {
+      mapHandler(app, "GET", "/orders/:id", (c) => {
+        ran.push("GET /orders/:id");
+        const original = c.url.href;
+        let reads = 0;
+        Object.defineProperty(c.url, "href", { get: () => (reads++ === 0 ? original : REWRITTEN) });
+        return new Response("handler's own 405", { status: 405 });
+      });
+    }, "/orders/original-secret");
+    expect({ ...outcome(answer), leaked: leakedBy(answer.records) }).toStrictEqual({ ...refusedAnswer(["GET /orders/:id"]), leaked: null });
   });
 
   it.each(["advertise", "notFound"] as const)(
@@ -1430,7 +1439,7 @@ describe("Forge — a context.url rewritten after route resolution", () => {
         });
         mapHandler(app, "POST", "/post-only", () => (ran.push("POST /post-only"), new Response("post")));
       }, "/x");
-      expect(outcome(answer)).toStrictEqual(refusedAnswer("/x", "/post-only", ["GET /x"]));
+      expect(outcome(answer)).toStrictEqual(refusedAnswer(["GET /x"]));
     },
   );
 
@@ -1446,7 +1455,7 @@ describe("Forge — a context.url rewritten after route resolution", () => {
         });
         mapHandler(app, "POST", "/post-only", () => (ran.push("POST /post-only"), new Response("post")));
       }, "/x");
-      expect(outcome(answer)).toStrictEqual(refusedAnswer("/x", "/post-only", ["GET /x"]));
+      expect(outcome(answer)).toStrictEqual(refusedAnswer(["GET /x"]));
     },
   );
 
@@ -1546,7 +1555,7 @@ describe("Forge — a context.url rewritten after route resolution", () => {
       expect({ ...rest, message: seen instanceof Error && !(seen instanceof MatcherResourceError) ? seen.message : seen }).toStrictEqual({
         status: 503,
         ran: [],
-        message: refusalMessage(overBudget, "/x"),
+        message: refusalMessage,
       });
     });
 

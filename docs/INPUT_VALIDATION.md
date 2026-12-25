@@ -99,6 +99,8 @@ caps, which `isFormCapConflict` identifies, rather than a `413` that blames the 
 **An uncaught refusal is the submission's fault, not the app's.** The boundary answers it a plain `400`, or `413` over the cap
 ([`FORGE_ERRORS.md`](./FORGE_ERRORS.md) §5b).
 
+A body that is not a form is read with `readRequestBody` from `@y-core/forge/http`, which returns its refusal as a `Result`.
+
 ## 3. CSRF protection — the policy, keys, token minting
 
 ### 3a. The CSRF policy — guard mutating routes

@@ -96,7 +96,7 @@ export const rules = defineRules([
         exclude: ["*.test.*", "*.fixture.*", "*.d.ts"],
         level: "warn",
         triage:
-          "A configuration class whose constructor is private and whose instances come from a factory is compliant, as is a carve-out recorded in docs/; one a caller builds with `new` is the defect.",
+          "A configuration class whose constructor is private and whose instances come from a factory is compliant, as is a carve-out the repository records; one a caller builds with `new` is the defect.",
         examples: {
           hits: [["src/storage/client.ts", "export class ClientOptions {"]],
           passes: [

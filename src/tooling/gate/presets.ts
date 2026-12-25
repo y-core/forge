@@ -22,6 +22,7 @@ import {
   createClassTokensStep,
   createCompatibilityStep,
   createConfigFileStep,
+  createConstantCasingStep,
   createConsumerCssSourcesStep,
   createContrastStep,
   createCssCoverageStep,
@@ -33,6 +34,7 @@ import {
   createDevBundleStep,
   createExportsStep,
   createExposureStep,
+  createFakeNamesStep,
   createImportBoundaryStep,
   createFormatStep,
   createJsxStep,
@@ -41,6 +43,7 @@ import {
   createModernCssStep,
   createPlaywrightProjectStep,
   createProjectServerRequirement,
+  createReachableFilesStep,
   createSecretsBoundaryStep,
   createSecretsConfigStep,
   createServiceWorkerStep,
@@ -49,6 +52,7 @@ import {
   createTestStep,
   createTypeAwareLintStep,
   createTypecheckStep,
+  createUnusedExportsStep,
   createWorkerdStep,
 } from "./builders";
 import { checkImportBoundary } from "./checks/import-boundary";
@@ -351,7 +355,19 @@ export function createCloudflareWorkerSteps(options: CloudflareWorkerStepOptions
     ...(options.browser === true || integration !== undefined ? ["playwright.config.ts"] : []),
   ];
   steps.push(createDeclaredImportsStep({ root, sources: declaredSources }));
-  steps.push(createAppBarrelsStep({ root, sources: [...sources, ...(options.configFiles === false ? [] : ["config/"])] }));
+  const conventionSources = [...sources, ...(options.configFiles === false ? [] : ["config/"])];
+  const testSources = options.testSets === undefined ? tests : options.testSets.flatMap((set) => set.sources);
+  steps.push(
+    createAppBarrelsStep({ root, sources: conventionSources }),
+    createConstantCasingStep({ root, sources: conventionSources }),
+    createFakeNamesStep({ root, sources: [...new Set([...sources, ...testSources])] }),
+  );
+  if (options.unusedExports !== undefined) {
+    steps.push(createUnusedExportsStep({ root, sources: conventionSources, exports: {}, ...options.unusedExports }));
+  }
+  if (options.reachableFiles !== undefined) {
+    steps.push(createReachableFilesStep({ root, sources: conventionSources, ...options.reachableFiles }));
+  }
   if (options.configFiles !== false) steps.push(createConfigFileStep({ root, baseline: true }));
 
   const testRows =

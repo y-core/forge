@@ -1,6 +1,7 @@
 import type { RequestContext } from "@remix-run/fetch-router";
 
 import { createContextVar } from "../context/accessor";
+import { createBodyMeter, isDeclaredOverCap } from "../http/request-body";
 import { FORM_MAX_BYTES_DEFAULT } from "./config";
 import type { ParseFormDataOptions, ReadonlyFormData } from "./types";
 
@@ -76,38 +77,31 @@ function meteringCap(req: Request, maxBytes: number): number | null {
 }
 
 async function parseWithByteLimit(req: Request, maxBytes: number): Promise<ParsedBody> {
-  const contentLength = req.headers.get("content-length");
-  if (contentLength !== null) {
-    const length = Number(contentLength);
-    if (Number.isFinite(length) && length > maxBytes) throw tooLarge(maxBytes);
-  }
+  if (isDeclaredOverCap(req, maxBytes)) throw tooLarge(maxBytes);
 
   if (!req.body) return { formData: await req.formData().catch((cause: unknown) => Promise.reject(malformed(cause))), size: 0 };
 
   // The streaming count, not `Content-Length`, is what caps a chunked body whose header is absent or lying.
-  let seen = 0;
+  const meter = createBodyMeter(req.body, maxBytes);
   let failure: Error | undefined;
-  // A reader, because only the read itself tells a client that left from a body that does not parse.
-  const reader = req.body.getReader();
   const metered = new ReadableStream<Uint8Array>({
     async pull(controller) {
-      const step = await reader.read().catch((cause: unknown) => {
-        failure = bodyLost(cause);
+      const step = await meter.read();
+      if (step.ok) return step.data === null ? controller.close() : controller.enqueue(step.data);
+      if (step.error.reason === "lost") {
+        failure = bodyLost(step.error.cause);
         throw failure;
-      });
-      if (step.done) return controller.close();
-      seen += step.value.byteLength;
-      if (seen <= maxBytes) return controller.enqueue(step.value);
+      }
       failure = tooLarge(maxBytes);
       controller.error(failure);
-      await reader.cancel(failure).catch(() => {});
+      await meter.cancel(failure).catch(() => {});
     },
-    cancel: (reason) => reader.cancel(reason),
+    cancel: (reason) => meter.cancel(reason),
   });
   try {
     // A `Response`, not a `Request`, wraps the metered stream: no `duplex` option is needed.
     const formData = await new Response(metered, { headers: req.headers }).formData();
-    return { formData, size: seen };
+    return { formData, size: meter.size() };
   } catch (cause) {
     throw failure ?? malformed(cause);
   }

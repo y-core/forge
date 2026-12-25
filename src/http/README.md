@@ -1,12 +1,13 @@
 ---
 title: HTTP Responses, Headers and Paths
-description: "Response builders that fix their own content type, typed header-value builders, a redirect-target guard and a path joiner."
+description: "Response builders that fix their own content type, typed header-value builders, a capped body reader, a redirect-target guard and a path joiner."
 audience: consumer
 ---
 
 # `@y-core/forge/http`
 
-Build a handler's `Response` with the right content type and typed headers, keep a redirect on your own origin, and join URL paths.
+Build a handler's `Response` with the right content type and typed headers. Read a request body under a size cap, keep a redirect on your own
+origin, and join URL paths.
 
 ```ts
 import { createRedirectResponse, createFragmentResponse, createHtmlResponse, createJsonResponse } from "@y-core/forge/http";
@@ -85,6 +86,28 @@ const theme = await themeCookie.parse(request.headers.get("cookie")); // string 
 const header = await themeCookie.serialize("dark");
 ```
 
+## Reading a JSON body under a size cap
+
+`readRequestBody` answers the body's bytes, or why it has none:
+
+```ts
+import { createJsonResponse, readRequestBody } from "@y-core/forge/http";
+
+async function importTasks(request: Request) {
+  const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (type !== "application/json") return createJsonResponse({ error: "Send application/json." }, 415);
+  const body = await readRequestBody(request, { maxBytes: 128 * 1024 });
+  if (!body.ok) return new Response(null, { status: body.error.status }); // 413 over the cap, 499 when the client left
+  try {
+    return createJsonResponse({ received: JSON.parse(new TextDecoder().decode(body.data)) });
+  } catch {
+    return createJsonResponse({ error: "Send valid JSON." }, 400);
+  }
+}
+```
+
+Keep the content-type check: a form on another site can post JSON-shaped `text/plain` without a preflight.
+
 ## Composing a URL path
 
 `joinPath` joins a base and segments:
@@ -112,6 +135,8 @@ Whether a foreign page may open the socket is the origin guard's in [`@y-core/fo
 
 ## Gotchas
 
+- A body is readable once, and a CSRF policy reads it as a form when the request has no `X-CSRF-Token` header. Send the token in that header, and
+  use the policy's `exclude` only for a path that proves itself another way.
 - If a candidate path contains a space, `sanitizeRedirectPath` strips it. Percent-encode the path first.
 - If you pass `sanitizeRedirectPath` an absolute URL, it returns the fallback, even for your own host. Pass the path.
 - If an unsigned cookie's name starts with `__Host-`, it takes no `domain` and only the `/` path.

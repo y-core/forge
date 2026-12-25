@@ -150,8 +150,9 @@ challenge surfaced as an outage gets fixed; one silently bypassed is a control t
 ### 5d. Recording a fail-open exception
 
 A fail-open exception needs three things. The surface is provably outside the security boundary. The failure degrades presentation, never
-authorization. And the app's `docs/` records it and [`CODE_REVIEW.md` §6](./CODE_REVIEW.md#6-valid-patterns--do-not-flag) lists it. An unrecorded
-exception does not exist, and the next reviewer is right to flag it.
+authorization. And the app's own record names it (`AGENT_GUIDE.md` §8), which a reviewer reads beside
+[`CODE_REVIEW.md` §6](./CODE_REVIEW.md#6-valid-patterns--do-not-flag). An unrecorded exception does not exist, and the next reviewer is right to
+flag it.
 
 ## 6. Shared caches and per-visitor responses
 

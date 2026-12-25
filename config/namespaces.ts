@@ -110,7 +110,7 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
     "ui/contracts": "value",
     "ui/core": "value",
   },
-  form: { "crypto/keyring": "value", relax: "value" },
+  form: { "crypto/keyring": "value", http: "value", relax: "value" },
   http: { html: "value" },
   logging: { "storage/kv": "type" },
   "logging/viewer": {

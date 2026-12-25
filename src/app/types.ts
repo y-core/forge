@@ -45,6 +45,14 @@ export interface AppOptions<Bindings = Record<string, unknown>> {
   assets?: boolean;
 }
 
+/** Options for `createWorkerModule`; `logger` takes the record of a build that threw. @public */
+export interface WorkerModuleOptions<Bindings = Record<string, unknown>> extends Pick<AppOptions<Bindings>, "logger"> {}
+
+/** The `fetch` half of a Workers module; spread it beside `scheduled`, `queue` or any other handler. @public */
+export interface WorkerModule<Bindings = Record<string, unknown>> {
+  fetch: (request: Request, env: Bindings, executionCtx: ExecutionContext) => Promise<Response>;
+}
+
 /** A route's `Cache-Control` policy. @public */
 export interface CacheDirective {
   maxAge: number;
