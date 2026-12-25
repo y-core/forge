@@ -67,6 +67,9 @@ Cheapest and most transport-shaped first:
 A guard that makes a network call or verifies a signature never runs before
 one that only inspects a header.
 
+**Looking up who sent a request is not a check.** A lookup that admits an anonymous visitor may run once step 3 has passed, ahead of CSRF; the
+check that refuses one stays at step 5.
+
 ### 2d. Rejection status discipline
 
 A policy violation returns `403`, never `400`: `400` means malformed, `403` means forbidden, and conflating them hides an attack among bugs in edge

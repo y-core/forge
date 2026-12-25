@@ -169,6 +169,21 @@ describe("Forge.use", () => {
     expect(hits).toEqual(["/", "/deep/path"]);
   });
 
+  it("runs a `/*` handler on every path, as `*` does, alone and in a list", async () => {
+    for (const path of ["/*", ["/elsewhere", "/*"]]) {
+      const hits: string[] = [];
+      const app = new Forge();
+      app.use(path, (context, next) => {
+        hits.push(context.url.pathname);
+        return next();
+      });
+
+      for (const target of ["/", "/a", "/a/b"]) await app.request(target);
+
+      expect(hits).toEqual(["/", "/a", "/a/b"]);
+    }
+  });
+
   it("refuses a suffix wildcard with no slash rather than silently narrowing it", () => {
     const app = new Forge();
     expect(() =>

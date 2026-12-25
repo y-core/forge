@@ -18,7 +18,7 @@ import type { SecurityHeadersOptions } from "../security/types";
 import { sessionCtx } from "../session/session";
 import type { SessionMiddleware } from "../session/types";
 import type { Forge } from "./forge-app";
-import { compileGuardMatcher } from "./forge-app";
+import { compileGuardMatcher, isCatchAllPattern } from "./forge-app";
 import type { MiddlewareChainOptions, MiddlewareContribution, MiddlewareCsrfPolicy, MiddlewareGlobal, MiddlewareGuardGroup } from "./types";
 
 type GroupRateLimit<Bindings> = Exclude<NonNullable<MiddlewareGuardGroup<Bindings>["rateLimit"]>, readonly unknown[]>;
@@ -49,12 +49,10 @@ function excluding(exclude: readonly string[] | undefined): (handlers: readonly 
     );
 }
 
-const CATCH_ALL_PATTERNS = new Set(["*", "/*"]);
-
 function catchAllEntry(exclude: readonly string[] | undefined): string | undefined {
   if (exclude === undefined) return undefined;
   compileGuardMatcher(exclude);
-  return exclude.find((entry) => CATCH_ALL_PATTERNS.has(entry));
+  return exclude.find(isCatchAllPattern);
 }
 
 function globalStage(entry: Middleware | MiddlewareGlobal): Middleware[] {
@@ -127,10 +125,16 @@ function assertCsrfPolicyChecksAPath<Bindings>(policy: MiddlewareCsrfPolicy<Bind
       "applyMiddlewareChain: the csrf policy's paths is empty, so it would mint and verify on no path and leave every form post unchecked — list the paths it covers, omit paths to cover every one, or pass csrf: false to opt out.",
     );
   }
-  const everything = policy.exclude?.find((entry) => CATCH_ALL_PATTERNS.has(entry));
+  const everything = policy.exclude?.find(isCatchAllPattern);
   if (everything !== undefined) {
     throw new Error(
       `applyMiddlewareChain: the csrf policy's exclude entry \`${everything}\` skips every path, so it would mint and verify on none and leave every form post unchecked — narrow the entry, or pass csrf: false to opt out.`,
+    );
+  }
+  const unbound = policy.unboundPaths?.find(isCatchAllPattern);
+  if (unbound !== undefined) {
+    throw new Error(
+      `applyMiddlewareChain: the csrf policy's unboundPaths entry \`${unbound}\` unbinds every token from its subject, so a token any visitor can mint would pass on every path — name the paths that need it, or pass subject: false to opt out.`,
     );
   }
 }

@@ -62,13 +62,20 @@ function foldMergedVary(response: Response, headers: Headers): void {
 
 const MATCHER_LIMITS: MatcherLimits = { maxPatternSize: 4096, maxMatcherSize: 1024 * 1024, maxMatchWork: 200_000 };
 
+const CATCH_ALL_PATTERNS = new Set(["*", "/*"]);
+
+/** Whether a `use()` path covers every path. @internal */
+export function isCatchAllPattern(path: string): boolean {
+  return CATCH_ALL_PATTERNS.has(path);
+}
+
 function toPatternSource(path: string): string {
   if (path.endsWith("/*")) return `${path.slice(0, -2)}(/*)`;
   return path;
 }
 
 function assertGuardPattern(path: string): void {
-  if (path === "*") return;
+  if (isCatchAllPattern(path)) return;
   if (!(path.endsWith("/*") ? path.slice(0, -2) : path).includes("*")) return;
   throw new Error(
     `Forge.use: "${path}" is not a supported guard pattern. Use "*" to guard every path, or a "/prefix/*" suffix to guard a prefix; a "*" anywhere else matches only the prefix and its descendants, never a longer sibling segment.`,
@@ -78,7 +85,7 @@ function assertGuardPattern(path: string): void {
 /** Compiles `use()` paths into one matcher, or `null` when any of them is the catch-all. @internal */
 export function compileGuardMatcher(paths: readonly string[]): Matcher<string> | MultiMatcher<null> | null {
   for (const path of paths) assertGuardPattern(path);
-  if (paths.includes("*")) return null;
+  if (paths.some(isCatchAllPattern)) return null;
   if (paths.length === 1) return createMatcher(toPatternSource(paths[0] as string), { limits: MATCHER_LIMITS });
   const multi = createMultiMatcher<null>({ limits: MATCHER_LIMITS });
   for (const path of paths) multi.add(toPatternSource(path), null);

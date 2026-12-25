@@ -346,7 +346,7 @@ export interface MiddlewareCsrfPolicy<Bindings = Record<string, unknown>> extend
   readonly paths?: readonly string[];
   /** Path patterns, in the same syntax, the policy skips even where `paths` matches: nothing is minted or verified there; a `*` or `/*` entry throws at registration. */
   readonly exclude?: readonly string[];
-  /** Path patterns, in the same syntax, whose tokens carry no subject: decided by the token's target path, at mint and at verify. */
+  /** Path patterns, in the same syntax, whose tokens carry no subject: decided by the token's target path, at mint and at verify; a `*` or `/*` entry throws at registration. */
   readonly unboundPaths?: readonly string[];
 }
 

@@ -25,6 +25,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`applyMiddlewareChain` runs each guard group's `shape`, `origin` and `rateLimit` before the session, the CSRF mint and `globals`.** Those stages,
   and an `onRefuse` answering an origin or rate-limit refusal, can no longer read `sessionCtx`, `authCtx` or a global's value, or mint a token. Move
   a limit keyed by session or user to the route's `rateLimit`, and a global that must cover refused requests to `before`.
+- **A `*` or `/*` entry in the `csrf` policy's `unboundPaths` throws at registration**, because it unbound every token from the session. Name the
+  paths, or pass `subject: false`.
 
 ### Added
 
@@ -39,9 +41,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 - **The canon names `CLAUDE.md` as the home of an app's required records when the app has no `docs/`**, and a fail-open exception is recorded by
   the app alone.
+- **The canon says that looking a visitor up is not a check**, so the lookup may run before CSRF, and the check that refuses may not.
 
 ### Fixed
 
+- **A guard group, a `csrf` policy or an `app.use` on `/*` now covers every path, as `*` does.** It matched only `/`, so its checks were skipped
+  everywhere else.
 - **`warden check` reports a `run_worker_first` list that takes every path without excluding `/assets/*`**, not only `true`.
 - **The error for a `context.url` rewritten after routing no longer quotes either path**, so an id in a URL stays out of its log record.
 

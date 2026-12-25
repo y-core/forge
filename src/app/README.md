@@ -99,7 +99,7 @@ applyMiddlewareChain<Bindings>(app, {
 ```
 
 - `upgradeOrigin` lists the other origins a WebSocket may upgrade from, or `false` drops the check.
-- `app.use("*" | "/admin/*" | [paths], handler)` adds middleware the chain has no field for.
+- `app.use("*" | "/admin/*" | [paths], handler)` adds middleware the chain has no field for; `"/*"` means `"*"`.
 - `onRefuse` receives a `Refusal` carrying `guard`, `status` and `reason`. Log the reason; keep it out of the response. Which hook answers where you
   declare none is [`FORGE_ERRORS.md`](../../docs/FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard) §3e's.
 

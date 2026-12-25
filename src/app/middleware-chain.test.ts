@@ -1257,6 +1257,33 @@ describe("applyMiddlewareChain — canonical order of the header and address che
     });
   });
 
+  it("holds a group and a csrf policy on `/*` to every path", async () => {
+    const answers: unknown[] = [];
+    for (const path of ["/", "/a", "/a/b"]) {
+      const world = csrfWorld(ring);
+      const app = new Forge<LimitedEnv>();
+      applyMiddlewareChain(app, {
+        ...DECLARES_LIMITER,
+        csrf: { paths: ["/*"], ring: world.ring, subject: false },
+        securityHeaders: {},
+        guards: [{ paths: ["/*"], origin: { allowedOrigins: ["http://localhost"] } }],
+      });
+      mapHandler(app, "POST", path, recordingHandler("handled", world.events));
+
+      const crossOrigin = await app.request(path, world.post(CROSS_ORIGIN), world.env());
+      const tokenless = await app.request(path, world.post(SAME_ORIGIN), world.env());
+      const token = await createCsrfToken(ring, path);
+      const passed = await app.request(path, world.post({ ...SAME_ORIGIN, "x-csrf-token": token }), world.env());
+      answers.push([path, crossOrigin.status, tokenless.status, passed.status]);
+    }
+
+    expect(answers).toEqual([
+      ["/", 403, 403, 200],
+      ["/a", 403, 403, 200],
+      ["/a/b", 403, 403, 200],
+    ]);
+  });
+
   it("answers 503, without spending, for a group limit whose key reads the session", async () => {
     const world = csrfWorld(ring);
     const app = orderedApp(world, { guards: [{ paths: ["/guarded"], rateLimit: { binding: "LIMITER", key: (c) => sessionCtx.get(c).id } }] });
@@ -2712,16 +2739,22 @@ describe("the csrf policy's unboundPaths, beside bound paths and exclude", () =>
   });
 
   describe("the catch-all and the empty list", () => {
-    it("leaves every target unbound under `*`, so a bound-looking path verifies a path-only token with no session", async () => {
-      const world = csrfWorld(ring);
-      const token = await createCsrfToken(ring, "/api/fica");
+    for (const entry of ["*", "/*"]) {
+      it(`refuses \`${entry}\` at registration, naming subject: false, and registers nothing`, async () => {
+        const app = new Forge<LimitedEnv>();
+        mapHandler(app, "GET", "/", () => new Response("bare"));
 
-      expect(await post(lawFirmApp(world, ["*"]), world, "/api/fica", token)).toEqual({
-        status: 200,
-        body: "handled /api/fica",
-        events: ["ring", "handler"],
+        expect(() =>
+          applyMiddlewareChain(app, {
+            securityHeaders: {},
+            csrf: { ring: () => ring, subject: () => "visitor", unboundPaths: ["/api/contact", entry] },
+          }),
+        ).toThrow(
+          `applyMiddlewareChain: the csrf policy's unboundPaths entry \`${entry}\` unbinds every token from its subject, so a token any visitor can mint would pass on every path — name the paths that need it, or pass subject: false to opt out.`,
+        );
+        expect((await app.request("/")).headers.get("x-content-type-options")).toBeNull();
       });
-    });
+    }
 
     it("binds every target under an empty list, so a sessionless contact POST is refused as unbound-subject", async () => {
       const warn = spyOn(console, "warn").mockImplementation(() => {});

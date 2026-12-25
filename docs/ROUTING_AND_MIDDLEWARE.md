@@ -151,7 +151,8 @@ Each concern has one declaration site. Every refusal but the session's goes thro
 | Origin, upgrade origin | a group's `origin`; the root's `upgradeOrigin` | [`SECURITY_HARDENING.md`](./SECURITY_HARDENING.md#3e-origin-guard-tiering--which-guard-when) §3e |
 | Rate limit by address | a group's `rateLimit` | [`SECURITY_HARDENING.md`](./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit) §4e |
 | Rate limit by user or param | the builders' `rateLimit`, or route `middleware` | [`SECURITY_HARDENING.md`](./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit) §4e |
-| Administrator, authentication | `requireAdmin`, `resolveAuth`, `requireAuth` in `guards[]` or `middleware` | [`AUTH_MOUNTING.md`](./AUTH_MOUNTING.md#1-the-mount-in-order) §1 |
+| Visitor lookup | `resolveAuth` in `globals`, or in `guards[]` or `middleware` where only some routes need it | [`AUTH_MOUNTING.md`](./AUTH_MOUNTING.md#1-the-mount-in-order) §1 |
+| Administrator, authentication | `requireAdmin`, `requireAuth` in `guards[]` or `middleware` | [`AUTH_MOUNTING.md`](./AUTH_MOUNTING.md#1-the-mount-in-order) §1 |
 
 `validateBindings` sits after `createSecurityHeaders`, not first. A binding refusal throws, and a throw ahead of the header factory strips the error
 page of `Strict-Transport-Security`, `X-Request-Id` and the other headers it would set.
@@ -173,11 +174,14 @@ policy fails closed. A policy that would check no path throws at registration, s
 silently.
 
 A route with checks of its own splits them at the verify. A covering guard group holds what exists before routing: `origin` and an address-keyed
-`rateLimit`. The route holds the identity and membership checks, then any limit keyed by identity or param, so CSRF runs before a store read.
+`rateLimit`. The route holds the identity and membership checks, then any limit keyed by identity or param, so CSRF runs before their store reads.
 
-The ruling has two costs. An app has one `maxBytes`, so raising it for one route lets a tokenless request to any covered path read that much before
-its `403` ([`INPUT_VALIDATION.md`](./INPUT_VALIDATION.md#2c-parseformdata--body-read-with-size-limit) §2c). An origin check or rate limit added with
-`app.use` after the chain precedes the verify only on a path no chain group matches.
+One policy, verified once, has two costs. An app has one `maxBytes`, so raising it for one route lets a tokenless request to any covered path read
+that much before its `403` ([`INPUT_VALIDATION.md`](./INPUT_VALIDATION.md#2c-parseformdata--body-read-with-size-limit) §2c). An origin check or rate
+limit added with `app.use` after the chain precedes the verify only on a path no chain group matches.
+
+**The verify follows `globals`, so a CSRF refusal can render the signed-in visitor.** `globals` looks the visitor up and `guards[]` refuses
+([`BOUNDARIES.md`](../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route) §2c), so no identity check runs ahead of the token.
 
 ### 3g. A slice exports its contribution as data
 
