@@ -47,6 +47,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 - **A guard group, a `csrf` policy or an `app.use` on `/*` now covers every path, as `*` does.** It matched only `/`, so its checks were skipped
   everywhere else.
+- **A passkey ceremony answers `499` when the client leaves mid-body**, not `400`, and `500` with an error record when the app's own middleware
+  already read the body.
 - **`warden check` reports a `run_worker_first` list that takes every path without excluding `/assets/*`**, not only `true`.
 - **The error for a `context.url` rewritten after routing no longer quotes either path**, so an id in a URL stays out of its log record.
 

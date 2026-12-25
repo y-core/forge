@@ -2675,6 +2675,45 @@ describe("the ceremony endpoints cap what they read", () => {
     expect(await answerOf(res)).toEqual(TOO_LARGE);
   });
 
+  const ceremonyRequest = (body: BodyInit | null): Request =>
+    new Request(`http://localhost${CEREMONY_PATH}`, {
+      method: "POST",
+      body,
+      headers: { "content-type": "application/json" },
+      duplex: "half",
+    } as RequestInit);
+
+  it("answers a bodyless 499 to a client that leaves while its body is read", async () => {
+    const broken = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new Error("connection lost"));
+      },
+    });
+    const res = await ceremonyApp().fetch(ceremonyRequest(broken), {}, createFakeExecutionContext());
+    expect([res.status, res.body]).toEqual([499, null]);
+  });
+
+  it("answers 400 to a request with no body and to one that is not JSON", async () => {
+    const answers = [];
+    for (const body of [null, "{"])
+      answers.push(await answerOf(await ceremonyApp().fetch(ceremonyRequest(body), {}, createFakeExecutionContext())));
+    const refused = { status: 400, body: { error: "The passkey was not accepted." } };
+    expect(answers).toEqual([refused, refused]);
+  });
+
+  it("answers 500 and logs the cause when something read the body first", async () => {
+    const logged = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const spent = ceremonyRequest("{}");
+      await spent.text();
+      const res = await ceremonyApp().fetch(spent, {}, createFakeExecutionContext());
+      expect(res.status).toBe(500);
+      expect(JSON.stringify(logged.mock.calls)).toContain("readRequestBody: the body was already read");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   it("answers 413 on a streamed body that overruns the cap with no Content-Length to declare it", async () => {
     const body = new ReadableStream<Uint8Array>({
       start(controller) {

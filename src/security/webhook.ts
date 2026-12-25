@@ -6,6 +6,7 @@ import { concatBytes, utf8Encode } from "../crypto/primitives/bytes";
 import { hmacSign, importHmacKey } from "../crypto/primitives/hmac";
 import { assertSecretStrength } from "../crypto/primitives/strength";
 import { timingSafeEqualBytes } from "../crypto/primitives/timing";
+import { readRequestBody } from "../http/request-body";
 import { err, ok } from "../result/result";
 import type { Result } from "../result/types";
 import { WEBHOOK_SECRET_PREFIX } from "./config";
@@ -86,31 +87,6 @@ function parseWebhookSignatureCandidates(header: string): Uint8Array<ArrayBuffer
     });
 }
 
-async function readWebhookBody(request: Request, maxBytes: number): Promise<Result<Uint8Array<ArrayBuffer>, "body-too-large">> {
-  if (!request.body) return ok(new Uint8Array(0));
-
-  let seen = 0;
-  let overflowed = false;
-  const counter = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      seen += chunk.byteLength;
-      if (seen > maxBytes) {
-        overflowed = true;
-        controller.error(new Error("webhook body too large"));
-        return;
-      }
-      controller.enqueue(chunk);
-    },
-  });
-
-  try {
-    return ok(new Uint8Array(await new Response(request.body.pipeThrough(counter)).arrayBuffer()));
-  } catch (thrown) {
-    if (overflowed) return err("body-too-large");
-    throw thrown;
-  }
-}
-
 async function readVerifiedWebhook(
   request: Request,
   loadKeys: () => Promise<CryptoKey[]>,
@@ -132,10 +108,11 @@ async function readVerifiedWebhook(
   const candidates = parseWebhookSignatureCandidates(signature);
   if (candidates.length === 0) return err("invalid-signature");
 
-  const declared = Number(request.headers.get("content-length") ?? Number.NaN);
-  if (Number.isFinite(declared) && declared > limits.maxBytes) return err("body-too-large");
-  const body = await readWebhookBody(request, limits.maxBytes);
-  if (!body.ok) return body;
+  const body = await readRequestBody(request, { maxBytes: limits.maxBytes });
+  if (!body.ok) {
+    if (body.error.reason === "too-large") return err("body-too-large");
+    throw body.error.cause;
+  }
 
   const content = { id, timestamp, body: body.data };
   const expected = await Promise.all((await loadKeys()).map((key) => computeWebhookSignature(key, content)));

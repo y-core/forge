@@ -1,12 +1,14 @@
 import { firstDeclaredField, screenTurnstile } from "../../app/pipeline";
 import { getAppContext } from "../../context/types";
 import type { AppContext, RefuseHook, RequestHandler } from "../../context/types";
+import { utf8Decode } from "../../crypto/primitives/bytes";
 import { FORM_MAX_BYTES_DEFAULT } from "../../form/config";
 import { TURNSTILE_FIELD_DEFAULT } from "../../form/constants";
 import { csrfFieldCtx } from "../../form/csrf-context";
 import { isFormBodyLost, isFormCapConflict, parseFormData } from "../../form/parse-form-data";
 import { convertFormToObject } from "../../form/to-object";
 import type { ReadonlyFormData } from "../../form/types";
+import { readRequestBody } from "../../http/request-body";
 import { createJsonResponse } from "../../http/response";
 import { requestLog } from "../../logging/request-logger";
 import { err, ok } from "../../result/result";
@@ -265,33 +267,13 @@ async function readCeremonyBody<Bindings>(c: AppContext<Bindings>): Promise<Resu
   const type = c.request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (type !== "application/json") return err(createJsonResponse({ error: CEREMONY_REFUSED }, 415));
 
-  const declared = c.request.headers.get("content-length");
-  if (declared !== null && Number.isFinite(Number(declared)) && Number(declared) > AUTH_CEREMONY_MAX_BYTES) {
-    return err(createJsonResponse({ error: CEREMONY_TOO_LARGE }, 413));
+  const body = await readRequestBody(c.request, { maxBytes: AUTH_CEREMONY_MAX_BYTES });
+  if (!body.ok) {
+    return err(body.error.reason === "lost" ? new Response(null, { status: 499 }) : createJsonResponse({ error: CEREMONY_TOO_LARGE }, 413));
   }
-  if (!c.request.body) return ok(null);
-
-  // The stream is metered as well, because a chunked body's `Content-Length` may be absent or lying.
-  let seen = 0;
-  let overflowed = false;
-  const counter = new TransformStream<Uint8Array, Uint8Array>({
-    transform(chunk, controller) {
-      seen += chunk.byteLength;
-      if (seen > AUTH_CEREMONY_MAX_BYTES) {
-        overflowed = true;
-        controller.error(new Error("ceremony body too large"));
-        return;
-      }
-      controller.enqueue(chunk);
-    },
-  });
-
   try {
-    // A `Response`, not a `Request`, wraps the metered stream: no `duplex` option is needed.
-    const body: unknown = await new Response(c.request.body.pipeThrough(counter), { headers: c.request.headers }).json();
-    return ok(body);
+    return ok(JSON.parse(utf8Decode(body.data)));
   } catch {
-    if (overflowed) return err(createJsonResponse({ error: CEREMONY_TOO_LARGE }, 413));
     return err(createJsonResponse({ error: CEREMONY_REFUSED }, 400));
   }
 }
