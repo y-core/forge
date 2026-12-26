@@ -29,6 +29,7 @@ describe("defaultRefusalResponse", () => {
     { refusal: { guard: "rate-limit", status: 503, reason: "binding-failed" }, status: 503, body: "Service Unavailable" },
     { refusal: { guard: "admin", status: 403 }, status: 403, body: "Forbidden" },
     { refusal: { guard: "auth", status: 503, reason: "unavailable" }, status: 503, body: "Service Unavailable" },
+    { refusal: { guard: "maintenance", status: 503, retryAfter: 600 }, status: 503, body: "Down for maintenance. Please try again later." },
   ];
 
   for (const { refusal, status, body } of cases) {
@@ -136,6 +137,18 @@ describe("createRefusalAnswer — a 429's Retry-After", () => {
       refusal: { guard: "rate-limit", status: 503, reason: "binding-absent" },
       expected: { own: null, queued: null },
     },
+    {
+      name: "queues a maintenance 503's retryAfter as Retry-After",
+      answer: () => createRefusalAnswer(),
+      refusal: { guard: "maintenance", status: 503, retryAfter: 600 },
+      expected: { own: null, queued: "600" },
+    },
+    {
+      name: "keeps a maintenance page's own Retry-After and queues none over it",
+      answer: () => createRefusalAnswer(() => new Response("back soon", { status: 503, headers: { "Retry-After": "7" } })),
+      refusal: { guard: "maintenance", status: 503, retryAfter: 600 },
+      expected: { own: "7", queued: null },
+    },
   ];
 
   for (const { name, answer, refusal, expected } of cases) {
@@ -169,6 +182,7 @@ describe("createRefusalAnswer — the refusal log", () => {
     { refusal: { guard: "rate-limit", status: 503, reason: "binding-absent" }, level: "error", reason: "binding-absent" },
     { refusal: { guard: "admin", status: 403 }, level: "warn", reason: null },
     { refusal: { guard: "auth", status: 503, reason: "unavailable" }, level: "error", reason: "unavailable" },
+    { refusal: { guard: "maintenance", status: 503, retryAfter: 600 }, level: "warn", reason: null },
   ];
 
   for (const { refusal, level, reason } of levels) {
@@ -210,6 +224,41 @@ describe("createRefusalAnswer — the refusal log", () => {
         if (lines().length > before) loggedAt.push(offset);
       }
       expect(loggedAt).toEqual([0, 60_000]);
+    });
+  });
+
+  describe("identical maintenance refusals", () => {
+    const maintenance: Refusal = { guard: "maintenance", status: 503, retryAfter: 600 };
+
+    afterEach(() => {
+      setSystemTime();
+    });
+
+    it("collapse for 60,000 ms, the next line counting the ones held", async () => {
+      const { context, lines } = loggedContext();
+      const answer = createRefusalAnswer();
+      const statuses: number[] = [];
+      for (const offset of [0, 1, 59_999, 60_000]) {
+        setSystemTime(new Date(1_790_000_000_000 + offset));
+        statuses.push((await answer(context, maintenance)).status);
+      }
+      expect({ statuses, collapsed: lines().map(({ data }) => data?.["collapsed"] ?? null) }).toEqual({
+        statuses: [503, 503, 503, 503],
+        collapsed: [null, 2],
+      });
+    });
+
+    it("collapse per route pattern, so each closed route leaves its own line", async () => {
+      setSystemTime(new Date(1_790_000_000_000));
+      const answer = createRefusalAnswer();
+      const logged: unknown[] = [];
+      for (const pattern of ["/account", "/orders", "/account"]) {
+        const { context, lines } = loggedContext();
+        matchedRoutePattern.set(context, pattern);
+        await answer(context, maintenance);
+        logged.push(...lines().map(({ data }) => data?.["routePattern"]));
+      }
+      expect(logged).toEqual(["/account", "/orders"]);
     });
   });
 
@@ -270,11 +319,16 @@ describe("createRefusalAnswer — the refusal log", () => {
     expect(lines().map(({ message }) => message)).toEqual(["security.admin.refused"]);
   });
 
-  it("writes every identical 403, collapsing only 429s", async () => {
+  const uncollapsed: Refusal[] = [
+    { guard: "origin", status: 403, reason: "missing" },
+    { guard: "rate-limit", status: 503, reason: "binding-absent" },
+  ];
+
+  it.each(uncollapsed)("writes every identical $guard $status, collapsing only a 429 and a maintenance refusal", async (refusal) => {
     const answer = createRefusalAnswer();
     const { context, lines } = loggedContext();
-    await answer(context, { guard: "origin", status: 403, reason: "missing" });
-    await answer(context, { guard: "origin", status: 403, reason: "missing" });
+    await answer(context, refusal);
+    await answer(context, refusal);
     expect(lines().length).toBe(2);
   });
 

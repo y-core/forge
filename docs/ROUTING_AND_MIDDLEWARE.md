@@ -127,7 +127,7 @@ Middleware adds response headers through the pending-header channel, which the o
 
 ```text
 before[] → createRequestIdMiddleware() → createSecurityHeaders(securityHeaders) → createRequestLogger(logging)
-  → validateBindings(bindings) → upgrade origin (a WebSocket upgrade only)
+  → the maintenance gate (maintenance) → validateBindings(bindings) → upgrade origin (a WebSocket upgrade only)
   → every matching group's shape[] → origin → rateLimit
   → session → csrf mint (the policy's paths, outside its exclude) → globals[]
   → csrf verify (in the first matching group with an origin check, a rate limit or guards) → every matching group's guards[]
@@ -135,7 +135,8 @@ before[] → createRequestIdMiddleware() → createSecurityHeaders(securityHeade
 ```
 
 A request refused on its headers or address costs no session or identity lookup
-([`BOUNDARIES.md`](../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route) §2c).
+([`BOUNDARIES.md`](../warden/canon/apps/BOUNDARIES.md#2c-guard-order-within-a-route) §2c). The maintenance gate precedes `validateBindings`, so a
+closed route reads no store that an upgrade may have broken.
 
 <!-- rule:forge-action-validation-order --> After the router's final verify come the route's `middleware`, then a submission's `rateLimit`,
 Turnstile and schema. Which limit goes on a group and which on the route is

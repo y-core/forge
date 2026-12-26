@@ -10,6 +10,9 @@ import type { Logger, LogLevel, RequestLoggerOptions } from "./types";
 /** Typed accessor for the per-request logger that `createRequestLogger` sets on the context. @public */
 export const requestLog = createContextVar<Logger>("logger");
 
+/** Set where a `5xx` answer is planned rather than a fault, so its `request.completed` is a `warn`. @internal */
+export const plannedRefusalCtx = createContextVar<true>("plannedRefusal");
+
 /** The context's request logger bound to `source`, or `fallback` when no request logger is set. @internal */
 // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for context-variable access
 export function loggerFor(c: RequestContext<any, any>, source: string, fallback: Logger): Logger {
@@ -42,7 +45,8 @@ export function createRequestLogger<Bindings = Record<string, unknown>>(options:
     try {
       res = await next();
       const routePattern = matchedRoutePattern.getOptional(context) ?? null;
-      log[levelForStatus(res.status)]("request.completed", { method, path, routePattern, status: res.status, duration: Date.now() - start });
+      const level = plannedRefusalCtx.getOptional(context) === true ? "warn" : levelForStatus(res.status);
+      log[level]("request.completed", { method, path, routePattern, status: res.status, duration: Date.now() - start });
     } catch (err) {
       // A client that disconnected mid-request is cancellation, not an error worth a record.
       if (!c.request.signal.aborted) {

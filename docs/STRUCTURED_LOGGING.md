@@ -121,6 +121,8 @@ options. There is no process-wide default channel to swap; capturing these recor
 `createRequestLogger` takes each record's level from the response status: `info` below `400`, `warn` for a 4xx and `error` for a 5xx. A 4xx is
 expected and not actionable by operations, so a `404` or a `422` does not page anyone. It never assigns `debug`.
 
+**A route closed for maintenance is the one exception: its `503` is a `warn`**, because an operator planned it.
+
 <!-- rule:forge-log-no-debug-in-production --> Production's volume is the status mapping's alone, so a production channel config that admits `debug`
 adds records no alert or reader asked for.
 

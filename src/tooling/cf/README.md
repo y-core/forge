@@ -123,6 +123,21 @@ them in order. A tree built with `createCfCommands()` needs `{ migrate: createDe
 passes. Set `CLOUDFLARE_API_TOKEN` as a build secret ([Setting up credentials](#setting-up-credentials)); the migrate step is
 [`src/tooling/db/README.md`][db-scripts]'s.
 
+## Putting a deployed app under maintenance
+
+Wire the app and follow its runbook first ([`src/app/README.md`][app-maintenance]). Then flip the switch on the host, with Account → Workers
+Scripts → Edit; `--remote` in place of `--env` names the top-level Worker:
+
+```bash
+forge cf maintenance on --env staging --until 2027-01-31T18:00:00Z   # --until is optional
+forge cf maintenance status --env staging                            # on or off; Read is enough, and a workspace may run it
+forge cf maintenance off --env staging
+```
+
+- `--until` only tells visitors when to retry: the app stays closed past it until you run `off`. Run `on` again to change it.
+- `on` needs `MAINTENANCE_MODE: MAINTENANCE_SECRET` in your secrets declaration; `off` and `status` do not.
+- `status` cannot show the expected end, because Cloudflare never returns a secret's value.
+
 ## Rotating a key root
 
 Rotate a deployed Worker on the host or in its pipeline, with Account → Workers Scripts → Edit ([`CRYPTOGRAPHY.md`][c-7c] §7c):
@@ -382,6 +397,7 @@ The engine beneath them is `@internal` ([`CLOUDFLARE_TOOLING.md`][ct-1h] §1h).
 
 [am-7]: ../../../docs/AUTH_MOUNTING.md#7-rotating-the-key-ring
 [am-9]: ../../../docs/AUTH_MOUNTING.md#9-central-mode-one-auth-host-for-every-app
+[app-maintenance]: ../../app/README.md#closing-the-app-for-maintenance
 [c-7c]: ../../../docs/CRYPTOGRAPHY.md#7c-slotted-key-roots-retired-behind-a-guard
 [config-fixtures]: ../../config/README.md#giving-tests-a-value-for-each-secret
 [config-readme]: ../../config/README.md

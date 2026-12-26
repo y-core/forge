@@ -19,9 +19,17 @@ const DEFAULT_BODY: Record<Refusal["status"], string> = {
   503: "Service Unavailable",
 };
 
+/** The default answer to a request refused for maintenance. @internal */
+export const MAINTENANCE_BODY = "Down for maintenance. Please try again later.";
+
 /** The body forge answers a refusal with when no hook is declared. @internal */
 export function defaultRefusalResponse(refusal: Refusal): Response {
-  return new Response(DEFAULT_BODY[refusal.status], { status: refusal.status });
+  const body = refusal.guard === "maintenance" ? MAINTENANCE_BODY : DEFAULT_BODY[refusal.status];
+  return new Response(body, { status: refusal.status });
+}
+
+function isExpectedInBulk(refusal: Refusal): boolean {
+  return refusal.status === 429 || refusal.guard === "maintenance";
 }
 
 function createCollapsingWindows(): (key: string) => number | null {
@@ -83,9 +91,9 @@ export function createRefusalAnswer<Bindings = Record<string, unknown>>(own?: Re
   return async (context, refusal, cause) => {
     const reason = "reason" in refusal ? refusal.reason : null;
     const routePattern = matchedRoutePattern.getOptional(context) ?? null;
-    const held = refusal.status === 429 ? collapse(`${refusal.guard}|${reason ?? ""}|${routePattern ?? ""}`) : 0;
+    const held = isExpectedInBulk(refusal) ? collapse(`${refusal.guard}|${reason ?? ""}|${routePattern ?? ""}`) : 0;
     if (held !== null) {
-      const level = refusal.status >= 500 ? "error" : "warn";
+      const level = refusal.status >= 500 && refusal.guard !== "maintenance" ? "error" : "warn";
       loggerFor(context, "security", fallbackLogger)[level](`security.${refusal.guard}.refused`, {
         refusedBy: refusal.guard,
         status: refusal.status,

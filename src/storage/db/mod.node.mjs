@@ -567,6 +567,7 @@ function createContextVar(name) {
 
 // src/logging/request-logger.ts
 var requestLog = createContextVar("logger");
+var plannedRefusalCtx = createContextVar("plannedRefusal");
 function loggerFor(c, source, fallback) {
   return requestLog.getOptional(c)?.child({ source }) ?? fallback;
 }

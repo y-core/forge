@@ -6,7 +6,7 @@ import type { HasAssets } from "./types";
 
 /** Registers the static-asset catch-all handler onto a Forge app. @public */
 export function applyAssets<Bindings extends HasAssets = HasAssets>(app: Forge<Bindings>, path = "*"): void {
-  app.map(path, serveAssets(app));
+  app.mapAssets(path, serveAssets(app));
 }
 
 /** Route handler that serves static assets from the `ASSETS` binding, falling back to the app's not-found answer. */

@@ -20,6 +20,7 @@ import { sessionCtx } from "../session/session";
 import type { SessionMiddleware } from "../session/types";
 import type { Forge } from "./forge-app";
 import { compileGuardMatcher, isCatchAllPattern } from "./forge-app";
+import { createMaintenanceGate } from "./maintenance";
 import type { MiddlewareChainOptions, MiddlewareContribution, MiddlewareCsrfPolicy, MiddlewareGlobal, MiddlewareGuardGroup } from "./types";
 
 type GroupRateLimit<Bindings> = Exclude<NonNullable<MiddlewareGuardGroup<Bindings>["rateLimit"]>, readonly unknown[]>;
@@ -391,6 +392,7 @@ export function applyMiddlewareChain<Bindings extends object = Record<string, un
   const globalStages = globals.flatMap(globalStage);
   const upgradeStage = upgradeOriginStage(options.upgradeOrigin);
   const stages = guards.map(guardStages);
+  const maintenanceGate = options.maintenance && createMaintenanceGate(app, options.maintenance);
 
   const registrations: [paths: string | readonly string[], handlers: Middleware[]][] = [];
   const { onRefuse, rateLimits } = options;
@@ -412,6 +414,7 @@ export function applyMiddlewareChain<Bindings extends object = Record<string, un
   if (options.requestId !== false) registrations.push(["*", [createRequestIdMiddleware({ trustCfHeaders })]]);
   registrations.push(["*", [createSecurityHeaders(withContributedFormAction(options.securityHeaders, contributions))]]);
   if (options.logging) registrations.push(["*", [createRequestLogger<Bindings>(options.logging)]]);
+  if (maintenanceGate) registrations.push(["*", [maintenanceGate]]);
   if (options.bindings) registrations.push(["*", [validateBindings(options.bindings)]]);
   if (specs.length > 0) registrations.push(["*", [validateBindings(createBindingSetSchema(specs))]]);
   if (upgradeStage) registrations.push(["*", [upgradeStage]]);

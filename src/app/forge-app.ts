@@ -1,5 +1,6 @@
 import type { MatchData, Middleware, RequestHandler } from "@remix-run/fetch-router";
 import { createRouter, RequestContext } from "@remix-run/fetch-router";
+import { RoutePattern } from "@remix-run/route-pattern";
 import type { Match, MatcherLimits, Matcher, MultiMatcher } from "@remix-run/route-pattern/match";
 import { createMatcher, createMultiMatcher, MatcherResourceError } from "@remix-run/route-pattern/match";
 
@@ -33,6 +34,14 @@ import type { GlobalMiddlewareEntry, MethodMismatch, RequestState } from "./type
 
 // Each outranks `Cache-Control` at the CDN that reads it, so a `private` beside one keeps nothing out of a shared cache.
 const CDN_CACHE_HEADERS = ["cdn-cache-control", "cloudflare-cdn-cache-control", "surrogate-control"] as const;
+
+/** `res` without the headers that let a CDN store it whatever its `Cache-Control` says. @internal */
+export function withoutCdnCaching(res: Response): Response {
+  if (!CDN_CACHE_HEADERS.some((name) => res.headers.has(name))) return res;
+  const headers = new Headers(res.headers);
+  for (const name of CDN_CACHE_HEADERS) headers.delete(name);
+  return rebuildResponse(res, headers);
+}
 
 function privatizeCookieResponse(res: Response): Response {
   if (res.headers.getSetCookie().length === 0) return res;
@@ -100,6 +109,12 @@ function urlRewriteError(): Error {
 
 const resolvedUrlCtx = createContextVar<{ url: URL; href: string }>("forgeResolvedUrl");
 
+/** Set where the request resolves to a route `applyAssets` mapped, never to an app's own route of the same pattern. @internal */
+export const assetsRouteCtx = createContextVar<true>("forgeAssetsRoute");
+
+/** Set once the error boundary has logged an unhandled error for this request and answered it. @internal */
+export const unhandledErrorCtx = createContextVar<true>("forgeUnhandledError");
+
 function assertUrlUnchanged(context: RequestContext): void {
   const resolved = resolvedUrlCtx.getOptional(context);
   if (resolved === undefined || (resolved.url === context.url && resolved.href === context.url.href)) return;
@@ -160,6 +175,8 @@ function makeErrorContext<Bindings>(request: Request, env: Bindings, executionCt
 
 /** The forge application object — a Workers-native request router with an error boundary. @public */
 export class Forge<Bindings extends object = Record<string, unknown>> {
+  private readonly _assetsPatterns = new WeakSet<RoutePattern>();
+  private _failureAnswer: ((context: AppContext<Bindings>) => Response | null) | undefined;
   private readonly _globals: GlobalMiddlewareEntry[] = [];
   private readonly _logger: Logger | ((env: Bindings) => Logger);
   private readonly _matcher: MultiMatcher<MatchData>;
@@ -225,6 +242,18 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     return this._setup.map(...args);
   }
 
+  /** Maps the static-asset handler, recording its route so a request that resolves to it is told apart from the app's own. @internal */
+  mapAssets(path: string, handler: RequestHandler): void {
+    const pattern = RoutePattern.parse(path);
+    this._assetsPatterns.add(pattern);
+    this.map(pattern, handler);
+  }
+
+  /** Sets what the error boundary answers in place of the app's `onError` response, whatever its status; `null` keeps that response. @internal */
+  replaceFailures(answer: (context: AppContext<Bindings>) => Response | null): void {
+    this._failureAnswer = answer;
+  }
+
   /** Builds the dispatching router once, with a static middleware stack. */
   private _buildRouter(): ReturnType<typeof createRouter> {
     const routeMatcher = memoizingMatcher(this._matcher);
@@ -263,7 +292,10 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
         throw err;
       }
       const route = matches.find(({ data }) => data.method === context.method || data.method === "ANY");
-      if (route) matchedRoutePattern.set(context, route.data.pattern.source);
+      if (route) {
+        matchedRoutePattern.set(context, route.data.pattern.source);
+        if (this._assetsPatterns.has(route.data.pattern)) assetsRouteCtx.set(context, true);
+      }
       return next();
     };
 
@@ -293,7 +325,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
       try {
         return await next();
       } catch (err) {
-        return this._handleError(convertToError(err), getAppContext<Bindings>(context));
+        return this.handleError(convertToError(err), getAppContext<Bindings>(context));
       }
     };
 
@@ -368,7 +400,7 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
       const res = await this._router.fetch(req);
       return isHead ? await this._toHeadResponse(res) : res;
     } catch (err) {
-      const res = await this._handleError(convertToError(err), makeErrorContext(request, env, executionCtx));
+      const res = await this.handleError(convertToError(err), makeErrorContext(request, env, executionCtx));
       return isHead ? await this._toHeadResponse(res) : res;
     }
   }
@@ -383,10 +415,12 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     return new Response(null, { status: res.status, headers: res.headers });
   }
 
-  private async _handleError(err: Error, context: AppContext<Bindings>): Promise<Response> {
+  /** Answers a thrown error as the boundary does: logged once, then the app's `onError`. @internal */
+  async handleError(err: Error, context: AppContext<Bindings>): Promise<Response> {
     if (isClientGone(context, err)) return new Response(null, { status: 499 });
     const refused = formRefusalStatus(err);
     if (refused !== null) return hardenedText(context, refused === 413 ? "Payload Too Large" : "Bad Request", refused);
+    unhandledErrorCtx.set(context, true);
     const log = createErrorLog(() => requestLog.getOptional(context)?.child({ source: "app" }) ?? this._fallbackLogger(context.env));
     log.error("Unhandled error", { thrown: serializeError(err) });
     const res = await this._renderError(err, context, log);
@@ -398,7 +432,10 @@ export class Forge<Bindings extends object = Record<string, unknown>> {
     } catch {
       await flush;
     }
-    return res;
+    const replacement = this._failureAnswer?.(context) ?? null;
+    if (replacement === null) return res;
+    await res.body?.cancel().catch(() => {});
+    return replacement;
   }
 
   /** `createApp`'s logger for a request no request logger reached, built from that request's env when it is a function. */

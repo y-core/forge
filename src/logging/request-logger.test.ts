@@ -9,7 +9,7 @@ import { createConsoleChannel, withLevels } from "./channels";
 import { createKvLogChannel } from "./kv-channel";
 import { createLogger } from "./logger";
 import { defineLogRedaction } from "./redact";
-import { loggerFor, requestLog, createRequestLogger } from "./request-logger";
+import { loggerFor, plannedRefusalCtx, requestLog, createRequestLogger } from "./request-logger";
 import type { LogChannel, LogRecord, RequestLoggerOptions } from "./types";
 
 function makeCapture(): { records: LogRecord[]; channel: LogChannel } {
@@ -202,6 +202,39 @@ describe("createRequestLogger — per-request summary record", () => {
     const { records, channel } = makeCapture();
     await makeStatusApp(channel, status).request("/thing");
     expect(records.map((record) => ({ level: record.level, status: record.data?.status }))).toEqual([{ level, status }]);
+  });
+
+  it.each([
+    { status: 503, planned: true, level: "warn" },
+    { status: 503, planned: false, level: "error" },
+    { status: 500, planned: false, level: "error" },
+  ] as const)("logs a $status at $level where the refusal's planned mark is $planned", async ({ status, planned, level }) => {
+    const { records, channel } = makeCapture();
+    const app = new Forge();
+    app.use("*", createRequestLogger({ channels: () => [channel] }));
+    mapHandler(app, "GET", "/thing", (c) => {
+      if (planned) plannedRefusalCtx.set(c, true);
+      return new Response("body", { status });
+    });
+    await app.request("/thing");
+    expect(records.map((record) => ({ level: record.level, message: record.message, status: record.data?.status }))).toEqual([
+      { level, message: "request.completed", status },
+    ]);
+  });
+
+  it("keeps a throw after the planned mark at error", async () => {
+    const { records, channel } = makeCapture();
+    const app = new Forge();
+    app.use("*", createRequestLogger({ channels: () => [channel] }), (c) => {
+      plannedRefusalCtx.set(c, true);
+      throw new Error("maintenance page bug");
+    });
+    mapHandler(app, "GET", "/thing", () => new Response("unreached"));
+    await app.request("/thing");
+    expect(records.map(({ level, message }) => ({ level, message }))).toEqual([
+      { level: "error", message: "request.failed" },
+      { level: "error", message: "Unhandled error" },
+    ]);
   });
 
   it("a 200 summary carries no error field", async () => {

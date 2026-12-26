@@ -19,12 +19,13 @@ describe("createCfCommands", () => {
     ]);
   });
 
-  it("groups everything under sync, gen, dev, secret, build, deploy, upload, preview and apply, in that order", () => {
+  it("groups everything under sync, gen, dev, secret, maintenance, build, deploy, upload, preview and apply, in that order", () => {
     expect(createCfCommands().commands.map((c) => c.name)).toEqual([
       "sync",
       "gen",
       "dev",
       "secret",
+      "maintenance",
       "build",
       "deploy",
       "upload",

@@ -9,7 +9,15 @@ export type { HandlerFactory } from "./types";
 export { createHandlerFactory } from "./handler-factory";
 export type { HealthCheckAccess, HealthCheckFn, HealthChecks } from "./types";
 export { createHealthChecks, createHealthCheck, serveLiveness } from "./health";
-export type { MiddlewareChainOptions, MiddlewareContribution, MiddlewareCsrfPolicy, MiddlewareGlobal, MiddlewareGuardGroup } from "./types";
+export { isUnderMaintenance, MAINTENANCE_SECRET } from "./maintenance";
+export type {
+  MiddlewareChainOptions,
+  MiddlewareContribution,
+  MiddlewareCsrfPolicy,
+  MiddlewareGlobal,
+  MiddlewareGuardGroup,
+  MiddlewareMaintenance,
+} from "./types";
 export { applyMiddlewareChain } from "./middleware-chain";
 export type { RefuseAsFragmentOptions, RefusalPanel } from "./types";
 export { refuseAsFragment, refuseAsProblem } from "./refusal";

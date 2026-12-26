@@ -290,6 +290,95 @@ export const monitorAccess = createSharedSecretCheck<Bindings>("x-health-secret"
 - A cron-triggered self-check carries no `CF-Connecting-IP`, so keep the deep path out of address-keyed rate limits.
 - `createHealthChecks([sliceChecks, …]).handler({ access })` collects checks from feature slices.
 
+## Closing the app for maintenance
+
+During a risky upgrade, keep the landing page and static files up while every other route answers `503`. The switch is the Worker secret
+`MAINTENANCE_MODE`. Declare it with your other secrets ([`src/config/README.md`](../config/README.md#declaring-your-secrets)), then run
+`forge cf sync --commit` to list it in `wrangler.jsonc`
+([`src/tooling/cf/README.md`](../tooling/cf/README.md#keeping-secretsrequired-in-step-with-the-declaration)) and `forge cf gen env` to type it on
+`Env`:
+
+```ts
+// src/app/secrets.ts
+import { MAINTENANCE_SECRET } from "@y-core/forge/app";
+import { defineSecrets } from "@y-core/forge/config";
+
+export const secrets = defineSecrets({
+  MAINTENANCE_MODE: MAINTENANCE_SECRET,
+  // …your other secrets
+});
+```
+
+Then list what stays open in the chain:
+
+```ts
+import { applyMiddlewareChain } from "@y-core/forge/app";
+import { createHtmlResponse } from "@y-core/forge/http";
+import { nonceKey } from "@y-core/forge/security";
+
+applyMiddlewareChain<Bindings>(app, {
+  securityHeaders: { scriptSrc: ["'self'", nonceKey] },
+  // …the rest of the chain
+  maintenance: {
+    open: ["/", "/robots.txt", "/api/health"],
+    onRefuse: (_c, refusal) => createHtmlResponse(maintenancePage(), refusal.status), // optional: your own page
+  },
+});
+```
+
+- `open` admits `GET` and `HEAD` only, so a form on the landing page answers `503` too.
+- The route that `applyAssets` or `assets: true` maps is open already. Your own `*` handler, or `serveAssets` mapped by hand, is closed.
+- Pass `refusal.status` in `onRefuse`: the page is sent with whatever status you give it.
+- `onRefuse` runs before `bindings` and `session`, so read neither. Without one, the chain's own `onRefuse` answers, under the same limit.
+- An open page that throws or answers `500`, as when its table is mid-migration, becomes the maintenance `503`, and the error is logged.
+- An app config that does not resolve, as when a new variable is missing, closes the open pages too: each answers the default `503` text, as does an
+  `onRefuse` that throws.
+- `Retry-After` counts down to the end you give `--until`, else it is `retryAfterSeconds`, 600 by default.
+
+To try it locally, `wrangler.jsonc` needs an `env.dev` block. Run `forge cf secret set MAINTENANCE_MODE`, enter `on` and
+restart `forge cf dev`. To reopen, remove the key from `.forge/secrets/provided.json` and restart it again.
+
+### Stopping scheduled and queued work
+
+The chain sees requests only. Check `isUnderMaintenance` in a cron handler, a Durable Object alarm and a service entrypoint:
+
+```ts
+import { createWorkerModule, isUnderMaintenance } from "@y-core/forge/app";
+
+export default {
+  ...createWorkerModule(build),
+  async scheduled(_controller: ScheduledController, env: Bindings) {
+    if (isUnderMaintenance(env)) return; // this run is skipped, not postponed
+    await runNightlyCleanup(env);
+  },
+};
+```
+
+Do not return early from a queue consumer, because that acknowledges the batch and loses its messages. Run
+`wrangler queues pause-delivery <queue>` before the upgrade and `resume-delivery` after it.
+
+### Upgrading behind the maintenance page
+
+Run the `forge cf maintenance` commands on the host ([`src/tooling/cf/README.md`](../tooling/cf/README.md#putting-a-deployed-app-under-maintenance)):
+
+1. Test the upgrade on a preview. No operator can bypass a closed route, so you cannot test it in production before you reopen.
+2. Release the `maintenance` option on its own, before the upgrade. A deployed version without it ignores the switch.
+3. Run `forge cf maintenance on --env X`.
+4. Confirm that `curl -I` on a closed route answers `503`, then let requests already in flight finish.
+5. Deploy the upgrade and its migrations. The switch stays on through each deploy.
+6. Check the landing page, and run `forge cf secret status --env X`.
+7. Run `forge cf maintenance off --env X`, then smoke-test the routes that were closed.
+
+Before you start, plan for these:
+
+- **A rollback restores the switch as the older version had it.** Run `forge cf maintenance status --env X` after one: it can reopen the app
+  mid-upgrade, or close it again.
+- **`on` and `off` are refused while an uploaded version is not deployed, or a gradual rollout is unfinished.** Hold `forge cf upload` previews of
+  the same Worker until you have reopened, or `off` waits on a production deploy.
+- **An open page still runs the rest of the chain**, session and `globals` included, so a store the upgrade breaks takes the page down with it.
+- **Keep it to a day or two at most, and keep `/robots.txt` in `open`**, as Google's guide to
+  [pausing a business online](https://developers.google.com/search/docs/crawling-indexing/pause-online-business) advises.
+
 ## Letting feature slices contribute
 
 `createContributionSlots` gives the app named, ordered lists that slices fill:

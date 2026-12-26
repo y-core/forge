@@ -350,6 +350,16 @@ export interface MiddlewareCsrfPolicy<Bindings = Record<string, unknown>> extend
   readonly unboundPaths?: readonly string[];
 }
 
+/** What stays open, and how the rest is refused, while the `MAINTENANCE_MODE` secret is set. @public */
+export interface MiddlewareMaintenance<Bindings = Record<string, unknown>> {
+  /** Path patterns, as accepted by `app.use`, whose `GET` and `HEAD` still run beside `applyAssets`' route; an empty list, a `*` or a `/*` throws at registration. */
+  open: readonly string[];
+  /** `Retry-After` where the secret names no future instant, in seconds; defaults to 600. */
+  retryAfterSeconds?: number;
+  /** Answers the refusal, with `refusal.status` as the page's status, declining with `undefined` to the chain's `onRefuse`; it runs before `bindings` and `session`. */
+  onRefuse?: RefuseHook<Bindings>;
+}
+
 /** Declarative input to `applyMiddlewareChain`. @public */
 export interface MiddlewareChainOptions<Bindings = Record<string, unknown>> {
   /** Registered on `"*"` ahead of everything but the published `trustCfHeaders`, `onRefuse` and `rateLimits`, `requestId` included — for tracing that must wrap the whole chain. */
@@ -362,6 +372,8 @@ export interface MiddlewareChainOptions<Bindings = Record<string, unknown>> {
   onRefuse?: RefuseHook<Bindings>;
   logging?: RequestLoggerOptions<Bindings>;
   securityHeaders: SecurityHeadersOptions;
+  /** Closes every route but the open ones while the `MAINTENANCE_MODE` secret is set, after `logging` and before `bindings`; omitted, the secret closes nothing. */
+  maintenance?: MiddlewareMaintenance<Bindings>;
   /** Env schema for `validateBindings`; a valibot object schema wherever a guard group names a binding it declares. */
   bindings?: v.BaseSchema<unknown, unknown, v.BaseIssue<unknown>>;
   /** The generated `RATELIMITS`, published on every request; every binding a guard group or route limit names must be a key of it. */

@@ -76,8 +76,8 @@ Without forge's client runtime, htmx discards a guard's plain text
 ([`UI_CLIENT_RUNTIME.md`](./UI_CLIENT_RUNTIME.md#4a-which-responses-swap-html-4xx-and-marked-5xx) §4a).
 
 **Every refusal, its default answer and its log line.** The hook receives the app context and a `Refusal` narrowed by `guard`
-(`src/context/types.ts`). The default body applies where no hook answers. The log line is written once, at `warn` for a 4xx and `error` for a 5xx
-([`STRUCTURED_LOGGING.md`](./STRUCTURED_LOGGING.md#4a-level-mapping-convention) §4a):
+(`src/context/types.ts`). The default body applies where no hook answers. The log line is written once, at `warn` for a 4xx or a `maintenance`
+refusal and `error` for any other 5xx ([`STRUCTURED_LOGGING.md`](./STRUCTURED_LOGGING.md#4a-level-mapping-convention) §4a):
 
 | `guard` | Status | Reason | Default answer | Log line |
 | --- | --- | --- | --- | --- |
@@ -87,6 +87,7 @@ Without forge's client runtime, htmx discards a guard's plain text
 | `rate-limit` | `429` | none; carries `retryAfter` where the period is known | `Too many requests. Please try again later.` | `security.rate-limit.refused`, collapsed |
 | `rate-limit` | `503` | `binding-absent`, `key-failed`, `binding-failed` | `Service Unavailable` | `security.rate-limit.refused` |
 | `admin` | `403` | none | `Forbidden`; problem+json in a `json` group | `security.admin.refused` |
+| `maintenance` | `503` | none; carries `retryAfter` | `Down for maintenance. Please try again later.` | `security.maintenance.refused`, collapsed |
 | `auth` | `503` | `unavailable`: a session or factor store could not be read | `Service Unavailable`; a `json` group answers JSON and asks no hook | `security.auth.refused`; none for a `json` group |
 | `step-up` | `403` | `stale`, with `returnTo` | a `303` to the step-up page; `403` JSON in a `json` group | none |
 
@@ -114,8 +115,10 @@ limiter with no published period sends none rather than a guess. `RateLimit` and
 count the binding cannot give.
 
 **The refusal line carries** `refusedBy`, `status`, `refusal` (the reason), `routePattern`, `requestId` and, where a failure caused it, `thrown`. It
-never carries a token, a session id, a client address or a rate-limit key. Identical `429` lines collapse per guard instance within a window, and
-the next line written carries the count.
+never carries a token, a session id, a client address or a rate-limit key. Identical `429` and `maintenance` lines collapse per guard instance
+within a window, and the next line written carries the count.
+
+**An open page that fails during maintenance answers the maintenance refusal, never a `500`**, because its store may be mid-migration.
 
 **An attempt budget is not a rate limit.** A rate limit is the Workers binding `createRateLimiter` spends; an attempt budget is `auth`'s D1 counter
 on codes and passwords. A spent budget the visitor is told about answers `429` on the same re-rendered page, with `Retry-After` from the factor's

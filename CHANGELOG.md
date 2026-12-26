@@ -18,7 +18,13 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added
+
+- **`applyMiddlewareChain` takes `maintenance`** (`MiddlewareMaintenance`), which answers `503` on every route but the `open` ones while the Worker
+  secret `MAINTENANCE_MODE` is set. Declare it with `MAINTENANCE_SECRET`, and stop cron work with `isUnderMaintenance(env)`. The runbook is in
+  `src/app/README.md`.
+- **`forge cf maintenance on | off | status`** flips that secret on a deployed Worker, from the host. `on` takes `--until` for `Retry-After`.
+- **`Refusal` has a `maintenance` member.** Add its case to an `onRefuse` that switches over every `guard`. Its log lines are `warn`, not `error`.
 
 ---
 

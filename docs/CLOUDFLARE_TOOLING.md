@@ -23,7 +23,11 @@ exists, because each would be the default.
 
 **Repository-level commands (`verify`, `release`, `curate`) are bare verbs; `cf`, `assets`, `db` and `auth` are domain nouns.** Under `cf` the
 grammar is `cf · verb · object`, and **`account` and `zone` are the objects because they are Cloudflare's scopes** for both API paths and token
-permissions. **`secret` is the one object group named ahead of its verbs**, because the declared secrets belong to neither scope.
+permissions. **`secret` and `maintenance` are object groups named ahead of their verbs**, because each addresses one Worker and so belongs to
+neither scope.
+
+**The maintenance switch is a Worker secret, not a KV key or a var.** A secret write deploys at once, where KV can serve the old value for a minute
+or more, and it survives every deploy of the upgrade it covers.
 
 **`forge cf apply` takes the whole production deployment as its object, and each step calls that verb's runner, never a subprocess**, so `apply`
 holds no reconcile logic of its own. Its steps and their order are

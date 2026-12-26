@@ -8,6 +8,7 @@ import { createDevCommand } from "./dev/command";
 import { createDeployCommand, createPreviewCommand, createUploadCommand } from "./dev/deploy";
 import { createGenEnvCommand } from "./gen/cf-env-command";
 import { createSyncLifecycleCommand } from "./lifecycle/commands";
+import { createMaintenanceCommand } from "./maintenance/commands";
 import { createSecretCommand } from "./secrets/commands";
 import { createSyncZoneCommand } from "./zone/commands";
 
@@ -34,6 +35,7 @@ export function createCfCommands(deps: CfCommandDeps = {}): CommandBase {
   addCommand(cf, gen);
   addCommand(cf, createDevCommand());
   addCommand(cf, createSecretCommand());
+  addCommand(cf, createMaintenanceCommand());
   addCommand(cf, createBuildCommand());
   addCommand(cf, createDeployCommand());
   addCommand(cf, createUploadCommand());
