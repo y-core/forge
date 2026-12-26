@@ -75,10 +75,29 @@ describe("resolveLifecycleBucket()", () => {
   it("maps a binding to its bucket and takes anything else as a bucket name", () => {
     const buckets = [{ binding: "BACKUPS", bucket_name: "app-backups" }];
     expect([resolveLifecycleBucket(buckets, "BACKUPS"), resolveLifecycleBucket(buckets, "other"), resolveLifecycleBucket(undefined, "x")]).toEqual([
-      "app-backups",
-      "other",
-      "x",
+      { name: "app-backups" },
+      { name: "other" },
+      { name: "x" },
     ]);
+  });
+
+  it("carries the declared jurisdiction, and refuses a bucket name two jurisdictions share unless the binding is named", () => {
+    const buckets = [
+      { binding: "A", bucket_name: "data", jurisdiction: "eu" },
+      { binding: "B", bucket_name: "data" },
+    ];
+    expect([resolveLifecycleBucket(buckets, "A"), resolveLifecycleBucket(buckets, "B")]).toEqual([
+      { name: "data", jurisdiction: "eu" },
+      { name: "data" },
+    ]);
+    const same = [
+      { binding: "A", bucket_name: "data", jurisdiction: "default" },
+      { binding: "B", bucket_name: "data" },
+    ];
+    expect(resolveLifecycleBucket(same, "data")).toEqual({ name: "data" });
+    expect(() => resolveLifecycleBucket(buckets, "data")).toThrow(
+      "A and B declare a bucket named data in different jurisdictions; name the binding with --bucket",
+    );
   });
 });
 
@@ -118,17 +137,19 @@ async function runLifecycle(
   argv: readonly string[],
   env: Partial<Record<(typeof CREDENTIAL_NAMES)[number], string>>,
   stated: object = {},
-): Promise<{ exits: number[]; err: string[]; requests: { url: string; authorization: string | null }[] }> {
+): Promise<{ exits: number[]; err: string[]; requests: { url: string; authorization: string | null }[]; jurisdictions: (string | null)[] }> {
   const dir = mkdtempSync(join(tmpdir(), "forge-lifecycle-"));
   roots.push(dir);
   const config = join(dir, "wrangler.jsonc");
   writeFileSync(config, JSON.stringify({ name: "app", r2_buckets: [{ binding: "BACKUPS", bucket_name: "app-backups" }], ...stated }), "utf-8");
   const saved = { fetch: globalThis.fetch, env: CREDENTIAL_NAMES.map((name) => process.env[name]) };
   const requests: { url: string; authorization: string | null }[] = [];
+  const jurisdictions: (string | null)[] = [];
   for (const name of CREDENTIAL_NAMES) delete process.env[name];
   Object.assign(process.env, env);
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     requests.push({ url: String(input), authorization: new Headers(init?.headers).get("Authorization") });
+    jurisdictions.push(new Headers(init?.headers).get("cf-r2-jurisdiction"));
     return Response.json({ success: true, errors: [], messages: [], result: { rules: [] } });
   }) as typeof globalThis.fetch;
   const exits: number[] = [];
@@ -161,7 +182,7 @@ async function runLifecycle(
       else process.env[name] = value;
     }
   }
-  return { exits, err, requests };
+  return { exits, err, requests, jurisdictions };
 }
 
 describe("forge cf sync lifecycle — credentials from the environment alone", () => {
@@ -183,20 +204,22 @@ describe("forge cf sync lifecycle — credentials from the environment alone", (
     ]);
   });
 
-  it.each(["BACKUPS", "eu-data"])(
-    "refuses %s, whose binding declares a jurisdiction, before any request, naming the wrangler command",
-    async (name) => {
-      const stated = { r2_buckets: [{ binding: "BACKUPS", bucket_name: "eu-data", jurisdiction: "eu" }] };
-      const { exits, err, requests } = await runLifecycle(["--bucket", name], CREDENTIALS, stated);
-      expect([exits, err, requests]).toEqual([
-        [1],
-        [
-          "Error: BACKUPS declares jurisdiction eu, and forge reaches only R2 buckets with none; set the rule with `wrangler r2 bucket lifecycle add eu-data --jurisdiction eu`",
-        ],
-        [],
-      ]);
-    },
-  );
+  it.each([
+    ["BACKUPS", "eu"],
+    ["held-data", "eu"],
+    ["BACKUPS", "atlantis"],
+    ["held-data", "atlantis"],
+  ])("reads and writes the rules of %s in %s, the jurisdiction its binding declares", async (name, jurisdiction) => {
+    const stated = { r2_buckets: [{ binding: "BACKUPS", bucket_name: "held-data", jurisdiction }] };
+    const { exits, requests, jurisdictions } = await runLifecycle(["--bucket", name, "--commit"], CREDENTIALS, stated);
+    const url = "https://api.cloudflare.com/client/v4/accounts/env-acct/r2/buckets/held-data/lifecycle";
+    expect([exits, requests.map((request) => request.url), jurisdictions]).toEqual([[], [url, url], [jurisdiction, jurisdiction]]);
+  });
+
+  it("names no jurisdiction when the binding declares none", async () => {
+    const { jurisdictions } = await runLifecycle([], CREDENTIALS);
+    expect(jurisdictions).toEqual([null]);
+  });
 
   it("refuses before any request when CLOUDFLARE_API_TOKEN is unset, naming the R2 scope", async () => {
     const { exits, err, requests } = await runLifecycle([], {});

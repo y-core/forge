@@ -1,8 +1,9 @@
 import { DEFAULT_BACKUP_PREFIX, findLatestD1Backup } from "../../../storage/backup/list";
 import { readD1Backup } from "../../../storage/backup/sidecar";
 import type { D1BackupSidecar } from "../../../storage/backup/types";
+import { withR2Jurisdiction } from "../../cf/api/jurisdiction";
 import { readDeployment } from "../../cf/config/environment";
-import { refuseR2Jurisdiction, resolveLifecycleBucket } from "../../cf/lifecycle/commands";
+import { resolveLifecycleBucket } from "../../cf/lifecycle/commands";
 import type { R2BucketConfig } from "../../cf/types";
 import { CliError } from "../../cli/errors";
 import { queryBatches, queryRows } from "../d1";
@@ -39,12 +40,16 @@ export function resolveDumpSource(
   const { config } = run;
   const declared = declaredBuckets(config);
   const bindings = (declared ?? []).map((bucket) => bucket.binding);
-  const at = (binding: string): DumpSource => ({
-    binding,
-    bucketName: resolveLifecycleBucket(declared, binding),
-    prefix: (flags.prefix ?? DEFAULT_BACKUP_PREFIX).replace(/\/+$/, ""),
-    databaseId: dumpDatabaseId(run),
-  });
+  const at = (binding: string): DumpSource => {
+    const { name, jurisdiction } = resolveLifecycleBucket(declared, binding);
+    return {
+      binding,
+      bucketName: name,
+      ...(jurisdiction === undefined ? {} : { jurisdiction }),
+      prefix: (flags.prefix ?? DEFAULT_BACKUP_PREFIX).replace(/\/+$/, ""),
+      databaseId: dumpDatabaseId(run),
+    };
+  };
   if (flags.bucket !== undefined) return at(flags.bucket);
   if (bindings.includes(DEFAULT_BACKUP_BINDING)) return at(DEFAULT_BACKUP_BINDING);
   const others = bindings.length === 0 ? "" : ` (it binds ${bindings.join(", ")})`;
@@ -62,8 +67,7 @@ export function dumpHome(run: Pick<DbRunContext, "home" | "config">): Home {
 /** The bucket the dumps are in: the dev session's own R2 for a local target, else the deployed bucket over REST. @internal */
 export async function openDumpBucket(run: DbRunContext, source: DumpSource): Promise<WritableBackupBucket> {
   if (run.home.persistTo !== null) return run.io.bucket(dumpHome(run), source.binding);
-  refuseR2Jurisdiction(declaredBuckets(run.config), source.binding, () => "name a bucket with no jurisdiction with --bucket");
-  return restBackupBucket(run.io, deployedAuth(run.home), source.bucketName);
+  return restBackupBucket({ ...run.io, fetch: withR2Jurisdiction(run.io.fetch, source.jurisdiction) }, deployedAuth(run.home), source.bucketName);
 }
 
 function deployedCensusDatabase(io: DbIo, home: Home): CensusDatabase {

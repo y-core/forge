@@ -29,3 +29,9 @@ export interface LifecyclePlan {
   readonly rules: readonly R2LifecycleRule[];
   readonly action: "in-sync" | "would-create" | "would-update";
 }
+
+/** The bucket a lifecycle or backup verb addresses, and the jurisdiction its binding declares. @internal */
+export interface LifecycleBucket {
+  readonly name: string;
+  readonly jurisdiction?: string;
+}

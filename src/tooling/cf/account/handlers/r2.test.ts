@@ -15,21 +15,21 @@ function makeCtx(overrides: Partial<HandlerContext> = {}): HandlerContext {
 const ok = (result: unknown, result_info?: unknown): Response =>
   new Response(JSON.stringify({ success: true, errors: [], messages: [], result, ...(result_info ? { result_info } : {}) }));
 
-function makeFetch(buckets: string[], putOk = true): typeof globalThis.fetch {
-  return pagedFetch({ "": { buckets } }, putOk).fetchFn;
+function makeFetch(buckets: string[], createOk = true): typeof globalThis.fetch {
+  return pagedFetch({ "": { buckets } }, createOk).fetchFn;
 }
 
 function pagedFetch(
   pages: Record<string, { buckets?: string[]; next?: string; info?: boolean }>,
-  putOk = true,
-): { fetchFn: typeof globalThis.fetch; cursors: (string | null)[]; puts: string[] } {
+  createOk = true,
+): { fetchFn: typeof globalThis.fetch; cursors: (string | null)[]; creates: string[] } {
   const cursors: (string | null)[] = [];
-  const puts: string[] = [];
+  const creates: string[] = [];
   const fetchFn: typeof globalThis.fetch = async (url, init) => {
     const method = (init?.method ?? "GET").toUpperCase();
-    if (method === "PUT") {
-      puts.push(String(url));
-      if (!putOk)
+    if (method === "POST") {
+      creates.push(String(url));
+      if (!createOk)
         return new Response(JSON.stringify({ success: false, errors: [{ code: 1, message: "fail" }], messages: [], result: null }), {
           status: 400,
         });
@@ -42,7 +42,7 @@ function pagedFetch(
     const info = page?.next !== undefined ? { cursor: page.next, per_page: 100 } : page?.info ? { per_page: 100 } : undefined;
     return ok(result, info);
   };
-  return { fetchFn, cursors, puts };
+  return { fetchFn, cursors, creates };
 }
 
 describe("r2Handler.extract()", () => {
@@ -76,24 +76,82 @@ describe("r2Handler.reconcile()", () => {
   });
 });
 
-describe("r2Handler.reconcile() — an entry that declares a jurisdiction", () => {
-  const entry = { binding: "EU", bucket_name: "eu-data", jurisdiction: "eu" };
+interface R2Call {
+  method: string;
+  path: string;
+  jurisdiction: string | null;
+  body: unknown;
+}
 
-  it.each([true, false])("is refused with the wrangler command, creating nothing, when dryRun is %p", async (dryRun) => {
-    const { fetchFn, puts } = pagedFetch({ "": { buckets: [] } });
-    const res = await r2Handler.reconcile([entry, { binding: "LOGS", bucket_name: "logs" }], makeCtx({ fetch: fetchFn, dryRun }));
+function jurisdictionAccount(held: Record<string, string[]>, failing: string[] = []) {
+  const calls: R2Call[] = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const method = (init?.method ?? "GET").toUpperCase();
+    const { pathname } = new URL(String(input));
+    const jurisdiction = new Headers(init?.headers).get("cf-r2-jurisdiction");
+    const path = pathname.replace("/client/v4/accounts/acc/r2/buckets", "");
+    calls.push({ method, path, jurisdiction, body: init?.body === undefined ? null : JSON.parse(String(init.body)) });
+    if (method !== "GET") return ok(null);
+    if (path.endsWith("/objects")) return ok([]);
+    if (failing.includes(jurisdiction ?? "")) {
+      return new Response(JSON.stringify({ success: false, errors: [{ code: 1, message: "boom" }], messages: [], result: null }), { status: 400 });
+    }
+    return ok({ buckets: (held[jurisdiction ?? ""] ?? []).map((name) => ({ name })) });
+  };
+  return { calls, fetch, sent: (method: string) => calls.filter((call) => call.method === method) };
+}
+
+describe("r2Handler.reconcile() — an entry that declares a jurisdiction", () => {
+  it.each(["eu", "atlantis"])("lists and creates in %s as declared, naming none for an entry that declares none", async (jurisdiction) => {
+    const account = jurisdictionAccount({});
+    const entries = [
+      { binding: "HELD", bucket_name: "held-data", jurisdiction },
+      { binding: "LOGS", bucket_name: "logs" },
+    ];
+    const res = await r2Handler.reconcile(entries, makeCtx({ fetch: account.fetch }));
     expect(res.results.map((row) => [row.binding, row.action])).toEqual([
-      ["EU", "refused"],
-      ["LOGS", dryRun ? "would-create" : "created"],
+      ["HELD", "created"],
+      ["LOGS", "created"],
     ]);
-    expect(res.results[0]?.detail).toContain("`wrangler r2 bucket create eu-data --jurisdiction eu`");
-    expect(puts.filter((url) => url.includes("eu-data"))).toEqual([]);
-    expect(res.entries[0]).toEqual(entry);
+    expect(res.entries).toEqual(entries);
+    expect(account.sent("GET").map((call) => call.jurisdiction)).toEqual([jurisdiction, null]);
+    expect(account.sent("POST")).toEqual([
+      { method: "POST", path: "", jurisdiction, body: { name: "held-data" } },
+      { method: "POST", path: "", jurisdiction: null, body: { name: "logs" } },
+    ]);
   });
 
-  it("is not read as the bucket of the same name in the default jurisdiction", async () => {
-    const res = await r2Handler.reconcile([entry], makeCtx({ fetch: makeFetch(["eu-data"]) }));
-    expect(res.results[0]?.action).toBe("refused");
+  it("matches one name only against the listing of the jurisdiction its entry declares", async () => {
+    const account = jurisdictionAccount({ eu: ["data"] });
+    const res = await r2Handler.reconcile(
+      [
+        { binding: "NONE", bucket_name: "data" },
+        { binding: "EU", bucket_name: "data", jurisdiction: "eu" },
+        { binding: "ATLANTIS", bucket_name: "data", jurisdiction: "atlantis" },
+      ],
+      makeCtx({ fetch: account.fetch, dryRun: true }),
+    );
+    expect(res.results.map((row) => [row.binding, row.action])).toEqual([
+      ["NONE", "would-create"],
+      ["EU", "in-sync"],
+      ["ATLANTIS", "would-create"],
+    ]);
+  });
+
+  it("fails only the rows of the listing that failed, creating nothing there", async () => {
+    const account = jurisdictionAccount({ "": ["logs"] }, ["eu"]);
+    const res = await r2Handler.reconcile(
+      [
+        { binding: "EU", bucket_name: "data", jurisdiction: "eu" },
+        { binding: "LOGS", bucket_name: "logs" },
+      ],
+      makeCtx({ fetch: account.fetch }),
+    );
+    expect(res.results.map((row) => [row.binding, row.action])).toEqual([
+      ["EU", "error"],
+      ["LOGS", "in-sync"],
+    ]);
+    expect(account.sent("POST")).toEqual([]);
   });
 });
 
@@ -109,9 +167,9 @@ describe("r2Handler.reconcile() — an explicit bucket_name is the identity", ()
   });
 
   it("asks for --adopt on a bucket computed under a custom prefix, and creates nothing", async () => {
-    const { fetchFn, puts } = pagedFetch({ "": { buckets: ["custom-assets"] } });
+    const { fetchFn, creates } = pagedFetch({ "": { buckets: ["custom-assets"] } });
     const res = await r2Handler.reconcile([{ binding: "ASSETS" }], makeCtx({ fetch: fetchFn, prefix: "CUSTOM", projectPrefix: "WORKER" }));
-    expect([res.results[0]?.action, puts]).toEqual(["would-adopt", []]);
+    expect([res.results[0]?.action, creates]).toEqual(["would-adopt", []]);
   });
 });
 
@@ -140,10 +198,10 @@ describe("r2Handler.reconcile() — listing follows the cursor", () => {
 
   it("reports an error and creates nothing when a full first page carries no paging metadata", async () => {
     const full = Array.from({ length: 100 }, (_, i) => `bucket-${i}`);
-    const { fetchFn, puts } = pagedFetch({ "": { buckets: full } });
+    const { fetchFn, creates } = pagedFetch({ "": { buckets: full } });
     const res = await r2Handler.reconcile([{ binding: "MY_BUCKET" }], makeCtx({ fetch: fetchFn }));
     expect(res.results[0]?.action).toBe("error");
-    expect(puts).toEqual([]);
+    expect(creates).toEqual([]);
   });
 });
 
@@ -234,6 +292,89 @@ describe("r2Handler.reconcileConfig() — orphans", () => {
     const res = await r2Handler.reconcileConfig({ name: "shop" }, ctx);
     expect(res.results.map((r) => r.action)).toEqual(["would-delete"]);
     expect(account.calls.filter((call) => call.path.includes("/objects"))).toEqual([]);
+  });
+});
+
+describe("r2Handler.reconcileConfig() — orphans across jurisdictions", () => {
+  const declaring = (jurisdiction: string): WranglerConfig => ({
+    name: "shop",
+    r2_buckets: [{ binding: "DATA", bucket_name: "shop-data", jurisdiction }],
+  });
+  const prune = (fetch: typeof globalThis.fetch, names: string[] = ["shop-old"]) => makeCtx({ ...shop, fetch, orphans: orphanInputs(names, true) });
+
+  it.each(["eu", "atlantis"])("reads and deletes an orphan of %s in that jurisdiction", async (jurisdiction) => {
+    const account = jurisdictionAccount({ [jurisdiction]: ["shop-data", "shop-old"] });
+    const res = await r2Handler.reconcileConfig(declaring(jurisdiction), prune(account.fetch));
+    expect(res.results.map((r) => [r.binding, r.action])).toEqual([["shop-old", "deleted"]]);
+    expect(account.calls.filter((call) => call.path !== "").map((call) => [call.method, call.path, call.jurisdiction])).toEqual([
+      ["GET", "/shop-old/objects", jurisdiction],
+      ["DELETE", "/shop-old", jurisdiction],
+    ]);
+  });
+
+  it("names no jurisdiction on any call when none is declared", async () => {
+    const account = jurisdictionAccount({ "": ["shop-old"] });
+    await r2Handler.reconcileConfig({ name: "shop" }, prune(account.fetch));
+    expect(account.calls.map((call) => [call.method, call.jurisdiction])).toEqual([
+      ["GET", null],
+      ["GET", null],
+      ["DELETE", null],
+    ]);
+  });
+
+  it("never reports a name any deployment declares, whichever listing holds it", async () => {
+    const account = jurisdictionAccount({ "": ["shop-data"], eu: ["shop-data"] });
+    const config: WranglerConfig = { name: "shop", env: { staging: { r2_buckets: declaring("eu").r2_buckets ?? [] } } };
+    const res = await r2Handler.reconcileConfig(config, prune(account.fetch, ["shop-data"]));
+    expect([res.results, account.sent("DELETE")]).toEqual([[], []]);
+    expect(account.sent("GET").map((call) => call.jurisdiction)).toEqual([null, "eu"]);
+  });
+
+  it("refuses to prune a name two listings hold, deleting neither", async () => {
+    const account = jurisdictionAccount({ "": ["shop-old"], eu: ["shop-old"] });
+    const res = await r2Handler.reconcileConfig(declaring("eu"), prune(account.fetch));
+    const why = "but the name is held in no jurisdiction and in jurisdiction eu, and --prune-resource cannot say which";
+    expect(res.results.map((r) => [r.action, r.detail])).toEqual([
+      ["refused", `no deployment declares the one in no jurisdiction, ${why}; delete it by hand — nothing was sent`],
+      ["refused", `no deployment declares the one in jurisdiction eu, ${why}; delete it by hand — nothing was sent`],
+    ]);
+    expect(account.sent("DELETE")).toEqual([]);
+  });
+
+  it("keeps a name two listings hold as remote-only when it is not named", async () => {
+    const account = jurisdictionAccount({ "": ["shop-old"], eu: ["shop-old"] });
+    const res = await r2Handler.reconcileConfig(declaring("eu"), prune(account.fetch, []));
+    expect(res.results.map((r) => r.action)).toEqual(["remote-only", "remote-only"]);
+  });
+
+  it("refuses to prune while a listing failed, and notes the one no row reports", async () => {
+    const account = jurisdictionAccount({ eu: ["shop-old"] }, [""]);
+    const res = await r2Handler.reconcileConfig(declaring("eu"), prune(account.fetch));
+    expect(res.results.map((r) => [r.binding, r.action])).toEqual([["shop-old", "refused"]]);
+    expect(res.results[0]?.detail).toContain("the listing for no jurisdiction failed, so the name may be held there too");
+    expect(res.notes).toHaveLength(1);
+    expect(res.notes?.[0]).toStartWith("R2 Buckets: orphans not checked — ");
+    expect(account.sent("DELETE")).toEqual([]);
+  });
+
+  it("reads `default` as no jurisdiction, so an orphan is listed once and can be pruned", async () => {
+    const account = jurisdictionAccount({ "": ["shop-data", "shop-old"] });
+    const res = await r2Handler.reconcileConfig(declaring("default"), prune(account.fetch));
+    expect(res.results.map((r) => [r.binding, r.action])).toEqual([["shop-old", "deleted"]]);
+    expect(account.calls.map((call) => call.jurisdiction)).toEqual([null, null, null]);
+  });
+
+  it("lists no jurisdiction the config does not declare, so an orphan there goes unreported", async () => {
+    const account = jurisdictionAccount({ eu: ["shop-old"] });
+    const res = await r2Handler.reconcileConfig({ name: "shop" }, prune(account.fetch));
+    expect([res.results, account.calls.map((call) => call.jurisdiction)]).toEqual([[], [null]]);
+  });
+
+  it("names the jurisdiction in the note for its failed listing", async () => {
+    const account = jurisdictionAccount({}, ["eu"]);
+    const config: WranglerConfig = { name: "shop", env: { staging: { r2_buckets: declaring("eu").r2_buckets ?? [] } } };
+    const res = await r2Handler.reconcileConfig(config, prune(account.fetch));
+    expect(res.notes?.[0]).toStartWith("R2 Buckets in jurisdiction eu: orphans not checked — ");
   });
 });
 

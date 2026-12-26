@@ -86,10 +86,10 @@ export const queuesPath = (accountId: string) => `${acct(accountId)}/queues`;
 /** One queue by id — DELETE removes it. @internal */
 export const queuePath = (accountId: string, queueId: string) => `${queuesPath(accountId)}/${encodePathSegment(queueId)}`;
 
-/** The account's R2 buckets — GET lists them. @internal */
+/** The account's R2 buckets — GET lists them; POST creates one. @internal */
 export const r2BucketsPath = (accountId: string) => `${acct(accountId)}/r2/buckets`;
 
-/** One R2 bucket by name — PUT creates it; DELETE removes it. @internal */
+/** One R2 bucket by name — DELETE removes it. @internal */
 export const r2BucketPath = (accountId: string, bucket: string) => `${r2BucketsPath(accountId)}/${encodePathSegment(bucket)}`;
 
 /** One R2 bucket's object lifecycle rules — GET reads them; PUT replaces the whole list. @internal */

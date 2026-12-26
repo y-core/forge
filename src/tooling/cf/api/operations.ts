@@ -164,7 +164,7 @@ export const CF_OPERATIONS = {
   getR2Object: { name: "GET /accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_key}", result: v.unknown(), idempotent: true },
   putR2Object: { name: "PUT /accounts/{account_id}/r2/buckets/{bucket_name}/objects/{object_key}", result: v.unknown() },
   putR2Lifecycle: { name: "PUT /accounts/{account_id}/r2/buckets/{bucket_name}/lifecycle", result: v.unknown() },
-  createR2Bucket: { name: "PUT /accounts/{account_id}/r2/buckets/{bucket_name}", result: v.unknown() },
+  createR2Bucket: { name: "POST /accounts/{account_id}/r2/buckets", result: v.unknown() },
   deleteR2Bucket: { name: "DELETE /accounts/{account_id}/r2/buckets/{bucket_name}", result: v.unknown() },
   listQueues: { name: "GET /accounts/{account_id}/queues", idempotent: true, paging: "page", result: v.array(queue) },
   createQueue: { name: "POST /accounts/{account_id}/queues", result: queue },

@@ -45,8 +45,9 @@ export function createD1Handler(): ResourceHandler<D1DatabaseConfig> {
       const res = await inventoryFor(ctx).list();
       return res.ok ? ok(res.data.map((db) => ({ id: db.uuid, name: db.name }))) : res;
     },
-    create: async (client, accountId, name, ctx) => {
-      const res = await client.post(d1Path(accountId), { name }, CF_OPERATIONS.createD1Database);
+    create: async (client, accountId, name, ctx, entry) => {
+      const body = entry.jurisdiction === undefined ? { name } : { name, jurisdiction: entry.jurisdiction };
+      const res = await client.post(d1Path(accountId), body, CF_OPERATIONS.createD1Database);
       inventoryFor(ctx).record(res);
       return res.ok ? ok({ id: res.data.uuid, name: res.data.name }) : res;
     },

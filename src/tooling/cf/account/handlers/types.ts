@@ -68,6 +68,8 @@ export interface RemoteResource {
   /** Absent for a resource the API gives no id — an R2 bucket is named and nothing more. */
   id?: string;
   name: string;
+  /** The jurisdiction whose listing holds it, absent for the listing that names none. */
+  jurisdiction?: string;
 }
 
 /** The per-resource part of the provision ladder: everything the handlers do not share. @internal */
@@ -76,17 +78,17 @@ export interface ProvisionSpec<TLocal extends { binding: string }> {
   displayName: string;
   /** The token permission this product's list, create and delete need, which an auth failure names. */
   permission: CfTokenPermission;
-  extract(config: WranglerConfig): TLocal[];
+  extract(config: WranglerEnvironmentConfig): TLocal[];
   list(client: CfClient, accountId: string, ctx: HandlerContext): Promise<Result<RemoteResource[], CfApiClientError>>;
-  create(client: CfClient, accountId: string, name: string, ctx: HandlerContext): Promise<Result<RemoteResource, CfApiClientError>>;
+  create(client: CfClient, accountId: string, name: string, ctx: HandlerContext, entry: TLocal): Promise<Result<RemoteResource, CfApiClientError>>;
   naming(prefix: ResolvedPrefix, binding: string): string;
   /** Absent when the resource has no id. */
   localId?(entry: TLocal): string | undefined;
   /** Absent when a config name never overrides the computed one — a KV title is always recomputed. */
   localName?(entry: TLocal): string | undefined;
   writeback(entry: TLocal, remote: RemoteResource, name: string): TLocal;
-  /** Why this entry is neither looked up nor created, for one the forge API calls cannot reach; undefined for one they can. */
-  refuse?(entry: TLocal, name: string): string | undefined;
+  /** The R2 jurisdiction the entry declares, which every request for it names. Absent on a type that has none. */
+  jurisdiction?(entry: TLocal): string | undefined;
   hasWritableId: boolean;
   destroysData: boolean;
   nameHead(prefix: ResolvedPrefix): string;

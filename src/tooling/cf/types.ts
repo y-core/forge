@@ -153,6 +153,8 @@ export interface D1DatabaseConfig {
   database_id?: string;
   database_name?: string;
   preview_database_id?: string;
+  /** Where a database created for this binding keeps its data, passed to Cloudflare as declared; an existing one is never checked. */
+  jurisdiction?: string;
   /** Where `wrangler d1 migrations` reads, relative to the config. Defaults to `migrations`. */
   migrations_dir?: string;
   /** The glob `wrangler d1 migrations` applies, relative to the config. Defaults to `${migrations_dir}/*.sql`. */
@@ -166,7 +168,7 @@ export interface R2BucketConfig {
   binding: string;
   bucket_name?: string;
   preview_bucket_name?: string;
-  /** Where the bucket's data stays; forge reaches only a bucket that declares none. */
+  /** Where the bucket's data stays, passed to Cloudflare as declared. */
   jurisdiction?: string;
 }
 

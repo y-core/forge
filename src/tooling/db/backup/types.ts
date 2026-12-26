@@ -69,6 +69,8 @@ export interface DumpSource {
   readonly binding: string;
   /** The `bucket_name` the binding declares, which the REST API addresses a deployed bucket by. */
   readonly bucketName: string;
+  /** The jurisdiction the binding declares, which every request to a deployed bucket names. */
+  readonly jurisdiction?: string;
   readonly prefix: string;
   readonly databaseId: string;
 }

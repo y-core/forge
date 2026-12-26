@@ -1,6 +1,8 @@
+import { ok } from "../../../../result/result";
 import type { Result } from "../../../../result/types";
 import { createCfClient } from "../../api/client";
 import { describeCfFailure } from "../../api/errors";
+import { withR2Jurisdiction } from "../../api/jurisdiction";
 import type { CfApiClientError } from "../../api/types";
 import type { CfClient } from "../../api/types";
 import { listDeployments } from "../../config/environment";
@@ -15,14 +17,25 @@ import type { FailureRowOptions, ProvisionSpec } from "./types";
 
 const NO_PREFIX_NOTE = "--no-prefix: no name proves a resource is this project's, so no orphan is reported";
 
+type Listing = Result<RemoteResource[], CfApiClientError>;
+type ListingFor = (ctx: HandlerContext, jurisdiction: string | undefined) => Promise<Listing>;
+
+function clientFor(ctx: HandlerContext, jurisdiction: string | undefined): CfClient {
+  return createCfClient(ctx.auth, withR2Jurisdiction(ctx.fetch, jurisdiction));
+}
+
 /** Creates a handler that reconciles a provisioned binding by list, match-by-id, match-by-name, create, write-back. @internal */
 export function createProvisionedHandler<TLocal extends { binding: string }>(spec: ProvisionSpec<TLocal>): ProvisionedHandler<TLocal> {
-  const listings = new WeakMap<HandlerContext, Promise<Result<RemoteResource[], CfApiClientError>>>();
-  const listingFor = (ctx: HandlerContext) => {
-    const known = listings.get(ctx);
+  const listings = new WeakMap<HandlerContext, Map<string | undefined, Promise<Listing>>>();
+  const listingFor: ListingFor = (ctx, jurisdiction) => {
+    const held = listings.get(ctx) ?? new Map<string | undefined, Promise<Listing>>();
+    listings.set(ctx, held);
+    const known = held.get(jurisdiction);
     if (known !== undefined) return known;
-    const fresh = spec.list(createCfClient(ctx.auth, ctx.fetch), ctx.auth.accountId, ctx);
-    listings.set(ctx, fresh);
+    const fresh = spec
+      .list(clientFor(ctx, jurisdiction), ctx.auth.accountId, ctx)
+      .then((listed) => (listed.ok && jurisdiction !== undefined ? ok(listed.data.map((remote) => ({ ...remote, jurisdiction }))) : listed));
+    held.set(jurisdiction, fresh);
     return fresh;
   };
   return {
@@ -34,33 +47,22 @@ export function createProvisionedHandler<TLocal extends { binding: string }>(spe
     async reconcile(entries, ctx): Promise<ReconcileResult<TLocal>> {
       if (entries.length === 0) return { entries: [], results: [] };
 
-      const client = createCfClient(ctx.auth, ctx.fetch);
-      const listResult = await listingFor(ctx);
-
       const updated: TLocal[] = [];
       const results: SyncResult[] = [];
 
-      if (!listResult.ok) {
-        const identities = entries.map((entry) => ({ binding: entry.binding }));
-        return { entries: [...entries], results: createFailureRows(spec.type, identities, listResult.error, ctx, failureOn(spec)) };
-      }
-
-      const remoteById = new Map(listResult.data.filter((r) => r.id !== undefined).map((r) => [r.id as string, r]));
-      const remoteByName = new Map(listResult.data.map((r) => [r.name, r]));
-
       for (const entry of entries) {
-        const row = { resourceType: spec.type, binding: entry.binding, local: true };
-        const remoteName = spec.localName?.(entry) ?? spec.naming(ctx.prefix, entry.binding);
-
-        const refusal = spec.refuse?.(entry, remoteName);
-        if (refusal !== undefined) {
-          results.push({ ...row, remoteName, action: "refused", detail: refusal });
+        const jurisdiction = spec.jurisdiction?.(entry);
+        const listed = await listingFor(ctx, jurisdiction);
+        if (!listed.ok) {
+          results.push(...createFailureRows(spec.type, [{ binding: entry.binding }], listed.error, ctx, failureOn(spec)));
           updated.push(entry);
           continue;
         }
+        const row = { resourceType: spec.type, binding: entry.binding, local: true };
+        const remoteName = spec.localName?.(entry) ?? spec.naming(ctx.prefix, entry.binding);
 
         const localId = spec.localId?.(entry);
-        const byId = localId ? remoteById.get(localId) : undefined;
+        const byId = localId ? listed.data.find((remote) => remote.id === localId) : undefined;
         if (byId) {
           results.push({ ...row, remoteName: byId.name, action: "in-sync", remote: true, remoteId: byId.id });
           updated.push(entry);
@@ -69,7 +71,7 @@ export function createProvisionedHandler<TLocal extends { binding: string }>(spe
 
         const stale = describeStaleId(localId);
 
-        const byName = remoteByName.get(remoteName);
+        const byName = listed.data.find((remote) => remote.name === remoteName);
         if (byName) {
           const remoteId = byName.id ?? byName.name;
           const derivedName = spec.naming(ctx.projectPrefix ?? ctx.prefix, entry.binding);
@@ -104,7 +106,7 @@ export function createProvisionedHandler<TLocal extends { binding: string }>(spe
           continue;
         }
 
-        const createResult = await spec.create(client, ctx.auth.accountId, remoteName, ctx);
+        const createResult = await spec.create(clientFor(ctx, jurisdiction), ctx.auth.accountId, remoteName, ctx, entry);
         if (!createResult.ok) {
           results.push(...createFailureRows(spec.type, [{ binding: entry.binding, remoteName }], createResult.error, ctx, failureOn(spec)));
           updated.push(entry);
@@ -133,29 +135,38 @@ async function reconcileOrphans<TLocal extends { binding: string }>(
   spec: ProvisionSpec<TLocal>,
   config: WranglerConfig,
   ctx: HandlerContext,
-  listingFor: (ctx: HandlerContext) => Promise<Result<RemoteResource[], CfApiClientError>>,
+  listingFor: ListingFor,
 ): Promise<{ config: WranglerConfig; results: SyncResult[]; notes?: string[] }> {
   const orphans = ctx.orphans;
   if (orphans === undefined) return { config, results: [] };
   if (ctx.prefix === "") return { config, results: [], notes: [NO_PREFIX_NOTE] };
 
-  const listed = await listingFor(ctx);
-  if (!listed.ok) {
-    if (spec.extract(config).length > 0) return { config, results: [] };
-    return {
-      config,
-      results: [],
-      notes: [`${spec.displayName}: orphans not checked — ${describeCfFailure(listed.error, ctx.scriptName, failureOn(spec))}`],
-    };
+  const deployments = listDeployments(config);
+  const stated = deployments.flatMap((deployment) => spec.extract(deployment.stated).map((entry) => spec.jurisdiction?.(entry)));
+  const reported = new Set(spec.extract(config).map((entry) => spec.jurisdiction?.(entry)));
+  const remotes: RemoteResource[] = [];
+  const unlisted: string[] = [];
+  const notes: string[] = [];
+  for (const jurisdiction of new Set([undefined, ...stated])) {
+    const listed = await listingFor(ctx, jurisdiction);
+    if (listed.ok) {
+      remotes.push(...listed.data);
+      continue;
+    }
+    const place = describePlace(jurisdiction);
+    unlisted.push(place);
+    if (reported.has(jurisdiction)) continue;
+    const surface = jurisdiction === undefined ? spec.displayName : `${spec.displayName} in ${place}`;
+    notes.push(`${surface}: orphans not checked — ${describeCfFailure(listed.error, ctx.scriptName, failureOn(spec))}`);
   }
 
-  const deployments = listDeployments(config);
   const declared = new Set(deployments.flatMap((deployment) => spec.declared(deployment.stated, ctx.prefix)));
   const head = spec.nameHead(ctx.prefix);
-  const candidates = listed.data.filter(
+  const candidates = remotes.filter(
     (remote) => remote.name.startsWith(head) && !declared.has(remote.name) && !(remote.id !== undefined && declared.has(remote.id)),
   );
-  if (candidates.length === 0) return { config, results: [] };
+  const remarks = notes.length === 0 ? {} : { notes };
+  if (candidates.length === 0) return { config, results: [], ...remarks };
 
   const scripts = await listWorkerScripts(ctx);
   if (!scripts.ok) {
@@ -163,6 +174,7 @@ async function reconcileOrphans<TLocal extends { binding: string }>(
       config,
       results: [],
       notes: [
+        ...notes,
         `${spec.displayName}: orphans not reported — the account's Worker scripts could not be listed, so no name's ownership is proven: ${describeCfFailure(scripts.error, ctx.scriptName, { surface: "Worker scripts" })}`,
       ],
     };
@@ -175,7 +187,6 @@ async function reconcileOrphans<TLocal extends { binding: string }>(
     .filter((script) => !own.has(script.id))
     .map((script) => ({ script: script.id, head: spec.nameHead(deriveProjectPrefix(script.id)) }));
 
-  const client = createCfClient(ctx.auth, ctx.fetch);
   const results: SyncResult[] = [];
   for (const remote of candidates) {
     const matching = others.filter((other) => remote.name.startsWith(other.head));
@@ -183,9 +194,36 @@ async function reconcileOrphans<TLocal extends { binding: string }>(
     if (matching.length > 0) {
       const sharing = matching.map((other) => other.script);
       results.push(describeSharedName(spec, remote, sharing, orphans));
-    } else results.push(...(await settleOrphan(spec, remote, ctx, orphans, client)));
+      continue;
+    }
+    const holders = candidates.filter((other) => other.name === remote.name).map((other) => describePlace(other.jurisdiction));
+    const ambiguity = describeAmbiguity(holders, unlisted);
+    if (ambiguity === undefined) results.push(...(await settleOrphan(spec, remote, ctx, orphans)));
+    else results.push(describeAmbiguousName(spec, remote, ambiguity, orphans));
   }
-  return { config, results };
+  return { config, results, ...remarks };
+}
+
+function describePlace(jurisdiction: string | undefined): string {
+  return jurisdiction === undefined ? "no jurisdiction" : `jurisdiction ${jurisdiction}`;
+}
+
+function describeAmbiguity(holders: readonly string[], unlisted: readonly string[]): string | undefined {
+  if (holders.length > 1) return `the name is held in ${holders.join(" and in ")}, and --prune-resource cannot say which`;
+  if (unlisted.length > 0) return `the listing for ${unlisted.join(" and for ")} failed, so the name may be held there too`;
+  return undefined;
+}
+
+function describeAmbiguousName(
+  spec: Pick<ProvisionSpec<never>, "type">,
+  remote: RemoteResource,
+  ambiguity: string,
+  orphans: OrphanContext,
+): SyncResult {
+  const detail = `no deployment declares the one in ${describePlace(remote.jurisdiction)}, but ${ambiguity}`;
+  return orphans.prune.includes(remote.name)
+    ? { ...orphanRow(spec, remote), action: "refused", detail: `${detail}; delete it by hand — nothing was sent` }
+    : { ...orphanRow(spec, remote), action: "remote-only", detail: `${detail}; kept` };
 }
 
 function orphanRow(spec: Pick<ProvisionSpec<never>, "type">, remote: RemoteResource) {
@@ -210,8 +248,8 @@ async function settleOrphan<TLocal extends { binding: string }>(
   remote: RemoteResource,
   ctx: HandlerContext,
   orphans: OrphanContext,
-  client: CfClient,
 ): Promise<SyncResult[]> {
+  const client = clientFor(ctx, remote.jurisdiction);
   const row = orphanRow(spec, remote);
   const identity = [{ binding: remote.name, remoteName: remote.name }];
   if (!orphans.prune.includes(remote.name)) {

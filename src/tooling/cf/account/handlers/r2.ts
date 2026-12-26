@@ -1,5 +1,6 @@
 import { ok } from "../../../../result/result";
 import { R2_STORAGE_PERMISSION, r2BucketPath, r2BucketsPath, r2ObjectsPath } from "../../api/endpoints";
+import { readR2Jurisdiction } from "../../api/jurisdiction";
 import { CF_OPERATIONS } from "../../api/operations";
 import type { R2BucketConfig } from "../../types";
 import { deriveDnsName, dnsNameHead } from "./naming";
@@ -18,7 +19,7 @@ export const r2Handler = createProvisionedHandler<R2BucketConfig>({
     return res.ok ? ok(res.data.map((b) => ({ name: b.name }))) : res;
   },
   create: async (client, accountId, name) => {
-    const res = await client.put(r2BucketPath(accountId, name), {}, CF_OPERATIONS.createR2Bucket);
+    const res = await client.post(r2BucketsPath(accountId), { name }, CF_OPERATIONS.createR2Bucket);
     return res.ok ? ok({ name }) : res;
   },
   naming: deriveDnsName,
@@ -35,10 +36,7 @@ export const r2Handler = createProvisionedHandler<R2BucketConfig>({
     return ok(listed.data.length === 0 ? undefined : R2_NOT_EMPTY);
   },
   remove: (client, accountId, remote) => client.delete(r2BucketPath(accountId, remote.name), CF_OPERATIONS.deleteR2Bucket),
-  refuse: (entry, name) =>
-    entry.jurisdiction === undefined
-      ? undefined
-      : `declares jurisdiction ${entry.jurisdiction}, and forge reads and creates only buckets with none — create it with \`wrangler r2 bucket create ${name} --jurisdiction ${entry.jurisdiction}\`, and leave the R2 buckets out of the sync with --resources; nothing was sent for it`,
+  jurisdiction: (entry) => readR2Jurisdiction(entry.jurisdiction),
   localName: (entry) => entry.bucket_name,
   writeback: (entry, _remote, name) => ({ ...entry, bucket_name: name }),
 });

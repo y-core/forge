@@ -22,6 +22,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 - **`CopyButton` shows its outcome as well as speaking it.** For 1.6 seconds after a press it takes the success or danger colors and a tick or cross
   in its corner, under `data-state="copied"` or `"failed"`. The button is now `relative`; a position class of your own still wins.
+- **An R2 bucket that declares a `jurisdiction` is no longer refused.** `forge cf sync`, `forge cf apply`, `forge cf sync lifecycle` and deployed
+  backups reach it in the jurisdiction you declare, whatever its value. `--prune-resource` is refused for a name found
+  in two of the jurisdictions your config reaches, or while one of their listings failed.
+- **`forge cf sync --commit` creates a D1 database in the `jurisdiction` its entry declares.** It dropped the value, and D1 cannot change it later, so
+  check where a database it already created for such an entry lives.
 
 ---
 

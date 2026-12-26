@@ -12,11 +12,11 @@ verification gate. It is pre-1.0, so a breaking change ships without a deprecati
 
 ## Getting started
 
-Install the released tarball by URL, with `<version>` replaced by the release you pin
+Install the tarball attached to a GitHub release, with `<version>` replaced by the release you pin
 ([`FORGE_CONSUMPTION.md`](warden/canon/apps/FORGE_CONSUMPTION.md#4c-upgrading-the-library) §4c):
 
 ```bash
-bun add https://pkg-forge.ysite.workers.dev/v<version>/y-core-forge-<version>.tgz
+bun add https://github.com/y-core/forge/releases/download/v<version>/y-core-forge-<version>.tgz
 ```
 
 forge ships `.ts` and `.tsx` source, so bundle with a tool that compiles them: esbuild, Bun, Vite or Wrangler. Extend the

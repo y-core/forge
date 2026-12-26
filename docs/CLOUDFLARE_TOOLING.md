@@ -51,9 +51,9 @@ DNS-shaped names. The project prefix is what later proves ownership (§1f).
 changes a D1 jurisdiction, creates a preview database, or changes a Workers Builds deploy command. `BUN_VERSION`, from `packageManager`, is the one
 remote value it overwrites.
 
-**An R2 bucket that declares a `jurisdiction` is refused, never created or read.** Cloudflare holds such buckets apart, and a request that names no
-jurisdiction reaches only the others, so forge would create a bucket of the same name in the wrong place. The lifecycle and backup verbs refuse it
-for the same reason.
+**Where a resource lives is the app's choice.** Forge requires, recommends and defaults to no jurisdiction or region, and passes a declared one
+through for Cloudflare to judge. A D1 entry's `jurisdiction` is sent when its database is created. An R2 entry's goes with every request, because
+Cloudflare holds each jurisdiction's buckets apart and two may share a name.
 
 **A dry run reads `drift` wherever `--commit` would write the config**, a missing or stale id matched by name included, so `--check` never passes a
 config the next `--commit` changes.
@@ -118,6 +118,10 @@ that nothing in `wrangler.jsonc` declares reads `remote-only`, unless a longer p
 `--no-prefix` no name proves ownership, so orphan reporting is off. **An orphan is deleted only by name, with its data loss acknowledged, and never
 from a workspace.** A bucket that still holds objects is refused before any write, because Cloudflare deletes only an empty bucket and `cf sync`
 adds no path that empties one.
+
+**R2 orphans are looked for only outside any jurisdiction and in those the config declares**, because Cloudflare lists one jurisdiction at a time.
+A bucket in any other goes unreported. A prune is refused for a name that two of those listings hold, or while one of them failed, because the name
+alone does not say which bucket to delete.
 
 <!-- rule:forge-cf-prune-needs-sole-prefix --> A name that another Worker's equal or shorter prefix also matches may be that Worker's: `my-app` and
 `my_app` derive one prefix, and `shop`'s binding `ADMIN_DB` looks like `shop-admin`'s `DB`. So while a Worker `shop` exists, `shop-admin`'s orphans

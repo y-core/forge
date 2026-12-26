@@ -28,24 +28,26 @@ rules](#reconciling-zone-rules)), and `--config` names a wrangler config other t
 
 `--commit` creates each top-level binding missing remotely, named after the project and the binding (`my.app` + `CACHE` → `MY_APP_CACHE`), and
 writes its id back ([`CLOUDFLARE_TOOLING.md`][ct-1c] §1c). Bind a name the project does not derive with `--commit --adopt`. Delete an orphan with
-`--commit --prune-resource NAME --prune-data`, or by hand when another Worker's prefix matches its name too
-([`CLOUDFLARE_TOOLING.md`][ct-1f] §1f).
+`--commit --prune-resource NAME --prune-data`, or by hand where that is refused ([`CLOUDFLARE_TOOLING.md`][ct-1f] §1f). A `jurisdiction` you declare
+on an R2 bucket or a D1 database is honored ([`CLOUDFLARE_TOOLING.md`][ct-1c] §1c).
 
 ## Setting up a D1 database
 
-Create a database that needs a jurisdiction with `wrangler d1 create` first, under the name `cf sync` would give it, and the next sync adopts it:
+D1 takes a jurisdiction or a location hint only at creation, and both are optional. For a jurisdiction, set `jurisdiction` on the entry first. For a
+hint, create the database first, under the name `cf sync` would give it, and the sync adopts it:
 
 ```bash
-wrangler d1 create MYAPP_DB --jurisdiction eu && forge cf sync --commit
+wrangler d1 create MYAPP_DB --location <hint>
+```
+
+Then create the database, unless you just did, and write its id back:
+
+```bash
+forge cf sync --commit
 ```
 
 Restate each environment's `d1_databases` entries, since wrangler inherits none; `--commit` fixes their ids from `database_name`. Create a
 `<name>-preview` database yourself and set its id as `preview_database_id`.
-
-## Using an R2 bucket with a jurisdiction
-
-An R2 bucket that declares a `jurisdiction` stays yours: create it with `wrangler r2 bucket create NAME --jurisdiction eu`. `cf sync` and `cf apply`
-then refuse that row on every run, so sync the other resources with `--resources` and deploy with `forge cf deploy`.
 
 ## Keeping `secrets.required` in step with the declaration
 

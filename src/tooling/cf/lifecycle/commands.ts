@@ -6,6 +6,7 @@ import { CliError } from "../../cli/errors";
 import type { CliContext } from "../../cli/types";
 import { createCfClient } from "../api/client";
 import { R2_PERMISSION, r2LifecyclePath } from "../api/endpoints";
+import { readR2Jurisdiction, withR2Jurisdiction } from "../api/jurisdiction";
 import { CF_OPERATIONS } from "../api/operations";
 import type { CfClient } from "../api/types";
 import { resolveCfAuth } from "../auth";
@@ -13,25 +14,18 @@ import { locateWranglerConfig } from "../config/locate";
 import { loadWranglerConfig } from "../config/parse";
 import type { R2BucketConfig } from "../types";
 import { desiredLifecycleRule, planLifecycle, readLifecycleRetention } from "./plan";
-import type { LifecyclePlan, LifecycleRetention, R2LifecycleCondition, R2LifecycleRule } from "./types";
+import type { LifecycleBucket, LifecyclePlan, LifecycleRetention, R2LifecycleCondition, R2LifecycleRule } from "./types";
 
-/** The bucket a `--bucket` names: the bucket an `r2_buckets` binding of that name points at, else the name itself. @internal */
-export function resolveLifecycleBucket(buckets: readonly R2BucketConfig[] | undefined, named: string): string {
-  return buckets?.find((bucket) => bucket.binding === named)?.bucket_name ?? named;
-}
-
-/** Throws when `named` is a declared bucket, by binding or by name, that a jurisdiction holds: forge's R2 requests reach only the buckets with none. @internal */
-export function refuseR2Jurisdiction(
-  buckets: readonly R2BucketConfig[] | undefined,
-  named: string,
-  remedy: (bucket: string, jurisdiction: string) => string,
-): void {
-  const held = buckets?.find((bucket) => (bucket.binding === named || bucket.bucket_name === named) && bucket.jurisdiction !== undefined);
-  if (held?.jurisdiction === undefined) return;
-  throw new CliError(
-    "invalid-args",
-    `${held.binding} declares jurisdiction ${held.jurisdiction}, and forge reaches only R2 buckets with none; ${remedy(held.bucket_name ?? named, held.jurisdiction)}`,
-  );
+/** The bucket a `--bucket` names, with its declared jurisdiction: the `r2_buckets` entry bound or named so, a binding first, else a bucket of that name. @internal */
+export function resolveLifecycleBucket(buckets: readonly R2BucketConfig[] | undefined, named: string): LifecycleBucket {
+  const bound = buckets?.find((bucket) => bucket.binding === named);
+  const holders = bound === undefined ? (buckets ?? []).filter((bucket) => bucket.bucket_name === named) : [bound];
+  if (new Set(holders.map((bucket) => readR2Jurisdiction(bucket.jurisdiction))).size > 1) {
+    const bindings = holders.map((bucket) => bucket.binding).join(" and ");
+    throw new CliError("invalid-args", `${bindings} declare a bucket named ${named} in different jurisdictions; name the binding with --bucket`);
+  }
+  const jurisdiction = readR2Jurisdiction(holders[0]?.jurisdiction);
+  return { name: bound?.bucket_name ?? named, ...(jurisdiction === undefined ? {} : { jurisdiction }) };
 }
 
 /** Reads a bucket's lifecycle rules, plans forge's rule into them, and writes the whole list back when `commit` asks and they differ. @internal */
@@ -111,14 +105,10 @@ export function createSyncLifecycleCommand() {
         );
       }
       const config = loadWranglerConfig(resolve(locateWranglerConfig(process.cwd(), flags.config))).config;
-      refuseR2Jurisdiction(
-        config.r2_buckets,
-        flags.bucket,
-        (name, jurisdiction) => `set the rule with \`wrangler r2 bucket lifecycle add ${name} --jurisdiction ${jurisdiction}\``,
-      );
+      const { name: bucket, jurisdiction } = resolveLifecycleBucket(config.r2_buckets, flags.bucket);
       const auth = await resolveCfAuth({ env: process.env, scope: R2_PERMISSION, accountId: config.account_id });
-      const bucket = resolveLifecycleBucket(config.r2_buckets, flags.bucket);
-      const { plan, written } = await syncLifecycle(createCfClient(auth), auth.accountId, bucket, retention, flags.commit === true);
+      const client = createCfClient(auth, withR2Jurisdiction(globalThis.fetch, jurisdiction));
+      const { plan, written } = await syncLifecycle(client, auth.accountId, bucket, retention, flags.commit === true);
       const print = (line: string) => (ctx?.io === undefined ? console.log(line) : ctx.io.stdout(line));
       if (flags.json === true) print(JSON.stringify({ bucket, action: plan.action, written, rule: plan.rule, before: plan.before }));
       else for (const line of describeLifecycle(plan, written)) print(line);

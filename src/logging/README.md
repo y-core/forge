@@ -19,7 +19,7 @@ import { createConsoleChannel, createLogger } from "@y-core/forge/logging";
 ```ts
 import { createConsoleChannel, createLogger } from "@y-core/forge/logging";
 
-const log = createLogger("billing", { channels: [createConsoleChannel()], bindings: { region: "weur" } });
+const log = createLogger("billing", { channels: [createConsoleChannel()], bindings: { service: "checkout" } });
 log.info("invoice issued", { invoiceId: "inv_1" }); // log.child({ requestId }) adds fields; await log.flush() settles writes
 ```
 

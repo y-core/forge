@@ -99,8 +99,8 @@ target is a standby binding, which `forge db standby reset --empty` prepares.
 `src/tooling/db/target.ts`), and promotion would refuse it later, so restore checks the name while nothing exists yet.
 
 **A fresh database takes the jurisdiction of the database it would replace**, so promoting it never moves the data out of where the app put it.
-Forge chooses no jurisdiction of its own, and copies no location hint, because D1 does not report one and a hint does not hold the data in place. A
-standby is never checked, because the app chose where it lives.
+The location stays the app's choice ([`CLOUDFLARE_TOOLING.md` §1c](./CLOUDFLARE_TOOLING.md#1c-the-id-is-the-bindings-identity)), so a standby is
+never checked. No location hint is copied, because D1 does not report one and a hint does not hold the data in place.
 
 **A restore is never retried in place.** D1 begins importing at `init` when it already holds a file with the dump's md5, so a second start against
 the same target could import the dump twice.

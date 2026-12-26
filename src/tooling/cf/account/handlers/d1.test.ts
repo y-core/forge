@@ -102,6 +102,14 @@ describe("createD1Handler().reconcile()", () => {
     expect(res.entries[0]?.database_id).toBe("new-uuid");
   });
 
+  it.each(["eu", "atlantis", undefined])("creates a database in the jurisdiction its entry declares, here %p", async (jurisdiction) => {
+    const account = createFakeAccount([]);
+    const stated = jurisdiction === undefined ? {} : { jurisdiction };
+    const res = await createD1Handler().reconcile([{ binding: "DB", database_name: "APP_DB", ...stated }], makeCtx({ fetch: account.fetch }));
+    expect(posts(account.calls).map((call) => call.body)).toEqual([{ name: "APP_DB", ...stated }]);
+    expect(res.entries).toEqual([{ binding: "DB", database_name: "APP_DB", database_id: "new-2", ...stated }]);
+  });
+
   it("skips in dry-run", async () => {
     const res = await createD1Handler().reconcile([{ binding: "DB" }], makeCtx({ fetch: makeFetch([]), dryRun: true }));
     expect(res.results[0]?.action).toBe("would-create");
