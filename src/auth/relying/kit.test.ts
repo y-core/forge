@@ -163,6 +163,12 @@ describe("createAuthRelying — route options", () => {
     });
   });
 
+  it("asks for denials with returnDenials", async () => {
+    const res = await relyingBrowser(mountRelyingKit({ overrides: { returnDenials: true } }).app).get("/auth/signin");
+
+    expect(locationOf(res).searchParams.get("denial")).toBe("redirect");
+  });
+
   it("builds the redirect_uri on publicOrigin, whatever origin the request reached", async () => {
     const res = await relyingBrowser(mountRelyingKit({ overrides: { publicOrigin: "https://public.example.test" } }).app, {
       origin: "https://notes.internal:8787",

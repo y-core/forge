@@ -5,6 +5,8 @@ import { describe, expect, it } from "bun:test";
 
 import { findElement, findElements, readAttributeValues, readInnerMarkup } from "../../../testing/markup";
 import { render } from "../../../testing/render";
+import { createAuthPaths } from "../../web/paths";
+import { defineAdminRoutes } from "../../web/routes";
 import { createFakeAuthIcon } from "../../web/web.fixture";
 import type { AuthClientGrant } from "../types";
 import { adminRoutes, NOTES } from "./admin.fixture";
@@ -19,7 +21,8 @@ import {
   EMPTY_STATE_DESCRIPTION,
   FIELD_LABEL,
   FIELD_LABEL_HIDDEN,
-  FIELD_NARROW,
+  FIELD_MEMBER_EMAIL,
+  FIELD_MEMBER_ROLE,
   FIELD_ROLE,
   INPUT,
   LINK,
@@ -29,6 +32,7 @@ import {
 } from "./views.fixture";
 
 const TASKS = { ...NOTES, id: "c2", slug: "tasks", name: "Tasks" };
+const adminPaths = createAuthPaths(defineAdminRoutes("/admin"));
 const GRACE = { id: "u1", email: "grace@example.com" };
 
 function grant(userId: string, role: string): AuthClientGrant {
@@ -36,8 +40,14 @@ function grant(userId: string, role: string): AuthClientGrant {
 }
 
 const MEMBER_NOTE =
-  `<p class="w-full max-w-prose text-sm text-pretty text-muted-foreground" data-ref="issuer-member-note">` +
+  `<p class="max-w-prose text-sm text-pretty text-muted-foreground" data-ref="issuer-member-note">` +
   `An address with an account gets access now. An address without one is invited for 30 days: the person gets access when they first sign in to Notes with that address. No email is sent, so tell them yourself.</p>`;
+
+const MEMBER_SUBMIT =
+  `<div class="flex flex-col items-start gap-3"><div data-slot="field-title" class="${FIELD_LABEL.replace("flex ", "")} hidden sm:flex" aria-hidden="true">\u00a0</div>` +
+  `<button type="submit" data-slot="button" class="${BUTTON_MEMBER_SUBMIT}" data-ref="issuer-member-submit">Grant access</button></div>`;
+
+const BACK_TO_GRACE = `<a data-slot="link" data-tone="primary" data-decoration="underline" class="${LINK} self-start" href="/admin/users/u1/edit">Back to grace@example.com</a>`;
 
 describe("AuthIssuerMembersView", () => {
   it("lists each member's address and role, naming a deleted account, and links the next page", async () => {
@@ -68,16 +78,16 @@ describe("AuthIssuerMembersView", () => {
         `<h1 class="text-xl font-semibold text-foreground">Who has access to Notes</h1>` +
         `<span data-slot="badge" data-tone="success" data-appearance="soft" class="${BADGE_SUCCESS}" data-ref="issuer-client-status">Enabled</span>` +
         `</div>` +
-        `<form data-slot="form" method="post" hx-headers="{&quot;X-CSRF-Token&quot;:&quot;t-add&quot;}" class="flex flex-wrap items-start gap-2" action="/admin/clients/01920000-0000-7000-8000-000000000001/members" data-ref="issuer-member-add">` +
-        `<input data-slot="form-csrf" type="hidden" name="_csrf" value="t-add">` +
-        `<fieldset data-slot="field" data-orientation="vertical" class="${FIELD_NARROW}">` +
+        `<form data-slot="form" method="post" hx-headers="{&quot;X-CSRF-Token&quot;:&quot;t-add&quot;}" class="flex flex-col gap-3" action="/admin/clients/01920000-0000-7000-8000-000000000001/members" data-ref="issuer-member-add">` +
+        `<input data-slot="form-csrf" type="hidden" name="_csrf" value="t-add"><div class="flex flex-col gap-6 sm:flex-row sm:items-start sm:gap-2">` +
+        `<fieldset data-slot="field" data-orientation="vertical" class="${FIELD_MEMBER_EMAIL}">` +
         `<label data-slot="field-label" class="${FIELD_LABEL}" for="field-email">Email address</label>` +
         `<input data-slot="input" data-size="md" class="${INPUT}" type="email" value="" spellcheck="false" required id="field-email" name="email">` +
-        `</fieldset><fieldset data-slot="field" data-orientation="vertical" class="${FIELD_NARROW}">` +
+        `</fieldset><fieldset data-slot="field" data-orientation="vertical" class="${FIELD_MEMBER_ROLE}">` +
         `<label data-slot="field-label" class="${FIELD_LABEL}" for="field-role">Role</label>` +
         `<input data-slot="input" data-size="md" class="${INPUT}" type="text" value="member" spellcheck="false" required id="field-role" name="role">` +
         `</fieldset>` +
-        `<button type="submit" data-slot="button" class="${BUTTON_MEMBER_SUBMIT}" data-ref="issuer-member-submit">Grant access</button>${MEMBER_NOTE}` +
+        `${MEMBER_SUBMIT}</div>${MEMBER_NOTE}` +
         `</form>` +
         `<section data-slot="table-scroll" aria-label="Who has access to Notes" tabindex="0" class="${TABLE_SCROLL}">` +
         `<table data-slot="table" data-size="md" class="${TABLE}"><thead data-slot="table-header">` +
@@ -128,17 +138,17 @@ describe("AuthIssuerMembersView", () => {
         `<h1 class="text-xl font-semibold text-foreground">Who has access to Notes</h1>` +
         `<span data-slot="badge" data-tone="success" data-appearance="soft" class="${BADGE_SUCCESS}" data-ref="issuer-client-status">Enabled</span>` +
         `</div>` +
-        `<form data-slot="form" method="post" hx-headers="{&quot;X-CSRF-Token&quot;:&quot;t-add&quot;}" class="flex flex-wrap items-start gap-2" action="/admin/clients/01920000-0000-7000-8000-000000000001/members" data-ref="issuer-member-add">` +
-        `<input data-slot="form-csrf" type="hidden" name="_csrf" value="t-add">` +
-        `<fieldset data-slot="field" data-invalid="" data-orientation="vertical" class="${FIELD_NARROW}">` +
+        `<form data-slot="form" method="post" hx-headers="{&quot;X-CSRF-Token&quot;:&quot;t-add&quot;}" class="flex flex-col gap-3" action="/admin/clients/01920000-0000-7000-8000-000000000001/members" data-ref="issuer-member-add">` +
+        `<input data-slot="form-csrf" type="hidden" name="_csrf" value="t-add"><div class="flex flex-col gap-6 sm:flex-row sm:items-start sm:gap-2">` +
+        `<fieldset data-slot="field" data-invalid="" data-orientation="vertical" class="${FIELD_MEMBER_EMAIL}">` +
         `<label data-slot="field-label" class="${FIELD_LABEL}" for="field-email">Email address</label>` +
         `<input data-slot="input" data-size="md" class="${INPUT}" type="email" value="nobody@example.com" spellcheck="false" required id="field-email" name="email" aria-describedby="field-email-error" aria-invalid="true">` +
         `<p data-slot="field-error" class="text-sm font-normal text-destructive-text" id="field-email-error">No account.</p>` +
-        `</fieldset><fieldset data-slot="field" data-orientation="vertical" class="${FIELD_NARROW}">` +
+        `</fieldset><fieldset data-slot="field" data-orientation="vertical" class="${FIELD_MEMBER_ROLE}">` +
         `<label data-slot="field-label" class="${FIELD_LABEL}" for="field-role">Role</label>` +
         `<input data-slot="input" data-size="md" class="${INPUT}" type="text" value="member" spellcheck="false" required id="field-role" name="role">` +
         `</fieldset>` +
-        `<button type="submit" data-slot="button" class="${BUTTON_MEMBER_SUBMIT}" data-ref="issuer-member-submit">Grant access</button>${MEMBER_NOTE}` +
+        `${MEMBER_SUBMIT}</div>${MEMBER_NOTE}` +
         `</form><div data-slot="empty-state" class="${EMPTY_STATE}">` +
         `<h2 data-slot="empty-state-title" class="text-base font-semibold">No one has access yet</h2>` +
         `<p data-slot="empty-state-description" class="${EMPTY_STATE_DESCRIPTION}">Enter their address above to give them access to Notes.</p>` +
@@ -275,6 +285,7 @@ describe("AuthIssuerUserGrantsView", () => {
           error='Bad role.'
           putToken='t-put'
           revokeToken='t-revoke'
+          paths={adminPaths}
           routes={adminRoutes}
           icon={createFakeAuthIcon()}
         />,
@@ -323,7 +334,7 @@ describe("AuthIssuerUserGrantsView", () => {
         `<input data-slot="input" data-size="md" class="${INPUT}" type="text" value="member" spellcheck="false" required id="field-tasks-role" name="role">` +
         `</fieldset>` +
         `<button type="submit" data-slot="button" class="${BUTTON_NEUTRAL_OUTLINE}" data-ref="issuer-grant-submit">Grant access</button>` +
-        `</form></td><td data-slot="table-cell"></td></tr></tbody></table></section></div>`,
+        `</form></td><td data-slot="table-cell"></td></tr></tbody></table></section>${BACK_TO_GRACE}</div>`,
     );
   });
 
@@ -336,6 +347,7 @@ describe("AuthIssuerUserGrantsView", () => {
           error={null}
           putToken='t-put'
           revokeToken='t-revoke'
+          paths={adminPaths}
           routes={adminRoutes}
           icon={createFakeAuthIcon()}
         />,
@@ -348,7 +360,7 @@ describe("AuthIssuerUserGrantsView", () => {
         `<p data-slot="empty-state-description" class="${EMPTY_STATE_DESCRIPTION}">Access is granted per app, so register one first.</p>` +
         `<div data-slot="empty-state-actions" class="mt-2 flex flex-wrap justify-center gap-2">` +
         `<a href="/admin/clients/new" class="state-busy state-disabled inline-flex items-center justify-center gap-2 rounded-field border-field font-medium whitespace-nowrap focus-ring motion-safe:transition-colors h-control-md px-4 text-sm [--tone-fg:var(--color-primary-foreground)] [--tone-soft-border:var(--color-primary-soft-border)] [--tone-soft-fg:var(--color-primary-soft-foreground)] [--tone-soft:var(--color-primary-soft)] [--tone-text:var(--color-primary-text)] [--tone:var(--color-primary)] border-transparent bg-(--tone) text-(--tone-fg) [--focus-ring:var(--tone-fg)] hover:bg-[color-mix(in_oklab,var(--tone),var(--color-background)_12%)]" data-slot="button">Register an app</a>` +
-        `</div></div></div>`,
+        `</div></div>${BACK_TO_GRACE}</div>`,
     );
   });
 });

@@ -41,7 +41,7 @@ export const APPROVAL_SESSION_KEY = "approval.at";
 /** The session key holding the keyed digest of the administrator code that approval was presented under. @internal */
 export const APPROVAL_CODE_SESSION_KEY = "approval.code";
 
-/** Per-request accessor for the identity `requireAuth` or `resolveAuth` establishes. @public */
+/** Per-request accessor for the identity a guard established, such as `requireAuth` or `resolveAuth`. @public */
 export const authCtx = createContextVar<AuthIdentity>("auth.identity");
 
 function readStamp(session: Session, key: string): number | null {

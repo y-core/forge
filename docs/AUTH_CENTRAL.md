@@ -37,6 +37,13 @@ holds the clients, the grants, the invitations and the child sessions (§4). A c
 step-up, clears it on the auth host first ([`AUTH_FLOWS.md` §2c](./AUTH_FLOWS.md#2c-where-a-resolution-sends-the-visitor)) and returns to the same
 request. `prompt=create`, OpenID Connect's "Initiating User Registration", sends a visitor who is not signed in to sign-up instead.
 
+**A `prompt` or `response_type` the auth host does not support is refused as malformed, and an unknown parameter is ignored.** Ignoring
+`prompt=login` would let an app believe the visitor had just signed in. A missing `response_type` means `code`.
+
+**`prompt=none` answers on the callback where `/authorize` would show a trusted client's visitor a page.** The error is `login_required` when
+signed out, `interaction_required` when an enrollment or step-up is owed, and `access_denied` without a grant. An outage still answers 503. It is
+a top-level redirect like every other (§2a), and the kit has no route that sends it.
+
 <!-- rule:forge-auth-pkce-s256-only --> `plain` sends the verifier itself through the browser, which is the value PKCE exists to keep out of it.
 
 <!-- rule:forge-auth-redirect-uri-exact --> A prefix or a pattern match lets an attacker pick a URL under the registered one that leaks the code to
@@ -113,14 +120,18 @@ name and is never echoed. Only an administrator sets the name, and it is escaped
 is a handler, not a guard, so it may answer in the app's own page
 ([`ROUTING_AND_MIDDLEWARE.md` §6a](./ROUTING_AND_MIDDLEWARE.md#6a-registering-a-shell)). `AuthRelyingFailure` lists the reasons.
 
+**With `returnDenials`, a visitor without a grant comes back to the callback as `access-denied`.** The app asks on each `/authorize`, so either
+side may deploy first: an older auth host ignores the request and shows its own page. No error leaves the auth host before the client and
+`redirect_uri` are trusted, and the callback reads one only after `state` and `iss` match.
+
 **The status is forge's, and the response is never cached.** Forge replaces the hook's status and sets `cache-control: no-store`, because a failed
 sign-in answered `200` would tell a cache or a monitor that it worked.
 
 **The reason is for the app's logs and branching, never for the visitor**, so
 [`FORGE_ERRORS.md` §3e](./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard)'s rule binds the hook as it binds every default.
 
-**Only the matched pending sign-in is consumed**, so a forged callback cannot cancel a sign-in this browser really started. "Sign in again" carries
-the matched sign-in's `next`, and no other entry's, because another entry's `next` is one this callback never carried.
+**Only the matched pending sign-in is consumed**, so a forged callback cannot cancel a sign-in this browser really started. The failure page's link
+carries the matched sign-in's `next`, and no other entry's, because another entry's `next` is one this callback never carried.
 
 ### 2e. Account and denied pages link to the app
 

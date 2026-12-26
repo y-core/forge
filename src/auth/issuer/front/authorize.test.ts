@@ -4,7 +4,7 @@ import { createTestContext } from "../../../testing/context";
 import { findElement, readAttribute, readAttributeValues, readInnerMarkup } from "../../../testing/markup";
 import type { AuthSessionStore } from "../../types";
 import { authCtx } from "../../web/identity";
-import { createFakeAuthWebOptions } from "../../web/web.fixture";
+import { createFakeAuthWebOptions, createFakeFactorRegistry, createFakeFactorStore } from "../../web/web.fixture";
 import { createAuthorizeAction } from "./authorize";
 import {
   fixedAda,
@@ -67,6 +67,9 @@ describe("/authorize — refusals before the redirect_uri is trusted render here
     ["a missing state", authorizeUrl({ state: null })],
     ["a max_age that is not whole seconds", authorizeUrl({ max_age: "1.5" })],
     ["a repeated parameter", `${authorizeUrl()}&state=other`],
+    ["an unsupported prompt", authorizeUrl({ prompt: "login" })],
+    ["prompt=none beside another value", authorizeUrl({ prompt: "none create" })],
+    ["an unsupported response_type", authorizeUrl({ response_type: "token" })],
   ])("refuses %s as malformed", async (_name, url) => {
     const { browser } = await signedIn();
     expect(await refusalOf(await browser.get(url))).toEqual([400, null, "issuer-refused"]);
@@ -435,9 +438,123 @@ describe("/authorize — mounted without createAuthIssuerGuards", () => {
     if (identity !== undefined) authCtx.set(c, identity);
     const action = createAuthorizeAction({ auth: createFakeAuthWebOptions(), stores: () => stores }, "/auth/signout");
     await expect(Promise.resolve(action(c))).rejects.toThrow(
-      "authorize: no identity on this request — mount `createAuthIssuerGuards`, whose `requireAuth` establishes it, ahead of the route.",
+      "authorize: no identity on this request — mount `createAuthIssuerGuards`, whose guards establish it, ahead of the route.",
     );
     expect(stores.codes.issued.size).toBe(0);
+  });
+});
+
+function callbackOf(res: Response) {
+  const location = new URL(res.headers.get("location") ?? "", "http://localhost");
+  return {
+    status: res.status,
+    cache: res.headers.get("cache-control"),
+    at: `${location.origin}${location.pathname}`,
+    params: Object.fromEntries(location.searchParams),
+  };
+}
+
+const answered = (error: string) => ({ status: 302, cache: "no-store", at: CALLBACK, params: { error, state: "s-123", iss: "http://localhost" } });
+
+const UNTRUSTED = [
+  { name: "an unknown client", overrides: { client_id: "01920000-0000-7000-8000-0000000000ff" }, client: NOTES },
+  { name: "a disabled client", overrides: {}, client: { ...NOTES, disabledAt: 5 } },
+  { name: "an unregistered redirect_uri", overrides: { redirect_uri: "https://evil.example.test/auth/callback" }, client: NOTES },
+] as const;
+
+describe("/authorize — an app that asks for its denials", () => {
+  it("gets access_denied on its callback with the state and iss, uncached, and no code", async () => {
+    const stores = createFakeIssuerStores([NOTES], []);
+    const { browser } = await signedIn({ stores });
+    expect([callbackOf(await browser.get(authorizeUrl({ denial: "redirect" }))), stores.codes.issued.size]).toEqual([answered("access_denied"), 0]);
+  });
+
+  it("gets a code for a visitor holding a grant, as without asking", async () => {
+    const { browser } = await signedIn();
+    expect(Object.keys(callbackOf(await browser.get(authorizeUrl({ denial: "redirect" }))).params)).toEqual(["code", "state", "iss"]);
+  });
+
+  it.each(UNTRUSTED)("is sent nothing for $name", async ({ overrides, client }) => {
+    const { browser } = await signedIn({ stores: createFakeIssuerStores([client], []) });
+    expect(await refusalOf(await browser.get(authorizeUrl({ denial: "redirect", ...overrides })))).toEqual([400, null, "issuer-refused"]);
+  });
+});
+
+describe("/authorize — prompt=none", () => {
+  const url = authorizeUrl({ prompt: "none" });
+
+  async function visit(target: string, options: Parameters<typeof mountIssuer>[0] = {}, signIn = true) {
+    const stores = createFakeIssuerStores();
+    const browser = issuerBrowser(mountIssuer({ stores, ...options }).app);
+    if (signIn) expect((await browser.signIn()).status).toBe(204);
+    return { res: await browser.get(target), stores };
+  }
+
+  it("issues a visitor who owes nothing a code", async () => {
+    const { res, stores } = await visit(url);
+    const { status, at, params } = callbackOf(res);
+    expect([status, at, Object.keys(params), [...stores.codes.issued.keys()]]).toEqual([
+      302,
+      CALLBACK,
+      ["code", "state", "iss"],
+      [params["code"] ?? ""],
+    ]);
+  });
+
+  it("answers login_required to a visitor not signed in", async () => {
+    const { res, stores } = await visit(url, {}, false);
+    expect([callbackOf(res), stores.codes.issued.size]).toEqual([answered("login_required"), 0]);
+  });
+
+  it.each([
+    ["an enrollment", { factors: createFakeFactorRegistry(["totp-app"], ["totp-app"]) }, url],
+    ["a step-up", { factors: createFakeFactorRegistry(["totp-app"], ["totp-app"], createFakeFactorStore(["totp-app"])) }, url],
+    ["the step-up max_age asks", { stepUpAt: Date.now() - 600_000 }, authorizeUrl({ prompt: "none", max_age: "300" })],
+  ])("answers interaction_required to a visitor owing %s, issuing no code", async (_owed, options, target) => {
+    const { res, stores } = await visit(target, options);
+    expect([callbackOf(res), stores.codes.issued.size]).toEqual([answered("interaction_required"), 0]);
+  });
+
+  it("answers access_denied to a visitor without a grant, whether or not the app asked for denials", async () => {
+    const seen = [];
+    for (const denial of [null, "redirect"]) {
+      const { res } = await visit(authorizeUrl({ prompt: "none", denial }), { stores: createFakeIssuerStores([NOTES], []) });
+      seen.push(callbackOf(res));
+    }
+    expect(seen).toEqual([answered("access_denied"), answered("access_denied")]);
+  });
+
+  it.each([
+    ["signed out", {}, false],
+    ["owing an enrollment", { factors: createFakeFactorRegistry(["totp-app"], ["totp-app"]) }, true],
+    ["signed in", {}, true],
+  ] as const)("sends a visitor %s nowhere for an untrusted client or redirect_uri", async (_who, options, signIn) => {
+    const seen = [];
+    for (const { overrides, client } of UNTRUSTED) {
+      const { res } = await visit(
+        authorizeUrl({ prompt: "none", ...overrides }),
+        { ...options, stores: createFakeIssuerStores([client], []) },
+        signIn,
+      );
+      seen.push(await refusalOf(res));
+    }
+    expect(seen).toEqual(UNTRUSTED.map(() => [400, null, "issuer-refused"]));
+  });
+
+  it.each([
+    ["none with another value", authorizeUrl({ prompt: "none create" })],
+    ["none listed second", authorizeUrl({ prompt: "login none" })],
+    ["a repeated prompt", `${authorizeUrl({ prompt: "create" })}&prompt=none`],
+  ])("refuses a signed-out visitor's %s as malformed, redirecting nowhere", async (_name, target) => {
+    const { res } = await visit(target, {}, false);
+    expect(await refusalOf(res)).toEqual([400, null, "issuer-refused"]);
+  });
+
+  it("answers 503 and redirects nowhere when the factor store cannot say what is owed", async () => {
+    const { res, stores } = await visit(url, {
+      factors: createFakeFactorRegistry(["totp-app"], ["totp-app"], createFakeFactorStore([], { down: true })),
+    });
+    expect([res.status, res.headers.get("location"), stores.codes.issued.size]).toEqual([503, null, 0]);
   });
 });
 

@@ -179,7 +179,7 @@ export const AuthIssuerOverviewView: FC<AuthIssuerOverviewViewProps> = ({ overvi
         <Count name='users' label='Users' value={overview.users} href={paths.users.list()} link='See users' />
         <Count
           name='admins'
-          label='Administrators who can sign in'
+          label='Administrators'
           value={overview.admins}
           {...filteredUsers({ filtersUsers, paths }, "admins", "See administrators")}
         />

@@ -39,6 +39,35 @@ describe("createAuthorizeQuerySchema", () => {
     expect(parsed.success && "nonce" in parsed.output).toBe(false);
   });
 
+  it.each([[undefined], ["code"]])("reads response_type %p as the code flow", (responseType) => {
+    expect(parse({ ...QUERY, response_type: responseType }).success).toBe(true);
+  });
+
+  it.each([["token"], ["id_token"], ["code token"], [""]])("refuses response_type %p", (responseType) => {
+    expect(parse({ ...QUERY, response_type: responseType }).success).toBe(false);
+  });
+
+  it.each(["create", "none"] as const)("reads prompt %p", (prompt) => {
+    const parsed = parse({ ...QUERY, prompt });
+    expect(parsed.success && parsed.output.prompt).toBe(prompt);
+  });
+
+  it.each([["login"], ["consent"], ["select_account"], ["created"], ["none create"], ["create none"], ["none login"], [""]])(
+    "refuses prompt %p",
+    (prompt) => {
+      expect(parse({ ...QUERY, prompt }).success).toBe(false);
+    },
+  );
+
+  it("reads denial=redirect as asking for the denial, and refuses any other value", () => {
+    const asked = parse({ ...QUERY, denial: "redirect" });
+    expect([asked.success && asked.output.returnsDenial, parse({ ...QUERY, denial: "page" }).success]).toEqual([true, false]);
+  });
+
+  it("ignores a parameter it does not name", () => {
+    expect(parse({ ...QUERY, display: "popup" })).toEqual(parse(QUERY));
+  });
+
   it.each([["plain"], ["s256"], [""]])("refuses code_challenge_method %p", (method) => {
     expect(parse({ ...QUERY, code_challenge_method: method }).success).toBe(false);
   });

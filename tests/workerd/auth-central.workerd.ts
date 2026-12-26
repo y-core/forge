@@ -481,6 +481,31 @@ test("sends a visitor the auth host holds no grant for to its access-denied page
   ]);
 });
 
+test("returns a visitor without a grant to the app's callback as a 403 when the /authorize request asks for it", async () => {
+  const browser = await atIssuer(await account({ books: "member" }));
+  const started = await browser.send(`${NOTES}/auth/signin`);
+  const { res, visited } = await browser.follow(`${started.headers.get("location") ?? ""}&denial=redirect`);
+  await res.body?.cancel();
+  expect([res.status, visited.map(at), new URL(visited.at(-1) ?? "").searchParams.get("error")]).toEqual([
+    403,
+    [`${ISSUER}/authorize`, `${NOTES}/auth/callback`],
+    "access_denied",
+  ]);
+});
+
+test("answers prompt=none for a signed-out visitor on the app's callback, showing no page", async () => {
+  const browser = fleetBrowser(fleet, HOSTS);
+  const started = await browser.send(`${NOTES}/auth/signin`);
+  const res = await browser.send(`${started.headers.get("location") ?? ""}&prompt=none`);
+  const location = new URL(res.headers.get("location") ?? "");
+  expect([res.status, at(location.href), location.searchParams.get("error"), location.searchParams.get("iss")]).toEqual([
+    302,
+    `${NOTES}/auth/callback`,
+    "login_required",
+    ISSUER,
+  ]);
+});
+
 test("sends ISSUER as iss from an /authorize reached on another host, and the app's callback accepts it", async () => {
   const userId = await account({ notes: "member" });
   const browser = fleetBrowser(fleet, HOSTS);

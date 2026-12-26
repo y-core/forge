@@ -68,6 +68,9 @@ registerAuthIssuer(app, issuerMap, { auth: options, stores, publicOrigin: "https
 - **Set `trustCfHeaders: true` on the chain**, since `rateLimit` is keyed by client IP unless it names a `key`. What the routes check is
   [`AUTH_CENTRAL.md`][ac] §2 and §5.
 
+An app that asks for its denials gets them on its callback, and your access-denied page is not shown to its visitors
+([`src/auth/relying/README.md`][relying-denied]).
+
 ## Serving the back channel
 
 Build the service and the `WorkerEntrypoint` that serves it. Forge imports no `cloudflare:workers`, so you pass the base class:
@@ -193,6 +196,7 @@ registerAuthIssuer(app, issuerMap, { auth: authOptions, stores, views: { denied:
 [am]: ../../../docs/AUTH_MOUNTING.md
 [auth-cli-rotate]: ../../tooling/auth/README.md#rotating-a-secret
 [chrome]: ../../ui/chrome/README.md
+[relying-denied]: ../relying/README.md#answering-a-visitor-who-has-no-access
 [relying-readme]: ../relying/README.md
 [web-readme]: ../web/README.md
 [web-views]: ../web/README.md#replacing-the-markup-of-a-shipped-page

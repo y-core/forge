@@ -65,6 +65,7 @@ export function createAuthRelying<Bindings extends object = Record<string, unkno
     ...defined("stepUpMaxAgeMs", options.stepUpMaxAgeMs),
     ...defined("settledPath", options.settledPath),
     ...defined("signedOutPath", options.signedOutPath),
+    ...defined("returnDenials", options.returnDenials),
     ...defined("publicOrigin", options.publicOrigin),
     ...defined("onFailure", options.onFailure),
   };

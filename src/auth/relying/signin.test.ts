@@ -624,7 +624,7 @@ describe("the sign-in routes behind a proxy", () => {
   });
 });
 
-const REASONS = ["missing-params", "unknown-state", "state-mismatch", "issuer-mismatch", "invalid-grant", "unavailable"];
+const REASONS = ["missing-params", "unknown-state", "state-mismatch", "issuer-mismatch", "invalid-grant", "access-denied", "unavailable"];
 
 const FAILED_PAGE = "<!DOCTYPE html><p>failed</p>";
 
@@ -710,6 +710,79 @@ describe("the callback's refusals without onFailure", () => {
       page: failurePage(status, "link" in row ? row.link : SIGNIN_AGAIN),
       logged: [logged],
     });
+  });
+});
+
+describe("a denial returned to the callback", () => {
+  const denialPath = (state: string, overrides: Record<string, string> = {}) =>
+    `/auth/callback?${new URLSearchParams({ error: "access_denied", state, iss: ISSUER, ...overrides }).toString()}`;
+
+  async function started(onFailure?: AuthRelyingFailureHook<RelyingEnv>) {
+    const { app, issuer } = mountRelying(createFakeIssuer(), { returnDenials: true, onFailure });
+    const browser = relyingBrowser(app);
+    return { browser, issuer, state: stateOf(await browser.get("/auth/signin?next=%2Fnotes")) };
+  }
+
+  it("is asked for by every route under returnDenials, and by none without it", async () => {
+    const asked = async (returnDenials?: boolean) => {
+      const browser = relyingBrowser(mountRelying(createFakeIssuer(), { returnDenials }).app);
+      const seen = [];
+      for (const path of ["/auth/signin", "/auth/signup", "/auth/step-up"])
+        seen.push(authorizeOf(await browser.get(path)).searchParams.get("denial"));
+      return seen;
+    };
+    expect([await asked(true), await asked(false), await asked()]).toEqual([
+      ["redirect", "redirect", "redirect"],
+      [null, null, null],
+      [null, null, null],
+    ]);
+  });
+
+  it("reaches the hook as 403 access-denied, consuming the sign-in and redeeming nothing", async () => {
+    const hook = recordingHook();
+    const { browser, issuer, state } = await started(hook.onFailure);
+    const first = await browser.get(denialPath(state));
+    const replay = await browser.get(denialPath(state));
+    expect([first.status, first.headers.get("cache-control"), replay.status, hook.calls.map((call) => call.failure), issuer.calls]).toEqual([
+      403,
+      "no-store",
+      400,
+      [
+        { status: 403, reason: "access-denied" },
+        { status: 400, reason: "unknown-state" },
+      ],
+      [],
+    ]);
+  });
+
+  it("is served forge's 403 page without a hook, linking back to the sign-in's next", async () => {
+    const { browser, state } = await started();
+    const res = await browser.get(denialPath(state));
+    const body = await res.text();
+    expect([res.status, /<h1[^>]*>([^<]*)<\/h1>/.exec(body)?.[1], /<a href="([^"]*)"[^>]*>Try again<\/a>/.exec(body)?.[1]]).toEqual([
+      403,
+      "You do not have access",
+      "/auth/signin?next=%2Fnotes",
+    ]);
+  });
+
+  it.each([
+    { name: "another state", overrides: { state: "s-forged" }, reason: "state-mismatch" },
+    { name: "another iss", overrides: { iss: "https://evil.test" }, reason: "issuer-mismatch" },
+    { name: "a code beside it", overrides: { code: "c0de" }, reason: "missing-params" },
+    { name: "an error the routes never ask for", overrides: { error: "login_required" }, reason: "missing-params" },
+  ] as const)("is not read as a denial with $name", async ({ overrides, reason }) => {
+    const hook = recordingHook();
+    const { browser, issuer, state } = await started(hook.onFailure);
+    const res = await browser.get(denialPath(state, overrides));
+    expect([res.status, hook.calls.map((call) => call.failure), issuer.calls]).toEqual([400, [{ status: 400, reason }], []]);
+  });
+
+  it("with a forged state leaves the pending sign-in, which then still finishes", async () => {
+    const { browser, state } = await started();
+    await browser.get(denialPath("s-forged"));
+    const landed = await browser.get(callbackPath(state));
+    expect([landed.status, landed.headers.get("location")]).toEqual([303, "/notes"]);
   });
 });
 

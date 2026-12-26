@@ -37,12 +37,13 @@ interface MemberFieldProps {
   readonly roles?: readonly string[] | undefined;
   readonly fieldError: AuthIssuerFieldError | null;
   readonly icon: AuthIssuerAdminIcon;
+  readonly class: string;
 }
 
-const MemberField: FC<MemberFieldProps> = ({ name, label, value, roles = [], fieldError, icon: AppIcon }) => {
+const MemberField: FC<MemberFieldProps> = ({ name, label, value, roles = [], fieldError, icon: AppIcon, class: cls }) => {
   const error = fieldError?.field === name ? fieldError.message : undefined;
   return (
-    <FormField invalid={error !== undefined} class='max-w-sm flex-1'>
+    <FormField invalid={error !== undefined} class={cls}>
       <FormField.Label name={name}>{label}</FormField.Label>
       {name === "email" ? (
         <Input type='email' value={value} spellcheck={false} required field={{ name, error }} />
@@ -165,14 +166,21 @@ export const AuthIssuerMembersView: FC<AuthIssuerMembersViewProps> = ({
         csrfToken={csrfToken}
         csrfHeader={csrfHeader}
         csrfField={csrfField}
-        class='flex flex-wrap items-start gap-2'
+        class='flex flex-col gap-3'
         data-ref='issuer-member-add'>
-        <MemberField name='email' label='Email address' value={email} fieldError={fieldError} icon={icon} />
-        <MemberField name='role' label='Role' value={grantRole} roles={client.roles} fieldError={fieldError} icon={icon} />
-        <Button type='submit' class='mt-6' data-ref='issuer-member-submit'>
-          Grant access
-        </Button>
-        <p class='w-full max-w-prose text-sm text-pretty text-muted-foreground' data-ref='issuer-member-note'>
+        <div class='flex flex-col gap-6 sm:flex-row sm:items-start sm:gap-2'>
+          <MemberField name='email' label='Email address' value={email} fieldError={fieldError} icon={icon} class='sm:flex-1' />
+          <MemberField name='role' label='Role' value={grantRole} roles={client.roles} fieldError={fieldError} icon={icon} class='sm:w-48' />
+          <div class='flex flex-col items-start gap-3'>
+            <FormField.Title aria-hidden='true' class='hidden sm:flex'>
+              &nbsp;
+            </FormField.Title>
+            <Button type='submit' data-ref='issuer-member-submit'>
+              Grant access
+            </Button>
+          </div>
+        </div>
+        <p class='max-w-prose text-sm text-pretty text-muted-foreground' data-ref='issuer-member-note'>
           An address with an account gets access now. An address without one is invited for {INVITATION_DAYS} days: the person gets access when they
           first sign in to {client.name} with that address. No email is sent, so tell them yourself.
         </p>
@@ -246,6 +254,7 @@ export const AuthIssuerUserGrantsView: FC<AuthIssuerUserGrantsViewProps> = ({
   revokeToken,
   csrfHeader,
   csrfField,
+  paths,
   routes,
   icon: AppIcon,
 }) => {
@@ -321,6 +330,9 @@ export const AuthIssuerUserGrantsView: FC<AuthIssuerUserGrantsViewProps> = ({
           </Table.Body>
         </Table>
       )}
+      <Link href={paths.users.edit({ id: user.id })} class='self-start'>
+        Back to {user.email}
+      </Link>
     </div>
   );
 };

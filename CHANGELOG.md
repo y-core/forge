@@ -18,14 +18,36 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- **`/authorize` refuses a `prompt` other than `create` or `none`, and a `response_type` other than `code`**, with the auth host's malformed page.
+  Drop `prompt=login` and the like from a link of yours; send `max_age=0` to ask for a fresh step-up.
+- **`AuthRelyingFailure` gains `{ status: 403, reason: "access-denied" }`**, and `AuthRelyingFailureReason` its reason. Add it to a `switch` or
+  record of yours that covers them all.
+
+### Added
+
+- **An app can answer a visitor without access itself.** `returnDenials` on `createAuthRelying` and `registerAuthRelying` brings the denial back
+  to the callback, as `onFailure`'s `access-denied`. The auth host needs this version too; an older one keeps showing its page.
+- **`/authorize` answers `prompt=none` on the callback, not with a sign-in, step-up or access-denied page**: a code, or `login_required`,
+  `interaction_required` or `access_denied`. `AuthorizeRequest` gains `prompt`, an `AuthorizePrompt`, and `returnsDenial`.
+- **An account's access page in the admin console links back to the account.** `AuthIssuerUserGrantsViewProps` gains `paths`, so a view of yours
+  passed as `AuthIssuerAdminOptions.views.userGrants` can draw the same link.
+
 ### Changed
 
+- **The overview's administrator count reads "Administrators".** It still leaves out a deactivated administrator.
 - **`warden` warns on a sentence past 35 words, no longer past 30.** The failure stays above 40, so no passing document fails.
 - **`warden check` no longer reports an empty constant typed `readonly`, `ReadonlyArray`, `ReadonlyMap`, `ReadonlySet` or `Readonly<…>`**
   under `code-rules-module-state`. A `Map`, `Set`, `WeakMap` or `WeakSet` inside `Readonly<…>` stays writable, so it is still reported. Delete a
   `warden-allow` marker that covers no hit any more, because the gate fails it.
 - **The administrator rulings move to [`AUTH_ADMIN.md`](docs/AUTH_ADMIN.md)**, from `AUTH_FLOWS.md` §6 and `AUTH_CENTRAL.md` §11 and §12. Update a
   citation of yours.
+
+### Fixed
+
+- **The form granting access to an app gives the email address the spare width.** Its note sits on a line of its own, and the button lines up with
+  the inputs, with or without a field error.
 
 ---
 

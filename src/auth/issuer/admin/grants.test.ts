@@ -595,7 +595,7 @@ describe("options.views on the grant pages", () => {
     }).toStrictEqual({
       head: { ...served.fallback.head, status },
       body: issuerDocument("Access", OWN_PAGE),
-      keys: ["error", "icon", "putToken", "revokeToken", "routes", "rows", "user"],
+      keys: ["error", "icon", "paths", "putToken", "revokeToken", "routes", "rows", "user"],
       seen: [
         {
           user: { id: fixedGrace.id, email: "grace@example.com" },
@@ -603,6 +603,7 @@ describe("options.views on the grant pages", () => {
           error,
           putToken: token,
           revokeToken: token,
+          paths: served.web.paths.admin,
           routes: adminRoutes,
           icon: served.web.icon,
         },

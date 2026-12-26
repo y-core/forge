@@ -106,6 +106,9 @@ export interface AuthGuardOptions<Bindings = Record<string, unknown>> {
   readonly onRefuse?: RefuseHook<Bindings> | undefined;
 }
 
+/** What keeps a request that may be shown no page from being admitted: a sign-in, or an enrollment or step-up. @internal */
+export type AuthOwed = "sign-in" | "interaction";
+
 /** Where an owed enrollment is sent: each enrollable kind's own page. @public */
 export interface AuthEnrollmentPaths {
   readonly kinds: Partial<Record<AuthFactorKind, string>>;

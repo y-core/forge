@@ -205,6 +205,7 @@ export const EDGE_MODULES: Record<string, Record<string, readonly string[]>> = {
   "auth/relying": {
     auth: [
       "src/auth/clients/back-channel.ts",
+      "src/auth/clients/denial-contract.ts",
       "src/auth/clients/pkce.ts",
       "src/auth/clients/types.ts",
       "src/auth/config.ts",

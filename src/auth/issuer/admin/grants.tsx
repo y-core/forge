@@ -151,6 +151,7 @@ export function createAuthIssuerGrantActions<Bindings>(
         putToken={await issueCsrfToken(c, routes.grants.put.href({ id: user.id }))}
         revokeToken={await issueCsrfToken(c, routes.grants.revoke.href({ id: user.id }))}
         {...authCsrfNames(c)}
+        paths={options.auth.paths.admin}
         routes={routes}
         icon={icon}
       />

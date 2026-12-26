@@ -7,7 +7,7 @@ import { createAuthorizeQuerySchema } from "../../clients/authorize";
 import { matchClientRedirectUri } from "../../clients/redirect";
 import type { AuthorizeRequest } from "../../clients/types";
 import type { AuthStoreResult } from "../../types";
-import { authAdmitted, stepUpHolds } from "../../web/guards";
+import { authAdmitted, authOwed, stepUpHolds } from "../../web/guards";
 import { authCtx } from "../../web/identity";
 import { authNow, resolveAuthPublicOrigin, unavailable } from "../../web/options";
 import { createAuthRedirect } from "../../web/redirect";
@@ -37,9 +37,7 @@ export function readAuthorizeQuery(params: URLSearchParams): AuthorizeRequest | 
 function admittedIdentity(c: AppContext<unknown>): AuthIdentity {
   const identity = authCtx.getOptional(c);
   if (identity === undefined || !authAdmitted(c)) {
-    throw new Error(
-      "authorize: no identity on this request — mount `createAuthIssuerGuards`, whose `requireAuth` establishes it, ahead of the route.",
-    );
+    throw new Error("authorize: no identity on this request — mount `createAuthIssuerGuards`, whose guards establish it, ahead of the route.");
   }
   return identity;
 }
@@ -72,9 +70,14 @@ async function findOrMakeGrant(
   return stores.grants.grantOpenDefault(member, at);
 }
 
-function redirectWithCode(c: AppContext<unknown>, request: AuthorizeRequest, code: string, iss: string): Response {
+type AuthorizeAnswer =
+  | { readonly code: string }
+  // RFC 6749 §4.1.2.1's code, and OpenID Connect Core §3.1.2.6's two for `prompt=none`.
+  | { readonly error: "access_denied" | "login_required" | "interaction_required" };
+
+function redirectToApp(c: AppContext<unknown>, request: AuthorizeRequest, answer: AuthorizeAnswer, iss: string): Response {
   const target = new URL(request.redirectUri);
-  target.searchParams.set("code", code);
+  for (const [name, value] of Object.entries(answer)) target.searchParams.set(name, value);
   target.searchParams.set("state", request.state);
   target.searchParams.set("iss", iss);
   const response = createAuthRedirect(c, target.href, 302);
@@ -84,7 +87,7 @@ function redirectWithCode(c: AppContext<unknown>, request: AuthorizeRequest, cod
 
 // Every refusal up to a trusted `redirect_uri` renders here and redirects nowhere: until the address
 // is known to be the client's, sending the browser there would hand an attacker the answer.
-/** The `/authorize` handler: refuses locally, denies a visitor without a grant, demands the step-up `max_age` asks, else redirects with a fresh code. @internal */
+/** The `/authorize` handler: refuses locally, denies a visitor without a grant, demands the step-up `max_age` asks, else redirects with a fresh code; `prompt=none` turns the sign-in, enrollment, step-up and denial into an error on the callback. @internal */
 export function createAuthorizeAction<Bindings>(options: AuthIssuerOptions<Bindings>, signoutPath: string): RequestHandler {
   const issuerOrigin = resolveAuthPublicOrigin("registerAuthIssuer", options.publicOrigin);
   return async (context) => {
@@ -97,18 +100,27 @@ export function createAuthorizeAction<Bindings>(options: AuthIssuerOptions<Bindi
     if (client === "unavailable") return unavailable();
     if (typeof client === "string") return renderAuthIssuerRefused(c, client, options.views, options.auth.brand);
 
+    const silent = request.prompt === "none";
+    const owed = silent ? authOwed(c) : undefined;
+    if (owed !== undefined) {
+      return redirectToApp(c, request, { error: owed === "sign-in" ? "login_required" : "interaction_required" }, issuerOrigin(c));
+    }
+
     const identity = admittedIdentity(c);
     const grant = await findOrMakeGrant(stores, client, identity.userId, authNow(options.auth));
     if (!grant.ok) return unavailable();
-    if (grant.data === null)
+    if (grant.data === null) {
+      if (silent || request.returnsDenial === true) return redirectToApp(c, request, { error: "access_denied" }, issuerOrigin(c));
       return renderAuthIssuerDenied(
         c,
         { clientName: client.name, email: identity.email, signoutPath, returnTo: deriveAuthClientReturn(client) },
         options.views,
         options.auth.brand,
       );
+    }
 
     if (request.maxAge !== undefined && !stepUpHolds(identity.stepUpAt, request.maxAge * 1000, authNow(options.auth))) {
+      if (silent) return redirectToApp(c, request, { error: "interaction_required" }, issuerOrigin(c));
       const { auth } = options.auth.paths;
       const next = { [options.auth.returnParam ?? "next"]: withoutMaxAge(c) };
       return createAuthRedirect(c, auth.verify.show({}, { searchParams: next }), 302);
@@ -122,6 +134,6 @@ export function createAuthorizeAction<Bindings>(options: AuthIssuerOptions<Bindi
       redirectUri: request.redirectUri,
       codeChallenge: request.codeChallenge,
     });
-    return put.ok ? redirectWithCode(c, request, code, issuerOrigin(c)) : unavailable();
+    return put.ok ? redirectToApp(c, request, { code }, issuerOrigin(c)) : unavailable();
   };
 }

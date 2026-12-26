@@ -181,7 +181,7 @@ describe("/authorize — a signed-in user who owes a second-factor enrollment", 
 });
 
 describe("/authorize — a signed-in user whose session store cannot be read", () => {
-  async function authorizeDuringOutage(options: Pick<IssuerMountOptions<AuthSessionStore>, "onRefuse"> = {}) {
+  async function authorizeDuringOutage(url: string, options: Pick<IssuerMountOptions<AuthSessionStore>, "onRefuse"> = {}) {
     const stores = createFakeIssuerStores();
     const sessions: AuthSessionStore = {
       ...createFakeAuthSessionStore([]),
@@ -189,17 +189,22 @@ describe("/authorize — a signed-in user whose session store cannot be read", (
     };
     const browser = issuerBrowser(mountIssuer({ ...options, sessions, stores }).app);
     expect((await browser.signIn()).status).toBe(204);
-    const res = await browser.get(authorizeUrl());
+    const res = await browser.get(url);
     return { res, issued: stores.codes.issued.size };
   }
 
-  it("is answered through the guards' `onRefuse`, handed the auth refusal, and issued no code", async () => {
+  const REQUESTS = [
+    ["no prompt", authorizeUrl()],
+    ["prompt=none", authorizeUrl({ prompt: "none" })],
+  ] as const;
+
+  it.each(REQUESTS)("with %s is answered through the guards' `onRefuse`, handed the auth refusal, and issued no code", async (_name, url) => {
     const refusals: Refusal[] = [];
     const outagePage: RefuseHook = (c, refusal) => {
       refusals.push(refusal);
       return new Response(`outage page for ${c.url.pathname}`, { status: refusal.status, headers: { "content-type": "text/html" } });
     };
-    const { res, issued } = await authorizeDuringOutage({ onRefuse: outagePage });
+    const { res, issued } = await authorizeDuringOutage(url, { onRefuse: outagePage });
     expect([res.status, res.headers.get("content-type"), await res.text(), refusals, issued]).toEqual([
       503,
       "text/html",
@@ -209,8 +214,8 @@ describe("/authorize — a signed-in user whose session store cannot be read", (
     ]);
   });
 
-  it("is answered a plain-text 503 with no redirect when no hook was passed", async () => {
-    const { res, issued } = await authorizeDuringOutage();
+  it.each(REQUESTS)("with %s is answered a plain-text 503 with no redirect when no hook was passed", async (_name, url) => {
+    const { res, issued } = await authorizeDuringOutage(url);
     expect([res.status, res.headers.get("location"), await res.text(), issued]).toEqual([503, null, "Service Unavailable", 0]);
   });
 });
@@ -235,10 +240,8 @@ describe("createAuthIssuerGuards — one return parameter", () => {
 });
 
 describe("/authorize — prompt=create", () => {
-  it.each([
-    ["create", authorizeUrl({ prompt: "create" })],
-    ["create among other prompts", authorizeUrl({ prompt: "consent create" })],
-  ])("sends an anonymous visitor asking %s to sign-up, carrying the whole /authorize request back", async (_name, url) => {
+  it("sends an anonymous visitor to sign-up, carrying the whole /authorize request back", async () => {
+    const url = authorizeUrl({ prompt: "create" });
     const res = await issuerBrowser(mountIssuer().app).get(url);
     expect(redirectOf(res)).toEqual([302, "/auth/signup", { next: url }]);
   });
@@ -246,6 +249,7 @@ describe("/authorize — prompt=create", () => {
   it.each([
     ["no prompt", authorizeUrl()],
     ["another prompt", authorizeUrl({ prompt: "login" })],
+    ["create among other prompts, which the handler then refuses", authorizeUrl({ prompt: "consent create" })],
     ["a value only containing create", authorizeUrl({ prompt: "created" })],
   ])("sends an anonymous visitor with %s to sign-in", async (_name, url) => {
     const res = await issuerBrowser(mountIssuer().app).get(url);

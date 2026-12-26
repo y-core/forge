@@ -31,7 +31,7 @@ import { APPROVAL_RETURN_PARAM, authEnrollTarget } from "./paths";
 import { createAuthRedirect } from "./redirect";
 import { AUTH_ROUTE_GROUPS } from "./routes";
 import { createApprovalSchema } from "./schemas";
-import type { AccessTokenGuardOptions, Approval, AuthIdentity } from "./types";
+import type { AccessTokenGuardOptions, Approval, AuthIdentity, AuthOwed } from "./types";
 import type { AuthGuardName, AuthMedium, AuthRouteGroup } from "./types";
 import type {
   AuthAdminGuardOptions,
@@ -194,9 +194,38 @@ function establish(
 
 const authRequiredCtx = createContextVar<true>("auth.required");
 
-/** Whether `requireAuth` admitted this request, an identity `resolveAuth` alone established being no admission. @internal */
+/** Whether `requireAuth` or `admitAuthSilently` admitted this request, an identity `resolveAuth` alone established being no admission. @internal */
 export function authAdmitted(context: Parameters<Middleware>[0]): boolean {
   return authRequiredCtx.getOptional(context) === true;
+}
+
+const authOwedCtx = createContextVar<AuthOwed>("auth.owed");
+
+/** What `admitAuthSilently` found this request owing, or `undefined` when it admitted the request or did not run. @internal */
+export function authOwed(context: Parameters<Middleware>[0]): AuthOwed | undefined {
+  return authOwedCtx.getOptional(context);
+}
+
+/** Admits a visitor owing nothing as `requireAuth` and `requireEnrollment` do together, and passes any other on unadmitted with what they owe recorded, redirecting nobody. @internal */
+export function admitAuthSilently<Bindings>(options: AuthGuardOptions<Bindings> & AuthEnrollmentGuardOptions<Bindings>): Middleware {
+  const answer = createRefusalAnswer<Bindings>(options.onRefuse);
+  return async (context, next) => {
+    const identity = await establishIdentity<Bindings>(context, options);
+    if (identity === undefined) return unavailable(context, options.medium, answer);
+    if (identity === null) {
+      authOwedCtx.set(context, "sign-in");
+      return next();
+    }
+    const demand = await resolveAuthDemand(context, identity, options);
+    if (demand.status === "unknown") return unavailable(context, options.medium, answer);
+    if (demand.status !== "none") {
+      authOwedCtx.set(context, "interaction");
+      return next();
+    }
+    establish(context, identity, options);
+    authRequiredCtx.set(context, true);
+    return next();
+  };
 }
 
 function establishedIdentity(context: Parameters<Middleware>[0], guard: string): AuthIdentity {

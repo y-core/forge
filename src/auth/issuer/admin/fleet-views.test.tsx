@@ -45,6 +45,17 @@ describe("AuthIssuerOverviewView", () => {
   const attentionOf = (html: string) =>
     elementsOf(html, "li", 'data-ref="issuer-attention"').map((item) => [words(item), attrOf(item, 'data-slot="link"', "href")]);
 
+  it("labels its five counts", async () => {
+    const html = await render(<AuthIssuerOverviewView filtersUsers overview={QUIET} latest={[]} {...shared} />);
+    expect(elementsOf(html, "span", 'data-slot="stat-label"').map(words)).toEqual([
+      "Users",
+      "Administrators",
+      "Apps",
+      "Live sessions",
+      "Pending invitations",
+    ]);
+  });
+
   it("says so where nothing needs attention and no administrator has acted", async () => {
     const html = await render(<AuthIssuerOverviewView filtersUsers overview={QUIET} latest={[]} {...shared} />);
     expect([

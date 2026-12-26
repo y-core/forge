@@ -12,7 +12,7 @@ export const BUTTON_DESTRUCTIVE_OUTLINE =
 
 /** The members form's primary submit button. @internal */
 export const BUTTON_MEMBER_SUBMIT =
-  "state-busy state-disabled inline-flex items-center justify-center gap-2 rounded-field border-field font-medium whitespace-nowrap focus-ring motion-safe:transition-colors h-control-md px-4 text-sm [--tone-fg:var(--color-primary-foreground)] [--tone-soft-border:var(--color-primary-soft-border)] [--tone-soft-fg:var(--color-primary-soft-foreground)] [--tone-soft:var(--color-primary-soft)] [--tone-text:var(--color-primary-text)] [--tone:var(--color-primary)] border-transparent bg-(--tone) text-(--tone-fg) [--focus-ring:var(--tone-fg)] hover:bg-[color-mix(in_oklab,var(--tone),var(--color-background)_12%)] mt-6";
+  "state-busy state-disabled inline-flex items-center justify-center gap-2 rounded-field border-field font-medium whitespace-nowrap focus-ring motion-safe:transition-colors h-control-md px-4 text-sm [--tone-fg:var(--color-primary-foreground)] [--tone-soft-border:var(--color-primary-soft-border)] [--tone-soft-fg:var(--color-primary-soft-foreground)] [--tone-soft:var(--color-primary-soft)] [--tone-text:var(--color-primary-text)] [--tone:var(--color-primary)] border-transparent bg-(--tone) text-(--tone-fg) [--focus-ring:var(--tone-fg)] hover:bg-[color-mix(in_oklab,var(--tone),var(--color-background)_12%)]";
 
 /** @internal */
 export const BUTTON_NEUTRAL_OUTLINE =
@@ -49,8 +49,11 @@ export const FIELD_LABEL = "flex w-fit items-center gap-2 text-sm leading-snug f
 /** A field's label, read by assistive technology only. @internal */
 export const FIELD_LABEL_HIDDEN = `${FIELD_LABEL} sr-only`;
 
-/** A field's fieldset in an inline form. @internal */
-export const FIELD_NARROW = "group/field flex w-full gap-3 data-[invalid]:text-destructive-text flex-col max-w-sm flex-1";
+/** The email field's fieldset in the members form. @internal */
+export const FIELD_MEMBER_EMAIL = "group/field flex w-full gap-3 data-[invalid]:text-destructive-text flex-col sm:flex-1";
+
+/** The role field's fieldset in the members form. @internal */
+export const FIELD_MEMBER_ROLE = "group/field flex w-full gap-3 data-[invalid]:text-destructive-text flex-col sm:w-48";
 
 /** The role field's fieldset in a table row. @internal */
 export const FIELD_ROLE = "group/field flex gap-3 data-[invalid]:text-destructive-text flex-col w-40";

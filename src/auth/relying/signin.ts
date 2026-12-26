@@ -3,6 +3,7 @@ import type { AppContext, RequestHandler } from "../../context/types";
 import { sanitizeRedirectPath } from "../../http/redirect-path";
 import { sessionCtx } from "../../session/session";
 import { isThemePref } from "../../ui/contracts/theme-toggle-contract";
+import { AUTHORIZE_DENIAL } from "../clients/denial-contract";
 import { PKCE_METHOD } from "../clients/pkce";
 import { AUTH_THEME_PARAM } from "../theme-link-contract";
 import { mintAuthSignin, NO_SESSION } from "../web/identity";
@@ -11,7 +12,7 @@ import { createAuthRedirect } from "../web/redirect";
 import { resolveAuthBackChannelClient, logAuthBackChannelFailure } from "./back-channel";
 import { renderAuthRelyingFailure } from "./failure";
 import { readAuthSignin, startAuthSignin, writeAuthSignins } from "./state";
-import type { AuthRelyingFailure, AuthRelyingFailureReason, AuthRelyingSettings } from "./types";
+import type { AuthRelyingFailure, AuthRelyingSettings } from "./types";
 
 const OPERATION = "registerAuthRelying";
 
@@ -71,6 +72,7 @@ async function redirectToAuthorize<Bindings>(
   target.searchParams.set("code_challenge_method", PKCE_METHOD);
   if (maxAge !== undefined) target.searchParams.set("max_age", String(maxAge));
   if (ask.signup === true) target.searchParams.set("prompt", "create");
+  if (settings.options.returnDenials === true) target.searchParams.set(AUTHORIZE_DENIAL.param, AUTHORIZE_DENIAL.value);
   // Only on the URL: the auth host paints with it, and the callback has nothing to do with it.
   const theme = c.url.searchParams.get(AUTH_THEME_PARAM);
   if (isThemePref(theme)) target.searchParams.set(AUTH_THEME_PARAM, theme);
@@ -92,24 +94,27 @@ export function createAuthRelyingSigninActions<Bindings>(settings: AuthRelyingSe
 
 // A `state` matching no pending sign-in leaves the sign-in cookie alone: a forged callback must not cancel the
 // sign-ins this browser really started.
-/** The callback the auth host returns to: matches `state` among the pending sign-ins and consumes that one alone, checks `iss`, redeems the code for a child session under a token minted here, and lands on the sign-in's `next`. @internal */
+/** The callback the auth host returns to: matches `state` among the pending sign-ins and consumes that one alone, checks `iss`, answers a denial as `access-denied` or redeems the code for a child session under a token minted here, and lands on the sign-in's `next`. @internal */
 export function createAuthRelyingCallbackAction<Bindings>(settings: AuthRelyingSettings<Bindings>): RequestHandler {
   return async (context) => {
     const c = getAppContext<Bindings>(context);
     const log = settings.logger(c);
-    const refused = (reason: Exclude<AuthRelyingFailureReason, "issuer-mismatch" | "unavailable">, next?: string): Promise<Response> => {
-      log.info("auth relying callback refused", { operation: "callback", reason });
+    const refused = (failure: AuthRelyingFailure, next?: string): Promise<Response> => {
+      log.info("auth relying callback refused", { operation: "callback", reason: failure.reason });
       c.executionCtx.waitUntil(log.flush());
-      return fail(c, settings, { status: 400, reason }, next);
+      return fail(c, settings, failure, next);
     };
     const params = c.url.searchParams;
     const code = single(params, "code");
+    const error = single(params, "error");
     const state = single(params, "state");
     const iss = single(params, "iss");
-    if (code === null || state === null || iss === null) return refused("missing-params");
+    if (params.has("code") === params.has("error") || (code ?? error) === null || state === null || iss === null) {
+      return refused({ status: 400, reason: "missing-params" });
+    }
 
     const read = await readAuthSignin(c, state);
-    if (!read.ok) return refused(read.error);
+    if (!read.ok) return refused({ status: 400, reason: read.error });
     const { pending, rest } = read.data;
     await writeAuthSignins(c, rest);
     if (iss !== settings.issuer) {
@@ -117,6 +122,9 @@ export function createAuthRelyingCallbackAction<Bindings>(settings: AuthRelyingS
       c.executionCtx.waitUntil(log.flush());
       return fail(c, settings, { status: 400, reason: "issuer-mismatch" }, pending.next);
     }
+
+    if (error === "access_denied") return refused({ status: 403, reason: "access-denied" }, pending.next);
+    if (code === null) return refused({ status: 400, reason: "missing-params" }, pending.next);
 
     const session = sessionCtx.get(c, NO_SESSION);
     const client = await resolveAuthBackChannelClient(c, settings.options.services.client, OPERATION, settings.timeoutMs);
@@ -129,7 +137,9 @@ export function createAuthRelyingCallbackAction<Bindings>(settings: AuthRelyingS
     });
     if (!redeemed.ok) {
       // A spent, expired or mismatched code is the visitor's to retry; any other refusal is this app's misconfiguration or an outage.
-      if (redeemed.error.reason === "refused" && redeemed.error.error === "invalid_grant") return refused("invalid-grant", pending.next);
+      if (redeemed.error.reason === "refused" && redeemed.error.error === "invalid_grant") {
+        return refused({ status: 400, reason: "invalid-grant" }, pending.next);
+      }
       logAuthBackChannelFailure(log, "token", redeemed.error);
       c.executionCtx.waitUntil(log.flush());
       return fail(c, settings, { status: 503, reason: "unavailable" }, pending.next);

@@ -99,6 +99,27 @@ What each route sends and checks is [`AUTH_CENTRAL.md`][ac] §2.
 - **Render the sign-out as a form** posting a CSRF token minted for its path.
 - **Drive `/authorize` without the routes** with `generatePkceVerifier` and `derivePkceChallenge` from `@y-core/forge/auth`.
 
+## Answering a visitor who has no access
+
+The auth host shows its own access-denied page to a visitor it holds no grant for. Set `returnDenials: true` to answer in your app instead:
+
+```ts nocheck
+const switchAccount = new URL("https://auth.example.com/signout");
+switchAccount.searchParams.set("client_id", clientId);
+switchAccount.searchParams.set("post_logout_redirect_uri", "https://notes.example.com/");
+
+createAuthRelying<Env>({
+  ...relyingOptions,
+  returnDenials: true,
+  onFailure: (c, failure) =>
+    failure.reason === "access-denied" ? renderPage(c, <NoAccess switchAccountHref={switchAccount.href} />, failure.status) : undefined,
+});
+```
+
+- **Offer the link yourself.** The auth host's page lets the visitor switch account, and forge's failure page on your app does not. A plain
+  "Sign in again" comes straight back, because the auth host still holds the session.
+- **Send only a post-logout URI you registered**, or the auth host refuses the link.
+
 ## Linking to the sign-in
 
 Link to the route with the page to return to under `returnParam`, `next` by default. The `auth-theme-link` scope, with

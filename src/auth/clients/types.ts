@@ -29,6 +29,9 @@ export type ClientSecretSlot = "current" | "previous";
 /** Why a presented client secret was refused. */
 export type ClientSecretReason = "malformed" | "mismatch";
 
+/** What `/authorize` accepts as `prompt`: `create` sends a visitor who is not signed in to sign-up, and `none` shows no page. */
+export type AuthorizePrompt = "create" | "none";
+
 /** An `/authorize` query that passed the schema: `S256` is the only method, and no `nonce` is read. */
 export interface AuthorizeRequest {
   readonly clientId: string;
@@ -37,6 +40,9 @@ export interface AuthorizeRequest {
   readonly codeChallenge: string;
   readonly codeChallengeMethod: PkceMethod;
   readonly maxAge?: number;
+  readonly prompt?: AuthorizePrompt;
+  /** Set when the app asked for a denial on its callback rather than on the auth host's page. */
+  readonly returnsDenial?: true;
 }
 
 /** The stable code a back-channel call is refused with, carried as a value: an exception crossing Workers RPC loses its type. */

@@ -127,6 +127,8 @@ export interface AuthRelyingRouteOptions<Bindings = Record<string, unknown>> ext
   readonly returnParam?: string | undefined;
   /** Sign-out destroys the session; `keepVisitorData` drops only the auth keys and rotates the id instead. `global: true` sends the browser on to the auth host's sign-out, which ends every app's session; `global: "back-channel"` ends them over the binding and answers on the page signed out from (`AUTH_CENTRAL.md` §5). */
   readonly signOut?: { readonly keepVisitorData?: true | undefined; readonly global?: AuthRelyingGlobalSignOut | undefined } | undefined;
+  /** Asks the auth host to send a visitor it holds no grant for back to the callback, which fails as `access-denied`, rather than show its own access-denied page. Defaults to `false`. */
+  readonly returnDenials?: boolean | undefined;
   /** This app's public https origin, which every redirect URI sent to the auth host is built on. Defaults to the request's origin. */
   readonly publicOrigin?: AuthPerRequest<Bindings, string> | undefined;
   /** Answers a failed callback in the app's own shell, declining with `undefined` to forge's failure page. */
@@ -134,11 +136,19 @@ export interface AuthRelyingRouteOptions<Bindings = Record<string, unknown>> ext
 }
 
 /** Why a callback could not finish its sign-in; for the app's logs and branching, never for the visitor. @public */
-export type AuthRelyingFailureReason = "missing-params" | "unknown-state" | "state-mismatch" | "issuer-mismatch" | "invalid-grant" | "unavailable";
+export type AuthRelyingFailureReason =
+  | "missing-params"
+  | "unknown-state"
+  | "state-mismatch"
+  | "issuer-mismatch"
+  | "invalid-grant"
+  | "access-denied"
+  | "unavailable";
 
-/** A callback that could not finish its sign-in: `400` for a request the visitor can retry, `503` when the auth host could not redeem the code. @public */
+/** A callback that could not finish its sign-in: `400` for a request the visitor can retry, `403` for an account the auth host holds no grant for, `503` when the auth host could not redeem the code. @public */
 export type AuthRelyingFailure =
-  | { readonly status: 400; readonly reason: Exclude<AuthRelyingFailureReason, "unavailable"> }
+  | { readonly status: 400; readonly reason: Exclude<AuthRelyingFailureReason, "access-denied" | "unavailable"> }
+  | { readonly status: 403; readonly reason: "access-denied" }
   | { readonly status: 503; readonly reason: "unavailable" };
 
 /** Renders a failed callback, or declines with `undefined`; forge keeps its own status and sets `cache-control: no-store` on what it returns. @public */
@@ -209,7 +219,10 @@ export interface AuthDeletionSyncReport {
 export interface AuthRelyingKitOptions<Bindings = Record<string, unknown>>
   extends
     Pick<AuthRelyingOptions<Bindings>, "issuer" | "clientId" | "cacheMs" | "timeoutMs" | "logger">,
-    Pick<AuthRelyingRouteOptions<Bindings>, "stepUpMaxAgeMs" | "settledPath" | "signedOutPath" | "returnParam" | "publicOrigin" | "onFailure">,
+    Pick<
+      AuthRelyingRouteOptions<Bindings>,
+      "stepUpMaxAgeMs" | "settledPath" | "signedOutPath" | "returnParam" | "returnDenials" | "publicOrigin" | "onFailure"
+    >,
     Pick<AuthRelyingGuardOptions<Bindings>, "routes" | "origin" | "rateLimit" | "onRefuse"> {
   /** The service binding to the auth host's back-channel entrypoint, read off `env` per request and per cron run. */
   readonly binding: (env: Bindings) => AuthBackChannelBinding;

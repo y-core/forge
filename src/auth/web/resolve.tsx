@@ -114,13 +114,13 @@ export function forbidden<Bindings>(c: AppContext<Bindings>): Response | Promise
 }
 
 // `authCtx` and nothing else: a page's data is read for whoever a guard established, so a route that
-// ran neither guard resolves nobody rather than reading the session the guards were meant to judge.
-/** Who this request is, as `resolveAuth` or `requireAuth` established it; `resolveAuth` judged no owed step-up. @internal */
+// ran no such guard resolves nobody rather than reading the session the guards were meant to judge.
+/** Who this request is, as a guard established it; `resolveAuth` judged no owed step-up. @internal */
 export function resolveAuthViewer<Bindings>(c: AppContext<Bindings>): AuthIdentity | null {
   return authCtx.getOptional(c) ?? null;
 }
 
-/** Who this request is once `requireAuth` admitted it, and `null` for an identity `resolveAuth` alone established. @internal */
+/** Who this request is once a guard admitted it (`authAdmitted`), and `null` for an identity `resolveAuth` alone established. @internal */
 export function resolveAdmittedViewer<Bindings>(c: AppContext<Bindings>): AuthIdentity | null {
   return authAdmitted(c) ? resolveAuthViewer(c) : null;
 }

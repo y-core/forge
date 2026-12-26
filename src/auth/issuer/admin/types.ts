@@ -240,6 +240,7 @@ export interface AuthIssuerUserGrantsViewProps {
   readonly revokeToken: string;
   readonly csrfHeader?: string | undefined;
   readonly csrfField?: string | undefined;
+  readonly paths: AuthAdminPaths;
   readonly routes: AuthIssuerAdminRoutes;
   readonly icon: AuthIssuerAdminIcon;
 }

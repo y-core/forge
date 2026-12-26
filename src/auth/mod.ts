@@ -244,6 +244,7 @@ export type {
   AuthBackChannelUserExists,
   AuthBackChannelUserExistsInput,
   AuthClientSessionRecord,
+  AuthorizePrompt,
   AuthorizeRequest,
   ClientAccessPolicy,
   ClientNameReason,
