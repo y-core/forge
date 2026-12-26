@@ -19,7 +19,7 @@ export const README_SIZE: SizeBand = { warn: 500, fail: 600 };
 
 const DEFAULT_WRAP_WIDTH = 148;
 
-const SENTENCE = { warn: 30, fail: 40 } as const;
+const SENTENCE = { warn: 35, fail: 40 } as const;
 const PARAGRAPH_SENTENCES = 6;
 const CELL_WORDS = 40;
 

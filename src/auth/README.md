@@ -142,7 +142,7 @@ set the admin flag.
 The auth host of central mode adds a console over these pages, with every app, session and activity log
 ([`src/auth/issuer/README.md`][issuer-console]).
 
-The first-admin claim needs an administrator approval ([`src/auth/web/README.md`][web-approval], [`AUTH_FLOWS.md`][af] §6).
+The first-admin claim needs an administrator approval ([`src/auth/web/README.md`][web-approval], [`AUTH_ADMIN.md`][aa] §1).
 
 ## Issuing API tokens
 
@@ -272,8 +272,10 @@ The views draw glyphs from **your** sprite, which covers `AuthIconName`. Lucide 
 
 ## See also
 
-[`docs/AUTH_FLOWS.md`][af] holds every flow end to end, and [`docs/NAMESPACES.md`][n-5h] §5h the rule binding every `auth` subpath.
+[`docs/AUTH_FLOWS.md`][af] holds every flow end to end, [`docs/AUTH_ADMIN.md`][aa] what an administrator may change, and
+[`docs/NAMESPACES.md`][n-5h] §5h the rule binding every `auth` subpath.
 
+[aa]: ../../docs/AUTH_ADMIN.md
 [af]: ../../docs/AUTH_FLOWS.md
 [am]: ../../docs/AUTH_MOUNTING.md
 [c-7c]: ../../docs/CRYPTOGRAPHY.md#7c-slotted-key-roots-retired-behind-a-guard

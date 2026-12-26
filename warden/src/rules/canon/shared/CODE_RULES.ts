@@ -25,10 +25,11 @@ export const rules = defineRules([
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`^(?:export\s+)?(?:(?:let|var)\s|const\s+\w+\b.*=\s*(?:new\s+(?:Weak)?(?:Map|Set)\b(?:<.*>)?\(\)|\{\}|\[\]);?\s*$)`,
+        pattern: String.raw`^(?:export\s+)?(?:(?:let|var)\s|const\s+\w+\b(?!\s*:\s*(?:readonly\s|Readonly(?:Array|Map|Set)<|Readonly<(?!\s*(?:Weak)?(?:Map|Set)\b))).*=\s*(?:new\s+(?:Weak)?(?:Map|Set)\b(?:<.*>)?\(\)|\{\}|\[\]);?\s*$)`,
         paths: ["src/"],
         include: ["*.ts", "*.tsx"],
         exclude: ["*.test.*", "*.browser.*", "*.fixture.*", "src/tooling/**", "src/client/**"],
+        pcre: true,
         level: "warn",
         triage:
           "A browser-only module holds page-scoped state legitimately (§1e), as does a binding written once at startup, a memo keyed by the object it derives from, or an empty constant nothing writes to; one written per request and read by the next is the defect.",
@@ -38,8 +39,17 @@ export const rules = defineRules([
             ["src/a.ts", "const seen = new Set<string>();"],
             ["src/a.ts", "const cache: Record<string, User> = {};"],
             ["src/a.ts", "const queue: Job[] = [];"],
+            ["src/a.ts", "let names: readonly string[] = [];"],
+            ["src/a.ts", "const cache: Readonly<Map<string, User>> = new Map();"],
+            ["src/a.ts", "const seen: Readonly<Set<string>> = new Set();"],
+            ["src/a.ts", "const memo: Readonly<WeakMap<Request, User>> = new WeakMap();"],
+            ["src/a.ts", "const minted: Readonly<WeakSet<User>> = new WeakSet();"],
           ],
           passes: [
+            ["src/a.ts", "const NO_JOBS: readonly Job[] = [];"],
+            ["src/a.ts", "const NO_NAMES: ReadonlyArray<string> = [];"],
+            ["src/a.ts", "export const NO_USERS: ReadonlyMap<string, User> = new Map();"],
+            ["src/a.ts", "const NO_LABELS: Readonly<Record<string, string>> = {};"],
             ["src/a.ts", 'const KINDS = new Set(["a", "b"]);'],
             ["src/a.ts", "  const seen = new Set<string>();"],
           ],

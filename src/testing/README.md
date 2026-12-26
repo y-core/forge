@@ -129,11 +129,15 @@ test("deleting a user removes their posts", async () => {
 
 Open one handle per test file. The spec runs under node, in the workerd set
 ([`TEST_RUNNERS.md`][tr-7f] §7f). Under `bun test`, `openBunD1()` from `@y-core/forge/testing/d1/bun` returns the same `TestD1` on
-`bun:sqlite`. It binds a number as `REAL`, runs every statement of one text, and refuses what D1 refuses: an empty batch, a wrong count of bound
-values, D1's size limits, transaction statements, temporary and `_cf_` objects, and most pragmas. It still differs from D1 in these ways:
+`bun:sqlite`. It binds a number as `REAL`, runs every statement of one text, and refuses what D1 refuses. An empty batch and a wrong
+count of bound values throw. So does a statement length, a column count, a bound-value count or a compound `SELECT` past D1's limit, and so do
+transaction statements, temporary and `_cf_` objects, and most pragmas.
+
+It still differs from D1 in these ways:
 
 - An error SQLite raises carries SQLite's message, without D1's `D1_ERROR:` prefix. `classifyD1Error` reads both.
 - A `LIKE` or `GLOB` pattern is measured only where literals and bound values spell it, and is refused even where no row reaches it.
+- A string or BLOB over D1's 2,000,000-byte limit is accepted.
 - SQLite's own limits hold for expression depth, function arguments and `ORDER BY` terms, and a function D1 denies, such as
   `sqlite_version()`, runs.
 - `exec` takes a statement that spans lines, which D1 cuts at each line.

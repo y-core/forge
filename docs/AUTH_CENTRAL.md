@@ -6,6 +6,7 @@ defers:
   - src/auth/issuer/README.md
   - src/auth/relying/README.md
   - docs/AUTH_FLOWS.md
+  - docs/AUTH_ADMIN.md
   - docs/AUTH_MOUNTING.md
   - docs/NAMESPACES.md
 ---
@@ -46,8 +47,6 @@ visitor never used. Without it an app sends a `redirect_uri` no client registere
 
 <!-- rule:forge-auth-callback-state-iss-first --> The `state` ties the answer to the browser that asked, and the `iss` stops a code from another
 issuer being redeemed here.
-
-**A code is single-use and lives `AUTH_CODE_TTL_SECONDS`.**
 
 ### 2a. A sign-in is a full-page redirect
 
@@ -95,10 +94,9 @@ access and then removed would be let back in by the invitation left behind.
 
 **An administrator deleting an account with a verified address deletes every invitation to that address in the same batch**, so the person cannot
 sign up again and claim one. An unverified account never proved the address, so deleting or purging it leaves the invitation to whoever holds the
-address. The delete reaches the invitations through `AuthWebOptions.console` (§12). A host that mounts the admin pages without a console passes
+address. The delete reaches the invitations through `AuthWebOptions.console`
+([`AUTH_ADMIN.md` §3](./AUTH_ADMIN.md#3-the-auth-host-builds-the-admin-console)). A host that mounts the admin pages without a console passes
 `alongside` to `AdminUserStore.remove` itself, or cancels the invitations first.
-
-**Forge sends no email for an invitation.** The administrator tells the person, and the page says so.
 
 ### 2c. The sign-in pages name a registered app only
 
@@ -123,9 +121,6 @@ sign-in answered `200` would tell a cache or a monitor that it worked.
 
 **Only the matched pending sign-in is consumed**, so a forged callback cannot cancel a sign-in this browser really started. "Sign in again" carries
 the matched sign-in's `next`, and no other entry's, because another entry's `next` is one this callback never carried.
-
-**Every refusal is logged, with or without the hook.** `issuer-mismatch` is a warning, since it means a misconfigured `issuer` or a forged callback;
-an expired or replaced sign-in is ordinary.
 
 ### 2e. Account and denied pages link to the app
 
@@ -161,9 +156,6 @@ so it carries no header, cookie or body for the auth host to parse.
 
 <!-- rule:forge-auth-back-channel-binding-only --> A leaked client secret is useless to anyone without code running in the same account.
 
-**The host passes its own `WorkerEntrypoint` in**, because forge imports no `cloudflare:workers`
-([`LIBRARY_ARCHITECTURE.md` §1d](../warden/canon/libs/LIBRARY_ARCHITECTURE.md#1d-web-apis-only-in-runtime-code)).
-
 **Each call authenticates the client with its id and a 256-bit secret before anything else is read.** The auth host stores only the secret's
 SHA-256, as the token store does ([`AUTH_FLOWS.md` §10](./AUTH_FLOWS.md#10-personal-access-tokens)), in two slots so a new secret deploys before the
 old one goes. The size is [`SECURITY_HARDENING.md` §8](./SECURITY_HARDENING.md#8-secret-strength--one-rule-for-every-secret)'s rule.
@@ -195,14 +187,13 @@ grant carries the role `admin`.
 
 **The security record names no client, and the admin pages write no security event.** Every security change happens on the auth host, so the record
 of [`AUTH_FLOWS.md` §7](./AUTH_FLOWS.md#7-sessions-and-security-events) is the same in both modes. An app's registration or a grant is the fleet's
-configuration, not a change to the account, so it records a client event (§11).
+configuration, not a change to the account, so it records a client event
+([`AUTH_ADMIN.md` §2](./AUTH_ADMIN.md#2-every-client-grant-and-invitation-write-is-recorded)).
 
 ## 5. Step-up and sign-out act on the parent
 
 **An app asks for a step-up by sending `max_age`, its own window in seconds, to `/authorize`.** The step-up lands on the parent, so every app sees
 it (§4).
-
-**`requireFreshStepUp` hands its own `onRefuse` the refusal and its `returnTo`, so an app may answer on its own page.**
 
 **Signing out of an app deletes that app's child only, and `createAuthRelying` therefore signs out globally by default.** An app-only sign-out is
 undone by the next `/authorize`, which reuses the parent session silently.
@@ -289,50 +280,3 @@ The return links of §2e are navigation, not forms, so they add nothing.
 
 **An htmx submission is outside `form-action`, so the no-script path decides.** htmx navigates from script on `HX-Redirect`, which no `form-action`
 check sees. A page that works without script works under htmx too, and the reverse does not hold.
-
-## 11. Every client, grant and invitation write is recorded
-
-**Every write that changes a client, a grant or an invitation records one `auth_client_events` row**, and a repeated or stale submission that asks
-for what is already held records none and moves no stamp. The exceptions are removals, named below. The table is `auth/issuer`'s own, because a
-client write has no subject account and `auth_security_events` holds a row per account. `user_id` and `admin_id` are soft references, so the record
-outlives the account and the administrator it names. A `NULL` `admin_id` means no administrator acted.
-
-**An event row holds no secret, hash, URI or address**, only that one changed. An invitation's event therefore names the client and the
-administrator, and only its claim names an account.
-
-**A claim records no administrator**, because none acted at that moment. The event of the invitation names who made it. A grant given or removed
-directly that takes an invitation with it records the canceled invitation beside its own event.
-
-**`purgeAuthClientEvents` and `purgeAuthClientInvitations` are not part of `purgeAuthEphemera`**, because `auth/stores` sits below `auth/issuer` and
-cannot name an issuer table. An auth host schedules all three.
-
-**Account deletion and expiry record no event.** A deleted account takes its grants, and the invitations to its verified address (§2b), without one,
-because the tombstone already records the deletion (§7). The purge deletes an expired invitation without one, because its expiry already ended it.
-An invitation's event can therefore stand with no claim or cancellation after it.
-
-## 12. The auth host builds the admin console
-
-**`AuthWebOptions.console` puts the admin pages under one navigation bar and adds what only the auth host can read.** `createAuthIssuerConsole`
-builds it, for the reason `journey` arrives as an option (§2c), so an embedded app carries neither the bar nor an app column. Without it the admin
-pages stand alone.
-
-**The overview, session and activity pages read across the whole deployment**, so they are `auth/issuer` pages under the `admin.users` guards, not
-`auth/web` ones. None of them has a write of its own.
-
-**A session is listed and counted only where a resolve would admit it.** The console store therefore takes its bounds from the resolver the pages
-use, as the back channel does. A filter by app chooses which browsers are listed, never what ending one reaches.
-
-**Activity is three logs, not one merged list.** Events page on a time-ordered id and deletions on `seq` (§7), so they share no cursor. An
-account that is gone is shown by its id in the app and deletion logs, and an administrator who is gone in all three. The accounts log keeps nothing
-of a deleted account, whose events go with it ([`AUTH_FLOWS.md`](./AUTH_FLOWS.md#7-sessions-and-security-events) §7).
-
-**The frame wraps a full page only.** An htmx fragment never carries it, and neither does `/admin/elevate`, whose visitor is not an administrator
-yet.
-
-**A page whose read fails answers `503`**, never an empty section, because an administrator would act on "no sessions" as a fact.
-
-**An account's apps are its grants.** An open app admits an account that holds none and writes the grant at its first sign-in (§2b), so an empty
-list never means locked out, and the page says so.
-
-**Ending a session ends the whole browser session**, on the auth host and in every app under it (§4). Keeping one person out of one app is a change
-of access instead (§2b), and the page says so beside the sessions.

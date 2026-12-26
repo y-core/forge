@@ -86,7 +86,7 @@ interface Open {
   label: string;
   lastIndent: number;
   interrupting: boolean;
-  align: MarkdownAlign[];
+  align: readonly MarkdownAlign[];
   rows: number[][];
 }
 
@@ -99,9 +99,12 @@ interface ListMarker {
   markerEnd: number;
 }
 
+// warden-allow code-rules-module-state — only a container gains children, and each container is given an array of its own
 const NO_CHILDREN: Open[] = [];
+// warden-allow code-rules-module-state — only a leaf gains segments, and each leaf is given an array of its own
 const NO_SEGMENTS: number[] = [];
-const NO_ALIGNMENT: MarkdownAlign[] = [];
+const NO_ALIGNMENT: readonly MarkdownAlign[] = [];
+// warden-allow code-rules-module-state — only a table gains rows, and each table is given an array of its own
 const NO_ROWS: number[][] = [];
 
 function isContainerKind(kind: Kind): boolean {
@@ -441,7 +444,7 @@ function scanContainers(
         block.nodes.push({ type: "footnoteDefinition", start: block.start, end: block.end, label: block.label, children: childNodes(block) });
         break;
       case "table":
-        block.nodes.push({ type: "table", start: block.start, end: block.end, align: block.align, children: block.rows.map(createRow) });
+        block.nodes.push({ type: "table", start: block.start, end: block.end, align: [...block.align], children: block.rows.map(createRow) });
         break;
       case "list":
         finalizeList(block);

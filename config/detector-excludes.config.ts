@@ -34,8 +34,8 @@ export const detectorExcludes = defineDetectorExcludes({
       reason: "The test harness runs under Bun and the asset builder at build time; neither reaches a Worker.",
     },
     "library-architecture-waituntil-covers-work": {
-      globs: ["src/ui/client/**", "src/testing/**"],
-      reason: "A service worker's `waitUntil` and the test stand-ins for the Worker context are not a Worker request's.",
+      globs: ["src/ui/client/**", "src/auth/client/**", "src/ui/core/client.ts", "src/testing/**"],
+      reason: "Browser modules, service workers included, and the test stand-ins for the Worker context run outside a Worker request.",
     },
     "libs-boundaries-required-false": {
       globs: ["src/storage/*/bindings.ts"],
@@ -43,8 +43,15 @@ export const detectorExcludes = defineDetectorExcludes({
     },
     "libs-boundaries-log-fields": { globs: ["src/tooling/**"], reason: "The tooling prints terminal lines for a person, not log records." },
     "libs-testing-concrete-import": {
-      globs: [...SURFACE_SPECS.keys()],
-      reason: "A surface spec's subject is the published barrel itself (`config/exemptions.ts`).",
+      globs: [
+        ...SURFACE_SPECS.keys(),
+        "src/testing/back-channel.seam.test.ts",
+        "src/tooling/cf/gen/cf-env-gen.test.ts",
+        "src/tooling/gate/checks/asset-manifest.test.ts",
+        "src/tooling/gate/checks/bundle-shadow.test.ts",
+      ],
+      reason:
+        "A surface spec's subject is the published barrel itself (`config/exemptions.ts`), the seam spec proves the export map a relying app imports through, and the tooling specs hold app modules as text, whose package imports they never run.",
     },
     "plain-language-us-spelling-code": {
       // warden-allow plain-language-us-spelling-code — the paths of the command named for `CATALOGUE.md`

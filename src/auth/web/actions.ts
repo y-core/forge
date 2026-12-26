@@ -1117,7 +1117,7 @@ async function writeAdminUserChange(
   at: number,
   adminId: string,
 ): Promise<AuthStoreResult<AdminUserOutcome>> {
-  // Why `self` is refused here and not by the last-admin guard: AUTH_FLOWS.md §6.
+  // Why `self` is refused here and not by the last-admin guard: AUTH_ADMIN.md §1.
   const self = adminId === user.id;
   if ("role" in change) {
     if (change.expectedRole !== (user.isAdmin ? "admin" : "member")) return ok("stale");

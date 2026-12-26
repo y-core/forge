@@ -6,6 +6,7 @@ export const SQL_PLACEHOLDER = "?";
 /** The type-level brand on every fragment {@link sql} mints, held as a non-enumerable key so no spread or clone copies it. @internal */
 export const sqlFragmentBrand: unique symbol = Symbol("forge.storage.db.SqlFragment");
 
+// warden-allow code-rules-module-state — a brand keyed weakly by the fragment itself, which holds nothing of a request
 const minted = new WeakSet<object>();
 
 function mintFragment(text: string, params: readonly unknown[]): SqlFragment {

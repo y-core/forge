@@ -1,6 +1,7 @@
 import type { Command, CommandBase, CommandDefinition, FlagDefs } from "./types";
 
 /** Creates a command from a definition, filling in the defaults for description, flags, args, and the empty subcommand list. @public */
+// warden-allow namespace-design-behaviour-suffix — the parameter declares the command's shape, and is no set of options
 export function createCommand<F extends FlagDefs = FlagDefs>(config: CommandDefinition<F>): Command<F> {
   const command: Command<F> = {
     name: config.name,

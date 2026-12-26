@@ -32,7 +32,7 @@ await purgeAuthClientInvitations(db, Date.now());
   ([`AUTH_CENTRAL.md`][ac] §2f). Where your `AuthWebOptions` name a `returnParam`, pass `createThemeHintResolver(webOptions)` instead.
 - **Name the host with `AuthWebOptions.brand`**, `{ name, logo? }`, and hand `defineApproval` the same value.
 - **Stamp every client, grant and invitation write with `{ at, adminId }`**, `adminId: null` where no administrator acted. An `adminId`
-  that is no active administrator answers an `AuthStoreError` with code `forbidden` ([`AUTH_CENTRAL.md`][ac] §11).
+  that is no active administrator answers an `AuthStoreError` with code `forbidden` ([`AUTH_ADMIN.md`][aa] §2).
 - **Give `createAuthClientSessionStore` the parent session store's `absoluteLifetimeMs` and `idleTimeoutMs`.**
 
 ## Mounting the front channel
@@ -156,7 +156,7 @@ const options: AuthWebOptions<Env> = {
 - **Pass these options to every `register*` call**, the account pages included, whose home then links an administrator to the console.
 - **Your sprite needs the bar's glyphs**, `NavGlyph`, and your stylesheet its classes ([`src/ui/chrome/README.md`][chrome]).
 
-What the console shows and refuses is [`AUTH_CENTRAL.md`][ac] §12.
+What the console shows and refuses is [`AUTH_ADMIN.md`][aa] §3.
 
 ## Replacing the markup of the issuer pages
 
@@ -188,6 +188,7 @@ registerAuthIssuer(app, issuerMap, { auth: authOptions, stores, views: { denied:
 
 [`docs/AUTH_MOUNTING.md`][am] §9a covers mounting the auth host, and [`src/auth/relying/README.md`][relying-readme] the app's half.
 
+[aa]: ../../../docs/AUTH_ADMIN.md
 [ac]: ../../../docs/AUTH_CENTRAL.md
 [am]: ../../../docs/AUTH_MOUNTING.md
 [auth-cli-rotate]: ../../tooling/auth/README.md#rotating-a-secret

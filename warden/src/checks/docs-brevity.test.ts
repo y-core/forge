@@ -109,13 +109,13 @@ describe("countSubpathsByReadme()", () => {
 });
 
 describe("validateProseLength() — sentences", () => {
-  it("passes a sentence of thirty words", () => {
-    expect(prose(words(30))).toEqual([]);
+  it("passes a sentence of thirty-five words", () => {
+    expect(prose(words(35))).toEqual([]);
   });
 
-  it("warns past thirty words and fails past forty, at the line the sentence starts on", () => {
-    expect(prose(`Short one.\n\n${words(31)}\n\nFirst. ${words(41)}`)).toEqual([
-      "warn 3 sentence runs 31 words (warn above 30) — split it or cut a clause",
+  it("warns past thirty-five words and fails past forty, at the line the sentence starts on", () => {
+    expect(prose(`Short one.\n\n${words(36)}\n\nFirst. ${words(41)}`)).toEqual([
+      "warn 3 sentence runs 36 words (warn above 35) — split it or cut a clause",
       "fail 5 sentence runs 41 words (fail above 40) — split it in two or cut a clause",
     ]);
   });
@@ -126,10 +126,10 @@ describe("validateProseLength() — sentences", () => {
 
   it("counts a code span as one word and a link as its text", () => {
     const span = "`a b c d e f g h i j`";
-    expect(prose(`${words(31).replace(" end.", "")} ${span}.`)).toEqual([
-      "warn 1 sentence runs 31 words (warn above 30) — split it or cut a clause",
+    expect(prose(`${words(36).replace(" end.", "")} ${span}.`)).toEqual([
+      "warn 1 sentence runs 36 words (warn above 35) — split it or cut a clause",
     ]);
-    expect(prose(`[one two](./A.md) ${words(29)}`)).toEqual(["warn 1 sentence runs 31 words (warn above 30) — split it or cut a clause"]);
+    expect(prose(`[one two](./A.md) ${words(34)}`)).toEqual(["warn 1 sentence runs 36 words (warn above 35) — split it or cut a clause"]);
   });
 
   it("splits no sentence at an abbreviation", () => {

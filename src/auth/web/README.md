@@ -126,7 +126,7 @@ app.use("/reports/*", requireApproval(approval));
   routes and the prompt answer 500 and the logged error names `code`.
 - **Set `ttlMs`** for the window, and `view` to replace the prompt with a component taking `ApprovalViewProps`.
 - **Pass `{ medium: "json" }` to `requireApproval` on a JSON route**, which then gets a 403 instead of a redirect.
-- **List `require-auth` before `require-approval`** where a revoked sign-in also ends the approval ([`AUTH_FLOWS.md`][af] §6).
+- **List `require-auth` before `require-approval`** where a revoked sign-in also ends the approval ([`AUTH_ADMIN.md`][aa] §1).
 
 ## Guarding a route you wrote yourself
 
@@ -352,6 +352,7 @@ const env = { DB: createFakeAuthD1([{ id: ADA, email: "ada@example.com", isAdmin
 
 [`docs/AUTH_MOUNTING.md`][am] holds the mount order, the guard table and the seams forge does not ship.
 
+[aa]: ../../../docs/AUTH_ADMIN.md
 [ac]: ../../../docs/AUTH_CENTRAL.md
 [af]: ../../../docs/AUTH_FLOWS.md
 [am]: ../../../docs/AUTH_MOUNTING.md

@@ -135,8 +135,6 @@ checks first ([`ROUTING_AND_MIDDLEWARE.md`](./ROUTING_AND_MIDDLEWARE.md#3e-apply
 origin. `origins: ["*"]` without credentials is exempt, because its answer never depends on `Origin`: a request with no `Origin` gets the same
 headers, so a cached copy serves a later cross-origin read.
 
-**An option a browser would misread throws at construction**, because the browser reports the failure only in the caller's console.
-
 **Private Network Access is not offered.** Chrome 142 replaced its preflight with the Local Network Access permission, and a Worker is never the
 private-network target it was for.
 
@@ -155,9 +153,6 @@ private-network target it was for.
 | `createOriginProtection(options)` | `Sec-Fetch-Site` and the `Origin`/`Referer` allowlist | The default, for modern and older browsers alike |
 | `createCrossOriginProtection()` | `Sec-Fetch-Site` only | No allowlist is wanted (§3d) |
 | `createOriginGuard(allowed)` | `Origin`/`Referer` only | A privileged browser-called endpoint, never a webhook receiver, which carries no origin signal |
-
-**Every tier logs each refusal and asks the chain's `onRefuse`**, so choosing a tier never costs the record or the app's own page. Only
-`createOriginProtection` takes a hook of its own ([`FORGE_ERRORS.md`](./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard) §3e).
 
 **The origin guards read browser-sent headers; they are not a CSRF token**, which is `@y-core/forge/form`'s. **`Sec-Fetch-Site` is a veto, not a
 pass.** `same-site` is refused, because any sibling subdomain produces it. A good value does not skip the allowlist, because a client that is not a
@@ -198,9 +193,6 @@ it is declared is §4e's.
 **An absent binding answers `503`; only an armed Worker skips the limit.** This is the graceful degradation
 [`BOUNDARIES.md`](../warden/canon/libs/BOUNDARIES.md#5b-required-false--non-security-features-only) §5b allows rate limiting. The build selects
 `#relax/rate-limit`, so no production code can ask for it, and `validate-dev-bundle` proves the dev module is absent from production.
-
-**The `bindings` declaration decides what an absent binding costs.** A required one fails `validateBindings`, so no path serves. An optional one
-fails only its limiter's paths, with `503`.
 
 **The binding is an abuse brake, not a quota.** Its count is approximate, kept per Cloudflare location, and reported only as `{ success }`
 ([Cloudflare's Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)). An exact quota is a Durable
@@ -245,7 +237,7 @@ holds the app's only `trustCfHeaders`** and publishes it to the request id and e
 ### 6a. `requireFormContentType` belongs on form endpoints
 
 <!-- rule:forge-form-content-type-not-api --> Its `415` stops a JSON-bodied cross-site request that same-site cookies do not. On a JSON API it
-refuses every legitimate client too. Forge's auth html groups carry it; its json ceremony actions refuse a non-JSON body themselves.
+refuses every legitimate client too.
 
 ## 8. Secret strength — one rule for every secret
 
@@ -275,8 +267,6 @@ session's chain slot is [`ROUTING_AND_MIDDLEWARE.md`](./ROUTING_AND_MIDDLEWARE.m
 - **`httpOnly`, `Secure` and `SameSite=None` are not options**, so relaxing one is a compile error, not a silently discarded line. A cookie that
   loses `Secure` fails silently, and anyone on the path replays the session.
 - **`SameSite` is defense in depth, not a CSRF defense.** A state-changing route still answers to the app's CSRF policy.
-- **An oversized `Set-Cookie` throws where it is built.** A browser drops it without a word, and the next mutation answers `403` with nothing in the
-  logs to connect the two.
 
 ### 9b. Every signed cookie expires
 
@@ -293,7 +283,6 @@ session's chain slot is [`ROUTING_AND_MIDDLEWARE.md`](./ROUTING_AND_MIDDLEWARE.m
 - **Cookie storage holds identity and small visitor state; KV holds only visitor state too large for a cookie.** An auth session's identity is its
   D1 row, so revocation never depends on the cookie. KV costs a read per request and a write per change. A signed cookie can be read, so it holds an
   opaque id.
-- **A validly signed id with no KV record is kept.** The signature is what stops a forged one.
 - **A KV sign-out is eventually consistent.** Where a sign-out has to hold at once, the app records the revocation somewhere strongly consistent.
 - **A store's `save` deletes the record `session.deleteId` names**, or the pre-sign-in record stays readable to anyone holding the old cookie.
 
@@ -301,8 +290,6 @@ session's chain slot is [`ROUTING_AND_MIDDLEWARE.md`](./ROUTING_AND_MIDDLEWARE.m
 
 - **A `Set-Cookie` is written only when the session changed**, because one on every response stops the edge from caching anything. Every change
   writes one, even where the cookie holds only an id, so the cookie's `maxAge` restarts together with the KV record's TTL.
-- **With `rotating: false`, dropping the old key signs every remaining holder out**, because only rotation re-issues a cookie that names an older
-  key.
 - **Reading `session.id` marks the session dirty when the cookie would not reproduce that id.** Otherwise a session-keyed CSRF token would name an
   id no cookie carried, and every anonymous mutation would answer `403`.
 - **`createAnonymousSession` caches its middleware on the `env` object's identity.** A cache keyed on cookie name and ring would let two tenants

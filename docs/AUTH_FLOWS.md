@@ -1,10 +1,11 @@
 ---
 title: Auth Flows
-description: "What each auth flow does once mounted — signup, sign-in, factors, email change, admin, sessions, recovery — and this release's limits."
+description: "What each auth flow does once mounted — signup, sign-in, factors, email change, sessions, recovery — and this release's limits."
 audience: consumer
 defers:
   - docs/AUTH_MOUNTING.md
   - docs/AUTH_CENTRAL.md
+  - docs/AUTH_ADMIN.md
   - docs/NAMESPACES.md
   - docs/FORGE_ERRORS.md
   - docs/UI_CLIENT_RUNTIME.md
@@ -24,7 +25,7 @@ to give, and a code sent to the real owner is harmless. Both branches issue a re
 account-wide budget is §8a.
 
 **An account whose address never answers is deleted**, because sign-up writes an account for any address it is given. The purge spares an unverified
-administrator, whom the last-admin guard (§6) counts.
+administrator, whom the last-admin guard ([`AUTH_ADMIN.md` §1](./AUTH_ADMIN.md#1-administrators-manage-accounts-under-guards)) counts.
 
 ## 2. Sign-in is a request, then a verification
 
@@ -159,38 +160,6 @@ address is written: a failure between the two costs the visitor a new link, neve
 out, the acting one included, and revokes every access token** (§10). The address is the account's identity, and the confirming browser need not be
 one the account was signed in on.
 
-## 6. Administrators manage accounts under guards
-
-**An administrator cannot deactivate, demote or delete their own account**, which the last-admin guard misses where two admins exist. Search is
-prefix-matched, so the unique index on `email_key` answers it rather than a table scan.
-
-<!-- rule:forge-auth-last-admin-atomic --> Two concurrent demotions then leave one admin standing rather than none; the count the page displays is
-never what a write is trusted against.
-
-<!-- rule:forge-auth-acting-admin-atomic --> The guards ahead of a write read the role before the request body arrives, so a body held open past a
-demotion would otherwise still land. The auth host's client, grant and invitation writes hold the rule too.
-
-**A write that cannot be undone asks first, in a native `<dialog>`**: deleting an account, resetting its factors and ending all its sessions. The
-visible button submits nothing, so where a browser cannot open the dialog the write is not made. Every form on these pages posts to its own route
-without script.
-
-**Deleting a user cascades through every forge row that names the account, and an app table's reference refuses it**, so the app's records go
-first. An invitation names an address instead, and goes as [`AUTH_CENTRAL.md`](./AUTH_CENTRAL.md#2b-a-client-admits-invitees-or-anyone-signed-in)
-§2b says. Forge keeps only a
-tombstone of the user id, the time and the administrator who deleted the account, never its address. The administrator is empty where none acted, as
-in the purge of unverified accounts, and the record lasts as long as the tombstone
-([`AUTH_CENTRAL.md`](./AUTH_CENTRAL.md#7-deletions-are-pulled-from-a-tombstone-feed) §7). An app that needs more writes it before the delete, to a
-table with no reference to the user.
-
-**Elevation claims the first administrator role**, which is why it is not admin-gated
-([`AUTH_MOUNTING.md`](./AUTH_MOUNTING.md#2-the-route-groups-and-their-guards) §2). The no-admin count is re-read at write time, which stops two
-simultaneous visitors becoming two first admins. The claim moves the session onto a new token, so the token held before it is never elevated.
-
-**The claim needs an administrator approval first.** A wrong code and a failed challenge get the same `422` and copy, so a script cannot tell which
-it must defeat. An approval lives in the session, not on the signed-in row, because an anonymous sign-up can be held behind one. Signing in or out
-clears it. Ending a sign-in from elsewhere ends the approval only where the route also runs `require-auth`. How the approval is defined is
-[`AUTH_MOUNTING.md`](./AUTH_MOUNTING.md#3-what-forge-does-not-ship) §3.
-
 ## 7. Sessions and security events
 
 **A session row is keyed by the SHA-256 of its token**, so a read of the table or a backup opens no session. Revoking a session deletes the row,
@@ -212,7 +181,7 @@ because the new one belongs to whoever moved the account. A lock on emailed code
 (§8a). A notice is best-effort, and the event row is the durable record. **A code accepted after at least `maxAttempts` wrong ones writes
 `factor-guesses` and tells the holder**, so guessing below the ceiling stays visible though the count resets on success.
 
-**Some changes sign out every session, the acting one included:** a completed address change (§5), a deactivation (§6) and the administrator's reset
+**Some changes sign out every session, the acting one included:** a completed address change (§5), a deactivation and the administrator's reset
 (§9e). A factor change spares the acting session (§3c).
 
 **A session, an access token and an address change are written only while the account is active**, and a sign-in by code only while its address is

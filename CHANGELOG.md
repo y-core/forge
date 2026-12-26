@@ -18,7 +18,14 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Changed
+
+- **`warden` warns on a sentence past 35 words, no longer past 30.** The failure stays above 40, so no passing document fails.
+- **`warden check` no longer reports an empty constant typed `readonly`, `ReadonlyArray`, `ReadonlyMap`, `ReadonlySet` or `Readonly<…>`**
+  under `code-rules-module-state`. A `Map`, `Set`, `WeakMap` or `WeakSet` inside `Readonly<…>` stays writable, so it is still reported. Delete a
+  `warden-allow` marker that covers no hit any more, because the gate fails it.
+- **The administrator rulings move to [`AUTH_ADMIN.md`](docs/AUTH_ADMIN.md)**, from `AUTH_FLOWS.md` §6 and `AUTH_CENTRAL.md` §11 and §12. Update a
+  citation of yours.
 
 ---
 

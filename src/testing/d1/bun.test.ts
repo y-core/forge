@@ -178,6 +178,12 @@ describe("openBunD1() — statements and values as D1 takes them", () => {
     await expect(cases.binding.exec("")).rejects.toThrow("No SQL statements detected.");
   });
 
+  it("accepts a string and a BLOB over D1's 2,000,000-byte limit, unlike D1", async () => {
+    const size = 2_000_001;
+    const statement = db.binding.prepare("SELECT length(?) AS text, length(?) AS blob").bind("x".repeat(size), new Uint8Array(size));
+    expect((await statement.all()).results).toEqual([{ text: size, blob: size }]);
+  });
+
   it("counts the rows every statement of one text wrote", async () => {
     const written = await cases.binding.prepare("INSERT INTO t (a) VALUES (1); INSERT INTO t (a) VALUES (2), (3)").run();
     expect(written.meta.changes).toBe(3);

@@ -286,7 +286,7 @@ app.use("/v2/*", createCors<Bindings>({ origins: (env) => configStore.get(env).s
 ```
 
 A `*` in an origin matches one DNS label. A malformed entry in a resolver's list answers `500` to every request on the mount until it is
-corrected ([`SECURITY_HARDENING.md`][sh-3a] §3a). Name each response header a cross-origin script may read in `exposedHeaders`.
+corrected. Name each response header a cross-origin script may read in `exposedHeaders`.
 
 ## Rate limiting a route
 
@@ -477,7 +477,6 @@ key directory; `deriveJwkThumbprint(jwk)` answers an Ed25519 key's keyid. Log a 
 [sh-2f]: ../../docs/SECURITY_HARDENING.md#2f-createroutesecurityheaders-and-the-handler-set-csp
 [sh-2g]: ../../docs/SECURITY_HARDENING.md#2g-trusted-types-and-htmx--the-forge-htmx-policy
 [sh-2h]: ../../docs/SECURITY_HARDENING.md#2h-form-action-lists-every-form-destination
-[sh-3a]: ../../docs/SECURITY_HARDENING.md#3a-createcors-middleware-for-api-routes
 [sh-3e]: ../../docs/SECURITY_HARDENING.md#3e-origin-guard-tiering--which-guard-when
 [sh-3f]: ../../docs/SECURITY_HARDENING.md#3f-deriving-allowedorigins-in-dev
 [sh-4d]: ../../docs/SECURITY_HARDENING.md#4d-rate-limit-key-selection
