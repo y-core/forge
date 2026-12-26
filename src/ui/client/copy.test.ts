@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
 import { ANNOUNCER_REGION_SLOTS } from "../contracts/announcer-contract";
-import { COPY_BUTTON_ATTRS } from "../contracts/copy-button-contract";
+import { COPY_BUTTON_ATTRS, COPY_BUTTON_RESET_MS } from "../contracts/copy-button-contract";
 import { copyToClipboard } from "./copy";
 import { createFakeTree } from "./dom.fixture";
 import type { FakeElement } from "./dom.fixture";
@@ -107,5 +107,66 @@ describe("copyToClipboard", () => {
     win.flush();
 
     expect(heldBy(polite)).toEqual(["Key not copied"]);
+  });
+
+  const outcomes = [
+    { name: "copied when the write lands", clipboard: acceptingClipboard, state: "copied" },
+    { name: "failed when the browser refuses the write", clipboard: refusingClipboard, state: "failed" },
+    { name: "failed where the page has no clipboard", clipboard: () => undefined, state: "failed" },
+  ];
+  for (const { name, clipboard, state } of outcomes) {
+    it(`shows ${name}, and returns to rest after 1.6 s`, async () => {
+      const { win, button } = page(clipboard());
+
+      await copyToClipboard(button);
+      const shown = button.getAttribute("data-state");
+      win.advance(COPY_BUTTON_RESET_MS - 1);
+      const held = button.getAttribute("data-state");
+      win.advance(1);
+
+      expect({ reset: COPY_BUTTON_RESET_MS, shown, held, rest: button.hasAttribute("data-state") }).toEqual({
+        reset: 1600,
+        shown: state,
+        held: state,
+        rest: false,
+      });
+    });
+  }
+
+  it("restarts the full time on a second press", async () => {
+    const { win, button } = page(acceptingClipboard());
+
+    await copyToClipboard(button);
+    win.advance(1000);
+    await copyToClipboard(button);
+    win.advance(COPY_BUTTON_RESET_MS - 1);
+    const held = button.getAttribute("data-state");
+    win.advance(1);
+
+    expect({ held, rest: button.hasAttribute("data-state") }).toEqual({ held: "copied", rest: false });
+  });
+
+  it("shows only copied when a success follows a failure", async () => {
+    const { win, button } = page(refusingClipboard());
+
+    await copyToClipboard(button);
+    const first = button.getAttribute("data-state");
+    Object.assign(win.navigator, { clipboard: acceptingClipboard() });
+    await copyToClipboard(button);
+
+    expect({ first, second: button.getAttribute("data-state") }).toEqual({ first: "failed", second: "copied" });
+  });
+
+  it("leaves the button's label alone and claims no pressed state while it shows an outcome", async () => {
+    const { button } = page(acceptingClipboard());
+    button.setAttribute("aria-label", "Copy key");
+
+    await copyToClipboard(button);
+
+    expect({
+      state: button.getAttribute("data-state"),
+      label: button.getAttribute("aria-label"),
+      pressed: button.hasAttribute("aria-pressed"),
+    }).toEqual({ state: "copied", label: "Copy key", pressed: false });
   });
 });

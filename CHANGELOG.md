@@ -18,7 +18,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Changed
+
+- **`CopyButton` shows its outcome as well as speaking it.** For 1.6 seconds after a press it takes the success or danger colors and a tick or cross
+  in its corner, under `data-state="copied"` or `"failed"`. The button is now `relative`; a position class of your own still wins.
 
 ---
 

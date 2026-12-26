@@ -9,7 +9,7 @@ const NEUTRAL_OUTLINE =
   " focus-ring motion-safe:transition-colors h-control-md px-4 text-sm [--tone-fg:var(--color-background)] [--tone-soft-border:var(--color-border)]" +
   " [--tone-soft-fg:var(--color-foreground)] [--tone-soft:var(--color-muted)] [--tone-text:var(--color-foreground)]" +
   " [--tone:var(--color-foreground)] bg-transparent [--focus-ring:var(--color-ring)] border-input text-foreground hover:bg-accent" +
-  " hover:text-accent-foreground print:hidden";
+  " hover:text-accent-foreground relative print:hidden";
 
 describe("CopyButton", () => {
   it("renders a neutral outline button carrying its text, its two messages and the copy action, escaped", async () => {
@@ -52,5 +52,12 @@ describe("CopyButton", () => {
 
   it("appends the caller's slot to its own, so the copy slot stays addressable", async () => {
     expect(readAttributes(await render(<CopyButton value='K' data-slot='setup-copy' />))["data-slot"]).toBe("copy-button setup-copy");
+  });
+
+  it("anchors its mark, and lets the caller's position class replace that anchor", async () => {
+    const positions = async (cls?: string) =>
+      readClasses(await render(<CopyButton value='K' class={cls} />)).filter((token) => token === "relative" || token === "absolute");
+
+    expect({ own: await positions(), caller: await positions("absolute") }).toEqual({ own: ["relative"], caller: ["absolute"] });
   });
 });

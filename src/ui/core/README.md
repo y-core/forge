@@ -186,7 +186,8 @@ import { Announcer, CopyButton, DownloadButton, PrintButton } from "@y-core/forg
 <PrintButton>Print codes</PrintButton>;
 ```
 
-They need `ui/core/client` and an `<Announcer />`. Copy fails on plain `http:`, so keep the value on the page as text too.
+They need `ui/core/client` and an `<Announcer />`. `CopyButton` also shows its outcome on the button itself. Copy fails on plain `http:`,
+so keep the value on the page as text too.
 
 ## Put a CAPTCHA on a form
 

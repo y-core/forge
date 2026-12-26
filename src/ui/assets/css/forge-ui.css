@@ -181,6 +181,40 @@
     block-size: 0;
     min-block-size: 0;
   }
+
+  /* The `button` type outranks a `hover:` utility, because the pointer is still over a button just pressed. */
+  button[data-slot~="copy-button"][data-state="copied"] {
+    border-color: var(--status-success-border);
+    background-color: var(--status-success-subtle);
+    color: var(--status-success-subtle-foreground);
+  }
+  button[data-slot~="copy-button"][data-state="failed"] {
+    border-color: var(--status-danger-border);
+    background-color: var(--status-danger-subtle);
+    color: var(--status-danger-subtle-foreground);
+  }
+  /* Drawn rather than typed: a page font without the glyphs would paint both outcomes as one empty box.
+     On a circle the mark overlaps the edge like a badge, because inside the curve it would cover the icon. */
+  button[data-slot~="copy-button"]:is([data-state="copied"], [data-state="failed"])::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 1px;
+    inset-inline-end: 1px;
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    background-color: currentColor;
+    pointer-events: none;
+    @media (forced-colors: active) {
+      forced-color-adjust: none;
+      background-color: ButtonText;
+    }
+  }
+  button[data-slot~="copy-button"][data-state="copied"]::after {
+    clip-path: polygon(14% 44%, 0 60%, 40% 96%, 100% 22%, 84% 8%, 38% 66%);
+  }
+  button[data-slot~="copy-button"][data-state="failed"]::after {
+    clip-path: polygon(16% 0, 50% 34%, 84% 0, 100% 16%, 66% 50%, 100% 84%, 84% 100%, 50% 66%, 16% 100%, 0 84%, 34% 50%, 0 16%);
+  }
 }
 
 @layer components {

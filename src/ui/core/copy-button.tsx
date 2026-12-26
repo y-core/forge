@@ -9,7 +9,7 @@ import type { CopyButtonProps } from "./types";
 import { slotToken } from "./utils/as-child";
 import { cn } from "./utils/cn";
 
-/** A button that writes `value` to the clipboard and speaks the outcome through `<Announcer />`; hidden in print. @public */
+/** A button that writes `value` to the clipboard then speaks the outcome through `<Announcer />` and shows it briefly in color with a corner mark; hidden in print. @public */
 export const CopyButton: FC<CopyButtonProps> = ({
   value,
   copiedMessage = LABEL_DEFAULTS.copyButtonCopied,
@@ -26,7 +26,7 @@ export const CopyButton: FC<CopyButtonProps> = ({
   <button
     type='button'
     data-slot={slotToken("copy-button", inherited)}
-    class={resolveButtonClasses({ tone, appearance, size, shape, class: cn("print:hidden", cls) })}
+    class={resolveButtonClasses({ tone, appearance, size, shape, class: cn("relative print:hidden", cls) })}
     data-scope={COPY_BUTTON_SCOPE}
     {...{ [COPY_BUTTON_ATTRS.value]: value, [COPY_BUTTON_ATTRS.copied]: copiedMessage, [COPY_BUTTON_ATTRS.failed]: failedMessage }}
     {...createScopeAttrs<"copy">({ onClick: "copy" })}
