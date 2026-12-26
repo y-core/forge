@@ -18,6 +18,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
+_Nothing yet._
+
+---
+
+## [0.8.12] — 2026-12-26
+
 ### Changed
 
 - **`CopyButton` shows its outcome as well as speaking it.** For 1.6 seconds after a press it takes the success or danger colors and a tick or cross
@@ -5505,6 +5511,7 @@ symptom of each, and lists which items each consuming app takes.
 - **`forge release` refuses to cut a version over an untagged one** already written or committed, as `version-mismatch`, and names the version
   to finish first.
 
+[0.8.12]: https://github.com/y-core/forge/compare/v0.8.11...v0.8.12
 [0.8.11]: https://github.com/y-core/forge/compare/v0.8.10...v0.8.11
 [0.8.10]: https://github.com/y-core/forge/compare/v0.8.9...v0.8.10
 [0.8.9]: https://github.com/y-core/forge/compare/v0.8.8...v0.8.9
