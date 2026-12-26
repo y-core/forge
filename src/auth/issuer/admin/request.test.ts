@@ -3,10 +3,11 @@ import { describe, expect, it } from "bun:test";
 import { convertUuidToBytes } from "../../../storage/db/uuid";
 import { createTestContext } from "../../../testing/context";
 import { openAuthSqlite } from "../../stores/schema.fixture";
-import { createFakeAuthWebOptions } from "../../web/web.fixture";
+import { createFakeAuthIcon, createFakeAuthWebOptions } from "../../web/web.fixture";
 import { createAuthClientStore } from "../stores/clients";
 import { createAuthClientEventStore } from "../stores/events";
 import { createAuthClientGrantStore } from "../stores/grants";
+import { createAuthClientInvitationStore } from "../stores/invitations";
 import { fixedAda, adminRoutes, createFakeIssuerAdminStores, fixedGrace, issuerAdminBrowser, mountIssuerAdmin, NOTES } from "./admin.fixture";
 import { AUTH_ISSUER_PAGE_SIZE, deriveNextCursor, readCursor, resolveAdmittedAdmin, summarizeIssuerClient } from "./request";
 
@@ -25,19 +26,19 @@ describe("readCursor", () => {
 });
 
 describe("summarizeIssuerClient", () => {
+  const { id, slug, name, disabledAt, access, roles, createdAt, updatedAt } = NOTES;
+  const SUMMARY = { id, slug, name, disabledAt, access, roles, createdAt, updatedAt };
+
   it.each([
-    { name: "an enabled app", client: NOTES, expected: { id: NOTES.id, slug: "notes", name: "Notes", disabledAt: null, access: NOTES.access } },
+    { name: "an enabled app", client: NOTES, expected: SUMMARY },
     {
       name: "a disabled app holding a previous secret",
       client: { ...NOTES, disabledAt: 5, previousSecretHash: new Uint8Array(32).fill(7), createdAt: 2, updatedAt: 6 },
-      expected: { id: NOTES.id, slug: "notes", name: "Notes", disabledAt: 5, access: NOTES.access },
+      expected: { ...SUMMARY, disabledAt: 5, createdAt: 2, updatedAt: 6 },
     },
-  ])(
-    "keeps only the id, slug, name, disabled mark and access of $name, holding back its hashes, addresses, and creation and update times",
-    ({ client, expected }) => {
-      expect(summarizeIssuerClient(client)).toStrictEqual(expected);
-    },
-  );
+  ])("keeps $name's id, slug, name, disabled mark, access, roles and times, holding back its hashes and addresses", ({ client, expected }) => {
+    expect(summarizeIssuerClient(client)).toStrictEqual(expected);
+  });
 });
 
 describe("deriveNextCursor", () => {
@@ -77,6 +78,7 @@ describe("resolveAdmittedAdmin", () => {
     const res = await resolveAdmittedAdmin(createTestContext(new Request(`https://auth.example.test${adminRoutes.clients.new.href()}`)), {
       auth,
       stores: () => createFakeIssuerAdminStores(),
+      icon: createFakeAuthIcon(),
     });
     expect(res instanceof Response && [res.status, res.headers.get("location")]).toEqual([303, auth.paths.auth.signin()]);
   });
@@ -127,6 +129,7 @@ describe("a request held open across the demotion of the administrator who sent 
   const member = { client_id: id, role: "editor" };
   const addresses = { redirect_uris: "https://evil.example.test/cb", post_logout_uris: "" };
   const open = { access_policy: "open", default_role: "editor" };
+  const INVITATION = "01920000-0000-7000-8000-0000000000c1";
   const RETIRING = "retiring its previous secret";
   const WRITES: readonly (readonly [string, string, Record<string, string>])[] = [
     ["registering an app", clients.create.href(), { name: "Evil", slug: "evil", ...addresses, ...open }],
@@ -135,6 +138,9 @@ describe("a request held open across the demotion of the administrator who sent 
     [RETIRING, clients.retire.href({ id }), {}],
     ["disabling it", clients.status.href({ id }), { status: "disabled" }],
     ["opening it to everyone", clients.access.href({ id }), open],
+    ["replacing its roles", clients.roles.href({ id }), { roles: "reader\neditor" }],
+    ["inviting an address", clients.addMember.href({ id }), { email: "new@example.com", role: "editor" }],
+    ["canceling an invitation", clients.cancelInvitation.href({ id }), { invitation_id: INVITATION }],
     ["granting access by address", clients.addMember.href({ id }), { email: fixedGrace.email, role: "editor" }],
     ["granting access", grants.put.href({ id: fixedGrace.id }), member],
     ["revoking access", grants.revoke.href({ id: fixedGrace.id }), { client_id: id }],
@@ -149,6 +155,12 @@ describe("a request held open across the demotion of the administrator who sent 
     await clientStore.create({ ...NOTES, secretHash: new Uint8Array(32).fill(1) }, system);
     if (retiring) await clientStore.rotateSecret(id, new Uint8Array(32).fill(2), system);
     await grantStore.put({ userId: fixedGrace.id, clientId: id }, "reader", system);
+    await sqlite.d1.binding
+      .prepare(
+        "INSERT INTO auth_client_invitations (id, client_id, email_key, role, created_at, expires_at) VALUES (?, ?, 'pending@example.com', 'reader', 1, ?)",
+      )
+      .bind(convertUuidToBytes(INVITATION), convertUuidToBytes(id), Date.now() + 60_000)
+      .run();
     const demote = async () => {
       await sqlite.d1.binding.prepare("UPDATE auth_users SET is_admin = 0 WHERE id = ?").bind(convertUuidToBytes(fixedAda.id)).run();
     };
@@ -165,12 +177,13 @@ describe("a request held open across the demotion of the administrator who sent 
         },
       },
       grants: grantStore,
+      invitations: createAuthClientInvitationStore(sqlite.client),
       events: createAuthClientEventStore(sqlite.client),
     };
     const rows = async () =>
       Object.fromEntries(
         await Promise.all(
-          ["auth_clients", "auth_client_grants", "auth_client_events"].map(
+          ["auth_clients", "auth_client_grants", "auth_client_invitations", "auth_client_events"].map(
             async (table) => [table, (await sqlite.d1.binding.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all()).results] as const,
           ),
         ),

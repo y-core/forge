@@ -4,13 +4,16 @@ import { err, ok } from "../../result/result";
 import { v } from "../../validation/validation";
 import {
   CLIENT_NAME_MAX,
+  CLIENT_ROLES_MAX,
   CLIENT_URI_MAX,
   CLIENT_URIS_MAX,
   checkClientAccess,
   checkClientName,
   checkClientRegistration,
+  checkClientRoles,
   checkClientUris,
   createClientNameSchema,
+  createClientRolesSchema,
   createClientSlugSchema,
   createClientUrisSchema,
   isClientAccessPolicy,
@@ -109,6 +112,31 @@ describe("checkClientAccess()", () => {
   ])("refuses %s", (_name, policy, defaultRole, reason) => {
     expect(checkClientAccess({ policy, defaultRole })).toEqual(err(reason));
   });
+
+  it("holds the default role to the roles a client lists, and to none while it lists none", () => {
+    const open = { policy: "open", defaultRole: "member" };
+    expect([checkClientAccess(open, ["member"]), checkClientAccess(open, ["admin"]), checkClientAccess(open, [])]).toEqual([
+      ok(),
+      err("unlisted-role"),
+      ok(),
+    ]);
+  });
+});
+
+describe("checkClientRoles()", () => {
+  const roles = (count: number) => Array.from({ length: count }, (_, index) => `role-${index}`);
+
+  it("admits an empty list and exactly the most roles", () => {
+    expect([checkClientRoles([]), checkClientRoles(roles(CLIENT_ROLES_MAX))]).toEqual([ok(), ok()]);
+  });
+
+  it.each([
+    ["one role past the limit", roles(CLIENT_ROLES_MAX + 1), { reason: "too-many", role: null }],
+    ["a malformed role", ["member", "Admin"], { reason: "malformed", role: "Admin" }],
+    ["a role named twice", ["member", "admin", "member"], { reason: "repeated", role: "member" }],
+  ])("refuses %s", (_name, listed, refusal) => {
+    expect(checkClientRoles(listed)).toEqual(err(refusal));
+  });
 });
 
 describe("checkClientRegistration()", () => {
@@ -139,6 +167,12 @@ describe("checkClientRegistration()", () => {
       "an http post-logout URI",
       { postLogoutUris: ["http://notes.example.test/"] },
       { field: "postLogoutUris", reason: "not-https", uri: "http://notes.example.test/" },
+    ],
+    ["a malformed role", { roles: ["Admin"] }, { field: "roles", reason: "malformed", role: "Admin" }],
+    [
+      "a default role its list leaves out",
+      { roles: ["admin"], policy: "open", defaultRole: "member" },
+      { field: "access", reason: "unlisted-role" },
     ],
     ["an unknown policy", { policy: "public" }, { field: "access", reason: "unknown-policy" }],
     ["open without a default role", { policy: "open" }, { field: "access", reason: "open-without-role" }],
@@ -172,7 +206,9 @@ describe("the registration schemas", () => {
       v.is(createClientUrisSchema(true), uris(CLIENT_URIS_MAX + 1)),
       v.is(createClientUrisSchema(true), []),
       v.is(createClientUrisSchema(false), []),
+      v.is(createClientRolesSchema(), ["member"]),
+      v.is(createClientRolesSchema(), ["Admin"]),
     ];
-    expect(verdicts).toEqual([true, false, true, false, true, false, false, true]);
+    expect(verdicts).toEqual([true, false, true, false, true, false, false, true, true, false]);
   });
 });

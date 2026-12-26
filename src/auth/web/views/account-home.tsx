@@ -26,8 +26,12 @@ const ACCOUNT_HOME_ROWS: readonly AccountHomeRow[] = [
 ];
 
 /** The account home: who is signed in, then a row per account page, each opening it; the way back to the app is in the top bar. @public */
-export const AccountHomeView: FC<AccountHomeViewProps> = ({ email, paths, offered, icon: AppIcon, class: cls, level, topBar }) => {
-  const rows = ACCOUNT_HOME_ROWS.filter((row) => row.kind === undefined || offered.includes(row.kind));
+export const AccountHomeView: FC<AccountHomeViewProps> = ({ email, paths, offered, adminPath, icon: AppIcon, class: cls, level, topBar }) => {
+  const own = ACCOUNT_HOME_ROWS.filter((row) => row.kind === undefined || offered.includes(row.kind));
+  const rows = [
+    ...own.map((row) => ({ label: row.label, href: row.href(paths) })),
+    ...(adminPath === undefined ? [] : [{ label: AUTH_COPY.accountHome.rows.administration, href: adminPath }]),
+  ];
   return (
     <AuthViewFrame
       class={cls}
@@ -41,7 +45,7 @@ export const AccountHomeView: FC<AccountHomeViewProps> = ({ email, paths, offere
             <li key={row.label}>
               {index === 0 ? null : <Separator />}
               <Link
-                href={row.href(paths)}
+                href={row.href}
                 tone='neutral'
                 decoration='plain'
                 data-ref='account-hub-row'

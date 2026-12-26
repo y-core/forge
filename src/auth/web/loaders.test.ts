@@ -17,13 +17,17 @@ import { createFactorRegistry } from "../factors/registry";
 import type { AuthSecondFactorRequirement, AuthSecondFactorService } from "../factors/types";
 import type { AuthEmailChangeFlow } from "../flows/types";
 import { SITE_DATA_CSRF_HEADER_ATTR, SITE_DATA_PATH_ATTR, SITE_DATA_SCOPE, SITE_DATA_TOKEN_ATTR } from "../site-data-contract";
+import type { AdminUserStore } from "../types";
 import { approvalCtx, requireFreshStepUp } from "./guards";
 import { AUTH_SITE_DATA_OWED_SESSION_KEY } from "./identity";
 import {
   loadAccountActivity,
   loadAccountPasskeyEnroll,
   loadAdminElevate,
+  loadAccountHome,
+  loadAdminUser,
   loadAdminUserEdit,
+  loadAdminUserFactors,
   loadAdminUsers,
   loadEmailChange,
   loadEmailChangeConfirm,
@@ -37,7 +41,7 @@ import {
   loadVerify,
 } from "./loaders";
 import { AUTH_UNLOCKED_PARAM } from "./paths";
-import type { AuthPageState, AuthRequestServices, AuthWebOptions } from "./types";
+import type { AuthConsoleOptions, AuthPageState, AuthRequestServices, AuthWebOptions } from "./types";
 import {
   AUTH_STEP_HEADING_CLASS,
   admitAuthIdentity,
@@ -54,6 +58,7 @@ import {
   createFakeAuthSessionStore,
   createFakeAuthUser,
   createFakeAuthUserStore,
+  createFakeAuthConsole,
   createFakeAuthWebOptions,
   createFakeFactorRegistry,
   createFakeFactorService,
@@ -61,6 +66,7 @@ import {
   createFakeSecondFactorOffering,
   createFakeSecurityEventStore,
   fakeSessionCookie,
+  tagOf,
   textOf,
   valuesOf,
   totpSecretOf,
@@ -462,7 +468,10 @@ describe("loadAccountActivity", () => {
   });
 
   it("answers 503 when the events cannot be read, rather than an empty page", async () => {
-    const events = { listByUser: async () => err(new AuthStoreError("unavailable", "securityEvents.listByUser")) };
+    const events = {
+      ...createFakeSecurityEventStore([]),
+      listByUser: async () => err(new AuthStoreError("unavailable", "securityEvents.listByUser")),
+    };
     const options = optionsWith({ users: createFakeAuthUserStore([signedIn]), events });
     const res = await loaderApp(loadAccountActivity, options, "/page", "u9").request("/page");
 
@@ -678,6 +687,152 @@ describe("loadAdminUserEdit", () => {
   });
 });
 
+describe("the admin pages under `AuthWebOptions.console`", () => {
+  const admin = createFakeAuthUser({ id: "u9", email: signedIn.email, isAdmin: true });
+  const member = createFakeAuthUser({ id: "u2", email: "member@example.com" });
+  const access = new Map([["u2", [{ app: "Notes", role: "editor", disabled: false }]]]);
+
+  function consoleOptions(
+    overrides: Partial<AuthConsoleOptions> = {},
+    services: Partial<AuthRequestServices> = {},
+    adminStore: Partial<AdminUserStore> = {},
+  ): AuthWebOptions {
+    const users = [admin, member];
+    const base = optionsWith({ admin: createFakeAdminUserStore(users, adminStore), sessions: createFakeAuthSessionStore(users), ...services });
+    return { ...base, console: createFakeAuthConsole({ listAccess: async () => ok(access), ...overrides }) };
+  }
+
+  const PAGES = [
+    { name: "adminUsers", load: loadAdminUsers },
+    { name: "adminUser", load: loadAdminUser },
+    { name: "adminUserEdit", load: loadAdminUserEdit },
+    { name: "adminUserFactors", load: loadAdminUserFactors },
+  ] as const;
+
+  const served = (load: Loader, options: AuthWebOptions, path = "/page/u2", init?: RequestInit) =>
+    loaderApp(load, options, "/page/:id", "u9", createFakeMinter, true).request(path, init);
+
+  it.each(PAGES)("frames $name as a Users page holding one <main> and one <h1>", async ({ load }) => {
+    const html = await (await served(load, consoleOptions())).text();
+    expect({
+      section: attrOf(html, 'data-ref="console-frame"', "data-section"),
+      mains: html.match(/<main[\s>]/g)?.length,
+      headings: html.match(/<h1[\s>]/g)?.length,
+    }).toEqual({ section: "users", mains: 1, headings: 1 });
+  });
+
+  it.each(PAGES)("serves the htmx fragment of $name without the frame", async ({ load }) => {
+    const res = await served(load, consoleOptions(), "/page/u2", { headers: { "HX-Request": "true", "HX-Request-Type": "partial" } });
+    expect(elementsOf(await res.text(), "main", 'data-ref="console-frame"')).toEqual([]);
+  });
+
+  it("never frames the first-admin claim", async () => {
+    const html = await page(loaderApp(loadAdminElevate, consoleOptions(), "/page", "u9", createFakeMinter, true));
+    expect(elementsOf(html, "main", 'data-ref="console-frame"')).toEqual([]);
+  });
+
+  it.each([
+    { viewer: "an administrator", isAdmin: true, mounted: true, rows: ["/admin/users"] },
+    { viewer: "a member", isAdmin: false, mounted: true, rows: [] },
+    { viewer: "an administrator of a deployment without the console", isAdmin: true, mounted: false, rows: [] },
+  ])("leads $viewer from the account home to $rows", async ({ isAdmin, mounted, rows }) => {
+    const { console: drawn, ...bare } = consoleOptions();
+    const html = await page(loaderApp(loadAccountHome, mounted ? { ...bare, console: drawn } : bare, "/page", "u9", createFakeMinter, isAdmin));
+    expect(
+      elementsOf(html, "a", 'data-ref="account-hub-row"')
+        .filter((row) => row.includes("Administration"))
+        .map((row) => attrOf(row, 'data-ref="account-hub-row"', "href")),
+    ).toEqual(rows);
+  });
+
+  it("asks for every listed account's apps at once, and shows each row its own", async () => {
+    const asked: (readonly string[])[] = [];
+    const options = consoleOptions({ listAccess: async (_c, ids) => (asked.push(ids), ok(access)) });
+    const html = await (await served(loadAdminUsers, options)).text();
+    expect({
+      asked,
+      rows: elementsOf(html, "tr", 'data-ref="admin-user-row"').map((row) =>
+        elementsOf(row, "ul", 'data-ref="admin-user-access"').map((list) => list.replace(/<[^>]*>/g, "")),
+      ),
+    }).toEqual({ asked: [["u9", "u2"]], rows: [[], ["Notes · editor"]] });
+  });
+
+  it("narrows the listing to the filter asked for, marks it current and keeps it on the next page's link", async () => {
+    const pages: unknown[] = [];
+    const roster = Array.from({ length: 26 }, (_, index) => createFakeAuthUser({ id: `m${index}` }));
+    const options = consoleOptions({}, {}, { list: async (asked) => (pages.push(asked), ok(roster)) });
+    const html = await (await served(loadAdminUsers, options, "/page/u2?filter=locked")).text();
+    expect({
+      pages,
+      current: elementsOf(html, "a", 'data-ref="admin-user-filter"')
+        .filter((link) => link.includes('aria-current="page"'))
+        .map((link) => link.replace(/<[^>]*>/g, "")),
+      next: attrOf(html, 'data-ref="admin-user-next"', "href").replaceAll("&amp;", "&"),
+    }).toEqual({ pages: [{ limit: 26, filter: "locked" }], current: ["Locked"], next: "/admin/users?filter=locked&after=m24" });
+  });
+
+  it("searches every account whatever filter the address names, and answers an unknown filter with the whole listing", async () => {
+    const searched = await (await served(loadAdminUsers, consoleOptions(), "/page/u2?q=member&filter=admins")).text();
+    expect(elementsOf(searched, "a", 'data-ref="admin-user-filter"').filter((link) => link.includes("aria-current"))).toEqual([]);
+    expect(elementsOf(searched, "tr", 'data-ref="admin-user-row"')).toHaveLength(1);
+    const unknown = await served(loadAdminUsers, consoleOptions(), "/page/u2?filter=everyone");
+    expect([unknown.status, unknown.headers.get("location")]).toEqual([302, "/admin/users"]);
+  });
+
+  it("neither filters nor lists apps where the deployment mounts no console", async () => {
+    const pages: unknown[] = [];
+    const { console: _console, ...bare } = consoleOptions({}, {}, { list: async (asked) => (pages.push(asked), ok([member])) });
+    const html = await (await served(loadAdminUsers, bare, "/page/u2?filter=locked")).text();
+    expect([pages, tagOf(html, 'data-ref="admin-user-filters"'), tagOf(html, 'data-ref="admin-user-access"')]).toEqual([[{ limit: 26 }], "", ""]);
+  });
+
+  const DOWN = async () => err(new AuthStoreError("unavailable", "test"));
+  it.each([
+    { read: "the apps of a listing", load: loadAdminUsers, options: () => consoleOptions({ listAccess: DOWN }) },
+    { read: "the account's apps", load: loadAdminUserEdit, options: () => consoleOptions({ listAccess: DOWN }) },
+    { read: "the sessions' apps", load: loadAdminUserEdit, options: () => consoleOptions({ listSessionApps: DOWN }) },
+    { read: "the locks", load: loadAdminUserEdit, options: () => consoleOptions({}, {}, { listLocks: DOWN }) },
+    {
+      read: "the activity",
+      load: loadAdminUserEdit,
+      options: () => consoleOptions({}, { events: { ...createFakeSecurityEventStore([]), listByUser: DOWN } }),
+    },
+    {
+      read: "the sessions",
+      load: loadAdminUserEdit,
+      options: () => consoleOptions({}, { sessions: { ...createFakeAuthSessionStore([admin]), listByUser: DOWN } }),
+    },
+  ])("answers 503 rather than an empty section when $read cannot be read", async ({ load, options }) => {
+    expect((await served(load, options())).status).toBe(503);
+  });
+
+  it("binds each session form to its own path, and offers the administrator none on their own account", async () => {
+    const sessions = createFakeAuthSessionStore([admin, member]);
+    const row = { id: "s7", signedInAt: 1, expiresAt: 9_999, lastSeenAt: 1, stepUpAt: null, stepUpKind: null, device: "Firefox on Linux" };
+    const options = consoleOptions(
+      { listSessionApps: async (_c, ids) => ok(new Map(ids.map((id) => [id, ["Notes"]]))) },
+      { sessions: { ...sessions, listByUser: async () => ok([row]) } },
+    );
+    const tokens = (html: string) =>
+      ["revoke", "revoke-all"].map((name) =>
+        elementsOf(html, "form", `action="/admin/users/u2/sessions/${name}"`).map((form) => attrOf(form, 'name="_csrf"', "value")),
+      );
+    const theirs = await (await served(loadAdminUserEdit, options)).text();
+    const own = await (await served(loadAdminUserEdit, options, "/page/u9")).text();
+    expect({
+      theirs: tokens(theirs),
+      apps: textOf(theirs, "td", 'data-ref="admin-user-session-apps"'),
+      own: own.match(/action="[^"]*\/sessions\/revoke/g),
+      link: attrOf(own, 'data-ref="admin-user-own-sessions"', "href"),
+    }).toEqual({
+      theirs: [["csrf-for:/admin/users/u2/sessions/revoke"], ["csrf-for:/admin/users/u2/sessions/revoke-all"]],
+      apps: "Notes",
+      own: null,
+      link: "/account/sessions",
+    });
+  });
+});
+
 describe("loadAdminElevate", () => {
   it("leaves the claim open while the deployment has no administrator", async () => {
     const options = optionsWith({ admin: createFakeAdminUserStore([createFakeAuthUser()]) });
@@ -781,7 +936,7 @@ describe("every token a page renders is bound to the path its own control submit
     const html = await (await loaderApp(loadAdminUserEdit, options, "/page/:id", "u9", realMinter, true).request("/page/u2")).text();
 
     const ring = await importKeyRing([CSRF_SECRET]);
-    expect(await verifyCsrfToken(ring, headerToken(html, "hx-patch"), "/admin/users/u2")).toEqual(ok());
+    expect(await verifyCsrfToken(ring, headerToken(html, 'hx-post="/admin/users/u2"'), "/admin/users/u2")).toEqual(ok());
   });
 
   it("binds the administrative account's deletion form to its own remove path, which the update token does not cover", async () => {
@@ -792,7 +947,7 @@ describe("every token a page renders is bound to the path its own control submit
     const removeToken = headerToken(html, 'hx-post="/admin/users/u2/remove"');
     expect({
       remove: await verifyCsrfToken(ring, removeToken, "/admin/users/u2/remove"),
-      update: await verifyCsrfToken(ring, headerToken(html, "hx-patch"), "/admin/users/u2/remove"),
+      update: await verifyCsrfToken(ring, headerToken(html, 'hx-post="/admin/users/u2"'), "/admin/users/u2/remove"),
     }).toEqual({ remove: ok(), update: err("path-mismatch") });
   });
 
@@ -801,7 +956,7 @@ describe("every token a page renders is bound to the path its own control submit
     const html = await (await loaderApp(loadAdminUserEdit, options, "/page/:id", "u9", realMinter, true).request("/page/U2")).text();
 
     const ring = await importKeyRing([CSRF_SECRET]);
-    expect(await verifyCsrfToken(ring, headerToken(html, "hx-patch"), "/admin/users/u2")).toEqual(ok());
+    expect(await verifyCsrfToken(ring, headerToken(html, 'hx-post="/admin/users/u2"'), "/admin/users/u2")).toEqual(ok());
   });
 
   it("binds an email-change link's form token to the confirmation submit path", async () => {

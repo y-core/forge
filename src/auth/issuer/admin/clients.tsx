@@ -1,34 +1,34 @@
 /** @jsxRuntime automatic */
 /** @jsxImportSource @y-core/forge/render/jsx */
 
-import { getAppContext } from "../../../context/types";
 import type { AppContext, RequestHandler } from "../../../context/types";
 import { issueCsrfToken } from "../../../form/csrf";
 import { isClientSlug } from "../../clients/registration";
 import { generateClientSecret, hashClientSecret } from "../../clients/secret";
 import type { AuthStoreResult } from "../../types";
-import { authCsrfNames, notFound, unavailable } from "../../web/options";
+import { authConsoleFrame, authCsrfNames, authNow, notFound, unavailable } from "../../web/options";
 import { createAuthRedirect } from "../../web/redirect";
 import { renderAuthDocument } from "../../web/render";
-import type { AuthIdentity } from "../../web/types";
-import { isSameClientAccess, isSameUriList } from "../stores/clients";
+import { isSameClientAccess, isSameClientList } from "../stores/clients";
 import type { AuthClient, AuthClientAccess, AuthClientEvent, AuthClientWriteStamp } from "../types";
 import { AuthIssuerClientNewView, AuthIssuerClientSecretView, AuthIssuerClientsView, AuthIssuerClientView } from "./client-views";
 import {
-  resolveAdmittedAdmin,
   AUTH_ISSUER_PAGE_SIZE,
   deriveNextCursor,
+  describeUnlistedRole,
   readCursor,
   readIssuerSubmission,
   refusedIssuerWrite,
   stampOf,
   summarizeIssuerClient,
   viewAccountEmails,
+  withAdmittedAdmin,
   withAdmittedClient,
 } from "./request";
 import {
   createAuthIssuerAccessSchema,
   createAuthIssuerClientSchema,
+  createAuthIssuerRolesSchema,
   createAuthIssuerStatusSchema,
   createAuthIssuerUrisSchema,
   readAuthIssuerAccess,
@@ -39,6 +39,7 @@ import type {
   AuthIssuerClientEditFields,
   AuthIssuerClientFields,
   AuthIssuerClientHistoryEntry,
+  AuthIssuerCountedClient,
   AuthIssuerFieldError,
 } from "./types";
 
@@ -70,6 +71,7 @@ function listedUris(client: AuthClient): AuthIssuerClientEditFields {
 interface ClientPageState {
   readonly values?: AuthIssuerClientEditFields | undefined;
   readonly access?: TypedAccess | undefined;
+  readonly roles?: string | undefined;
   readonly fieldError?: AuthIssuerFieldError | undefined;
   readonly status?: number | undefined;
 }
@@ -78,8 +80,8 @@ interface ClientPageState {
 export function createAuthIssuerClientActions<Bindings>(
   options: AuthIssuerAdminOptions<Bindings>,
   routes: AuthIssuerAdminRoutes,
-): Readonly<Record<Exclude<keyof AuthIssuerAdminRoutes["clients"], "members" | "addMember">, RequestHandler>> {
-  const { icon } = options.auth;
+): Readonly<Record<Exclude<keyof AuthIssuerAdminRoutes["clients"], "members" | "addMember" | "cancelInvitation">, RequestHandler>> {
+  const { icon } = options;
   const ClientsView = options.views?.clients ?? AuthIssuerClientsView;
   const ClientNewView = options.views?.clientNew ?? AuthIssuerClientNewView;
   const ClientSecretView = options.views?.clientSecret ?? AuthIssuerClientSecretView;
@@ -88,7 +90,12 @@ export function createAuthIssuerClientActions<Bindings>(
   async function renderNew(c: AppContext<Bindings>, values: AuthIssuerClientFields, fieldError: AuthIssuerFieldError | null, status = 200) {
     const csrfToken = await issueCsrfToken(c, routes.clients.create.href());
     const view = <ClientNewView values={values} fieldError={fieldError} csrfToken={csrfToken} {...authCsrfNames(c)} routes={routes} icon={icon} />;
-    return renderAuthDocument(c, view, { page: "issuerClientNew", title: "Register an app", status });
+    return renderAuthDocument(c, view, {
+      page: "issuerClientNew",
+      frame: authConsoleFrame(c, options.auth, "apps"),
+      title: "Register an app",
+      status,
+    });
   }
 
   async function listHistory(c: AppContext<Bindings>, events: readonly AuthClientEvent[]): Promise<readonly AuthIssuerClientHistoryEntry[] | null> {
@@ -99,6 +106,17 @@ export function createAuthIssuerClientActions<Bindings>(
     return events.map((event) => ({ event, adminEmail: emailOf(event.adminId), userEmail: emailOf(event.userId) }));
   }
 
+  async function countClients(c: AppContext<Bindings>, clients: readonly AuthClient[]): Promise<readonly AuthIssuerCountedClient[] | null> {
+    const counted = await (
+      await options.stores(c)
+    ).console.countClients(
+      authNow(options.auth),
+      clients.map((client) => client.id),
+    );
+    if (!counted.ok) return null;
+    return clients.map((client) => ({ ...summarizeIssuerClient(client), ...(counted.data.get(client.id) ?? { members: 0, liveSessions: 0 }) }));
+  }
+
   async function renderClient(c: AppContext<Bindings>, client: AuthClient, state: ClientPageState = {}, after?: string) {
     const id = client.id;
     const page = after === undefined ? { limit: AUTH_ISSUER_PAGE_SIZE } : { limit: AUTH_ISSUER_PAGE_SIZE, after };
@@ -106,18 +124,22 @@ export function createAuthIssuerClientActions<Bindings>(
     if (!listed.ok) return unavailable();
     const history = await listHistory(c, listed.data);
     if (history === null) return unavailable();
+    const counted = (await countClients(c, [client]))?.[0];
+    if (counted === undefined) return unavailable();
     const tokens = {
       uris: await issueCsrfToken(c, routes.clients.uris.href({ id })),
       rotate: await issueCsrfToken(c, routes.clients.rotate.href({ id })),
       retire: await issueCsrfToken(c, routes.clients.retire.href({ id })),
       status: await issueCsrfToken(c, routes.clients.status.href({ id })),
       access: await issueCsrfToken(c, routes.clients.access.href({ id })),
+      roles: await issueCsrfToken(c, routes.clients.roles.href({ id })),
     };
     const view = (
       <ClientView
-        client={summarizeIssuerClient(client)}
+        client={counted}
         values={state.values ?? listedUris(client)}
         access={state.access ?? heldAccess(client.access)}
+        roles={state.roles ?? client.roles.join("\n")}
         previousSecretLive={client.previousSecretHash !== null}
         fieldError={state.fieldError ?? null}
         tokens={tokens}
@@ -128,24 +150,21 @@ export function createAuthIssuerClientActions<Bindings>(
         icon={icon}
       />
     );
-    return renderAuthDocument(c, view, { page: "issuerClient", title: client.name, status: state.status });
+    return renderAuthDocument(c, view, {
+      page: "issuerClient",
+      frame: authConsoleFrame(c, options.auth, "apps"),
+      title: client.name,
+      status: state.status,
+    });
   }
 
   function renderSecret(c: AppContext<Bindings>, client: AuthClient, secret: string, rotated: boolean) {
     const view = <ClientSecretView client={summarizeIssuerClient(client)} secret={secret} rotated={rotated} routes={routes} icon={icon} />;
-    return renderAuthDocument(c, view, { page: "issuerClientSecret", title: "Client secret" });
+    return renderAuthDocument(c, view, { page: "issuerClientSecret", frame: authConsoleFrame(c, options.auth, "apps"), title: "Client secret" });
   }
 
   function withClient(handle: (c: AppContext<Bindings>, client: AuthClient, stamp: AuthClientWriteStamp) => Promise<Response>): RequestHandler {
     return withAdmittedClient(options, (c, client, admin) => handle(c, client, stampOf(options, admin)));
-  }
-
-  function admitted(handle: (c: AppContext<Bindings>, admin: AuthIdentity) => Promise<Response>): RequestHandler {
-    return async (context) => {
-      const c = getAppContext<Bindings>(context);
-      const admin = await resolveAdmittedAdmin(c, options);
-      return admin instanceof Response ? admin : handle(c, admin);
-    };
   }
 
   function redirectToClient(c: AppContext<Bindings>, client: AuthClient): Response {
@@ -158,21 +177,23 @@ export function createAuthIssuerClientActions<Bindings>(
   }
 
   return {
-    list: admitted(async (c) => {
+    list: withAdmittedAdmin(options, async (c) => {
       const after = c.url.searchParams.get("after") ?? undefined;
       if (after !== undefined && !isClientSlug(after)) return createAuthRedirect(c, routes.clients.list.href(), 302);
       const listed = await (
         await options.stores(c)
       ).clients.list(after === undefined ? { limit: AUTH_ISSUER_PAGE_SIZE } : { limit: AUTH_ISSUER_PAGE_SIZE, after });
       if (!listed.ok) return unavailable();
+      const counted = await countClients(c, listed.data);
+      if (counted === null) return unavailable();
       const nextCursor = deriveNextCursor(listed.data.map((client) => client.slug));
-      const view = <ClientsView clients={listed.data.map(summarizeIssuerClient)} nextCursor={nextCursor} routes={routes} icon={icon} />;
-      return renderAuthDocument(c, view, { page: "issuerClients", title: "Apps" });
+      const view = <ClientsView clients={counted} nextCursor={nextCursor} routes={routes} icon={icon} />;
+      return renderAuthDocument(c, view, { page: "issuerClients", frame: authConsoleFrame(c, options.auth, "apps"), title: "Apps" });
     }),
 
-    new: admitted((c) => renderNew(c, BLANK_CLIENT, null)),
+    new: withAdmittedAdmin(options, (c) => renderNew(c, BLANK_CLIENT, null)),
 
-    create: admitted(async (c, admin) => {
+    create: withAdmittedAdmin(options, async (c, admin) => {
       const parsed = await readIssuerSubmission(c, createAuthIssuerClientSchema());
       if (!parsed.ok) return renderNew(c, typedFields(parsed.error.values), parsed.error.fieldError, parsed.error.status);
       const { name, slug, redirect_uris: redirectUris, post_logout_uris: postLogoutUris } = parsed.data;
@@ -211,7 +232,7 @@ export function createAuthIssuerClientActions<Bindings>(
         });
       }
       const uris = { redirectUris: parsed.data.redirect_uris, postLogoutUris: parsed.data.post_logout_uris };
-      if (isSameUriList(client.redirectUris, uris.redirectUris) && isSameUriList(client.postLogoutUris, uris.postLogoutUris)) {
+      if (isSameClientList(client.redirectUris, uris.redirectUris) && isSameClientList(client.postLogoutUris, uris.postLogoutUris)) {
         return redirectToClient(c, client);
       }
       return afterWrite(c, client, await (await options.stores(c)).clients.setUris(client.id, uris, stamp));
@@ -246,7 +267,29 @@ export function createAuthIssuerClientActions<Bindings>(
       }
       const access = readAuthIssuerAccess(parsed.data);
       if (isSameClientAccess(client.access, access)) return redirectToClient(c, client);
-      return afterWrite(c, client, await (await options.stores(c)).clients.setAccess(client.id, access, stamp));
+      const { clients } = await options.stores(c);
+      const set = await clients.setAccess(client.id, access, stamp);
+      if (!set.ok) return refusedIssuerWrite(c, set.error);
+      if (set.data !== "role-unlisted") return set.data === "written" ? redirectToClient(c, client) : notFound();
+      const current = await clients.findById(client.id);
+      if (!current.ok) return unavailable();
+      if (current.data === null) return notFound();
+      const fieldError = { field: "default_role", message: describeUnlistedRole(current.data) };
+      return renderClient(c, current.data, { access: heldAccess(access), fieldError, status: 409 });
+    }),
+
+    roles: withClient(async (c, client, stamp) => {
+      const parsed = await readIssuerSubmission(c, createAuthIssuerRolesSchema());
+      if (!parsed.ok) {
+        return renderClient(c, client, { roles: parsed.error.values.roles, fieldError: parsed.error.fieldError, status: parsed.error.status });
+      }
+      const { roles } = parsed.data;
+      if (isSameClientList(client.roles, roles)) return redirectToClient(c, client);
+      const set = await (await options.stores(c)).clients.setRoles(client.id, roles, stamp);
+      if (!set.ok) return refusedIssuerWrite(c, set.error);
+      if (set.data.status !== "roles-in-use") return set.data.status === "written" ? redirectToClient(c, client) : notFound();
+      const message = `Still in use, by someone with access, a pending invitation or the default role: ${set.data.inUse.join(", ")}. Keep each one, or change who holds it first.`;
+      return renderClient(c, client, { roles: roles.join("\n"), fieldError: { field: "roles", message }, status: 409 });
     }),
   };
 }

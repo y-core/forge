@@ -12,6 +12,7 @@ import { AuthIssuerClientNewView, AuthIssuerClientSecretView, AuthIssuerClientsV
 import type { AuthIssuerClientHistoryEntry } from "./types";
 import {
   BADGE_SUCCESS,
+  BUTTON_DESTRUCTIVE,
   BUTTON_NEUTRAL_OUTLINE,
   BUTTON_SUBMIT,
   CARD_DESCRIPTION,
@@ -30,7 +31,9 @@ import {
   TEXTAREA,
 } from "./views.fixture";
 
-const TOKENS = { uris: "t-uris", rotate: "t-rotate", retire: "t-retire", status: "t-status", access: "t-access" };
+const TOKENS = { uris: "t-uris", rotate: "t-rotate", retire: "t-retire", status: "t-status", access: "t-access", roles: "t-roles" };
+
+const COUNTED = { ...NOTES, members: 3, liveSessions: 2 };
 
 const INVITE = { accessPolicy: "invite", defaultRole: "" };
 
@@ -65,11 +68,32 @@ const ACCESS_SECTION =
   `<button type="submit" data-slot="button" class="${BUTTON_SUBMIT}" data-ref="issuer-access-submit">Save who can sign in</button>` +
   `</form></section>`;
 
+const FACTS =
+  `<dl class="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">` +
+  `<div class="flex flex-col gap-1"><dt class="text-muted-foreground">Members</dt><dd class="text-foreground tabular-nums"><a data-slot="link" data-tone="primary" data-decoration="underline" class="${LINK}" href="/admin/clients/01920000-0000-7000-8000-000000000001/members" data-ref="issuer-client-members-count">3</a></dd></div>` +
+  `<div class="flex flex-col gap-1"><dt class="text-muted-foreground">Live sessions</dt><dd class="text-foreground tabular-nums"><a data-slot="link" data-tone="primary" data-decoration="underline" class="${LINK}" href="/admin/sessions?app=01920000-0000-7000-8000-000000000001" data-ref="issuer-client-sessions-count">2</a></dd></div>` +
+  `<div class="flex flex-col gap-1"><dt class="text-muted-foreground">Registered</dt><dd class="text-foreground tabular-nums"><time data-ref="issuer-client-created" datetime="1970-01-01T00:00:00.001Z" class="flex flex-col text-sm whitespace-nowrap tabular-nums"><span class="text-foreground">1970-01-01</span><span class="text-muted-foreground">00:00 UTC</span></time></dd></div>` +
+  `<div class="flex flex-col gap-1"><dt class="text-muted-foreground">Last changed</dt><dd class="text-foreground tabular-nums"><time data-ref="issuer-client-updated" datetime="1970-01-01T00:00:00.001Z" class="flex flex-col text-sm whitespace-nowrap tabular-nums"><span class="text-foreground">1970-01-01</span><span class="text-muted-foreground">00:00 UTC</span></time></dd></div></dl>`;
+
+const ROLES_SECTION =
+  `<section class="flex flex-col gap-4"><h2 class="text-base font-semibold text-foreground">Roles</h2>` +
+  `<form data-slot="form" method="post" hx-headers="{&quot;X-CSRF-Token&quot;:&quot;t-roles&quot;}" class="flex flex-col gap-6" action="/admin/clients/01920000-0000-7000-8000-000000000001/roles">` +
+  `<input data-slot="form-csrf" type="hidden" name="_csrf" value="t-roles"><fieldset data-slot="field" data-orientation="vertical" class="${FIELD}">` +
+  `<label data-slot="field-label" class="${FIELD_LABEL}" for="field-roles">Roles the app knows</label>` +
+  `<textarea data-slot="textarea" data-size="md" class="${TEXTAREA}" spellcheck="false" id="field-roles" name="roles" aria-describedby="field-roles-description"></textarea>` +
+  `<p data-slot="field-description" class="text-sm leading-normal text-muted-foreground" id="field-roles-description">One role per line, spelled as the app spells it. Only these can then be given. Leave it empty to accept any role.</p></fieldset>` +
+  `<button type="submit" data-slot="button" class="${BUTTON_SUBMIT}" data-ref="issuer-roles-submit">Save the roles</button></form></section>`;
+
 describe("AuthIssuerClientsView", () => {
   it("lists each app with its slug and its status in words, escaping its name, and links the next page", async () => {
     expect(
       await render(
-        <AuthIssuerClientsView clients={[{ ...NOTES, name: HOSTILE_TEXT }]} nextCursor='notes' routes={adminRoutes} icon={createFakeAuthIcon()} />,
+        <AuthIssuerClientsView
+          clients={[{ ...COUNTED, name: HOSTILE_TEXT }]}
+          nextCursor='notes'
+          routes={adminRoutes}
+          icon={createFakeAuthIcon()}
+        />,
       ),
     ).toBe(
       `<div class="mx-auto flex w-full max-w-4xl flex-col gap-6">` +
@@ -82,13 +106,16 @@ describe("AuthIssuerClientsView", () => {
         `<th data-slot="table-head" class="text-start font-medium text-muted-foreground">Name</th>` +
         `<th data-slot="table-head" class="text-start font-medium text-muted-foreground">Slug</th>` +
         `<th data-slot="table-head" class="text-start font-medium text-muted-foreground">Status</th>` +
+        `<th data-slot="table-head" class="font-medium text-muted-foreground text-end">Members</th>` +
+        `<th data-slot="table-head" class="font-medium text-muted-foreground text-end">Live sessions</th>` +
         `<th data-slot="table-head" class="text-start font-medium text-muted-foreground">` +
         `<span class="sr-only">Manage</span></th></tr></thead><tbody data-slot="table-body">` +
         `<tr data-slot="table-row" class="border-b border-border last:border-b-0" data-ref="issuer-client-row">` +
         `<td data-slot="table-cell">Ada &amp; &quot;Bob&quot; &lt;script&gt;&#39;x&#39;</td>` +
         `<td data-slot="table-cell" class="font-mono">notes</td><td data-slot="table-cell">` +
         `<span data-slot="badge" data-tone="success" data-appearance="soft" class="${BADGE_SUCCESS}" data-ref="issuer-client-status">Enabled</span>` +
-        `</td><td data-slot="table-cell">` +
+        `</td><td data-slot="table-cell" class="text-end tabular-nums" data-ref="issuer-client-members-count">3</td>` +
+        `<td data-slot="table-cell" class="text-end tabular-nums" data-ref="issuer-client-sessions-count">2</td><td data-slot="table-cell">` +
         `<a data-slot="link" data-tone="primary" data-decoration="hover" class="${LINK_HOVER}" href="/admin/clients/01920000-0000-7000-8000-000000000001" data-ref="issuer-client-manage">Manage</a>` +
         `</td></tr></tbody></table></section><nav aria-label="App pages" data-slot="pagination" class="self-end">` +
         `<ul data-slot="pagination-list" class="flex items-center gap-1"><li>` +
@@ -215,9 +242,10 @@ describe("AuthIssuerClientView", () => {
     expect(
       await render(
         <AuthIssuerClientView
-          client={NOTES}
+          client={COUNTED}
           values={values}
           access={INVITE}
+          roles=''
           previousSecretLive={false}
           fieldError={null}
           tokens={TOKENS}
@@ -235,6 +263,7 @@ describe("AuthIssuerClientView", () => {
         `</div><div data-slot="card-action" class="col-start-2 row-span-2 row-start-1 self-start justify-self-end">` +
         `<span data-slot="badge" data-tone="success" data-appearance="soft" class="${BADGE_SUCCESS}" data-ref="issuer-client-status">Enabled</span>` +
         `</div></div><div data-slot="card-content" class="px-6 py-5 flex flex-col gap-6">` +
+        FACTS +
         `<section class="flex flex-col gap-4"><h2 class="text-base font-semibold text-foreground">Addresses</h2>` +
         `<form data-slot="form" method="post" hx-headers="{&quot;X-CSRF-Token&quot;:&quot;t-uris&quot;}" class="flex flex-col gap-6" action="/admin/clients/01920000-0000-7000-8000-000000000001/uris">` +
         `<input data-slot="form-csrf" type="hidden" name="_csrf" value="t-uris">` +
@@ -252,6 +281,8 @@ describe("AuthIssuerClientView", () => {
         `</form></section>` +
         ACCESS_SECTION +
         `<hr data-slot="separator" aria-orientation="horizontal" class="h-px w-full border-0 bg-border">` +
+        ROLES_SECTION +
+        `<hr data-slot="separator" aria-orientation="horizontal" class="h-px w-full border-0 bg-border">` +
         `<section class="flex flex-col gap-4"><h2 class="text-base font-semibold text-foreground">Secret</h2>` +
         `<p class="max-w-prose text-sm text-pretty text-muted-foreground" data-ref="issuer-secret-slots">Only the current secret works. A new one leaves the current one working until you retire it.</p>` +
         `<div class="flex flex-wrap items-start gap-3">` +
@@ -267,11 +298,16 @@ describe("AuthIssuerClientView", () => {
         `<hr data-slot="separator" aria-orientation="horizontal" class="h-px w-full border-0 bg-border">` +
         `<section class="flex flex-col gap-4"><h2 class="text-base font-semibold text-foreground">Status</h2>` +
         `<p class="max-w-prose text-sm text-pretty text-muted-foreground">Disabling the app stops it signing anyone in, and every session it holds stops working at once.</p>` +
+        `<button type="button" data-slot="button" class="${BUTTON_DESTRUCTIVE} self-start" command="show-modal" commandfor="issuer-disable" data-ref="issuer-disable-open">Disable this app</button>` +
+        `<dialog id="issuer-disable" data-slot="dialog" role="alertdialog" aria-labelledby="issuer-disable-title" aria-describedby="issuer-disable-description" closedby="closerequest" class="rounded-box border-field border-border bg-popover text-popover-foreground shadow-lg max-w-md">` +
+        `<div data-slot="dialog-header" class="${CARD_HEADER}"><h2 data-slot="dialog-title" id="issuer-disable-title" class="text-base font-semibold">Disable this app</h2></div>` +
+        `<div data-slot="dialog-content" class="px-6 py-5"><p data-slot="dialog-description" id="issuer-disable-description" class="text-sm text-muted-foreground">Everyone signed in to Notes is signed out of it at once, and no one can sign in to it until you enable it again.</p></div>` +
+        `<div data-slot="dialog-footer" class="flex items-center gap-2 border-t border-border px-6 py-4">` +
+        `<button type="button" data-slot="dialog-close" command="close" commandfor="issuer-disable" class="state-busy state-disabled inline-flex items-center justify-center gap-2 rounded-field border-field font-medium whitespace-nowrap focus-ring motion-safe:transition-colors h-control-sm px-3 text-sm border-transparent">Cancel</button>` +
         `<form data-slot="form" method="post" hx-headers="{&quot;X-CSRF-Token&quot;:&quot;t-status&quot;}" action="/admin/clients/01920000-0000-7000-8000-000000000001/status">` +
-        `<input data-slot="form-csrf" type="hidden" name="_csrf" value="t-status">` +
-        `<input type="hidden" name="status" value="disabled">` +
-        `<button type="submit" data-slot="button" class="state-busy state-disabled inline-flex items-center justify-center gap-2 rounded-field border-field font-medium whitespace-nowrap focus-ring motion-safe:transition-colors h-control-md px-4 text-sm [--tone-fg:var(--color-destructive-foreground)] [--tone-soft-border:var(--color-status-danger-border)] [--tone-soft-fg:var(--color-status-danger-subtle-foreground)] [--tone-soft:var(--color-status-danger-subtle)] [--tone-text:var(--color-destructive-text)] [--tone:var(--color-destructive)] border-transparent bg-(--tone) text-(--tone-fg) [--focus-ring:var(--tone-fg)] hover:bg-[color-mix(in_oklab,var(--tone),var(--color-background)_12%)]" data-ref="issuer-status-submit">Disable this app</button>` +
-        `</form></section>` +
+        `<input data-slot="form-csrf" type="hidden" name="_csrf" value="t-status"><input type="hidden" name="status" value="disabled">` +
+        `<button type="submit" data-slot="button" class="${BUTTON_DESTRUCTIVE}" data-ref="issuer-disable-submit">Disable the app</button>` +
+        `</form></div></dialog></section>` +
         EMPTY_HISTORY_SECTION +
         `</div>` +
         `<div data-slot="card-footer" class="items-center border-t border-border px-6 py-4 flex gap-6">` +
@@ -282,13 +318,14 @@ describe("AuthIssuerClientView", () => {
   });
 
   it("offers retiring and enabling for a disabled app holding a previous secret, a new secret disabled with its reason, the refused list marked at its field", async () => {
-    const client = { ...NOTES, disabledAt: 5 };
+    const client = { ...COUNTED, disabledAt: 5 };
     expect(
       await render(
         <AuthIssuerClientView
           client={client}
           values={{ redirectUris: "x", postLogoutUris: "" }}
           access={INVITE}
+          roles=''
           previousSecretLive
           fieldError={{ field: "redirect_uris", message: "Bad list." }}
           tokens={TOKENS}
@@ -306,6 +343,7 @@ describe("AuthIssuerClientView", () => {
         `</div><div data-slot="card-action" class="col-start-2 row-span-2 row-start-1 self-start justify-self-end">` +
         `<span data-slot="badge" data-tone="warning" data-appearance="soft" class="inline-flex items-center rounded-selector border-field font-medium px-2.5 py-0.5 text-xs [--tone-fg:var(--color-warning-foreground)] [--tone-soft-border:var(--color-status-warning-border)] [--tone-soft-fg:var(--color-status-warning-subtle-foreground)] [--tone-soft:var(--color-status-warning-subtle)] [--tone-text:var(--color-warning-text)] [--tone:var(--color-warning)] border-(--tone-soft-border) bg-(--tone-soft) text-(--tone-soft-fg) [--focus-ring:var(--color-ring)]" data-ref="issuer-client-status">Disabled</span>` +
         `</div></div><div data-slot="card-content" class="px-6 py-5 flex flex-col gap-6">` +
+        FACTS +
         `<section class="flex flex-col gap-4"><h2 class="text-base font-semibold text-foreground">Addresses</h2>` +
         `<form data-slot="form" method="post" hx-headers="{&quot;X-CSRF-Token&quot;:&quot;t-uris&quot;}" class="flex flex-col gap-6" action="/admin/clients/01920000-0000-7000-8000-000000000001/uris">` +
         `<input data-slot="form-csrf" type="hidden" name="_csrf" value="t-uris">` +
@@ -323,6 +361,8 @@ describe("AuthIssuerClientView", () => {
         `<button type="submit" data-slot="button" class="${BUTTON_SUBMIT}" data-ref="issuer-uris-submit">Save the addresses</button>` +
         `</form></section>` +
         ACCESS_SECTION +
+        `<hr data-slot="separator" aria-orientation="horizontal" class="h-px w-full border-0 bg-border">` +
+        ROLES_SECTION +
         `<hr data-slot="separator" aria-orientation="horizontal" class="h-px w-full border-0 bg-border">` +
         `<section class="flex flex-col gap-4"><h2 class="text-base font-semibold text-foreground">Secret</h2>` +
         `<p class="max-w-prose text-sm text-pretty text-muted-foreground" data-ref="issuer-secret-slots">The previous secret still works alongside the current one. Retire it once every deployment holds the current one.</p>` +
@@ -342,7 +382,7 @@ describe("AuthIssuerClientView", () => {
         `<form data-slot="form" method="post" hx-headers="{&quot;X-CSRF-Token&quot;:&quot;t-status&quot;}" action="/admin/clients/01920000-0000-7000-8000-000000000001/status">` +
         `<input data-slot="form-csrf" type="hidden" name="_csrf" value="t-status">` +
         `<input type="hidden" name="status" value="enabled">` +
-        `<button type="submit" data-slot="button" class="${BUTTON_NEUTRAL_OUTLINE}" data-ref="issuer-status-submit">Enable this app</button>` +
+        `<button type="submit" data-slot="button" class="${BUTTON_NEUTRAL_OUTLINE}" data-ref="issuer-enable-submit">Enable this app</button>` +
         `</form></section>` +
         EMPTY_HISTORY_SECTION +
         `</div>` +
@@ -355,7 +395,7 @@ describe("AuthIssuerClientView", () => {
 });
 
 describe("the access fields", () => {
-  const OPEN_NOTES = { ...NOTES, access: { policy: "open" as const, defaultRole: "member" } };
+  const OPEN_NOTES = { ...COUNTED, access: { policy: "open" as const, defaultRole: "member" } };
 
   function accessOf(html: string) {
     const radios = findTags(html, 'name="access_policy"').map((tag) => readAttributes(tag));
@@ -371,7 +411,7 @@ describe("the access fields", () => {
   }
 
   function clientPage(
-    client: typeof NOTES,
+    client: typeof COUNTED,
     access: { accessPolicy: string; defaultRole: string },
     fieldError: { field: string; message: string } | null,
   ) {
@@ -380,6 +420,7 @@ describe("the access fields", () => {
         client={client}
         values={{ redirectUris: "https://notes.example.test/auth/callback", postLogoutUris: "" }}
         access={access}
+        roles=''
         previousSecretLive={false}
         fieldError={fieldError}
         tokens={TOKENS}
@@ -404,7 +445,7 @@ describe("the access fields", () => {
   });
 
   it("marks both policy choices and leaves the default role unmarked when the policy is refused", async () => {
-    const html = await clientPage(NOTES, { accessPolicy: "public", defaultRole: "" }, { field: "access_policy", message: "Bad policy." });
+    const html = await clientPage(COUNTED, { accessPolicy: "public", defaultRole: "" }, { field: "access_policy", message: "Bad policy." });
     expect(accessOf(html)).toEqual({
       checked: [],
       radiosInvalid: ["true", "true"],
@@ -416,7 +457,7 @@ describe("the access fields", () => {
   });
 
   it("posts the access form to the app's own access path with its own token", async () => {
-    const html = await clientPage(NOTES, INVITE, null);
+    const html = await clientPage(COUNTED, INVITE, null);
     const form = findElement(html, "form", 'action="/admin/clients/01920000-0000-7000-8000-000000000001/access"');
     expect([readAttribute(form, "method"), readAttribute(form, "value", 'name="_csrf"')]).toEqual(["post", "t-access"]);
   });
@@ -429,7 +470,7 @@ describe("the access fields", () => {
   });
 
   it("gives no such warning for an invite app, even while an open policy is typed", async () => {
-    const html = await clientPage(NOTES, { accessPolicy: "open", defaultRole: "member" }, null);
+    const html = await clientPage(COUNTED, { accessPolicy: "open", defaultRole: "member" }, null);
     expect(findElements(html, "p", 'data-ref="issuer-access-note"')).toEqual([]);
   });
 
@@ -501,9 +542,10 @@ describe("where each page shows a refusal", () => {
   function clientPage(field: string) {
     return render(
       <AuthIssuerClientView
-        client={NOTES}
+        client={COUNTED}
         values={{ redirectUris: "", postLogoutUris: "" }}
         access={INVITE}
+        roles=''
         previousSecretLive={false}
         fieldError={{ field, message: MESSAGE }}
         tokens={TOKENS}
@@ -564,9 +606,10 @@ describe("the history block", () => {
   function historyPage(history: readonly AuthIssuerClientHistoryEntry[], historyCursor: string | null) {
     return render(
       <AuthIssuerClientView
-        client={NOTES}
+        client={COUNTED}
         values={{ redirectUris: "https://notes.example.test/auth/callback", postLogoutUris: "" }}
         access={INVITE}
+        roles=''
         previousSecretLive={false}
         fieldError={null}
         tokens={TOKENS}

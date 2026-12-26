@@ -166,7 +166,7 @@ test.describe("a client's access policy, on real D1", () => {
       [res.status, res.headers.get("location"), /<main id="(issuer-[a-z-]+)"/.exec(html)?.[1]],
       await grantRows().then((rows) => rows.length),
       (await grantAutos()).map((row) => row.user),
-    ]).toEqual([[302, CALLBACK, true], { ok: true, data: true }, [403, null, "issuer-denied"], 1, [first.replaceAll("-", "")]]);
+    ]).toEqual([[302, CALLBACK, true], { ok: true, data: "written" }, [403, null, "issuer-denied"], 1, [first.replaceAll("-", "")]]);
   });
 
   test("a grant an admin raised to admin keeps its role and updated_at through another /authorize on an open client", async () => {

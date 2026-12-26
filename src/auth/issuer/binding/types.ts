@@ -61,7 +61,7 @@ export interface AuthBackChannelStores {
   readonly clients: Pick<AuthClientStore, "findById">;
   readonly codes: AuthCodeStore;
   readonly clientSessions: AuthClientSessionStore;
-  readonly tombstones: AuthUserTombstoneStore;
+  readonly tombstones: Pick<AuthUserTombstoneStore, "listAfter" | "locate">;
   readonly users: Pick<UserStore, "findById">;
 }
 

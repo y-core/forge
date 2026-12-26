@@ -366,6 +366,24 @@ describe("/authorize — a client's access policy", () => {
     },
   );
 
+  it.each([
+    { name: "an invite", client: NOTES },
+    { name: "an open", client: OPEN },
+  ])("admits an invited visitor to $name client in the invited role, trying no default role", async ({ client }) => {
+    const stores = createFakeIssuerStores([client], [], null, { [NOTES.id]: "editor" });
+    const { browser } = await signedIn({ stores });
+    const res = await browser.get(authorizeUrl());
+    const held = await stores.grants.find(MEMBER);
+    expect([codeTarget(res), stores.grants.opened, held.ok && held.data?.role]).toEqual([[302, CALLBACK, true], [], "editor"]);
+  });
+
+  it("answers 503 when an invitation cannot be read, falling back to no default role and issuing no code", async () => {
+    const stores = createFakeIssuerStores([OPEN], [], "claim");
+    const { browser } = await signedIn({ stores });
+    const res = await browser.get(authorizeUrl());
+    expect([res.status, res.headers.get("location"), stores.grants.opened, stores.codes.issued.size]).toEqual([503, null, [], 0]);
+  });
+
   it("answers 503 when the grant cannot be written, redirecting nowhere and issuing no code", async () => {
     const stores = createFakeIssuerStores([OPEN], [], "open");
     const { browser } = await signedIn({ stores });

@@ -1,11 +1,14 @@
 import {
   CLIENT_NAME_MAX,
+  CLIENT_ROLES_MAX,
   CLIENT_ROLE_MAX,
   CLIENT_URI_MAX,
   CLIENT_URIS_MAX,
+  acceptsClientRole,
   checkClientAccess,
   checkClientName,
   checkClientRegistration,
+  checkClientRoles,
   checkClientUris,
   isClientRole,
   isClientSlug,
@@ -16,10 +19,12 @@ import type {
   ClientAccessReason,
   ClientNameReason,
   ClientRegistrationRefusal,
+  ClientRolesReason,
+  ClientRolesRefusal,
   ClientUrisReason,
   ClientUrisRefusal,
 } from "../../auth/clients/types";
-import { createAuthClientStore, isSameClientAccess, isSameUriList } from "../../auth/issuer/stores/clients";
+import { createAuthClientStore, isSameClientAccess, isSameClientList } from "../../auth/issuer/stores/clients";
 import { createAuthClientGrantStore } from "../../auth/issuer/stores/grants";
 import type { AuthClient, AuthClientAccess, AuthClientStore, AuthClientUris } from "../../auth/issuer/types";
 import { normalizeEmail } from "../../auth/stores/email";
@@ -69,12 +74,25 @@ function refuseClientName(reason: ClientNameReason): never {
   );
 }
 
-function refuseClientAccess(access: ClientAccessInput, reason: ClientAccessReason): never {
+const ROLE_RULE = `1 to ${CLIENT_ROLE_MAX} lowercase letters, digits, dashes and underscores, starting with a letter`;
+
+function refuseClientRoles(roles: readonly string[], refusal: ClientRolesRefusal): never {
+  const role = JSON.stringify(refusal.role);
+  const refusals: Record<ClientRolesReason, string> = {
+    "too-many": `name at most ${CLIENT_ROLES_MAX} --roles; ${roles.length} were named`,
+    malformed: `--role ${role} is not a role: ${ROLE_RULE}`,
+    repeated: `--role ${role} is named twice`,
+  };
+  return refuse(refusals[refusal.reason]);
+}
+
+function refuseClientAccess(access: ClientAccessInput, reason: ClientAccessReason, roles: readonly string[]): never {
   const refusals: Record<ClientAccessReason, string> = {
     "unknown-policy": `--policy ${JSON.stringify(access.policy)} is neither open nor invite`,
     "role-without-open": "--default-role is granted only by an open client; drop it, or pass --policy open",
     "open-without-role": "--policy open needs --default-role, the role an account is granted the first time it signs in",
-    "malformed-role": `--default-role ${JSON.stringify(access.defaultRole)} is not a role: 1 to ${CLIENT_ROLE_MAX} lowercase letters, digits, dashes and underscores, starting with a letter`,
+    "malformed-role": `--default-role ${JSON.stringify(access.defaultRole)} is not a role: ${ROLE_RULE}`,
+    "unlisted-role": `--default-role ${JSON.stringify(access.defaultRole)} is not a role the client lists: ${roles.join(", ")}`,
   };
   return refuse(refusals[reason]);
 }
@@ -96,10 +114,10 @@ export function assertClientName(name: string): void {
   if (!checked.ok) refuseClientName(checked.error);
 }
 
-/** Refuses an access policy and default role `checkClientAccess` refuses. @internal */
-export function assertClientAccess(policy: string, defaultRole: string | undefined): void {
-  const checked = checkClientAccess({ policy, defaultRole });
-  if (!checked.ok) refuseClientAccess({ policy, defaultRole }, checked.error);
+/** Refuses an access policy and default role `checkClientAccess` refuses for a client listing `roles`. @internal */
+export function assertClientAccess(policy: string, defaultRole: string | undefined, roles: readonly string[] = []): void {
+  const checked = checkClientAccess({ policy, defaultRole }, roles);
+  if (!checked.ok) refuseClientAccess({ policy, defaultRole }, checked.error, roles);
 }
 
 function readClientAccess(access: { policy: string; defaultRole: string | undefined }): AuthClientAccess {
@@ -117,6 +135,7 @@ export function reportClient(client: AuthClient): ClientReport {
     disabled: client.disabledAt !== null,
     previousSecretValid: client.previousSecretHash !== null,
     access: client.access,
+    roles: client.roles,
   };
 }
 
@@ -148,7 +167,9 @@ function refuseRegistration(registration: ClientRegistration, refusal: ClientReg
     case "postLogoutUris":
       return refuseClientUris(CLIENT_URI_FLAGS[refusal.field], registration[refusal.field], refusal);
     case "access":
-      return refuseClientAccess(registration, refusal.reason);
+      return refuseClientAccess(registration, refusal.reason, registration.roles);
+    case "roles":
+      return refuseClientRoles(registration.roles, refusal);
     case "id":
       return refuse(`--id ${JSON.stringify(registration.id)} is not a UUID such as 0190a5c2-7b1e-7c3d-8e4f-5a6b7c8d9e0f`);
     case "secret":
@@ -175,9 +196,9 @@ function registerClient(
   secretHash: Uint8Array<ArrayBuffer>,
   run: DbRunContext,
 ): Promise<AuthStoreResult<AuthClient>> {
-  const { id, slug, name, redirectUris, postLogoutUris } = registration;
+  const { id, slug, name, redirectUris, postLogoutUris, roles } = registration;
   return store.create(
-    { ...(id === undefined ? {} : { id }), slug, name, redirectUris, postLogoutUris, secretHash, access: readClientAccess(registration) },
+    { ...(id === undefined ? {} : { id }), slug, name, redirectUris, postLogoutUris, secretHash, access: readClientAccess(registration), roles },
     { at: run.io.now().getTime(), adminId: null },
   );
 }
@@ -224,9 +245,7 @@ export async function grantClientRole(run: DbRunContext, grant: ClientGrant): Pr
   const { slug, email, role } = grant;
   assertClientSlug(slug);
   if (!isClientRole(role)) {
-    refuse(
-      `--role ${JSON.stringify(role)} is not a role: 1 to ${CLIENT_ROLE_MAX} lowercase letters, digits, dashes and underscores, starting with a letter`,
-    );
+    refuse(`--role ${JSON.stringify(role)} is not a role: ${ROLE_RULE}`);
   }
   const db = await openAuthHostDb(run);
   const client = await findClient(createAuthClientStore(db), slug, run);
@@ -238,53 +257,113 @@ export async function grantClientRole(run: DbRunContext, grant: ClientGrant): Pr
     adminId: null,
   });
   if (!put.ok) external(`granting ${email} ${role} on ${slug} on ${describeDbLocation(run)} failed: ${describeStoreFailure(put.error)}`);
+  if (put.data === "role-unlisted") {
+    refuse(`${slug} does not list the role ${role}${client.roles.length === 0 ? "" : `; it lists ${client.roles.join(", ")}`}`);
+  }
   return { slug, email, role };
 }
 
 function assertUpdatable(update: ClientUpdate): void {
-  const { slug, uris, policy, defaultRole } = update;
+  const { slug, uris, policy, defaultRole, roles } = update;
   assertClientSlug(slug);
-  if (uris === undefined && policy === undefined) {
-    refuse(`name --redirect-uri or --policy; \`forge auth client update ${slug}\` changes nothing without one`);
+  if (uris === undefined && policy === undefined && roles === undefined) {
+    refuse(`name --redirect-uri, --policy, --role or --any-role; \`forge auth client update ${slug}\` changes nothing without one`);
   }
   if (defaultRole !== undefined && policy === undefined) refuse("--default-role is granted only by an open client; pass it with --policy open");
   if (uris !== undefined) {
     assertClientUris("--redirect-uri", uris.redirectUris, true);
     assertClientUris("--post-logout-uri", uris.postLogoutUris, false);
   }
-  if (policy !== undefined) assertClientAccess(policy, defaultRole);
+  if (roles !== undefined) {
+    const checked = checkClientRoles(roles);
+    if (!checked.ok) refuseClientRoles(roles, checked.error);
+  }
+  if (policy !== undefined) assertClientAccess(policy, defaultRole, roles);
 }
 
-async function setUpdatedAccess(
-  store: AuthClientStore,
-  client: AuthClient,
-  access: AuthClientAccess,
-  urisSet: boolean,
-  run: DbRunContext,
-): Promise<void> {
-  const set = await store.setAccess(client.id, access, { at: run.io.now().getTime(), adminId: null });
-  if (!urisSet) return assertMatched(set, `setting ${client.slug}'s access`, run);
-  if (set.ok && set.data) return;
-  const cause = set.ok ? "it matched no row, so the client went while this ran" : describeStoreFailure(set.error);
-  external(`${client.slug}'s URIs were replaced on ${describeDbLocation(run)}, but setting its access failed: ${cause}. Run the same update again`);
+interface UpdateStep {
+  readonly verb: string;
+  readonly part: string;
+  readonly write: () => Promise<AuthStoreResult<boolean | string>>;
+}
+
+async function runUpdateSteps(slug: string, steps: readonly UpdateStep[], run: DbRunContext): Promise<void> {
+  const replaced: string[] = [];
+  for (const { verb, part, write } of steps) {
+    const written = await write();
+    if (written.ok && written.data === true) {
+      replaced.push(part);
+      continue;
+    }
+    const landed = replaced.length === 0 ? "" : `${slug}'s ${replaced.join(" and ")} were replaced on ${describeDbLocation(run)}, but `;
+    if (written.ok && typeof written.data === "string") refuse(`${landed}${written.data}`);
+    if (landed === "") return assertMatched(written.ok ? ok(false) : written, `${verb} ${slug}'s ${part}`, run);
+    const cause = written.ok ? "it matched no row, so the client went while this ran" : describeStoreFailure(written.error);
+    external(`${landed}${verb} its ${part} failed: ${cause}. Run the same update again`);
+  }
 }
 
 function holdsUris(client: AuthClient, uris: AuthClientUris): boolean {
-  return isSameUriList(client.redirectUris, uris.redirectUris) && isSameUriList(client.postLogoutUris, uris.postLogoutUris);
+  return isSameClientList(client.redirectUris, uris.redirectUris) && isSameClientList(client.postLogoutUris, uris.postLogoutUris);
 }
 
-/** Replaces a client's URI lists, its access, or both, keeping its id and secret and writing neither part the client already holds. @internal */
+function accessStep(store: AuthClientStore, client: AuthClient, access: AuthClientAccess, run: DbRunContext): UpdateStep {
+  return {
+    verb: "setting",
+    part: "access",
+    write: async () => {
+      const set = await store.setAccess(client.id, access, { at: run.io.now().getTime(), adminId: null });
+      if (!set.ok) return set;
+      return ok(
+        set.data === "role-unlisted"
+          ? `${client.slug} no longer lists the default role named; read its roles and try again`
+          : set.data === "written",
+      );
+    },
+  };
+}
+
+function rolesStep(store: AuthClientStore, client: AuthClient, roles: readonly string[], run: DbRunContext): UpdateStep {
+  return {
+    verb: "replacing",
+    part: "roles",
+    write: async () => {
+      const set = await store.setRoles(client.id, roles, { at: run.io.now().getTime(), adminId: null });
+      if (!set.ok) return set;
+      if (set.data.status !== "roles-in-use") return ok(set.data.status === "written");
+      return ok(
+        `${client.slug} still holds ${set.data.inUse.join(", ")} in a grant, a pending invitation or its default role; name each with --role, or change who holds it first`,
+      );
+    },
+  };
+}
+
+/** Replaces a client's URI lists, its access and its roles, whichever are named, keeping its id and secret and writing no part the client already holds. @internal */
 export async function updateClient(run: DbRunContext, update: ClientUpdate): Promise<ClientReport> {
   assertUpdatable(update);
   const store = await openAuthClientStore(run);
   const client = await findClient(store, update.slug, run);
-  const { uris, policy } = update;
-  const urisSet = uris !== undefined && !holdsUris(client, uris);
-  if (urisSet)
-    assertMatched(await store.setUris(client.id, uris, { at: run.io.now().getTime(), adminId: null }), `replacing ${update.slug}'s URIs`, run);
-  const access = policy === undefined ? client.access : readClientAccess({ policy, defaultRole: update.defaultRole });
-  if (!isSameClientAccess(client.access, access)) await setUpdatedAccess(store, client, access, urisSet, run);
-  return reportClient({ ...client, ...(uris === undefined ? {} : uris), access });
+  const { uris, policy, defaultRole } = update;
+  const roles = update.roles ?? client.roles;
+  if (policy !== undefined) assertClientAccess(policy, defaultRole, roles);
+  const access = policy === undefined ? client.access : readClientAccess({ policy, defaultRole });
+  const setsAccess = isSameClientAccess(client.access, access) ? [] : [accessStep(store, client, access, run)];
+  const setsRoles = isSameClientList(client.roles, roles) ? [] : [rolesStep(store, client, roles, run)];
+  // Each write is judged against what the client holds then, so the one the other makes acceptable goes second.
+  const accessFirst = access.policy === "invite" || acceptsClientRole(client.roles, access.defaultRole);
+  if (!accessFirst && client.access.policy === "open" && !acceptsClientRole(roles, client.access.defaultRole)) {
+    const held = client.access.defaultRole;
+    refuse(
+      `${client.slug} cannot swap its default role and every role it lists at once; add --role ${held} to this update, then run it again without`,
+    );
+  }
+  const steps = accessFirst ? [...setsAccess, ...setsRoles] : [...setsRoles, ...setsAccess];
+  if (uris !== undefined && !holdsUris(client, uris)) {
+    const write = () => store.setUris(client.id, uris, { at: run.io.now().getTime(), adminId: null });
+    steps.unshift({ verb: "replacing", part: "URIs", write });
+  }
+  await runUpdateSteps(client.slug, steps, run);
+  return reportClient({ ...client, ...(uris === undefined ? {} : uris), access, roles });
 }
 
 /** Moves the client's current secret to the previous slot, stores a fresh one and sets it on the app; refused while a previous secret is still accepted. @internal */

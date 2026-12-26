@@ -6,7 +6,9 @@ import { blobBytes, pageLimit, readMaybe, readRow, storeError, unknownOwner, uui
 import type { ClientGrantRow } from "../../stores/types";
 import type { AuthClientGrant, AuthClientGrantStore } from "../types";
 import { buildAuthClientSessionSweep } from "./client-sessions";
+import { clientAcceptsRole } from "./clients";
 import { authClientEventStatement, runClientWrite } from "./events";
+import { buildAuthClientInvitationDrop } from "./invitations";
 
 function readClientGrant(row: ClientGrantRow): AuthClientGrant {
   return {
@@ -27,16 +29,22 @@ export function createAuthClientGrantStore(db: D1Client): AuthClientGrantStore {
       if (!userKey || !clientKey) return err(unknownOwner("clientGrants.put"));
       const heldBeforeUpsert = sql`SELECT 1 FROM auth_client_grants WHERE user_id = ${userKey} AND client_id = ${clientKey}`;
       const action = sql`CASE WHEN EXISTS (${heldBeforeUpsert}) THEN 'grant-role-changed' ELSE 'grant-added' END`;
+      const accepted = clientAcceptsRole(clientKey, role);
       const outcome = await runClientWrite(db, "clientGrants.put", stamp, (adminKey, guard) => [
         authClientEventStatement(
           { clientKey, userKey, adminKey, action, at: stamp.at },
-          sql`NOT EXISTS (${heldBeforeUpsert} AND role = ${role}) AND ${guard}`,
+          sql`NOT EXISTS (${heldBeforeUpsert} AND role = ${role}) AND ${accepted} AND ${guard}`,
         ),
         sql`INSERT INTO auth_client_grants (user_id, client_id, role, created_at, updated_at)
-            SELECT ${userKey}, ${clientKey}, ${role}, ${stamp.at}, ${stamp.at} WHERE ${guard}
-            ON CONFLICT (user_id, client_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at`,
+            SELECT ${userKey}, ${clientKey}, ${role}, ${stamp.at}, ${stamp.at} WHERE ${accepted} AND ${guard}
+            ON CONFLICT (user_id, client_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at
+              WHERE auth_client_grants.role <> excluded.role`,
+        sql`SELECT ${accepted} AS accepted`,
+        ...buildAuthClientInvitationDrop({ clientKey, userKey, adminKey, at: stamp.at }, sql`${accepted} AND ${guard}`),
       ]);
-      return outcome.ok ? ok() : outcome;
+      return outcome.ok
+        ? ok((outcome.data[2]?.results[0] as { accepted?: number } | undefined)?.accepted === 1 ? "written" : "role-unlisted")
+        : outcome;
     },
 
     async find(member) {
@@ -63,6 +71,28 @@ export function createAuthClientGrantStore(db: D1Client): AuthClientGrantStore {
       ]);
       if (!outcome.ok) return err(storeError("clientGrants.grantOpenDefault", outcome.error));
       return readMaybe("clientGrants.grantOpenDefault", outcome.data[2]?.results[0], readClientGrant);
+    },
+
+    async claimInvitation(member, at) {
+      const userKey = uuidKey(member.userId);
+      const clientKey = uuidKey(member.clientId);
+      if (!userKey || !clientKey) return ok(null);
+      const outcome = await db.batch<ClientGrantRow>([
+        sql`INSERT INTO auth_client_grants (user_id, client_id, role, created_at, updated_at)
+            SELECT auth_users.id, auth_clients.id, auth_client_invitations.role, ${at}, ${at}
+            FROM auth_client_invitations
+              JOIN auth_users ON auth_users.email_key = auth_client_invitations.email_key
+              JOIN auth_clients ON auth_clients.id = auth_client_invitations.client_id
+            WHERE auth_client_invitations.client_id = ${clientKey} AND auth_client_invitations.expires_at > ${at}
+              AND auth_users.id = ${userKey} AND auth_users.email_verified_at IS NOT NULL AND auth_clients.disabled_at IS NULL
+            ON CONFLICT (user_id, client_id) DO NOTHING`,
+        authClientEventStatement({ clientKey, userKey, adminKey: null, action: "invitation-claimed", at }, sql`changes() > 0`),
+        sql`DELETE FROM auth_client_invitations
+            WHERE client_id = ${clientKey} AND email_key = (SELECT email_key FROM auth_users WHERE id = ${userKey}) AND changes() > 0`,
+        sql`SELECT * FROM auth_client_grants WHERE user_id = ${userKey} AND client_id = ${clientKey}`,
+      ]);
+      if (!outcome.ok) return err(storeError("clientGrants.claimInvitation", outcome.error));
+      return readMaybe("clientGrants.claimInvitation", outcome.data[3]?.results[0], readClientGrant);
     },
 
     async listByUser(userId, page = {}) {
@@ -101,6 +131,7 @@ export function createAuthClientGrantStore(db: D1Client): AuthClientGrantStore {
         buildAuthClientSessionSweep(userKey, clientKey, guard),
         sql`DELETE FROM auth_client_grants WHERE user_id = ${userKey} AND client_id = ${clientKey} AND ${guard}`,
         authClientEventStatement({ clientKey, userKey, adminKey, action: "grant-revoked", at: stamp.at }, sql`changes() > 0`),
+        ...buildAuthClientInvitationDrop({ clientKey, userKey, adminKey, at: stamp.at }, guard),
       ]);
       return outcome.ok ? ok((outcome.data[1]?.rowsWritten ?? 0) > 0) : outcome;
     },

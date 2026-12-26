@@ -17,7 +17,9 @@ CREATE TABLE IF NOT EXISTS auth_users (
 
 CREATE UNIQUE INDEX IF NOT EXISTS auth_users_email_key ON auth_users (email_key);
 CREATE UNIQUE INDEX IF NOT EXISTS auth_users_webauthn_id ON auth_users (webauthn_id) WHERE webauthn_id IS NOT NULL;
-CREATE INDEX IF NOT EXISTS auth_users_active_admin ON auth_users (id) WHERE is_admin = 1 AND deactivated_at IS NULL;
+CREATE INDEX IF NOT EXISTS auth_users_admin ON auth_users (id, deactivated_at) WHERE is_admin = 1;
+CREATE INDEX IF NOT EXISTS auth_users_deactivated ON auth_users (id) WHERE deactivated_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS auth_users_unverified ON auth_users (id) WHERE email_verified_at IS NULL;
 CREATE INDEX IF NOT EXISTS auth_users_unverified_created_at ON auth_users (created_at) WHERE email_verified_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS auth_factors (
@@ -36,6 +38,7 @@ CREATE TABLE IF NOT EXISTS auth_factors (
 ) STRICT;
 
 CREATE UNIQUE INDEX IF NOT EXISTS auth_factors_user_kind ON auth_factors (user_id, kind);
+CREATE INDEX IF NOT EXISTS auth_factors_failed ON auth_factors (user_id) WHERE failed_total > 0;
 
 CREATE TABLE IF NOT EXISTS auth_credentials (
   id BLOB PRIMARY KEY NOT NULL,
@@ -115,12 +118,16 @@ CREATE TABLE IF NOT EXISTS auth_security_events (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS auth_security_events_user_id ON auth_security_events (user_id, id);
+CREATE INDEX IF NOT EXISTS auth_security_events_admin ON auth_security_events (id) WHERE admin_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS auth_user_tombstones (
   seq INTEGER PRIMARY KEY,
   user_id BLOB NOT NULL,
-  deleted_at INTEGER NOT NULL
+  deleted_at INTEGER NOT NULL,
+  admin_id BLOB
 ) STRICT;
+
+CREATE INDEX IF NOT EXISTS auth_user_tombstones_admin ON auth_user_tombstones (seq) WHERE admin_id IS NOT NULL;
 
 CREATE TRIGGER IF NOT EXISTS auth_users_tombstone AFTER DELETE ON auth_users
 BEGIN
@@ -155,6 +162,8 @@ CREATE TABLE IF NOT EXISTS auth_otp_budget (
   failed_total INTEGER NOT NULL DEFAULT 0,
   locked_at INTEGER
 ) STRICT;
+
+CREATE INDEX IF NOT EXISTS auth_otp_budget_failed ON auth_otp_budget (user_id) WHERE failed_total > 0;
 
 CREATE TABLE IF NOT EXISTS auth_challenges (
   key TEXT PRIMARY KEY NOT NULL,

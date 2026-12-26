@@ -9,7 +9,7 @@ import { nullLogger } from "../../../testing/context";
 import { openBunD1 } from "../../../testing/d1/bun";
 import type { TestD1 } from "../../../testing/d1/bun";
 import type { AuthClientInput, AuthClientStore } from "../types";
-import { createAuthClientStore, isSameUriList } from "./clients";
+import { createAuthClientStore, isSameClientList } from "./clients";
 import { createFakeFailingStoreClient, createFakeStoreClient, statementsOf, storeFailureOf } from "./store-client.fixture";
 
 const CLIENT_ID = "01920000-0000-7000-8000-000000000001";
@@ -18,6 +18,8 @@ const ACTING = "EXISTS (SELECT 1 FROM auth_users AS acting WHERE acting.id = ? A
 const PRESENT = "SELECT id FROM auth_clients WHERE id = ?";
 const URIS_DIFFER = "(redirect_uris != ? OR post_logout_uris != ?)";
 const ACCESS_DIFFERS = "(access_policy != ? OR default_role IS NOT ?)";
+const ACCEPTED =
+  "NOT EXISTS (SELECT 1 FROM auth_clients AS listing WHERE listing.id = ? AND listing.roles <> '[]' AND NOT EXISTS (SELECT 1 FROM json_each(listing.roles) WHERE value = ?))";
 const PROBE = `SELECT ${ACTING} AS acting`;
 const admitted = () => [{ acting: 1 }];
 const clientFound = () => [{ id: convertUuidToBytes(CLIENT_ID) }];
@@ -48,6 +50,7 @@ function clientRow(overrides: Record<string, unknown> = {}): Record<string, unkn
     disabled_at: null,
     access_policy: "invite",
     default_role: null,
+    roles: "[]",
     created_at: 1_000,
     updated_at: 2_000,
     ...overrides,
@@ -61,11 +64,11 @@ describe("createAuthClientStore — create", () => {
     const params = db.calls[0]?.params ?? [];
     expect([statementsOf(db), (params[0] as Uint8Array).length, params.slice(1)]).toEqual([
       [
-        "INSERT INTO auth_clients (id, slug, name, redirect_uris, post_logout_uris, secret_hash, access_policy, default_role, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE 1",
+        "INSERT INTO auth_clients (id, slug, name, redirect_uris, post_logout_uris, secret_hash, access_policy, default_role, roles, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE 1",
         `${CLIENT_EVENT} 1`,
       ],
       16,
-      ["notes", "Notes", JSON.stringify(INPUT.redirectUris), JSON.stringify(INPUT.postLogoutUris), fixedSecret, "invite", null, 1_000, 1_000],
+      ["notes", "Notes", JSON.stringify(INPUT.redirectUris), JSON.stringify(INPUT.postLogoutUris), fixedSecret, "invite", null, "[]", 1_000, 1_000],
     ]);
     expect(created.ok && { ...created.data, id: "" }).toEqual({
       id: "",
@@ -77,6 +80,7 @@ describe("createAuthClientStore — create", () => {
       previousSecretHash: null,
       disabledAt: null,
       access: { policy: "invite" },
+      roles: [],
       createdAt: 1_000,
       updatedAt: 1_000,
     });
@@ -86,7 +90,7 @@ describe("createAuthClientStore — create", () => {
     const [client, db] = createFakeStoreClient(() => [], { rowsWritten: () => 1 });
     const created = await createAuthClientStore(client).create({ ...INPUT, access: { policy: "open", defaultRole: "member" } }, stampAt(1_000));
     expect([db.calls[0]?.params.slice(6), created.ok && created.data.access]).toEqual([
-      ["open", "member", 1_000, 1_000],
+      ["open", "member", "[]", 1_000, 1_000],
       { policy: "open", defaultRole: "member" },
     ]);
   });
@@ -151,6 +155,13 @@ describe("createAuthClientStore — create", () => {
         name: "setAccess",
         action: "client-access-changed",
         write: (store: AuthClientStore, at: number) => store.setAccess(CLIENT_ID, OPEN, stampAt(at)),
+        answer: "written",
+      },
+      {
+        name: "setRoles",
+        action: "client-roles-changed",
+        write: (store: AuthClientStore, at: number) => store.setRoles(CLIENT_ID, ["admin", "member"], stampAt(at)),
+        answer: { status: "written" },
       },
       {
         name: "setDisabled(true)",
@@ -169,7 +180,7 @@ describe("createAuthClientStore — create", () => {
         write: (store: AuthClientStore, at: number) => store.retirePreviousSecret(CLIENT_ID, stampAt(at)),
         before: (store: AuthClientStore) => store.rotateSecret(CLIENT_ID, fixedPrevious, stampAt(1_500)),
       },
-    ])("$name repeated answers `true` again, recording no second `$action` and keeping the client as the first left it", async (row) => {
+    ])("$name repeated answers as the first did, recording no second `$action` and keeping the client as the first left it", async (row) => {
       await sqlite.reset();
       const store = createAuthClientStore(createD1Client(sqlite.binding, { logger: nullLogger }));
       await store.create({ ...INPUT, id: CLIENT_ID }, stampAt(1_000));
@@ -184,13 +195,56 @@ describe("createAuthClientStore — create", () => {
         events: await sqlite.rows(`SELECT at FROM auth_client_events WHERE action = '${row.action}'`),
       }).toEqual({
         outcomes: [
-          { ok: true, data: true },
-          { ok: true, data: true },
+          { ok: true, data: row.answer ?? true },
+          { ok: true, data: row.answer ?? true },
         ],
         stamped: 2_000,
         after: held,
         events: [{ at: 2_000 }],
       });
+    });
+
+    const register = async (access: AuthClientInput["access"], roles: readonly string[]) => {
+      await sqlite.reset();
+      const store = createAuthClientStore(createD1Client(sqlite.binding, { logger: nullLogger }));
+      const created = await store.create({ ...INPUT, id: CLIENT_ID, access, roles }, stampAt(1_000));
+      return { store, created };
+    };
+    const rolesOf = async (store: AuthClientStore) => {
+      const found = await store.findById(CLIENT_ID);
+      return found.ok && found.data?.roles;
+    };
+    const changesOf = () => sqlite.rows("SELECT action FROM auth_client_events WHERE action <> 'client-created'");
+
+    it("registers the roles named, and refuses a default role they leave out as `invalid`", async () => {
+      const listed = await register(OPEN, ["admin", "member"]);
+      expect([listed.created.ok && listed.created.data.roles, await rolesOf(listed.store)]).toEqual([
+        ["admin", "member"],
+        ["admin", "member"],
+      ]);
+      const refused = await register(OPEN, ["admin"]);
+      expect([storeFailureOf(refused.created), await sqlite.rows("SELECT slug FROM auth_clients")]).toEqual([["invalid", "clients.create"], []]);
+    });
+
+    it("keeps a list leaving out the default role, naming it and recording nothing, and takes one holding it or none", async () => {
+      const { store } = await register(OPEN, []);
+      const refused = await store.setRoles(CLIENT_ID, ["admin"], stampAt(2_000));
+      expect([refused, await rolesOf(store), await changesOf()]).toEqual([
+        { ok: true, data: { status: "roles-in-use", inUse: ["member"] } },
+        [],
+        [],
+      ]);
+      const outcomes = [
+        await store.setRoles(CLIENT_ID, ["admin", "member"], stampAt(2_000)),
+        await store.setRoles(CLIENT_ID, [], stampAt(3_000)),
+        await store.setRoles(crypto.randomUUID(), ["admin"], stampAt(3_000)),
+        await store.setRoles("notes", ["admin"], stampAt(3_000)),
+      ];
+      expect([outcomes.map((outcome) => outcome.ok && outcome.data.status), await rolesOf(store), await changesOf()]).toEqual([
+        ["written", "written", "not-found", "not-found"],
+        [],
+        [{ action: "client-roles-changed" }, { action: "client-roles-changed" }],
+      ]);
     });
 
     it("answers `true` and records nothing when a client holding no previous secret has it retired", async () => {
@@ -221,6 +275,7 @@ describe("createAuthClientStore — reads", () => {
         previousSecretHash: fixedPrevious,
         disabledAt: null,
         access: { policy: "invite" },
+        roles: [],
         createdAt: 1_000,
         updatedAt: 2_000,
       },
@@ -334,37 +389,37 @@ describe("createAuthClientStore — updates", () => {
   });
 
   it("replaces an app's access, binding an open client's role and NULL for an invite client", async () => {
-    const [client, db] = createFakeStoreClient(clientFound, { rowsWritten: () => 1 });
+    const [client, db] = createFakeStoreClient(() => [{ accepted: 1 }], { rowsWritten: () => 1 });
     const store = createAuthClientStore(client);
     const outcomes = [
       await store.setAccess(CLIENT_ID, { policy: "open", defaultRole: "member" }, stampAt(5_000)),
       await store.setAccess(CLIENT_ID, { policy: "invite" }, stampAt(6_000)),
     ];
-    const updates = db.calls.filter((call) => call.sql.startsWith("UPDATE"));
-    expect([outcomes, updates.map((call) => call.sql), updates.map((call) => call.params)]).toEqual([
+    const updates = db.calls.filter((call) => call.sql.trimStart().startsWith("UPDATE"));
+    expect([outcomes, updates.map((call) => call.sql.replace(/\s+/g, " ").trim()), updates.map((call) => call.params)]).toEqual([
       [
-        { ok: true, data: true },
-        { ok: true, data: true },
+        { ok: true, data: "written" },
+        { ok: true, data: "written" },
       ],
       [
-        `UPDATE auth_clients SET access_policy = ?, default_role = ?, updated_at = ? WHERE id = ? AND ${ACCESS_DIFFERS} AND 1`,
-        `UPDATE auth_clients SET access_policy = ?, default_role = ?, updated_at = ? WHERE id = ? AND ${ACCESS_DIFFERS} AND 1`,
+        `UPDATE auth_clients SET access_policy = ?, default_role = ?, updated_at = ? WHERE id = ? AND ${ACCESS_DIFFERS} AND ${ACCEPTED} AND 1`,
+        `UPDATE auth_clients SET access_policy = ?, default_role = ?, updated_at = ? WHERE id = ? AND ${ACCESS_DIFFERS} AND 1 AND 1`,
       ],
       [
-        ["open", "member", 5_000, convertUuidToBytes(CLIENT_ID), "open", "member"],
+        ["open", "member", 5_000, convertUuidToBytes(CLIENT_ID), "open", "member", convertUuidToBytes(CLIENT_ID), "member"],
         ["invite", null, 6_000, convertUuidToBytes(CLIENT_ID), "invite", null],
       ],
     ]);
   });
 
-  it("answers `false` to an access change for an unknown client, and for an id that is not a UUID without writing", async () => {
+  it("answers `not-found` to an access change for an unknown client, and for an id that is not a UUID without writing", async () => {
     const [client, db] = createFakeStoreClient(() => [], { rowsWritten: () => 0 });
     const store = createAuthClientStore(client);
     const outcomes = [
       await store.setAccess(CLIENT_ID, { policy: "invite" }, stampAt(1)),
       await store.setAccess("notes", { policy: "invite" }, stampAt(1)),
     ];
-    expect([...outcomes, db.calls.length]).toEqual([{ ok: true, data: false }, { ok: true, data: false }, 3]);
+    expect([...outcomes, db.calls.length]).toEqual([{ ok: true, data: "not-found" }, { ok: true, data: "not-found" }, 4]);
   });
 
   it("surfaces a D1 failure of an access change as one AuthStoreError naming the operation", async () => {
@@ -459,14 +514,20 @@ describe("createAuthClientStore — client events", () => {
       name: "setAccess",
       write: (store: ReturnType<typeof createAuthClientStore>) => store.setAccess(CLIENT_ID, { policy: "invite" }, byAdmin),
       action: "client-access-changed",
-      update: `UPDATE auth_clients SET access_policy = ?, default_role = ?, updated_at = ? WHERE id = ? AND ${ACCESS_DIFFERS} AND ${ACTING}`,
+      update: `UPDATE auth_clients SET access_policy = ?, default_role = ?, updated_at = ? WHERE id = ? AND ${ACCESS_DIFFERS} AND 1 AND ${ACTING}`,
     },
   ])("$name records `$action` directly after its update, guarded on the update having changed a row", async ({ name, write, action, update }) => {
     const [client, db] = createFakeStoreClient(admitted, { rowsWritten: () => 1 });
     const batch = spyOn(db, "batch");
     await write(createAuthClientStore(client));
     expect([statementsOf(db), db.calls[1]?.params, batch.mock.calls.length]).toEqual([
-      [update, `${CLIENT_EVENT} changes() > 0`, ...(name === "rotateSecret" ? [] : [PRESENT]), PROBE],
+      [
+        update,
+        `${CLIENT_EVENT} changes() > 0`,
+        ...(name === "rotateSecret" ? [] : [PRESENT]),
+        ...(name === "setAccess" ? ["SELECT 1 AS accepted"] : []),
+        PROBE,
+      ],
       [expect.any(Uint8Array), clientKey, null, adminKey, action, 7_000],
       1,
     ]);
@@ -519,6 +580,11 @@ describe("createAuthClientStore — client events", () => {
       write: (store: ReturnType<typeof createAuthClientStore>) => store.setAccess(CLIENT_ID, { policy: "invite" }, MALFORMED),
       operation: "clients.setAccess",
     },
+    {
+      name: "setRoles",
+      write: (store: ReturnType<typeof createAuthClientStore>) => store.setRoles(CLIENT_ID, [], MALFORMED),
+      operation: "clients.setRoles",
+    },
   ])("$name answers a stamp whose administrator id is not a UUID as `forbidden`, sending no statement", async ({ write, operation }) => {
     const [client, db] = createFakeStoreClient(() => [{ id: clientKey }], { rowsWritten: () => 1 });
     const outcome = await write(createAuthClientStore(client));
@@ -526,15 +592,15 @@ describe("createAuthClientStore — client events", () => {
   });
 });
 
-describe("isSameUriList", () => {
+describe("isSameClientList", () => {
   const [a, b] = ["https://a.test/cb", "https://b.test/cb"] as const;
   it.each([
-    ["the same addresses in order", [a, b], true],
-    ["one address changed", [a, `${b}2`], false],
-    ["the same addresses in another order", [b, a], false],
-    ["an address fewer", [a], false],
-    ["an address more", [a, b, a], false],
+    ["the same entries in order", [a, b], true],
+    ["one entry changed", [a, `${b}2`], false],
+    ["the same entries in another order", [b, a], false],
+    ["an entry fewer", [a], false],
+    ["an entry more", [a, b, a], false],
   ])("answers for %s", (_label, wanted, expected) => {
-    expect(isSameUriList([a, b], wanted)).toBe(expected);
+    expect(isSameClientList([a, b], wanted)).toBe(expected);
   });
 });

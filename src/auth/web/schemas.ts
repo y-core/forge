@@ -2,7 +2,7 @@ import { createFormDigits } from "../../validation/form-digits";
 import { createFormText } from "../../validation/form-text";
 import { v } from "../../validation/validation";
 import { AUTH_OTP_DIGITS, AUTH_TOTP_DIGITS, AUTH_UUID_SHAPE } from "../config";
-import type { AuthFactorKind } from "../types";
+import type { AdminUserFilter, AuthFactorKind } from "../types";
 
 // Longest address the RFC 5321 path allows, so a hostile field cannot become an unbounded read.
 const EMAIL_MAX = 254;
@@ -12,6 +12,9 @@ const DELIVERABLE_DOMAIN = /@[^@]+\.[^@]+$/;
 const LABEL_MAX = 64;
 
 const SEARCH_MAX = 200;
+
+/** The admin user list's filters, in the order the page offers them. @internal */
+export const ADMIN_USER_FILTERS = ["admins", "deactivated", "locked", "unverified"] as const satisfies readonly AdminUserFilter[];
 
 const RECOVERY_CODE_MAX = 64;
 
@@ -24,18 +27,19 @@ const EMAIL_CHANGE_TOKEN_MAX = 4096;
 
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 
-function emailField() {
+/** One email address, accepted only where an account could be opened at it. @internal */
+export function createAuthEmailField() {
   return v.config(v.pipe(createFormText(), v.maxLength(EMAIL_MAX), v.rfcEmail(), v.regex(DELIVERABLE_DOMAIN)), { abortPipeEarly: true });
 }
 
 /** The sign-in form: the address a primary-factor challenge is sent to. @public */
 export function createAuthSigninSchema() {
-  return v.strictObject({ email: emailField() });
+  return v.strictObject({ email: createAuthEmailField() });
 }
 
 /** The sign-up form: the address a new account's challenge is sent to. @public */
 export function createAuthSignupSchema() {
-  return v.strictObject({ email: emailField() });
+  return v.strictObject({ email: createAuthEmailField() });
 }
 
 /** The verify form: the code `factor` asks for — its digits with separators stripped, or a recovery code as typed. @public */
@@ -51,7 +55,7 @@ export function createAuthRecoveryCodesConfirmSchema() {
 
 /** The email-change form: the address the change is requested to. @public */
 export function createAuthEmailChangeSchema() {
-  return v.strictObject({ email: emailField() });
+  return v.strictObject({ email: createAuthEmailField() });
 }
 
 /** The passkey naming form, used both at enrollment and when renaming a registered credential. @public */
@@ -97,11 +101,12 @@ export function createAuthEmailChangeConfirmSchema() {
   return v.strictObject({ token: v.pipe(createFormText(), v.maxLength(EMAIL_CHANGE_TOKEN_MAX), v.regex(BASE64URL)) });
 }
 
-/** The admin user-list query: a search term and a page cursor, both optional — the cursor a user id when listing, an email key when searching. @public */
+/** The admin user-list query: a search term, a filter and a page cursor, each optional — the cursor a user id when listing, an email key when searching. @public */
 export function createAuthAdminSearchSchema() {
   return v.pipe(
     v.strictObject({
       q: v.optional(v.pipe(createFormText(), v.maxLength(SEARCH_MAX))),
+      filter: v.optional(v.picklist(ADMIN_USER_FILTERS)),
       after: v.optional(v.pipe(createFormText(), v.maxLength(EMAIL_MAX))),
     }),
     v.forward(

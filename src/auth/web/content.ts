@@ -1,5 +1,5 @@
 import type { OtpLength } from "../../ui/core/types";
-import type { AdminUserOutcome, AuthFactorKind, AuthSecurityEventType } from "../types";
+import type { AdminUserFilter, AdminUserOutcome, AuthFactorKind, AuthSecurityEventType } from "../types";
 import type {
   AuthNotice,
   EmailChangeConfirmState,
@@ -210,6 +210,7 @@ export const AUTH_COPY = {
       sessions: "Sessions",
       activity: "Recent activity",
       emailChange: "Email",
+      administration: "Administration",
     },
   },
   passkeyEdit: {
@@ -397,6 +398,13 @@ export const AUTH_COPY = {
       emptyTitle: (searched: boolean) => (searched ? "No account matches that search" : "No accounts yet"),
       emptyDescription: (searched: boolean) =>
         searched ? "Search matches a whole address or the start of one." : "An account appears here the first time someone signs up.",
+      filteredTitle: "No account matches that filter",
+      filters: "Show",
+      everyone: "All",
+      filter: { admins: "Administrators", deactivated: "Deactivated", locked: "Locked", unverified: "Unverified" } satisfies Record<
+        AdminUserFilter,
+        string
+      >,
       showAll: "Show every account",
       table: "Users",
       email: "Email address",
@@ -404,12 +412,15 @@ export const AUTH_COPY = {
       status: "Status",
       verified: "Email verified",
       created: "Created",
+      access: "Apps",
+      noAccess: "None granted",
       manage: "Manage",
       unverified: "Unverified",
       pages: "User pages",
       next: "Next page",
     },
     role: (isAdmin: boolean) => (isAdmin ? "Admin" : "Member"),
+    cancel: "Cancel",
     status: (active: boolean) => (active ? "Active" : "Deactivated"),
     userEdit: {
       created: "Created",
@@ -418,7 +429,30 @@ export const AUTH_COPY = {
       roleSubmit: (isAdmin: boolean) => (isAdmin ? "Remove the admin role" : "Grant the admin role"),
       statusSubmit: (active: boolean) => (active ? "Deactivate this account" : "Reactivate this account"),
       deleteSubmit: "Delete this account",
+      deleteConfirm: "Delete this account and everything held for it? This cannot be undone.",
+      accessHeading: "App access",
+      accessManage: "Change access",
+      accessEmpty: "No access granted yet. An open app still lets this account in, and grants it access at its first sign-in.",
+      accessDisabled: "App disabled",
+      sessionsHeading: "Sessions",
+      sessionsNote:
+        "Ending a session signs its whole browser out, of this host and of every app. To keep someone out of one app, revoke their access; make an open app invite-only first.",
+      sessionsEmpty: "This account is signed in nowhere.",
+      sessionsOwn: "Your own sessions",
+      sessionsTable: "Live sessions",
+      sessionApps: "Apps",
+      sessionNoApps: "None",
+      sessionRevoke: "End session",
+      sessionsRevoke: "End every session",
+      sessionsConfirm: "Sign this account out of every browser and every app? They can sign in again.",
+      methodsHeading: "Sign-in methods",
+      methodsManage: "Reset or unlock",
+      methodsOwn: "Your own sign-in methods",
+      locked: (methods: string) => `Locked after too many wrong codes: ${methods}.`,
+      activityHeading: "Recent activity",
+      activityEmpty: "Nothing recorded yet.",
       selfDeactivate: "This is your own account — deactivating it would sign you out of this console.",
+      selfSessions: "These are your own sessions, so nothing was ended. End them from your account's session list.",
       selfDelete: "This is your own account — ask another admin to delete it.",
     },
     refusal: {

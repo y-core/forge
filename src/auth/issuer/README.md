@@ -1,6 +1,6 @@
 ---
 title: Central auth host
-description: "The auth host's half of central mode: the client, grant, code, child-session and deletion-feed stores, the front channel, the back channel and the admin pages."
+description: "The auth host's half of central mode: the client, grant, invitation, code, child-session and deletion-feed stores, the front channel, the back channel and the admin pages."
 audience: consumer
 ---
 
@@ -15,22 +15,23 @@ import { createAuthClientStore, registerAuthIssuer } from "@y-core/forge/auth/is
 ## Getting started
 
 The auth host is an embedded mount ([`src/auth/web/README.md`][web-readme]) plus this subpath. List `deriveForgeSchemaSpecifier("auth")`
-and `deriveForgeSchemaSpecifier("auth/issuer")` in your `schemas`, and purge the client events beside the auth ephemera:
+and `deriveForgeSchemaSpecifier("auth/issuer")` in your `schemas`, and purge the client events and expired invitations beside the auth ephemera:
 
 ```ts
 import { purgeAuthEphemera } from "@y-core/forge/auth";
-import { purgeAuthClientEvents } from "@y-core/forge/auth/issuer";
+import { purgeAuthClientEvents, purgeAuthClientInvitations } from "@y-core/forge/auth/issuer";
 import { createD1Client } from "@y-core/forge/storage/db";
 
 const db = createD1Client(env.DB);
 await purgeAuthEphemera(db, Date.now());
 await purgeAuthClientEvents(db, Date.now());
+await purgeAuthClientInvitations(db, Date.now());
 ```
 
 - **Register the shell with `theme: resolveThemeHint`** from `@y-core/forge/auth/web`, so each page paints in the app's theme
   ([`AUTH_CENTRAL.md`][ac] §2f). Where your `AuthWebOptions` name a `returnParam`, pass `createThemeHintResolver(webOptions)` instead.
 - **Name the host with `AuthWebOptions.brand`**, `{ name, logo? }`, and hand `defineApproval` the same value.
-- **Stamp every client and grant write with `{ at, adminId }`**, `adminId: null` where no administrator acted. An `adminId`
+- **Stamp every client, grant and invitation write with `{ at, adminId }`**, `adminId: null` where no administrator acted. An `adminId`
   that is no active administrator answers an `AuthStoreError` with code `forbidden` ([`AUTH_CENTRAL.md`][ac] §11).
 - **Give `createAuthClientSessionStore` the parent session store's `absoluteLifetimeMs` and `idleTimeoutMs`.**
 
@@ -87,10 +88,19 @@ export const AuthBackChannel = createAuthBackChannelEntrypoint(WorkerEntrypoint<
 
 ## Mounting the admin pages
 
-Register apps and grant access from admin pages mounted beside the auth host's own admin map:
+Register apps, grant access, invite people, and see the deployment's sessions and activity, from admin pages mounted beside the auth host's own
+admin map:
 
 ```ts nocheck
-import { createAuthClientEventStore, createAuthIssuerAdminGuards, defineAuthIssuerAdminRoutes, registerAuthIssuerAdmin } from "@y-core/forge/auth/issuer";
+import {
+  createAuthClientEventStore,
+  createAuthClientInvitationStore,
+  createAuthIssuerAdminGuards,
+  createAuthIssuerConsoleStore,
+  createAuthUserTombstoneStore,
+  defineAuthIssuerAdminRoutes,
+  registerAuthIssuerAdmin,
+} from "@y-core/forge/auth/issuer";
 
 const issuerAdminMap = defineAuthIssuerAdminRoutes("/admin");
 
@@ -104,12 +114,49 @@ applyMiddlewareChain<Env>(app, {
 registerAdmin(app, adminMap, options);
 registerAuthIssuerAdmin(app, issuerAdminMap, {
   auth: options,
-  stores: (c) => ({ ...stores(c), events: createAuthClientEventStore(createD1Client(c.env.DB)) }),
+  stores: (c) => {
+    const db = createD1Client(c.env.DB);
+    return {
+      ...stores(c),
+      invitations: createAuthClientInvitationStore(db),
+      events: createAuthClientEventStore(db),
+      tombstones: createAuthUserTombstoneStore(db),
+      console: createAuthIssuerConsoleStore(db, resolveServices),
+    };
+  },
+  icon,
 });
 ```
 
+- **Pass the console store the resolver your own pages use**, so it lists exactly the sessions they admit.
+- **Your sprite needs the glyphs of `AuthIssuerAdminIcon`**, `chevron-down` among them, which the list of an app's roles draws.
+- **List an app's roles on its page** once you know them, so a role mistyped in a grant is refused ([`AUTH_CENTRAL.md`][ac] §2b).
+
 The pages carry the embedded `admin.users` guards. [`forge auth client`][auth-cli-rotate] does the same work from the command line, and both
-check a registration with `isClientSlug`, `checkClientName`, `checkClientUris` and `isClientRole` from `@y-core/forge/auth`.
+check a registration with `isClientSlug`, `checkClientName`, `checkClientUris`, `checkClientRoles` and `isClientRole` from `@y-core/forge/auth`.
+
+## Giving the admin pages one console
+
+Put every admin page under one navigation bar, and show each account's apps, sessions, locks and activity:
+
+```ts nocheck
+import { createAuthIssuerConsole, createAuthIssuerConsoleStore } from "@y-core/forge/auth/issuer";
+
+const options: AuthWebOptions<Env> = {
+  ...webOptions,
+  console: createAuthIssuerConsole({
+    routes: issuerAdminMap,
+    paths,
+    store: (c) => createAuthIssuerConsoleStore(createD1Client(c.env.DB), resolveServices),
+    icon,
+  }),
+};
+```
+
+- **Pass these options to every `register*` call**, the account pages included, whose home then links an administrator to the console.
+- **Your sprite needs the bar's glyphs**, `NavGlyph`, and your stylesheet its classes ([`src/ui/chrome/README.md`][chrome]).
+
+What the console shows and refuses is [`AUTH_CENTRAL.md`][ac] §12.
 
 ## Replacing the markup of the issuer pages
 
@@ -134,8 +181,8 @@ registerAuthIssuer(app, issuerMap, { auth: authOptions, stores, views: { denied:
 ```
 
 - **Supply markup only.** Forge keeps each page's status, title and headers. The props are `AuthIssuerViewProps` and `AuthIssuerAdminViewProps`.
-- **Put each CSRF token into the form posting to its action**: `csrfToken`, `tokens`, `putToken` or `revokeToken`, with `csrfHeader`. `Form`
-  from `@y-core/forge/ui/core` does it.
+- **Put each CSRF token into the form posting to its action**: `csrfToken`, `cancelToken`, `tokens`, `putToken` or `revokeToken`, with `csrfHeader`.
+  `Form` from `@y-core/forge/ui/core` does it.
 
 ## See also
 
@@ -144,6 +191,7 @@ registerAuthIssuer(app, issuerMap, { auth: authOptions, stores, views: { denied:
 [ac]: ../../../docs/AUTH_CENTRAL.md
 [am]: ../../../docs/AUTH_MOUNTING.md
 [auth-cli-rotate]: ../../tooling/auth/README.md#rotating-a-secret
+[chrome]: ../../ui/chrome/README.md
 [relying-readme]: ../relying/README.md
 [web-readme]: ../web/README.md
 [web-views]: ../web/README.md#replacing-the-markup-of-a-shipped-page

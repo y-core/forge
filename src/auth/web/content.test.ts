@@ -82,6 +82,7 @@ const SAMPLES: Readonly<Record<string, readonly string[]>> = {
   "admin.role": [AUTH_COPY.admin.role(true), AUTH_COPY.admin.role(false)],
   "admin.status": [AUTH_COPY.admin.status(true), AUTH_COPY.admin.status(false)],
   "admin.userEdit.roleSubmit": [AUTH_COPY.admin.userEdit.roleSubmit(true), AUTH_COPY.admin.userEdit.roleSubmit(false)],
+  "admin.userEdit.locked": [AUTH_COPY.admin.userEdit.locked("Passkey")],
   "admin.userEdit.statusSubmit": [AUTH_COPY.admin.userEdit.statusSubmit(true), AUTH_COPY.admin.userEdit.statusSubmit(false)],
   "issuer.denied.heading": [AUTH_COPY.issuer.denied.heading("Notes")],
   "issuer.denied.description": [AUTH_COPY.issuer.denied.description("ada@example.com", "Notes")],

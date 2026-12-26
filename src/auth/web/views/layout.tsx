@@ -107,9 +107,16 @@ export const AuthStep: FC<AuthStepProps> = ({ id, heading, description, progress
   );
 };
 
-/** A shipped view's root: its step in the page's `AuthLayout` at `level` 1, or the bare step a host page nests under its own heading. @internal */
-export const AuthViewFrame: FC<AuthStepProps & Pick<AuthViewChrome, "topBar">> = ({ id, class: cls, level, topBar, ...step }) =>
-  (level ?? 1) === 1 ? (
+/** A shipped view's root: its step in the page's `AuthLayout` at `level` 1, or the bare step a host page nests under its own heading or, `bare`, inside its own `<main>`. @internal */
+export const AuthViewFrame: FC<AuthStepProps & Pick<AuthViewChrome, "topBar"> & { readonly bare?: boolean | undefined }> = ({
+  id,
+  class: cls,
+  level,
+  topBar,
+  bare,
+  ...step
+}) =>
+  (level ?? 1) === 1 && bare !== true ? (
     <AuthLayout id={id} class={cls} topBar={topBar}>
       <AuthStep {...step} />
     </AuthLayout>

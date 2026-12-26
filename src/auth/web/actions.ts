@@ -1146,14 +1146,43 @@ async function writeAdminUserChange(
   return written;
 }
 
-/** The role, status, deletion, factor-reset and lock-clearing writes of one administered account. @public */
+/** The role, status, deletion, factor-reset, lock-clearing and session-ending writes of one administered account. @public */
 export function createAdminUserActions<Bindings>(options: AuthWebOptions<Bindings>): {
   readonly update: RequestHandler;
   readonly remove: RequestHandler;
   readonly resetFactors: RequestHandler;
   readonly clearLocks: RequestHandler;
+  readonly revokeSession: RequestHandler;
+  readonly revokeSessions: RequestHandler;
 } {
+  const revoke = async (context: Parameters<RequestHandler>[0], one: boolean): Promise<Response> => {
+    const c = getAppContext<Bindings>(context);
+    const services = await authServices(c, options);
+    const id = c.params.id;
+    if (id === undefined) return notFound();
+
+    const viewer = resolveAdmittedViewer(c);
+    if (viewer === null) return createAuthRedirect(c, options.paths.auth.signin());
+    if (!viewer.isAdmin) return forbidden(c);
+    const detour = authStaleStepUpDetour(c, options, viewer, options.paths.admin.users.edit({ id }));
+    if (detour !== null) return detour;
+
+    const parsed = one ? await readAuthSubmission(c, createAuthSessionRevokeSchema()) : null;
+    if (parsed !== null && !parsed.ok) return loadAdminUserEdit(c, options, { error: parsed.error.message, status: parsed.error.status });
+
+    const write = { id, at: authNow(options), adminId: viewer.userId };
+    const revoked = await services.admin.revokeSessions(parsed === null ? write : { ...write, sessionId: parsed.data.session });
+    if (!revoked.ok) return unavailable();
+    if (revoked.data === "actor-not-admin") return forbidden(c);
+    if (revoked.data === "not-found") return notFound();
+    if (revoked.data === "self") return loadAdminUserEdit(c, options, { error: AUTH_COPY.admin.userEdit.selfSessions, status: 409 });
+    return createAuthRedirect(c, options.paths.admin.users.edit({ id }));
+  };
+
   return {
+    revokeSession: (context) => revoke(context, true),
+    revokeSessions: (context) => revoke(context, false),
+
     update: async (context) => {
       const c = getAppContext<Bindings>(context);
       const services = await authServices(c, options);
@@ -1200,7 +1229,7 @@ export function createAdminUserActions<Bindings>(options: AuthWebOptions<Binding
       if (found.data === null) return loadAdminUserEdit(c, options, { outcome: "not-found", status: 404 });
       if (viewer.userId === found.data.id) return loadAdminUserEdit(c, options, { outcome: "self", status: adminRefusalStatus("self") });
 
-      const removed = await services.admin.remove({ id: found.data.id, adminId: viewer.userId });
+      const removed = await services.admin.remove({ id: found.data.id, adminId: viewer.userId, alongside: options.console?.alongsideRemoval });
       if (!removed.ok) return unavailable();
       if (removed.data === "actor-not-admin") return forbidden(c);
       if (removed.data === "changed") return createAuthRedirect(c, options.paths.admin.users.list());

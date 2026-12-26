@@ -615,13 +615,14 @@ describe("forge auth client update", () => {
       default_role: access.role,
     },
   ];
-  const printed = (id: string, redirect: string, out: string, access: string, disabled = "") => [
+  const printed = (id: string, redirect: string, out: string, access: string, disabled = "", roles = "any") => [
     "updated notes on app-db (local)",
     `client notes (Notes)${disabled}`,
     `  client id: ${id}`,
     `  redirect URIs: ${redirect}`,
     `  post-logout URIs: ${out}`,
     `  access: ${access}`,
+    `  roles: ${roles}`,
   ];
 
   it("replaces both URI lists, keeping the id bytes, the secret and the app's provided.json, and prints the new URIs and no secret", async () => {
@@ -716,6 +717,7 @@ describe("forge auth client update", () => {
           disabled: false,
           previousSecretValid: false,
           access: { policy: "invite" },
+          roles: [],
         },
       },
     ]);
@@ -775,6 +777,23 @@ describe("forge auth client update", () => {
     },
     { name: "a policy neither open nor invite", argv: ["notes", "--policy", "public"], reason: '--policy "public" is neither open nor invite' },
     { name: "an uppercase role", argv: ["notes", "--policy", "open", "--default-role", "Admin"], reason: '--default-role "Admin" is not a role' },
+    { name: "an uppercase --role", argv: ["notes", "--role", "Admin"], reason: '--role "Admin" is not a role: 1 to 32 lowercase letters' },
+    { name: "a role named twice", argv: ["notes", "--role", "admin", "--role", "admin"], reason: '--role "admin" is named twice' },
+    {
+      name: "more roles than a client lists",
+      argv: ["notes", ...Array.from({ length: 21 }, (_, i) => ["--role", `role-${i}`]).flat()],
+      reason: "name at most 20 --roles; 21 were named",
+    },
+    {
+      name: "--any-role beside --role",
+      argv: ["notes", "--any-role", "--role", "admin"],
+      reason: "--any-role empties the list of roles; drop it, or drop --role",
+    },
+    {
+      name: "a default role the new list leaves out",
+      argv: ["notes", "--role", "admin", "--policy", "open", "--default-role", "member"],
+      reason: '--default-role "member" is not a role the client lists: admin',
+    },
     { name: "a slug that is not one", argv: ["Notes", "--redirect-uri", MOVED], reason: '"Notes" is not a client slug' },
     {
       name: "a slug the database does not hold",
@@ -788,6 +807,83 @@ describe("forge auth client update", () => {
     const cli = await update(io, host, ...argv);
 
     expect([cli.code, cli.err.join("\n").includes(reason), await d1.rows("SELECT * FROM auth_clients")]).toEqual([1, true, before]);
+  });
+
+  const ROLES = "SELECT default_role, roles FROM auth_clients";
+
+  it("sets the roles the client knows, printing them, and --any-role empties the list", async () => {
+    const { io, host, id } = await registered();
+    const set = await update(io, host, "notes", "--role", "admin", "--role", "member");
+    const listed = await d1.rows(ROLES);
+    const emptied = await update(io, host, "notes", "--any-role");
+    expect([set.code, listed, set.out.join("\n").split("\n")]).toEqual([
+      null,
+      [{ default_role: null, roles: '["admin","member"]' }],
+      printed(id, REDIRECT, SIGNED_OUT, "invite only", "", "admin, member"),
+    ]);
+    expect([emptied.code, await d1.rows(ROLES)]).toEqual([null, [{ default_role: null, roles: "[]" }]]);
+  });
+
+  it.each([
+    { name: "a list first where only the new one holds the default role", held: ["reader"], roles: ["editor", "reader"], role: "editor" },
+    { name: "a default role first where only it frees the one left out", held: ["editor", "reader"], roles: ["reader"], role: "reader" },
+  ])("replaces the roles and the default role in one call, $name", async ({ held, roles, role }) => {
+    const { io, host } = await registered();
+    const named = (list: readonly string[]) => list.flatMap((each) => ["--role", each]);
+    const from = held[0] ?? "";
+    expect((await update(io, host, "notes", ...named(held), "--policy", "open", "--default-role", from)).code).toBeNull();
+    const cli = await update(io, host, "notes", ...named(roles), "--policy", "open", "--default-role", role);
+    expect([cli.code, await d1.rows(ROLES)]).toEqual([null, [{ default_role: role, roles: JSON.stringify(roles) }]]);
+  });
+
+  it("refuses swapping the default role and a list holding neither, writing nothing, and the route it names does it", async () => {
+    const { io, host } = await registered();
+    await update(io, host, "notes", "--role", "reader", "--policy", "open", "--default-role", "reader");
+    const before = await d1.rows("SELECT * FROM auth_clients");
+    const swap = ["notes", "--redirect-uri", MOVED, "--role", "editor", "--policy", "open", "--default-role", "editor"];
+    const refused = await update(io, host, ...swap);
+    expect([refused.code, refused.err, await d1.rows("SELECT * FROM auth_clients")]).toEqual([
+      1,
+      ["Error: notes cannot swap its default role and every role it lists at once; add --role reader to this update, then run it again without"],
+      before,
+    ]);
+    const codes = [(await update(io, host, ...swap, "--role", "reader")).code, (await update(io, host, ...swap)).code];
+    expect([codes, await d1.rows(ROLES)]).toEqual([[null, null], [{ default_role: "editor", roles: '["editor"]' }]]);
+  });
+
+  it("refuses a list leaving out the default role, naming it and keeping the list", async () => {
+    const { io, host } = await registered();
+    await update(io, host, "notes", "--policy", "open", "--default-role", "member");
+    const cli = await update(io, host, "notes", "--role", "admin");
+    expect([cli.code, cli.err, await d1.rows(ROLES)]).toEqual([
+      1,
+      ["Error: notes still holds member in a grant, a pending invitation or its default role; name each with --role, or change who holds it first"],
+      [{ default_role: "member", roles: "[]" }],
+    ]);
+  });
+
+  it("says the URIs were replaced when the roles are then refused", async () => {
+    const { io, host } = await registered();
+    await update(io, host, "notes", "--policy", "open", "--default-role", "member");
+    const cli = await update(io, host, "notes", "--redirect-uri", MOVED, "--role", "admin");
+    expect([cli.code, cli.err]).toEqual([
+      1,
+      [
+        "Error: notes's URIs were replaced on app-db (local), but notes still holds member in a grant, a pending invitation or its default role; name each with --role, or change who holds it first",
+      ],
+    ]);
+  });
+
+  it("refuses a default role the client's own list leaves out, writing nothing", async () => {
+    const { io, host } = await registered();
+    await update(io, host, "notes", "--role", "admin");
+    const before = await d1.rows("SELECT * FROM auth_clients");
+    const cli = await update(io, host, "notes", "--redirect-uri", MOVED, "--policy", "open", "--default-role", "member");
+    expect([cli.code, cli.err, await d1.rows("SELECT * FROM auth_clients")]).toEqual([
+      1,
+      ['Error: --default-role "member" is not a role the client lists: admin'],
+      before,
+    ]);
   });
 
   it("names the replaced URIs and the rerun when setting the access fails after them", async () => {
@@ -842,6 +938,11 @@ describe("the client events forge auth client records", () => {
       name: "update with URIs records client-updated",
       runs: [["client", "update", "notes", "--redirect-uri", MOVED]],
       events: system("client-created", "client-updated"),
+    },
+    {
+      name: "update with roles records client-roles-changed",
+      runs: [["client", "update", "notes", "--role", "admin"]],
+      events: system("client-created", "client-roles-changed"),
     },
     {
       name: "update with an access records client-access-changed",
@@ -962,6 +1063,7 @@ describe("forge auth client add --tests", () => {
       `  redirect URIs: ${REDIRECT}`,
       `  post-logout URIs: ${SIGNED_OUT}`,
       "  access: invite only",
+      "  roles: any",
     ]);
     expect(everythingPrinted(io, cli)).not.toContain(PIPED_SECRET);
   });
@@ -986,8 +1088,25 @@ describe("forge auth client add --tests", () => {
           disabled: false,
           previousSecretValid: false,
           access: { policy: "invite" },
+          roles: [],
         },
       },
+    ]);
+  });
+
+  it("registers the roles named, the default among them, and refuses a default they leave out", async () => {
+    const io = authIo(d1);
+    const host = authHostRoot();
+    const roles = ["--role", "admin", "--role", "member", "--policy", "open", "--default-role"];
+    const refused = await runAuth(io, testsAddArgv(host, ...roles, "editor"), PIPED_SECRET);
+    const none = await d1.rows("SELECT slug FROM auth_clients");
+    const added = await runAuth(io, testsAddArgv(host, ...roles, "member"), PIPED_SECRET);
+    expect([refused.code, refused.err, none, added.code, await d1.rows("SELECT default_role, roles FROM auth_clients")]).toEqual([
+      1,
+      ['Error: --default-role "editor" is not a role the client lists: admin, member'],
+      [],
+      null,
+      [{ default_role: "member", roles: '["admin","member"]' }],
     ]);
   });
 

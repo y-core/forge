@@ -4,6 +4,7 @@ import type { ForgeIcon } from "../../../ui/core/types";
 import type { OtpLength } from "../../../ui/core/types";
 import type { TotpAppEnrollment } from "../../factors/types";
 import type { AuthEmailChangeStage } from "../../flows/types";
+import type { AdminUserFilter } from "../../types";
 import type { AdminUserOutcome } from "../../types";
 import type { AuthUser } from "../../types";
 import type { AuthCredential } from "../../types";
@@ -13,6 +14,7 @@ import type { PasskeyMode } from "../../types";
 import type { AuthFactorKind } from "../../types";
 import type { AuthAdminPaths } from "../types";
 import type { AuthAccountPaths } from "../types";
+import type { AuthConsoleAccess } from "../types";
 /** The CSRF header and field every auth form's props carry. @public */
 export type AuthCsrfHeaderProps = {
   /** The header the app's CSRF policy checks the token on, when the app renamed it. */
@@ -195,8 +197,38 @@ export type AdminUserEditViewProps = AuthViewChrome &
     readonly csrfToken: string;
     /** Bound to `paths.users.remove`, for the deletion form. */
     readonly removeToken: string;
+    /** A refusal `outcome` has no words for, shown in its place. */
+    readonly error?: string | undefined;
+    /** What the admin console adds to the page; absent where the deployment mounts none. */
+    readonly console?: AdminUserConsole | undefined;
     readonly icon: ForgeIcon<"alert">;
   };
+
+/** One live browser session of the account, and the names of the apps signed in to under it. @public */
+export interface AdminUserSession {
+  readonly session: AuthSessionRecord;
+  readonly apps: readonly string[];
+}
+
+/** What the admin console adds to one account's page. @public */
+export interface AdminUserConsole {
+  readonly access: readonly AuthConsoleAccess[];
+  /** The page changing which apps the account may sign in to. */
+  readonly accessPath: string;
+  readonly sessions: readonly AdminUserSession[];
+  /** The administrator's own session list, linked in place of the revoke forms on their own account. */
+  readonly ownSessionsPath: string;
+  readonly ownFactorsPath: string;
+  /** The forms ending one session and every session, each token bound to its own path, or `null` on the administrator's own account. */
+  readonly revoke: { readonly onePath: string; readonly oneToken: string; readonly allPath: string; readonly allToken: string } | null;
+  readonly factors: readonly AuthFactorRow[];
+  /** The page resetting the account's factors and clearing its locks. */
+  readonly factorsPath: string;
+  /** The factor kinds a run of wrong codes has locked. */
+  readonly locks: readonly AuthFactorKind[];
+  /** The account's newest security events, newest first. */
+  readonly events: readonly AuthSecurityEvent[];
+}
 
 /** What the administrative user listing renders. @public */
 export type AdminUsersViewProps = AuthViewChrome & {
@@ -205,9 +237,19 @@ export type AdminUsersViewProps = AuthViewChrome & {
   readonly query: string;
   /** Where the next page starts after — the last user's id for a listing, its `emailKey` for a search — or `null` when this page is the last one. */
   readonly nextCursor: string | null;
+  /** What the admin console adds to the listing; absent where the deployment mounts none. */
+  readonly console?: AdminUsersConsole | undefined;
   readonly paths: AuthAdminPaths;
   readonly icon: ForgeIcon<"chevron-right">;
 };
+
+/** What the admin console adds to the user listing. @public */
+export interface AdminUsersConsole {
+  /** Each listed account's apps by account id; an account with none has no entry. */
+  readonly access: ReadonlyMap<string, readonly AuthConsoleAccess[]>;
+  /** The filter this page was read with, or `null` for every account and for a search. */
+  readonly filter: AdminUserFilter | null;
+}
 
 /** Where one factor stands on an account, `always` being an implicit factor that offering alone enrolls. @public */
 export type AuthFactorState = "always" | "enrolled" | "pending" | "none";
@@ -251,6 +293,8 @@ export type AuthFactorsViewProps = AuthViewChrome & {
   readonly clearLocks?: AuthFactorsResetForm | undefined;
   /** Why an administrator's reset or clear-locks was refused, shown at the top of the panel it answers with. */
   readonly error?: string | undefined;
+  /** Draws the panel without `AuthLayout`, for a page whose own frame holds the `<main>`. */
+  readonly bare?: boolean | undefined;
   readonly icon: ForgeIcon<"key">;
 };
 
@@ -387,6 +431,8 @@ export type AccountHomeViewProps = AuthViewChrome & {
   readonly paths: AuthAccountPaths;
   /** The factors the deployment offers, which decide whether the passkey, authenticator-app and recovery-code rows show. */
   readonly offered: readonly AuthFactorKind[];
+  /** Where the Administration row leads, set only for an administrator of a deployment mounting the admin console. */
+  readonly adminPath?: string | undefined;
   readonly icon: ForgeIcon<"chevron-right">;
 };
 

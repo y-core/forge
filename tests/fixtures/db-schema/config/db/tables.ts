@@ -115,6 +115,7 @@ export interface AuthUserTombstonesRow {
   seq: number;
   user_id: number[];
   deleted_at: number;
+  admin_id: number[] | null;
 }
 
 export interface AuthUsersRow {

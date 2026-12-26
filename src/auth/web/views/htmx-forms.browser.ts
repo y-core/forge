@@ -51,6 +51,7 @@ interface AuthHtmxForm {
   readonly root: string;
   readonly method: "PATCH" | "POST";
   readonly path: string;
+  readonly open?: string;
   readonly submit: string;
   readonly view: (chrome: Chrome) => unknown;
   readonly refusal: 409 | 422;
@@ -119,7 +120,7 @@ const FORMS: readonly AuthHtmxForm[] = [
   {
     name: "admin update",
     root: AUTH_ADMIN_USER_EDIT_ID,
-    method: "PATCH",
+    method: "POST",
     path: "/admin/users/u2",
     submit: "[data-ref='admin-role-submit']",
     view: (chrome) => adminEdit(chrome),
@@ -205,12 +206,13 @@ for (const form of FORMS) {
   });
 }
 
-const REMOVES: readonly Pick<AuthHtmxForm, "name" | "method" | "path" | "submit" | "view">[] = [
+const REMOVES: readonly Pick<AuthHtmxForm, "name" | "method" | "path" | "open" | "submit" | "view">[] = [
   ...FORMS.filter((form) => form.path.endsWith("/remove")),
   {
     name: "admin remove",
     method: "POST",
     path: "/admin/users/u2/remove",
+    open: "[data-ref='admin-delete-open']",
     submit: "[data-ref='admin-delete-submit']",
     view: (chrome) => adminEdit(chrome),
   },
@@ -221,6 +223,7 @@ test.describe("auth htmx remove — a urlencoded POST that passes the form Conte
     test(`${form.name} posts a urlencoded body carrying the token, with the token in x-csrf-token and none in the URL`, async ({ page }) => {
       await mountView(page, form.view({}));
       const seen = await answer(page, form, { status: 204 });
+      if (form.open !== undefined) await page.click(form.open);
 
       await submitAndFinish(page, form.submit);
 
@@ -244,6 +247,7 @@ test.describe("auth htmx remove — a redirect answer", () => {
       route.fulfill({ contentType: "text/html", body: "<!doctype html><h1 id='listing'>Users</h1>" }),
     );
 
+    await page.click("[data-ref='admin-delete-open']");
     await page.click("[data-ref='admin-delete-submit']");
 
     await page.waitForURL(`${ORIGIN}/admin/users`);

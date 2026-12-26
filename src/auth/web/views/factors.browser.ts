@@ -90,8 +90,8 @@ async function duplicateIds(page: Page): Promise<string[]> {
 
 async function pressResetOnceTheAccountIsGone(page: Page, users: ReturnType<typeof createFakeAuthUser>[]): Promise<void> {
   users.splice(users.indexOf(target), 1);
-  page.once("dialog", (dialog) => void dialog.accept());
-  await settled(page, () => page.click("[data-ref='factors-reset']"));
+  await page.click("[data-ref='factors-reset-open']");
+  await settled(page, () => page.click("[data-ref='factors-reset-submit']"));
 }
 
 test.describe("the admin factors panel — a reset after the account was deleted", () => {
@@ -127,9 +127,9 @@ test.describe("the admin factors panel — a reset after the account was deleted
 });
 
 test.describe("the admin factors page served whole — an htmx form after the account was deleted", () => {
-  for (const { form, press } of [
-    { form: "Reset", press: "[data-ref='factors-reset']" },
-    { form: "Clear locks", press: "[data-ref='factors-clear-locks']" },
+  for (const { form, open, press } of [
+    { form: "Reset", open: "[data-ref='factors-reset-open']", press: "[data-ref='factors-reset-submit']" },
+    { form: "Clear locks", open: null, press: "[data-ref='factors-clear-locks']" },
   ]) {
     test(`${form} keeps the page's <main> and puts the refusal in it`, async ({ page }) => {
       const users = [fixedAdmin, target];
@@ -138,7 +138,7 @@ test.describe("the admin factors page served whole — an htmx form after the ac
       await page.evaluate(() => window.forgeHtmx.htmx.process(document.body));
       await serve(page, app);
       users.splice(users.indexOf(target), 1);
-      page.once("dialog", (dialog) => void dialog.accept());
+      if (open !== null) await page.click(open);
 
       await settled(page, () => page.click(press));
 

@@ -170,6 +170,34 @@ describe("registerTestAuthClient", () => {
   });
 });
 
+describe("registerTestAuthClient — the roles a client lists", () => {
+  it("registers the roles it is given", async () => {
+    const { id } = await registerTestAuthClient(sqlite.binding, { ...inputFor(freshSlug()), roles: ["admin", "member"] });
+    expect(await sqlite.rows(`SELECT roles FROM auth_clients WHERE hex(id) = '${id.replaceAll("-", "").toUpperCase()}'`)).toEqual([
+      { roles: '["admin","member"]' },
+    ]);
+  });
+
+  const TOO_MANY = Array.from({ length: 21 }, (_, index) => `role-${index}`);
+
+  it.each([
+    ["too many roles", { roles: TOO_MANY }, "roles names 21 roles; name at most 20"],
+    [
+      "a malformed role",
+      { roles: ["Admin"] },
+      'roles names "Admin", which is not a role: 1 to 32 lowercase letters, digits, dashes and underscores, starting with a letter',
+    ],
+    ["a role named twice", { roles: ["admin", "admin"] }, 'roles names "admin" twice'],
+    [
+      "a default role the list leaves out",
+      { roles: ["admin"], access: { policy: "open", defaultRole: "member" } as const },
+      'access.defaultRole "member" is not one of roles',
+    ],
+  ])("refuses %s, writing no row", async (_name, change, message) => {
+    expect(await refusalOf({ ...inputFor(freshSlug()), ...change })).toEqual([`registerTestAuthClient: ${message}`, 0]);
+  });
+});
+
 describe("createPkcePair", () => {
   it("answers a verifier and the S256 challenge derivePkceChallenge derives from it, which verifyPkceProof accepts", async () => {
     const { verifier, challenge } = await createPkcePair();

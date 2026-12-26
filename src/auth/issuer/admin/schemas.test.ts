@@ -5,10 +5,12 @@ import { CLIENT_SLUG_MAX } from "../../clients/registration";
 import {
   AUTH_ISSUER_FIELD_REFUSALS,
   createAuthIssuerAccessSchema,
+  createAuthIssuerCancelSchema,
   createAuthIssuerClientSchema,
   createAuthIssuerGrantSchema,
   createAuthIssuerMemberSchema,
   createAuthIssuerRevokeSchema,
+  createAuthIssuerRolesSchema,
   createAuthIssuerStatusSchema,
   createAuthIssuerUrisSchema,
   readAuthIssuerAccess,
@@ -153,6 +155,16 @@ describe("createAuthIssuerUrisSchema", () => {
   });
 });
 
+describe("createAuthIssuerRolesSchema", () => {
+  it("reads one role per line, trimmed, with blank lines dropped, and an empty field as no role", () => {
+    expect([
+      v.parse(createAuthIssuerRolesSchema(), { roles: " admin \r\n\r\nmember" }),
+      v.parse(createAuthIssuerRolesSchema(), { roles: "" }),
+      issueOf(createAuthIssuerRolesSchema(), { roles: "Admin" }),
+    ]).toEqual([{ roles: ["admin", "member"] }, { roles: [] }, "roles"]);
+  });
+});
+
 describe("the status, member, grant and revoke schemas", () => {
   it("admit what their forms send", () => {
     expect([
@@ -177,6 +189,8 @@ describe("the status, member, grant and revoke schemas", () => {
   it.each([
     ["a status outside the closed choice", createAuthIssuerStatusSchema(), { status: "deleted" }, "status"],
     ["an empty address", createAuthIssuerMemberSchema(), { email: " ", role: "member" }, "email"],
+    ["an address no account could be opened at", createAuthIssuerMemberSchema(), { email: "grace", role: "member" }, "email"],
+    ["an invitation id that is no UUID", createAuthIssuerCancelSchema(), { invitation_id: "grace@example.com" }, "invitation_id"],
     ["an uppercase role", createAuthIssuerMemberSchema(), { email: "a@example.com", role: "Admin" }, "role"],
     ["a role past 32 characters", createAuthIssuerGrantSchema(), { client_id: CLIENT_ID, role: `r${"x".repeat(32)}` }, "role"],
     ["a client id that is no UUID", createAuthIssuerRevokeSchema(), { client_id: "notes" }, "client_id"],

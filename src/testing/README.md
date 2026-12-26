@@ -187,8 +187,8 @@ describeAuthStoreConformance("the KV auth stores", async () => {
 });
 ```
 
-Pass `{ issuer: true }` as the third argument, and an `issuer` field on the fixture, to hold the auth host's client, grant and child-session
-stores too. The subpath runs under `bun test` only. `src/testing/auth-stores.test.ts` runs it against forge's own D1 adapters.
+Pass `{ issuer: true }` as the third argument, and an `issuer` field on the fixture, to hold the auth host's client, grant, invitation and
+child-session stores too. The subpath runs under `bun test` only. `src/testing/auth-stores.test.ts` runs it against forge's own D1 adapters.
 
 ## Registering a client in a workerd spec
 

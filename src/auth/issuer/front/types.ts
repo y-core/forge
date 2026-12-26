@@ -13,7 +13,7 @@ export type AuthIssuerRoutes = ReturnType<typeof defineAuthIssuerRoutes<string>>
 /** The issuer stores the front channel reads and writes on one request. @public */
 export interface AuthIssuerStores {
   readonly clients: Pick<AuthClientStore, "findById">;
-  readonly grants: Pick<AuthClientGrantStore, "find" | "grantOpenDefault">;
+  readonly grants: Pick<AuthClientGrantStore, "find" | "claimInvitation" | "grantOpenDefault">;
   readonly codes: Pick<AuthCodeStore, "put">;
 }
 

@@ -70,6 +70,7 @@ export const NOTES: AuthClient = {
   previousSecretHash: null,
   disabledAt: null,
   access: { policy: "invite" },
+  roles: [],
   createdAt: 1,
   updatedAt: 1,
 };
@@ -99,11 +100,12 @@ interface OpenedGrantCall {
   readonly at: number;
 }
 
-/** In-memory issuer stores over `clients`, granting `fixedAda` each client `granted` names, recording each open-client grant and each code put. @internal */
+/** In-memory issuer stores over `clients`, granting `fixedAda` each client `granted` names, with a pending invitation in each role `invited` maps a client to, recording each open-client grant and each code put. @internal */
 export function createFakeIssuerStores(
   clients: readonly AuthClient[] = [NOTES],
   granted: readonly string[] = [NOTES.id],
-  failing: "clients" | "grants" | "open" | "codes" | null = null,
+  failing: "clients" | "grants" | "claim" | "open" | "codes" | null = null,
+  invited: Readonly<Record<string, string>> = {},
 ): AuthIssuerStores & {
   readonly grants: AuthIssuerStores["grants"] & { readonly opened: OpenedGrantCall[] };
   readonly codes: { readonly put: AuthIssuerStores["codes"]["put"]; readonly issued: Map<string, AuthCodeGrant> };
@@ -123,6 +125,13 @@ export function createFakeIssuerStores(
     grants: {
       opened,
       find: async (member) => (failing === "grants" ? down("clientGrants.find") : ok(held(member))),
+      claimInvitation: async (member, at) => {
+        if (failing === "claim") return down("clientGrants.claimInvitation");
+        const role = invited[member.clientId];
+        if (role === undefined) return ok(held(member));
+        roles.set(`${member.userId}/${member.clientId}`, role);
+        return ok({ ...member, role, createdAt: at, updatedAt: at });
+      },
       grantOpenDefault: async (member, at) => {
         opened.push({ member, at });
         if (failing === "grants" || failing === "open") return down("clientGrants.grantOpenDefault");

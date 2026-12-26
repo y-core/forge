@@ -79,6 +79,7 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
     security: "value",
     session: "value",
     "storage/db": "value",
+    "ui/chrome": "value",
     "ui/core": "value",
   },
   "auth/relying": {

@@ -12,7 +12,10 @@ import { Separator } from "../../../ui/core/separator";
 import { cn } from "../../../ui/core/utils/cn";
 import { isLastAdminRefusal } from "../../admin/service";
 import { AUTH_COPY, authAdminRefusal } from "../content";
+import { AdminUserConsoleSections } from "./admin-user-console";
+import { AuthConfirm } from "./confirm";
 import { AuthFactorsTrigger } from "./factors";
+import { nestedHeadingLevel } from "./heading";
 import { AuthTimestamp } from "./timestamp";
 import type { AdminUserEditViewProps } from "./types";
 
@@ -27,7 +30,7 @@ const DEACTIVATE_REASON_ID = "admin-status-reason";
 
 const DELETE_REASON_ID = "admin-delete-reason";
 
-/** One account's role, status and deletion controls, disabled with their reasons where the last-admin guard would refuse. @public */
+/** One account's role, status and deletion controls, disabled with their reasons where the last-admin guard would refuse, and under the admin console its apps, sessions, sign-in methods and activity. @public */
 export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
   user,
   lastAdmin,
@@ -36,6 +39,8 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
   paths,
   csrfToken,
   removeToken,
+  error,
+  console: held,
   csrfHeader,
   csrfField,
   icon: AppIcon,
@@ -50,11 +55,13 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
   const demoteGuarded = guarded && user.isAdmin;
   const deactivateGuarded = (guarded && active) || (self && active);
   const deleteGuarded = guarded || self;
-  const refused = outcome === null ? undefined : authAdminRefusal(outcome);
+  const refused = error ?? (outcome === null ? undefined : authAdminRefusal(outcome));
   const updatePath = paths.users.update({ id: user.id });
+  const removePath = paths.users.remove({ id: user.id });
 
-  return (
-    <Card id={AUTH_ADMIN_USER_EDIT_ID} class={cn("mx-auto w-full max-w-2xl", cls)}>
+  const placed = cn("mx-auto w-full max-w-2xl", cls);
+  const card = (
+    <Card {...(held === undefined ? { id: AUTH_ADMIN_USER_EDIT_ID, class: placed } : {})}>
       <Card.Header>
         <Card.Title>
           <Heading class='text-xl' data-ref='admin-user-email'>
@@ -76,7 +83,12 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
             )}
           </span>
         </Card.Description>
-        <Card.Action>
+        <Card.Action class='flex gap-2'>
+          {held === undefined ? null : (
+            <Badge tone={active ? "success" : "warning"} data-ref='admin-user-status'>
+              {AUTH_COPY.admin.status(active)}
+            </Badge>
+          )}
           <Badge tone={user.isAdmin ? "info" : "neutral"} data-ref='admin-user-role'>
             {AUTH_COPY.admin.role(user.isAdmin)}
           </Badge>
@@ -90,13 +102,18 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
             <Alert.Description>{refused}</Alert.Description>
           </Alert>
         )}
-        <AuthFactorsTrigger loadPath={paths.users.factors({ id: user.id })} />
-        <Separator />
+        {held === undefined ? (
+          <>
+            <AuthFactorsTrigger loadPath={paths.users.factors({ id: user.id })} />
+            <Separator />
+          </>
+        ) : null}
         <Form
+          action={updatePath}
           csrfToken={csrfToken}
           csrfHeader={csrfHeader}
           csrfField={csrfField}
-          {...createHxAttrs({ patch: updatePath, ...ROOT_SWAP })}
+          {...createHxAttrs({ post: updatePath, ...ROOT_SWAP })}
           class='flex flex-col gap-2'>
           <input type='hidden' name='role' value={user.isAdmin ? "member" : "admin"} />
           <input type='hidden' name='expectedRole' value={user.isAdmin ? "admin" : "member"} />
@@ -116,10 +133,11 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
         </Form>
         <Separator />
         <Form
+          action={updatePath}
           csrfToken={csrfToken}
           csrfHeader={csrfHeader}
           csrfField={csrfField}
-          {...createHxAttrs({ patch: updatePath, ...ROOT_SWAP })}
+          {...createHxAttrs({ post: updatePath, ...ROOT_SWAP })}
           class='flex flex-col gap-2'>
           <input type='hidden' name='status' value={active ? "deactivated" : "active"} />
           <input type='hidden' name='expectedStatus' value={active ? "active" : "deactivated"} />
@@ -140,28 +158,34 @@ export const AdminUserEditView: FC<AdminUserEditViewProps> = ({
           </Button>
         </Form>
         <Separator />
-        <Form
-          csrfToken={removeToken}
-          csrfHeader={csrfHeader}
-          csrfField={csrfField}
-          {...createHxAttrs({ post: paths.users.remove({ id: user.id }), ...ROOT_SWAP })}
-          class='flex flex-col gap-2'>
+        <div class='flex flex-col gap-2'>
           {deleteGuarded ? (
             <p id={DELETE_REASON_ID} data-ref='admin-delete-reason' class='text-sm text-muted-foreground'>
               {self ? copy.selfDelete : reasons["last-admin-delete"]}
             </p>
           ) : null}
-          <Button
-            type='submit'
-            tone='destructive'
-            class='self-start'
-            disabled={deleteGuarded}
-            data-ref='admin-delete-submit'
-            aria-describedby={deleteGuarded ? DELETE_REASON_ID : undefined}>
-            {copy.deleteSubmit}
-          </Button>
-        </Form>
+          <AuthConfirm
+            id='admin-delete'
+            name='admin-delete'
+            title={copy.deleteSubmit}
+            description={copy.deleteConfirm}
+            submit={copy.deleteSubmit}
+            action={removePath}
+            csrfToken={removeToken}
+            csrfHeader={csrfHeader}
+            csrfField={csrfField}
+            refusedBy={deleteGuarded ? DELETE_REASON_ID : undefined}
+            hx={createHxAttrs({ post: removePath, ...ROOT_SWAP })}
+          />
+        </div>
       </Card.Content>
     </Card>
+  );
+  if (held === undefined) return card;
+  return (
+    <div id={AUTH_ADMIN_USER_EDIT_ID} class={cn(placed, "flex flex-col gap-10")}>
+      {card}
+      <AdminUserConsoleSections held={held} level={nestedHeadingLevel(level ?? 1)} csrfHeader={csrfHeader} csrfField={csrfField} />
+    </div>
   );
 };

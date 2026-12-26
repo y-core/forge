@@ -13,11 +13,14 @@ import { Input } from "../../../ui/core/input";
 import { Link } from "../../../ui/core/link";
 import { Pagination } from "../../../ui/core/pagination";
 import { RadioGroup } from "../../../ui/core/radio-group";
+import { Select } from "../../../ui/core/select";
 import { Separator } from "../../../ui/core/separator";
 import { Table } from "../../../ui/core/table";
 import { Textarea } from "../../../ui/core/textarea";
+import type { FieldDescriptor } from "../../../ui/core/types";
 import { cn } from "../../../ui/core/utils/cn";
-import { AuthTimestamp } from "../../web/views/timestamp";
+import { AuthConfirm } from "../../web/views/confirm";
+import { AuthMoment, AuthTimestamp } from "../../web/views/timestamp";
 import type { AuthClientEventAction } from "../types";
 import type {
   AuthIssuerAdminIcon,
@@ -48,18 +51,23 @@ const OPEN_ACCESS_NOTE =
 
 const ROTATE_REASON = "A new secret now would stop the previous one working. Retire it first, once every deployment holds the current one.";
 
-const CLIENT_EVENT_LABELS: Readonly<Record<AuthClientEventAction, string>> = {
+/** @internal */
+export const CLIENT_EVENT_LABELS: Readonly<Record<AuthClientEventAction, string>> = {
   "client-created": "Registered",
   "client-updated": "Return addresses changed",
   "client-disabled": "Disabled",
   "client-enabled": "Enabled",
   "client-access-changed": "Who can sign in changed",
+  "client-roles-changed": "Roles changed",
   "secret-rotated": "New secret issued",
   "secret-retired": "Previous secret retired",
   "grant-added": "Access granted",
   "grant-role-changed": "Role changed",
   "grant-revoked": "Access revoked",
   "grant-auto": "Access granted on first sign-in",
+  "invitation-added": "Someone invited",
+  "invitation-canceled": "Invitation canceled",
+  "invitation-claimed": "Invited person given access on first sign-in",
 };
 
 const URI_FIELDS = ["redirect_uris", "post_logout_uris"] as const;
@@ -68,9 +76,15 @@ const ACCESS_FIELDS = ["access_policy", "default_role"] as const;
 
 const CREATE_FIELDS: readonly string[] = ["name", "slug", ...URI_FIELDS, ...ACCESS_FIELDS];
 
-const CLIENT_PAGE_FIELDS: readonly string[] = [...URI_FIELDS, ...ACCESS_FIELDS];
+const CLIENT_PAGE_FIELDS: readonly string[] = [...URI_FIELDS, ...ACCESS_FIELDS, "roles"];
 
-const GRANT_ACTIONS: ReadonlySet<AuthClientEventAction> = new Set(["grant-added", "grant-role-changed", "grant-revoked", "grant-auto"]);
+const GRANT_ACTIONS: ReadonlySet<AuthClientEventAction> = new Set([
+  "grant-added",
+  "grant-role-changed",
+  "grant-revoked",
+  "grant-auto",
+  "invitation-claimed",
+]);
 
 function describeActor(entry: AuthIssuerClientHistoryEntry): string {
   if (entry.adminEmail !== null) return entry.adminEmail;
@@ -171,6 +185,36 @@ const ClientField: FC<ClientFieldProps> = ({ name, label, description, fieldErro
   );
 };
 
+interface RoleControlProps {
+  readonly value: string;
+  /** The roles the app lists; while empty, any role may be typed. */
+  readonly roles: readonly string[];
+  /** What the choice of no role reads as, offered where `optional` or where `value` is no role the app lists. */
+  readonly none: string;
+  readonly optional?: boolean | undefined;
+  readonly field: FieldDescriptor;
+  readonly icon: AuthIssuerAdminIcon;
+}
+
+/** A role as the app takes it: chosen from the roles it lists, or typed while it lists none. @internal */
+export const RoleControl: FC<RoleControlProps> = ({ value, roles, none, optional = false, field, icon }) =>
+  roles.length === 0 ? (
+    <Input type='text' value={value} spellcheck={false} required={!optional} field={field} />
+  ) : (
+    <Select icon={icon} required={!optional} field={field}>
+      {optional || !roles.includes(value) ? (
+        <Select.Option value='' selected={!roles.includes(value)}>
+          {none}
+        </Select.Option>
+      ) : null}
+      {roles.map((role) => (
+        <Select.Option key={role} value={role} selected={role === value}>
+          {role}
+        </Select.Option>
+      ))}
+    </Select>
+  );
+
 interface UriFieldsProps {
   readonly redirectUris: string;
   readonly postLogoutUris: string;
@@ -202,11 +246,12 @@ const UriFields: FC<UriFieldsProps> = ({ redirectUris, postLogoutUris, fieldErro
 interface AccessFieldsProps {
   readonly accessPolicy: string;
   readonly defaultRole: string;
+  readonly roles: readonly string[];
   readonly fieldError: AuthIssuerFieldError | null;
   readonly icon: AuthIssuerAdminIcon;
 }
 
-const AccessFields: FC<AccessFieldsProps> = ({ accessPolicy, defaultRole, fieldError, icon: AppIcon }) => {
+const AccessFields: FC<AccessFieldsProps> = ({ accessPolicy, defaultRole, roles, fieldError, icon: AppIcon }) => {
   const policyError = fieldError?.field === "access_policy" ? fieldError.message : undefined;
   return (
     <>
@@ -238,7 +283,16 @@ const AccessFields: FC<AccessFieldsProps> = ({ accessPolicy, defaultRole, fieldE
         description='The role an account gets the first time it signs in, when anyone with an account can. Leave it empty for an invite-only app.'
         fieldError={fieldError}
         icon={AppIcon}
-        control={(error) => <Input type='text' value={defaultRole} spellcheck={false} field={{ name: "default_role", error, description: true }} />}
+        control={(error) => (
+          <RoleControl
+            value={defaultRole}
+            roles={roles}
+            none='No default role'
+            optional
+            field={{ name: "default_role", error, description: true }}
+            icon={AppIcon}
+          />
+        )}
       />
     </>
   );
@@ -279,6 +333,8 @@ export const AuthIssuerClientsView: FC<AuthIssuerClientsViewProps> = ({ clients,
               <Table.Head>Name</Table.Head>
               <Table.Head>Slug</Table.Head>
               <Table.Head>Status</Table.Head>
+              <Table.Head class='text-end'>Members</Table.Head>
+              <Table.Head class='text-end'>Live sessions</Table.Head>
               <Table.Head>
                 <span class='sr-only'>Manage</span>
               </Table.Head>
@@ -291,6 +347,12 @@ export const AuthIssuerClientsView: FC<AuthIssuerClientsViewProps> = ({ clients,
                 <Table.Cell class='font-mono'>{client.slug}</Table.Cell>
                 <Table.Cell>
                   <ClientStatusBadge client={client} />
+                </Table.Cell>
+                <Table.Cell class='text-end tabular-nums' data-ref='issuer-client-members-count'>
+                  {client.members}
+                </Table.Cell>
+                <Table.Cell class='text-end tabular-nums' data-ref='issuer-client-sessions-count'>
+                  {client.liveSessions}
                 </Table.Cell>
                 <Table.Cell>
                   <Link href={routes.clients.show.href({ id: client.id })} decoration='hover' data-ref='issuer-client-manage'>
@@ -352,7 +414,7 @@ export const AuthIssuerClientNewView: FC<AuthIssuerClientNewViewProps> = ({
           )}
         />
         <UriFields redirectUris={values.redirectUris} postLogoutUris={values.postLogoutUris} fieldError={fieldError} icon={icon} />
-        <AccessFields accessPolicy={values.accessPolicy} defaultRole={values.defaultRole} fieldError={fieldError} icon={icon} />
+        <AccessFields accessPolicy={values.accessPolicy} defaultRole={values.defaultRole} roles={[]} fieldError={fieldError} icon={icon} />
         <Button type='submit' class='self-start' data-ref='issuer-client-create'>
           Register the app
         </Button>
@@ -406,11 +468,40 @@ export const AuthIssuerClientSecretView: FC<AuthIssuerClientSecretViewProps> = (
   </Card>
 );
 
-/** One app's addresses, who can sign in, its secret slots and its status, each its own form, then the changes recorded on it. @internal */
+const ClientFact: FC<{ readonly label: string; readonly children?: JSXNode }> = ({ label, children }) => (
+  <div class='flex flex-col gap-1'>
+    <dt class='text-muted-foreground'>{label}</dt>
+    <dd class='text-foreground tabular-nums'>{children}</dd>
+  </div>
+);
+
+const ClientFacts: FC<Pick<AuthIssuerClientViewProps, "client" | "routes">> = ({ client, routes }) => (
+  <dl class='grid grid-cols-2 gap-4 text-sm sm:grid-cols-4'>
+    <ClientFact label='Members'>
+      <Link href={routes.clients.members.href({ id: client.id })} data-ref='issuer-client-members-count'>
+        {client.members}
+      </Link>
+    </ClientFact>
+    <ClientFact label='Live sessions'>
+      <Link href={routes.sessions.href({}, { searchParams: { app: client.id } })} data-ref='issuer-client-sessions-count'>
+        {client.liveSessions}
+      </Link>
+    </ClientFact>
+    <ClientFact label='Registered'>
+      <AuthMoment at={client.createdAt} data-ref='issuer-client-created' />
+    </ClientFact>
+    <ClientFact label='Last changed'>
+      <AuthMoment at={client.updatedAt} data-ref='issuer-client-updated' />
+    </ClientFact>
+  </dl>
+);
+
+/** One app's counts and dates, its addresses, who can sign in, the roles it knows, its secret slots and its status, each its own form, then the changes recorded on it. @internal */
 export const AuthIssuerClientView: FC<AuthIssuerClientViewProps> = ({
   client,
   values,
   access,
+  roles,
   previousSecretLive: retirable,
   fieldError,
   tokens,
@@ -438,6 +529,7 @@ export const AuthIssuerClientView: FC<AuthIssuerClientViewProps> = ({
         </Card.Action>
       </Card.Header>
       <Card.Content class='flex flex-col gap-6'>
+        <ClientFacts client={client} routes={routes} />
         <FormRefusal fieldError={fieldError} fields={CLIENT_PAGE_FIELDS} icon={icon} />
         <section class='flex flex-col gap-4'>
           <h2 class='text-base font-semibold text-foreground'>Addresses</h2>
@@ -467,9 +559,37 @@ export const AuthIssuerClientView: FC<AuthIssuerClientViewProps> = ({
             csrfHeader={csrfHeader}
             csrfField={csrfField}
             class='flex flex-col gap-6'>
-            <AccessFields accessPolicy={access.accessPolicy} defaultRole={access.defaultRole} fieldError={fieldError} icon={icon} />
+            <AccessFields
+              accessPolicy={access.accessPolicy}
+              defaultRole={access.defaultRole}
+              roles={client.roles}
+              fieldError={fieldError}
+              icon={icon}
+            />
             <Button type='submit' class='self-start' data-ref='issuer-access-submit'>
               Save who can sign in
+            </Button>
+          </Form>
+        </section>
+        <Separator />
+        <section class='flex flex-col gap-4'>
+          <h2 class='text-base font-semibold text-foreground'>Roles</h2>
+          <Form
+            action={routes.clients.roles.href({ id })}
+            csrfToken={tokens.roles}
+            csrfHeader={csrfHeader}
+            csrfField={csrfField}
+            class='flex flex-col gap-6'>
+            <ClientField
+              name='roles'
+              label='Roles the app knows'
+              description='One role per line, spelled as the app spells it. Only these can then be given. Leave it empty to accept any role.'
+              fieldError={fieldError}
+              icon={icon}
+              control={(error) => <Textarea value={roles} spellcheck={false} field={{ name: "roles", error, description: true }} />}
+            />
+            <Button type='submit' class='self-start' data-ref='issuer-roles-submit'>
+              Save the roles
             </Button>
           </Form>
         </section>
@@ -534,16 +654,27 @@ export const AuthIssuerClientView: FC<AuthIssuerClientViewProps> = ({
               ? "Disabling the app stops it signing anyone in, and every session it holds stops working at once."
               : "The app signs nobody in while it is disabled. Enabling it lets people with access sign in again."}
           </p>
-          <Form action={routes.clients.status.href({ id })} csrfToken={tokens.status} csrfHeader={csrfHeader} csrfField={csrfField}>
-            <input type='hidden' name='status' value={enabled ? "disabled" : "enabled"} />
-            <Button
-              type='submit'
-              tone={enabled ? "destructive" : "neutral"}
-              appearance={enabled ? "solid" : "outline"}
-              data-ref='issuer-status-submit'>
-              {enabled ? "Disable this app" : "Enable this app"}
-            </Button>
-          </Form>
+          {enabled ? (
+            <AuthConfirm
+              id='issuer-disable'
+              name='issuer-disable'
+              title='Disable this app'
+              description={`Everyone signed in to ${client.name} is signed out of it at once, and no one can sign in to it until you enable it again.`}
+              submit='Disable the app'
+              action={routes.clients.status.href({ id })}
+              csrfToken={tokens.status}
+              csrfHeader={csrfHeader}
+              csrfField={csrfField}
+              fields={{ status: "disabled" }}
+            />
+          ) : (
+            <Form action={routes.clients.status.href({ id })} csrfToken={tokens.status} csrfHeader={csrfHeader} csrfField={csrfField}>
+              <input type='hidden' name='status' value='enabled' />
+              <Button type='submit' tone='neutral' appearance='outline' data-ref='issuer-enable-submit'>
+                Enable this app
+              </Button>
+            </Form>
+          )}
         </section>
         <Separator />
         <section class='flex flex-col gap-4'>

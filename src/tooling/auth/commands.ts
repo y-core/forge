@@ -81,6 +81,7 @@ function describeClient(client: ClientReport): string[] {
     `  redirect URIs: ${client.redirectUris.join(", ")}`,
     `  post-logout URIs: ${client.postLogoutUris.length === 0 ? "none" : client.postLogoutUris.join(", ")}`,
     client.access.policy === "open" ? `  access: open, granting ${client.access.defaultRole} on first sign-in` : "  access: invite only",
+    `  roles: ${client.roles.length === 0 ? "any" : client.roles.join(", ")}`,
   ].map(escapeControls);
 }
 
@@ -145,6 +146,11 @@ function createAddCommand(overrides: DbContextOverrides, deps: AuthCommandDeps):
         type: "string" as const,
         description: "The role an open client grants an account the first time it signs in; required with --policy open",
       },
+      role: {
+        type: "string" as const,
+        multiple: true as const,
+        description: "A role the app knows; repeatable. With none, any role can be granted",
+      },
     },
     run: (args, flags, ctx?: CliContext) => {
       assertTestsDelivery(flags);
@@ -157,6 +163,7 @@ function createAddCommand(overrides: DbContextOverrides, deps: AuthCommandDeps):
           postLogoutUris: flags["post-logout-uri"],
           policy: flags.policy,
           defaultRole: flags["default-role"],
+          roles: flags.role,
         };
         if (flags.tests) return runTestsAdd(run, registration, deps);
         const delivery = resolveDelivery(flags, run);
@@ -172,11 +179,16 @@ function createAddCommand(overrides: DbContextOverrides, deps: AuthCommandDeps):
   });
 }
 
+function readUpdatedRoles(roles: readonly string[], any: boolean | undefined): readonly string[] | undefined {
+  if (any && roles.length > 0) refuse("--any-role empties the list of roles; drop it, or drop --role");
+  return any || roles.length > 0 ? roles : undefined;
+}
+
 function createUpdateCommand(overrides: DbContextOverrides): CommandBase {
   return createCommand({
     name: "update",
     description:
-      "Replace a client's redirect and post-logout URIs, who may sign in, or both, keeping its id and secret. --redirect-uri and --post-logout-uri name the whole new lists, as add takes them; --policy, with --default-role for open, replaces its access",
+      "Replace a client's redirect and post-logout URIs, who may sign in and the roles it knows, whichever are named, keeping its id and secret. --redirect-uri and --post-logout-uri name the whole new lists, as add takes them; --policy, with --default-role for open, replaces its access; --role names the whole new list of roles, and --any-role empties it",
     args: { kind: "exact", count: 1 },
     flags: {
       ...SHARED_DB_FLAGS,
@@ -199,6 +211,8 @@ function createUpdateCommand(overrides: DbContextOverrides): CommandBase {
         type: "string" as const,
         description: "The role an open client grants an account the first time it signs in; required with --policy open",
       },
+      role: { type: "string" as const, multiple: true as const, description: "A role the app knows; repeatable, naming the whole new list" },
+      "any-role": { type: "boolean" as const, description: "Empty the list of roles, so any role can be granted" },
     },
     run: (args, flags, ctx?: CliContext) =>
       withDbRun(flags as SharedDbFlags, ctx, overrides, async (run) => {
@@ -210,6 +224,7 @@ function createUpdateCommand(overrides: DbContextOverrides): CommandBase {
           uris: named ? { redirectUris, postLogoutUris } : undefined,
           policy: flags.policy,
           defaultRole: flags["default-role"],
+          roles: readUpdatedRoles(flags.role, flags["any-role"]),
         });
         printOutcome(run, { updated: client }, [`updated ${client.slug} on ${describeDbLocation(run)}`, ...describeClient(client)]);
       }),

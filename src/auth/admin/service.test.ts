@@ -32,6 +32,7 @@ function createFakeAdminUsers(seed: readonly AuthUser[]) {
   const rows = [...seed];
   const resets: { id: string; at: number }[] = [];
   const unlocks: { id: string; at: number }[] = [];
+  const ended: { id: string; sessionId: string | undefined }[] = [];
   const actors: string[] = [];
 
   const activeAdmins = () => rows.filter((row) => row.isAdmin && row.deactivatedAt === null).length;
@@ -47,6 +48,8 @@ function createFakeAdminUsers(seed: readonly AuthUser[]) {
 
   const store: AdminUserStore = {
     findById: (id) => Promise.resolve(ok(rows.find((row) => row.id === id) ?? null)),
+    listLocks: () => Promise.resolve(ok([])),
+    findByIds: (ids) => Promise.resolve(ok(new Map(ids.map((id) => [id, rows.find((row) => row.id === id) ?? null])))),
     list: (page: AuthUserPage = {}) => Promise.resolve(ok(rows.slice(0, page.limit ?? rows.length))),
     search: (query) => Promise.resolve(ok(rows.filter((row) => row.emailKey.includes(normalizeEmail(query))))),
     countAdmins: () => Promise.resolve(ok(activeAdmins())),
@@ -74,6 +77,12 @@ function createFakeAdminUsers(seed: readonly AuthUser[]) {
       rows.splice(index, 1);
       return Promise.resolve(ok("changed" as const));
     },
+    revokeSessions: ({ id, sessionId, adminId }) => {
+      actors.push(adminId);
+      if (indexOf(id) < 0) return Promise.resolve(ok("not-found" as const));
+      ended.push({ id, sessionId });
+      return Promise.resolve(ok("changed" as const));
+    },
     resetFactors: ({ id, at, adminId }) => {
       actors.push(adminId);
       if (indexOf(id) < 0) return Promise.resolve(ok("not-found" as const));
@@ -87,7 +96,7 @@ function createFakeAdminUsers(seed: readonly AuthUser[]) {
       return Promise.resolve(ok("changed" as const));
     },
   };
-  return { store, rows, resets, unlocks, actors };
+  return { store, rows, resets, unlocks, ended, actors };
 }
 
 function service(seed: readonly AuthUser[]) {
@@ -103,6 +112,14 @@ describe("createAdminUserService — reads", () => {
 
     expect((await built.admin.list()).ok).toBe(true);
     expect(await built.admin.view(alice.id)).toEqual({ ok: true, data: alice });
+    const unknown = generateUuidv7();
+    expect(await built.admin.viewMany([bob.id, unknown])).toEqual({
+      ok: true,
+      data: new Map([
+        [bob.id, bob],
+        [unknown, null],
+      ]),
+    });
     const found = await built.admin.search("ALICE@example.com");
     expect(found.ok && found.data.map((row) => row.emailKey)).toEqual(["alice@example.com"]);
   });
@@ -121,6 +138,20 @@ describe("createAdminUserService — reads", () => {
 });
 
 describe("createAdminUserService — named writes", () => {
+  it("ends one session or all of them, whichever the write names", async () => {
+    const alice = userRow();
+    const { users, admin } = service([alice]);
+    await admin.revokeSessions({ id: alice.id, sessionId: "s1", at: AT, adminId: actor });
+    await admin.revokeSessions({ id: alice.id, at: AT, adminId: actor });
+    expect([users.ended, users.actors]).toEqual([
+      [
+        { id: alice.id, sessionId: "s1" },
+        { id: alice.id, sessionId: undefined },
+      ],
+      [actor, actor],
+    ]);
+  });
+
   it("elevates and demotes without a caller ever passing a boolean", async () => {
     const alice = userRow({ isAdmin: true });
     const bob = userRow({ emailKey: "bob@example.com" });

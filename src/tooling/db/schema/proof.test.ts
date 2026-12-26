@@ -491,6 +491,7 @@ describe("seedRows()", () => {
           "auth_challenges",
           "auth_client_events",
           "auth_client_grants",
+          "auth_client_invitations",
           "auth_client_sessions",
           "auth_clients",
           "auth_credentials",

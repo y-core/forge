@@ -6,6 +6,7 @@ import { createAuthClientSessionStore } from "../auth/issuer/stores/client-sessi
 import { createAuthClientStore } from "../auth/issuer/stores/clients";
 import { createAuthClientEventStore } from "../auth/issuer/stores/events";
 import { createAuthClientGrantStore } from "../auth/issuer/stores/grants";
+import { createAuthClientInvitationStore } from "../auth/issuer/stores/invitations";
 import { createAccessTokenStore } from "../auth/stores/access-tokens";
 import { createAdminUserStore } from "../auth/stores/admin-users";
 import { createChallengeStore } from "../auth/stores/challenges";
@@ -96,6 +97,7 @@ export async function openD1AuthStores({ schema = unchanged, query = unchanged }
     issuer: {
       clients: createAuthClientStore(db),
       clientGrants: createAuthClientGrantStore(db),
+      clientInvitations: createAuthClientInvitationStore(db),
       clientEvents: createAuthClientEventStore(db),
       clientSessions: createAuthClientSessionStore(db, SESSION_OPTIONS),
     },

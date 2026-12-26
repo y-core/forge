@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
 import { CSRF_FIELD_DEFAULT } from "../../../form/constants";
-import { err } from "../../../result/result";
+import { err, ok } from "../../../result/result";
 import { findElement, findElements, readAttributeValues, readInnerMarkup } from "../../../testing/markup";
 import { AuthStoreError } from "../../errors";
 import { AUTH_FORM_MAX_BYTES } from "../../web/actions";
 import { issuerDocument, recordingView } from "../front/front.fixture";
-import type { AuthClientGrant } from "../types";
+import type { AuthClientGrant, AuthClientInvitation } from "../types";
 import {
   fixedAda,
   adminRoutes,
@@ -33,7 +33,7 @@ type Browser = ReturnType<typeof issuerAdminBrowser>;
 const OWN_PAGE = '<main data-view="own">own page</main>';
 // Disabled and holding a previous secret, so a summary passing those through is told apart from one defaulting them.
 const RETIRING = { ...NOTES, disabledAt: 5, previousSecretHash: new Uint8Array(32).fill(7), createdAt: 2, updatedAt: 6 };
-const RETIRING_SUMMARY = { id, slug: "notes", name: "Notes", disabledAt: 5, access: NOTES.access };
+const RETIRING_SUMMARY = { id, slug: "notes", name: "Notes", disabledAt: 5, access: NOTES.access, roles: [], createdAt: 2, updatedAt: 6 };
 
 function grant(userId: string, role = "member"): AuthClientGrant {
   return { userId, clientId: id, role, createdAt: 1, updatedAt: 1 };
@@ -115,13 +115,24 @@ describe("granting access from an app's members page", () => {
     ]).toEqual([303, fixedMembers, [[fixedGrace.id, id, "editor"]]]);
   });
 
-  it("refuses an address no account holds at the field with 404, keeping it and granting nothing", async () => {
+  it("invites an address no account holds in the role typed, granting nothing, and lists it as pending", async () => {
     const { browser, stores } = await signedIn();
-    const res = await browser.submit(fixedMembers, clients.addMember.href({ id }), { email: "nobody@example.com", role: "member" });
-    const html = await res.text();
-    expect([res.status, errorOf(html, "email"), stores.grantRows.size]).toEqual([
-      404,
-      "No account uses that address. The person signs up first, then you grant access.",
+    const res = await browser.submit(fixedMembers, clients.addMember.href({ id }), { email: "nobody@example.com", role: "editor" });
+    const html = await (await browser.get(fixedMembers)).text();
+    expect([
+      res.status,
+      res.headers.get("location"),
+      cellsOf(html, "issuer-invitation-row").map((cells) => cells.slice(0, 3)),
+      stores.grantRows.size,
+    ]).toEqual([303, fixedMembers, [["nobody@example.com", "editor", "ada@example.com"]], 0]);
+  });
+
+  it("refuses a role the app does not list for an address no account holds, inviting no one", async () => {
+    const { browser, stores } = await signedIn(createFakeIssuerAdminStores([{ ...NOTES, roles: ["admin", "editor"] }]));
+    const res = await browser.submit(fixedMembers, clients.addMember.href({ id }), { email: "nobody@example.com", role: "editr" });
+    expect([res.status, errorOf(await res.text(), "role"), stores.invitationRows.size]).toEqual([
+      409,
+      "Notes does not list that role. It lists admin, editor.",
       0,
     ]);
   });
@@ -130,6 +141,38 @@ describe("granting access from an app's members page", () => {
     const { browser, stores } = await signedIn();
     const res = await browser.submit(fixedMembers, clients.addMember.href({ id }), { email: fixedGrace.email, role: "Owner!" });
     expect([res.status, errorOf(await res.text(), "role"), stores.grantRows.size]).toEqual([422, AUTH_ISSUER_FIELD_REFUSALS.role, 0]);
+  });
+
+  it("offers the roles the app lists, none chosen while it does not list the usual one", async () => {
+    const { browser } = await signedIn(createFakeIssuerAdminStores([{ ...NOTES, roles: ["admin", "editor"] }]));
+    const html = await (await browser.get(fixedMembers)).text();
+    expect(readAttributeValues(html, "value", 'data-slot="select-option"')).toEqual(["", "admin", "editor"]);
+  });
+
+  it("refuses a role the app does not list at the field with 409, keeping the address and granting nothing", async () => {
+    const { browser, stores } = await signedIn(createFakeIssuerAdminStores([{ ...NOTES, roles: ["admin", "editor"] }]));
+    const res = await browser.submit(fixedMembers, clients.addMember.href({ id }), { email: fixedGrace.email, role: "editr" });
+    const html = await res.text();
+    expect([res.status, errorOf(html, "role"), readAttributeValues(html, "value", 'name="email"'), stores.grantRows.size]).toEqual([
+      409,
+      "Notes does not list that role. It lists admin, editor.",
+      [fixedGrace.email],
+      0,
+    ]);
+  });
+
+  it("answers 503 when the app cannot be read back after a refused role, and 404 when it went", async () => {
+    const statuses = [];
+    for (const answer of [err(new AuthStoreError("unavailable", "clients.findById")), ok(null)]) {
+      const stores = createFakeIssuerAdminStores();
+      const put = async () => {
+        Object.assign(stores.clients, { findById: async () => answer });
+        return ok("role-unlisted" as const);
+      };
+      const { browser } = await signedIn({ ...stores, grants: Object.assign(stores.grants, { put }) });
+      statuses.push((await browser.submit(fixedMembers, clients.addMember.href({ id }), { email: fixedGrace.email, role: "member" })).status);
+    }
+    expect(statuses).toEqual([503, 404]);
   });
 
   it("shows a refusal on a declared field beside that field alone, with no form-level alert", async () => {
@@ -149,6 +192,81 @@ describe("granting access from an app's members page", () => {
       [],
       0,
     ]);
+  });
+});
+
+describe("the pending invitations", () => {
+  const cancel = clients.cancelInvitation.href({ id });
+
+  function invitation(serial: number, change: Partial<AuthClientInvitation> = {}): AuthClientInvitation {
+    const invited = `01920000-0000-7000-8000-0000000001${String(serial).padStart(2, "0")}`;
+    const email = `guest-${serial}@example.com`;
+    return { id: invited, clientId: id, email, role: "member", adminId: null, createdAt: 1, expiresAt: Date.now() + 60_000, ...change };
+  }
+
+  const holding = (...invitations: AuthClientInvitation[]) => createFakeIssuerAdminStores([NOTES], [], null, [], invitations);
+
+  it("leaves out an expired one and another app's", async () => {
+    const { browser } = await signedIn(holding(invitation(1), invitation(2, { expiresAt: 1 }), invitation(3, { clientId: UNKNOWN })));
+    const html = await (await browser.get(fixedMembers)).text();
+    expect(cellsOf(html, "issuer-invitation-row").map((cells) => cells[0])).toEqual(["guest-1@example.com"]);
+  });
+
+  it("pages on the last one shown, naming no address in the link", async () => {
+    const { browser } = await signedIn(holding(...Array.from({ length: 26 }, (_, index) => invitation(index + 1))));
+    const first = await (await browser.get(fixedMembers)).text();
+    const [next = ""] = readAttributeValues(first, "href", 'data-ref="issuer-invitation-next"');
+    const second = await (await browser.get(next)).text();
+    expect([next, cellsOf(second, "issuer-invitation-row").map((cells) => cells[0])]).toEqual([
+      `${fixedMembers}?invited=${invitation(2).id}`,
+      ["guest-1@example.com"],
+    ]);
+  });
+
+  it("sends a cursor that is no invitation id back to the first page", async () => {
+    const { browser } = await signedIn();
+    const res = await browser.get(`${fixedMembers}?invited=grace@example.com`);
+    expect([res.status, res.headers.get("location")]).toEqual([302, fixedMembers]);
+  });
+
+  it("cancels one and returns to the page, stamped with the administrator", async () => {
+    const { browser, stores } = await signedIn(holding(invitation(1), invitation(2)));
+    const res = await browser.submit(fixedMembers, cancel, { invitation_id: invitation(1).id });
+    expect([res.status, res.headers.get("location"), [...stores.invitationRows.keys()], stores.stamps.map((stamp) => stamp.adminId)]).toEqual([
+      303,
+      fixedMembers,
+      [invitation(2).id],
+      [fixedAda.id],
+    ]);
+  });
+
+  it("says so with 404 when it is no longer pending", async () => {
+    const { browser } = await signedIn();
+    const res = await browser.postWithToken(cancel, { invitation_id: invitation(1).id });
+    expect([res.status, formRefusalsOf(await res.text())]).toEqual([
+      404,
+      [["That change was refused", "That invitation is no longer pending, so nothing was changed. The person may already have access."]],
+    ]);
+  });
+
+  it("refuses an id no store holds as a form it could not read, canceling nothing", async () => {
+    const { browser, stores } = await signedIn(holding(invitation(1)));
+    const res = await browser.postWithToken(cancel, { invitation_id: "guest-1@example.com" });
+    expect([res.status, formRefusalsOf(await res.text()), stores.invitationRows.size]).toEqual([
+      422,
+      [["That change was refused", "We could not read that form. Reload the page and try again."]],
+      1,
+    ]);
+  });
+
+  it("answers 503 to the page, an invitation and a cancellation while the store is down", async () => {
+    const { browser } = await signedIn(createFakeIssuerAdminStores([NOTES], [], "invitations"));
+    const statuses = [
+      await browser.get(fixedMembers),
+      await browser.postWithToken(clients.addMember.href({ id }), { email: "nobody@example.com", role: "member" }),
+      await browser.postWithToken(cancel, { invitation_id: invitation(1).id }),
+    ].map((res) => res.status);
+    expect(statuses).toEqual([503, 503, 503]);
   });
 });
 
@@ -228,6 +346,17 @@ describe("the access page's writes", () => {
     expect([res.status, res.headers.get("location"), stores.grantRows.size]).toEqual([303, graceGrants, 0]);
   });
 
+  it("refuses a role the app does not list in the banner with 409, keeping the grant held", async () => {
+    const held = grant(fixedGrace.id, "admin");
+    const { browser, stores } = await signedIn(createFakeIssuerAdminStores([{ ...NOTES, roles: ["admin", "editor"] }], [held]));
+    const res = await browser.submit(graceGrants, grants.put.href({ id: fixedGrace.id }), { client_id: id, role: "editr" });
+    expect([res.status, refusalOf(await res.text()), stores.grantRows.get(`${fixedGrace.id}/${id}`)]).toEqual([
+      409,
+      "That app does not list that role, so nothing was changed. Choose one it lists.",
+      held,
+    ]);
+  });
+
   it("refuses a malformed role in the banner with 422, changing nothing", async () => {
     const { browser, stores } = await signedIn();
     const res = await browser.submit(graceGrants, grants.put.href({ id: fixedGrace.id }), { client_id: id, role: "" });
@@ -272,7 +401,7 @@ describe("the grant pages while one read or write fails", () => {
 
   const FAILING: readonly [string, Partial<IssuerAdminMountOptions>, (browser: Browser) => Promise<Response>][] = [
     ["the account behind an access page", { adminUsers: { findById: down } }, (browser) => browser.get(graceGrants)],
-    ["the addresses a members page names", { adminUsers: { findById: down } }, (browser) => browser.get(fixedMembers)],
+    ["the addresses a members page names", { adminUsers: { findByIds: down } }, (browser) => browser.get(fixedMembers)],
     ["the account an address names", { userStore: { findByEmailKey: down } }, (browser) => browser.postWithToken(addMember, member)],
   ];
 
@@ -332,10 +461,13 @@ describe("a body over the auth form cap sent with a header CSRF token", () => {
           client: RETIRING_SUMMARY,
           members: [{ grant: held, email: "grace@example.com" }],
           nextCursor: null,
+          invitations: [],
+          invitationsCursor: null,
           email: "",
           grantRole: "member",
           fieldError: { field: "", message: TOO_LARGE },
           csrfToken: expect.any(String),
+          cancelToken: expect.any(String),
           routes: adminRoutes,
           icon: served.web.icon,
         },
@@ -368,12 +500,12 @@ describe("options.views on the grant pages", () => {
   it.each([
     { name: "the listing", status: 200, drive: (browser: Browser) => browser.get(fixedMembers), email: "", grantRole: "member", fieldError: null },
     {
-      name: "an address no account holds, refused",
-      status: 404,
-      drive: (browser: Browser) => browser.postWithToken(clients.addMember.href({ id }), { email: "nobody@example.com", role: "viewer" }),
+      name: "a malformed role, refused",
+      status: 422,
+      drive: (browser: Browser) => browser.postWithToken(clients.addMember.href({ id }), { email: "nobody@example.com", role: "Viewer!" }),
       email: "nobody@example.com",
-      grantRole: "viewer",
-      fieldError: { field: "email", message: "No account uses that address. The person signs up first, then you grant access." },
+      grantRole: "Viewer!",
+      fieldError: { field: "role", message: AUTH_ISSUER_FIELD_REFUSALS.role },
     },
   ])(
     "hands members exactly its props for $name, under the default page's $status and headers",
@@ -390,16 +522,32 @@ describe("options.views on the grant pages", () => {
       }).toStrictEqual({
         head: { ...served.fallback.head, status },
         body: issuerDocument("Access to Notes", OWN_PAGE),
-        keys: ["client", "csrfToken", "email", "fieldError", "grantRole", "icon", "members", "nextCursor", "routes"],
+        keys: [
+          "cancelToken",
+          "client",
+          "csrfToken",
+          "email",
+          "fieldError",
+          "grantRole",
+          "icon",
+          "invitations",
+          "invitationsCursor",
+          "members",
+          "nextCursor",
+          "routes",
+        ],
         seen: [
           {
             client: RETIRING_SUMMARY,
             members: [{ grant: held, email: "grace@example.com" }],
             nextCursor: null,
+            invitations: [],
+            invitationsCursor: null,
             email,
             grantRole,
             fieldError,
             csrfToken: expect.any(String),
+            cancelToken: expect.any(String),
             routes: adminRoutes,
             icon: served.web.icon,
           },

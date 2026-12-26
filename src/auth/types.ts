@@ -1,4 +1,5 @@
 import type { Result } from "../result/types";
+import type { SqlFragment } from "../storage/db/types";
 import type { AuthStoreError } from "./errors";
 import type { CoseAlgorithm } from "./passkey/types";
 import type { AuthSecondFactorFloor } from "./stores/types";
@@ -39,6 +40,11 @@ export interface AuthUserPage {
   readonly limit?: number;
   /** The last row of the page before: its id for a listing paged on the time-ordered key, its `emailKey` for `AdminUserStore.search`. */
   readonly after?: string;
+}
+
+/** A page of events across every account or app; `byAdmin` keeps only those an administrator made. @public */
+export interface AuthFleetEventPage extends AuthUserPage {
+  readonly byAdmin?: boolean;
 }
 
 /** An enrolled second or primary factor, its `secret` sealed at rest. @public */
@@ -181,8 +187,10 @@ export interface AuthSecurityEvent {
   readonly at: number;
 }
 
-/** Reads an account's security events; every write lands in the batch of the change it records. @public */
+/** Reads security events; every write lands in the batch of the change it records. @public */
 export interface AuthSecurityEventStore {
+  /** Every account's events, newest first, paged on the time-ordered key. */
+  list(page?: AuthFleetEventPage): Promise<AuthStoreResult<readonly AuthSecurityEvent[]>>;
   /** Newest first, paged on the time-ordered key. */
   listByUser(userId: string, page?: AuthUserPage): Promise<AuthStoreResult<readonly AuthSecurityEvent[]>>;
 }
@@ -246,6 +254,14 @@ export type AdminUserOutcome =
 /** What a factor or credential removal did: removed it, found none of the user's, or refused to leave them below the second-factor floor. @public */
 export type AuthFactorRemoval = "changed" | "not-found" | "second-factor-required";
 
+/** The accounts `AdminUserStore.list` narrows to: administrators, deactivated or not; deactivated accounts; accounts `clearLocks` would unlock; and accounts whose address was never verified. @public */
+export type AdminUserFilter = "admins" | "deactivated" | "locked" | "unverified";
+
+/** A page of `AdminUserStore.list`, over every account where it names no `filter`. @public */
+export interface AdminUserPage extends AuthUserPage {
+  readonly filter?: AdminUserFilter;
+}
+
 /** Whose account an administrator's write changes, which administrator makes it, and when. @public */
 export interface AdminUserWrite {
   readonly id: string;
@@ -253,10 +269,23 @@ export interface AdminUserWrite {
   readonly at: number;
 }
 
+/** Builds the statement a deletion runs ahead of its own, in the same batch, holding only where `guard` does: where the account named by `userKey` is about to go. @public */
+export type AdminUserRemovalStatement = (userKey: Uint8Array<ArrayBuffer>, guard: SqlFragment) => SqlFragment;
+
+/** An administrator's deletion of an account, and the statement to run with it. @public */
+export interface AdminUserRemoval extends Omit<AdminUserWrite, "at"> {
+  readonly alongside?: AdminUserRemovalStatement | undefined;
+}
+
 /** The administrative surface, a contract apart from `UserStore`. Every write naming an `adminId` lands only while that account is an administrator and not deactivated, judged in the statements that write; otherwise it changes and records nothing and answers `actor-not-admin`. @public */
 export interface AdminUserStore {
   findById(id: string): Promise<AuthStoreResult<AuthUser | null>>;
-  list(page?: AuthUserPage): Promise<AuthStoreResult<readonly AuthUser[]>>;
+  /** Every id asked for, mapped to its account or to `null` where no account holds it, in one query whatever the count. */
+  findByIds(ids: readonly string[]): Promise<AuthStoreResult<ReadonlyMap<string, AuthUser | null>>>;
+  /** Newest first, paged on the last id shown. */
+  list(page?: AdminUserPage): Promise<AuthStoreResult<readonly AuthUser[]>>;
+  /** The factor kinds a run of wrong codes has locked on the account, the emailed code among them; empty where none is. */
+  listLocks(id: string): Promise<AuthStoreResult<readonly AuthFactorKind[]>>;
   /** The users whose `emailKey` starts with the normalized `query`, in `emailKey` order, paged on the last `emailKey` shown. */
   search(query: string, page?: AuthUserPage): Promise<AuthStoreResult<readonly AuthUser[]>>;
   /** Counts admins who could still sign in, the count the last-admin refusals of `setAdmin`, `setDeactivated` and `remove` read. */
@@ -267,8 +296,10 @@ export interface AdminUserStore {
   setAdmin(write: AdminUserWrite & { readonly isAdmin: boolean }): Promise<AuthStoreResult<AdminUserOutcome>>;
   /** Deactivating deletes every session the user holds and revokes every access token in the same batch, so reactivating revives none; either records which `adminId` did so where the state changed, and `unchanged` is a row already in it. */
   setDeactivated(write: AdminUserWrite & { readonly deactivated: boolean }): Promise<AuthStoreResult<AdminUserOutcome>>;
-  /** Deletes the account unless it is the last admin; `referenced` is a constraint outside the auth tables refusing. */
-  remove(write: Omit<AdminUserWrite, "at">): Promise<AuthStoreResult<AdminUserOutcome>>;
+  /** Deletes one session of the user's, or all of them where no `sessionId` is given, with every app session under it, recording `sessions-revoked` by `adminId` in the same batch only where one went; `unchanged` is no such session, and `self` refuses the administrator's own account. */
+  revokeSessions(write: AdminUserWrite & { readonly sessionId?: string }): Promise<AuthStoreResult<AdminUserOutcome>>;
+  /** Deletes the account unless it is the last admin, naming `adminId` on the tombstone and running `alongside` in the same batch; `referenced` is a constraint outside the auth tables refusing. */
+  remove(write: AdminUserRemoval): Promise<AuthStoreResult<AdminUserOutcome>>;
   /** Deletes every factor, credential and recovery code the user holds, clears the email-code lock, revokes their bearer tokens, deletes their sessions and records which `adminId` did so, in one batch. */
   resetFactors(write: AdminUserWrite): Promise<AuthStoreResult<AdminUserOutcome>>;
   /** Clears the guess count and the lock on each of the user's locked authenticator-app factors and on their locked emailed codes, either one counting as locked from `AUTH_FACTOR_GUESS_CEILING` or `AUTH_OTP_GUESS_CEILING` guesses, recording `locks-cleared` by `adminId` in the same batch only where something was locked; `unchanged` is nothing locked. */

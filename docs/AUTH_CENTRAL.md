@@ -27,8 +27,8 @@ and the apps may sit on several registrable domains. An app mounts with the `cre
 ([`NAMESPACES.md` §5h](./NAMESPACES.md#5h-auth--identity-and-only-the-domain-of-it)).
 
 **Each mode composes its own auth schema.** The auth host composes `@y-core/forge/auth/schema.sql` and `@y-core/forge/auth/issuer/schema.sql`, which
-holds the clients, the grants and the child sessions (§4). A central-mode app composes only `@y-core/forge/auth/relying/schema.sql`, the deletion
-cursor (§7), because it holds no accounts and any other auth table would be an empty copy.
+holds the clients, the grants, the invitations and the child sessions (§4). A central-mode app composes only
+`@y-core/forge/auth/relying/schema.sql`, the deletion cursor (§7), because it holds no accounts and any other auth table would be an empty copy.
 
 ## 2. The front channel is a code with PKCE
 
@@ -73,11 +73,32 @@ several tabs each finish. The callback consumes only the entry its `state` match
 <!-- rule:forge-auth-open-client-default-role --> An open client grants that role on an account's first sign-in, so without one it would admit an
 account it has no role to give.
 
-**`/authorize` writes a grant only on a miss at a client that is still open when the write runs.** A switch to `invite`, a disable or a role change
-that lands mid-request wins. The grant is written before the `max_age` step-up (§5).
+**`/authorize` writes the default-role grant only on a miss at a client that is still open when the write runs.** A switch to `invite`, a disable or
+a role change that lands mid-request wins. The grant is written before the `max_age` step-up (§5).
 
 **Removing a grant on an open client is undone at that account's next `/authorize`.** To keep one person out, make the client `invite` and then
 remove their grant. There is no blocked-grant state, because a row that withholds an admission would be a second policy to keep consistent.
+
+**A client may list the roles it knows, and then no write gives a role outside the list.** The write itself reads the list, so a grant, a default
+role or an invitation cannot race a change to it. An empty list, the default, accepts any role. A role that a grant, a live invitation or the
+default role still holds cannot leave the list, because the app would then meet a role it does not know.
+
+**An _invitation_ admits a person before they have an account.** An administrator names an address and a role, and the invitation lasts
+`AUTH_CLIENT_INVITATION_TTL_MS`. It becomes a grant in that role at the first `/authorize` by an account whose verified address it names, before an
+open client's default role is tried. It is never claimed at sign-up, when the address is not proven yet.
+
+**The claim's own statement checks the verified address, the expiry and that the client is enabled**, so none of them can change between a check
+and the write. Expiry is judged at each read, never left to the purge, and two claims at once leave one grant.
+
+**Giving or removing a grant directly deletes that account's invitation to the client in the same batch.** Otherwise a person invited, granted
+access and then removed would be let back in by the invitation left behind.
+
+**An administrator deleting an account with a verified address deletes every invitation to that address in the same batch**, so the person cannot
+sign up again and claim one. An unverified account never proved the address, so deleting or purging it leaves the invitation to whoever holds the
+address. The delete reaches the invitations through `AuthWebOptions.console` (§12). A host that mounts the admin pages without a console passes
+`alongside` to `AdminUserStore.remove` itself, or cancels the invitations first.
+
+**Forge sends no email for an invitation.** The administrator tells the person, and the page says so.
 
 ### 2c. The sign-in pages name a registered app only
 
@@ -213,8 +234,8 @@ anonymous visitor holds no token and never reaches the back channel.
 **An `AFTER DELETE ON auth_users` trigger in `@y-core/forge/auth/schema.sql` writes each tombstone.** The database writes it, so every path that
 deletes an account writes one. A trigger belongs in the file that declares its table, so the base schema holds the log.
 
-**Each app pulls the feed from its own cursor, and the auth host never calls an app.** Any enabled client reads the whole feed, because a tombstone
-carries only an id and an instant, and every client is code the operator deployed behind the binding.
+**Each app pulls the feed from its own cursor, and the auth host never calls an app.** Any enabled client reads the whole feed, because the feed
+hands out only an id and an instant, never the administrator the log names, and every client is code the operator deployed behind the binding.
 
 **The purge removes tombstones older than `AUTH_USER_TOMBSTONE_TTL_MS`.**
 
@@ -269,17 +290,49 @@ The return links of §2e are navigation, not forms, so they add nothing.
 **An htmx submission is outside `form-action`, so the no-script path decides.** htmx navigates from script on `HX-Redirect`, which no `form-action`
 check sees. A page that works without script works under htmx too, and the reverse does not hold.
 
-## 11. Every client and grant write is recorded
+## 11. Every client, grant and invitation write is recorded
 
-**Every write that changes a client or a grant records one `auth_client_events` row**, and a repeated or stale submission that asks for what is
-already held records none and moves no stamp. The table is `auth/issuer`'s own, because a client write has no subject
-account and `auth_security_events` holds a row per account. `user_id` and `admin_id` are soft references, so the record outlives the account and the
-administrator it names. A `NULL` `admin_id` means no administrator acted.
+**Every write that changes a client, a grant or an invitation records one `auth_client_events` row**, and a repeated or stale submission that asks
+for what is already held records none and moves no stamp. The exceptions are removals, named below. The table is `auth/issuer`'s own, because a
+client write has no subject account and `auth_security_events` holds a row per account. `user_id` and `admin_id` are soft references, so the record
+outlives the account and the administrator it names. A `NULL` `admin_id` means no administrator acted.
 
-**An event row holds no secret, hash or URI**, only that one changed.
+**An event row holds no secret, hash, URI or address**, only that one changed. An invitation's event therefore names the client and the
+administrator, and only its claim names an account.
 
-**`purgeAuthClientEvents` is not part of `purgeAuthEphemera`**, because `auth/stores` sits below `auth/issuer` and cannot name an issuer table. An
-auth host schedules both.
+**A claim records no administrator**, because none acted at that moment. The event of the invitation names who made it. A grant given or removed
+directly that takes an invitation with it records the canceled invitation beside its own event.
 
-**A deleted account's grants are removed without an event**, because the grant cascades with its `auth_users` row and the tombstone feed already
-records the deletion (§7).
+**`purgeAuthClientEvents` and `purgeAuthClientInvitations` are not part of `purgeAuthEphemera`**, because `auth/stores` sits below `auth/issuer` and
+cannot name an issuer table. An auth host schedules all three.
+
+**Account deletion and expiry record no event.** A deleted account takes its grants, and the invitations to its verified address (§2b), without one,
+because the tombstone already records the deletion (§7). The purge deletes an expired invitation without one, because its expiry already ended it.
+An invitation's event can therefore stand with no claim or cancellation after it.
+
+## 12. The auth host builds the admin console
+
+**`AuthWebOptions.console` puts the admin pages under one navigation bar and adds what only the auth host can read.** `createAuthIssuerConsole`
+builds it, for the reason `journey` arrives as an option (§2c), so an embedded app carries neither the bar nor an app column. Without it the admin
+pages stand alone.
+
+**The overview, session and activity pages read across the whole deployment**, so they are `auth/issuer` pages under the `admin.users` guards, not
+`auth/web` ones. None of them has a write of its own.
+
+**A session is listed and counted only where a resolve would admit it.** The console store therefore takes its bounds from the resolver the pages
+use, as the back channel does. A filter by app chooses which browsers are listed, never what ending one reaches.
+
+**Activity is three logs, not one merged list.** Events page on a time-ordered id and deletions on `seq` (§7), so they share no cursor. An
+account that is gone is shown by its id in the app and deletion logs, and an administrator who is gone in all three. The accounts log keeps nothing
+of a deleted account, whose events go with it ([`AUTH_FLOWS.md`](./AUTH_FLOWS.md#7-sessions-and-security-events) §7).
+
+**The frame wraps a full page only.** An htmx fragment never carries it, and neither does `/admin/elevate`, whose visitor is not an administrator
+yet.
+
+**A page whose read fails answers `503`**, never an empty section, because an administrator would act on "no sessions" as a fact.
+
+**An account's apps are its grants.** An open app admits an account that holds none and writes the grant at its first sign-in (§2b), so an empty
+list never means locked out, and the page says so.
+
+**Ending a session ends the whole browser session**, on the auth host and in every app under it (§4). Keeping one person out of one app is a change
+of access instead (§2b), and the page says so beside the sessions.

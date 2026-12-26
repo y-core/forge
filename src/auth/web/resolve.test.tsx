@@ -901,6 +901,7 @@ describe("the activity page's keyset cursor", () => {
     const asked: unknown[] = [];
     const store = events(3);
     const spying = {
+      ...store,
       listByUser: async (userId: string, page?: { limit?: number; after?: string }) => (asked.push(page), store.listByUser(userId, page)),
     };
     await loaderApp(loadAccountActivity, optionsWith({ events: spying }), member).request(`/page?after=${eventId(0)}`);
@@ -2345,7 +2346,7 @@ describe("the recovery-code resolvers", () => {
     const options = optionsWith({ admin: createFakeAdminUserStore([...roster, viewer]), ...holdingServices(["totp-app"]) });
     const html = await (await loaderApp(loadAdminUserFactors, options, admin, "/page/:id").request("/page/u9")).text();
     expect(elementsOf(html, "form", 'action="/admin/users/u9/factors/reset"')).toEqual([]);
-    expect(tagOf(html, 'data-ref="factors-reset"')).toBe("");
+    expect(tagOf(html, 'data-ref="factors-reset-open"')).toBe("");
     expect(elementsOf(html, "form", 'action="/admin/users/u9/factors/unlock"')).toEqual([]);
     expect(tagOf(html, 'data-ref="factors-clear-locks"')).toBe("");
   });

@@ -11,10 +11,22 @@ import { Input } from "../../../ui/core/input";
 import { Link } from "../../../ui/core/link";
 import { Pagination } from "../../../ui/core/pagination";
 import { Table } from "../../../ui/core/table";
-import { ClientStatusBadge, FormRefusal, RefusalAlert } from "./client-views";
-import type { AuthIssuerAdminIcon, AuthIssuerFieldError, AuthIssuerMembersViewProps, AuthIssuerUserGrantsViewProps } from "./types";
+import { AuthTimestamp } from "../../web/views/timestamp";
+import { AUTH_CLIENT_INVITATION_TTL_MS } from "../stores/invitations";
+import { ClientStatusBadge, FormRefusal, RefusalAlert, RoleControl } from "./client-views";
+import type {
+  AuthIssuerAdminIcon,
+  AuthIssuerFieldError,
+  AuthIssuerMembersViewProps,
+  AuthIssuerPendingInvitation,
+  AuthIssuerUserGrantsViewProps,
+} from "./types";
 
 const MEMBER_EMAIL_ID = "field-email";
+
+const INVITATION_DAYS = AUTH_CLIENT_INVITATION_TTL_MS / (24 * 60 * 60 * 1000);
+
+const NO_ROLE = "Choose a role";
 
 const MEMBER_FIELDS: readonly string[] = ["email", "role"];
 
@@ -22,16 +34,21 @@ interface MemberFieldProps {
   readonly name: "email" | "role";
   readonly label: string;
   readonly value: string;
+  readonly roles?: readonly string[] | undefined;
   readonly fieldError: AuthIssuerFieldError | null;
   readonly icon: AuthIssuerAdminIcon;
 }
 
-const MemberField: FC<MemberFieldProps> = ({ name, label, value, fieldError, icon: AppIcon }) => {
+const MemberField: FC<MemberFieldProps> = ({ name, label, value, roles = [], fieldError, icon: AppIcon }) => {
   const error = fieldError?.field === name ? fieldError.message : undefined;
   return (
     <FormField invalid={error !== undefined} class='max-w-sm flex-1'>
       <FormField.Label name={name}>{label}</FormField.Label>
-      <Input type={name === "email" ? "email" : "text"} value={value} spellcheck={false} required field={{ name, error }} />
+      {name === "email" ? (
+        <Input type='email' value={value} spellcheck={false} required field={{ name, error }} />
+      ) : (
+        <RoleControl value={value} roles={roles} none={NO_ROLE} field={{ name, error }} icon={AppIcon} />
+      )}
       {error === undefined ? null : (
         <FormField.Error name={name}>
           <AppIcon name='alert' class='me-2 inline-block size-4' />
@@ -42,15 +59,93 @@ const MemberField: FC<MemberFieldProps> = ({ name, label, value, fieldError, ico
   );
 };
 
-/** The accounts holding a grant for one app, each with its role, and the form granting another. @internal */
+function describeInviter({ invitation, adminEmail }: AuthIssuerPendingInvitation): string {
+  if (adminEmail !== null) return adminEmail;
+  return invitation.adminId === null ? "the system" : "a removed administrator";
+}
+
+type PendingInvitationsProps = Pick<
+  AuthIssuerMembersViewProps,
+  "client" | "invitations" | "invitationsCursor" | "cancelToken" | "csrfHeader" | "csrfField" | "routes" | "icon"
+>;
+
+const PendingInvitations: FC<PendingInvitationsProps> = ({
+  client: { id, name },
+  invitations,
+  invitationsCursor,
+  cancelToken,
+  csrfHeader,
+  csrfField,
+  routes,
+  icon,
+}) => (
+  <section aria-labelledby='issuer-invitations' class='flex flex-col gap-4' data-ref='issuer-invitations'>
+    <h2 id='issuer-invitations' class='text-base font-semibold text-foreground'>
+      Pending invitations
+    </h2>
+    <Table label={`Pending invitations to ${name}`}>
+      <Table.Header>
+        <Table.Row>
+          <Table.Head>Email address</Table.Head>
+          <Table.Head>Role</Table.Head>
+          <Table.Head>Invited by</Table.Head>
+          <Table.Head>Expires</Table.Head>
+          <Table.Head>
+            <span class='sr-only'>Cancel</span>
+          </Table.Head>
+        </Table.Row>
+      </Table.Header>
+      <Table.Body>
+        {invitations.map((pending) => (
+          <Table.Row key={pending.invitation.id} data-ref='issuer-invitation-row'>
+            <Table.Cell>{pending.invitation.email}</Table.Cell>
+            <Table.Cell class='font-mono'>{pending.invitation.role}</Table.Cell>
+            <Table.Cell>{describeInviter(pending)}</Table.Cell>
+            <Table.Cell>
+              <AuthTimestamp at={pending.invitation.expiresAt} />
+            </Table.Cell>
+            <Table.Cell>
+              <Form action={routes.clients.cancelInvitation.href({ id })} csrfToken={cancelToken} csrfHeader={csrfHeader} csrfField={csrfField}>
+                <input type='hidden' name='invitation_id' value={pending.invitation.id} />
+                <Button
+                  type='submit'
+                  tone='destructive'
+                  appearance='outline'
+                  aria-label={`Cancel the invitation to ${pending.invitation.email}`}
+                  data-ref='issuer-invitation-cancel'>
+                  Cancel
+                </Button>
+              </Form>
+            </Table.Cell>
+          </Table.Row>
+        ))}
+      </Table.Body>
+    </Table>
+    {invitationsCursor === null ? null : (
+      <Pagination label='Invitation pages' class='self-end'>
+        <Pagination.Next
+          icon={icon}
+          label='Older invitations'
+          href={routes.clients.members.href({ id }, { searchParams: { invited: invitationsCursor } })}
+          data-ref='issuer-invitation-next'
+        />
+      </Pagination>
+    )}
+  </section>
+);
+
+/** The accounts holding a grant for one app, each with its role, the invitations still pending, and the form granting access to an account or inviting an address without one. @internal */
 export const AuthIssuerMembersView: FC<AuthIssuerMembersViewProps> = ({
   client,
   members,
   nextCursor,
+  invitations,
+  invitationsCursor,
   email,
   grantRole,
   fieldError,
   csrfToken,
+  cancelToken,
   csrfHeader,
   csrfField,
   routes,
@@ -73,15 +168,19 @@ export const AuthIssuerMembersView: FC<AuthIssuerMembersViewProps> = ({
         class='flex flex-wrap items-start gap-2'
         data-ref='issuer-member-add'>
         <MemberField name='email' label='Email address' value={email} fieldError={fieldError} icon={icon} />
-        <MemberField name='role' label='Role' value={grantRole} fieldError={fieldError} icon={icon} />
+        <MemberField name='role' label='Role' value={grantRole} roles={client.roles} fieldError={fieldError} icon={icon} />
         <Button type='submit' class='mt-6' data-ref='issuer-member-submit'>
           Grant access
         </Button>
+        <p class='w-full max-w-prose text-sm text-pretty text-muted-foreground' data-ref='issuer-member-note'>
+          An address with an account gets access now. An address without one is invited for {INVITATION_DAYS} days: the person gets access when they
+          first sign in to {client.name} with that address. No email is sent, so tell them yourself.
+        </p>
       </Form>
       {members.length === 0 ? (
         <EmptyState>
           <EmptyState.Title level={2}>No one has access yet</EmptyState.Title>
-          <EmptyState.Description>Grant someone access by their address, and they can then sign in to {client.name}.</EmptyState.Description>
+          <EmptyState.Description>Enter their address above to give them access to {client.name}.</EmptyState.Description>
           <EmptyState.Actions>
             <Button asChild tone='neutral' appearance='outline'>
               <a href={`#${MEMBER_EMAIL_ID}`}>Enter an address</a>
@@ -113,6 +212,18 @@ export const AuthIssuerMembersView: FC<AuthIssuerMembersViewProps> = ({
             ))}
           </Table.Body>
         </Table>
+      )}
+      {invitations.length === 0 ? null : (
+        <PendingInvitations
+          client={client}
+          invitations={invitations}
+          invitationsCursor={invitationsCursor}
+          cancelToken={cancelToken}
+          csrfHeader={csrfHeader}
+          csrfField={csrfField}
+          routes={routes}
+          icon={icon}
+        />
       )}
       <div class='flex items-center justify-between gap-4'>
         <Link href={routes.clients.show.href({ id })}>Back to {client.name}</Link>
@@ -182,7 +293,13 @@ export const AuthIssuerUserGrantsView: FC<AuthIssuerUserGrantsViewProps> = ({
                       <FormField.Label name='role' scope={client.slug} class='sr-only'>
                         Role in {client.name}
                       </FormField.Label>
-                      <Input type='text' value={grant?.role ?? "member"} spellcheck={false} required field={{ name: "role", scope: client.slug }} />
+                      <RoleControl
+                        value={grant?.role ?? "member"}
+                        roles={client.roles}
+                        none={NO_ROLE}
+                        field={{ name: "role", scope: client.slug }}
+                        icon={AppIcon}
+                      />
                     </FormField>
                     <Button type='submit' tone='neutral' appearance='outline' data-ref='issuer-grant-submit'>
                       {grant === null ? "Grant access" : "Change role"}

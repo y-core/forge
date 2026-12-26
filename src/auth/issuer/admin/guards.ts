@@ -17,7 +17,7 @@ function findAdminUsersGroup(): AuthRouteGroup {
   return group;
 }
 
-/** The contribution guarding the app and access pages with the `admin.users` group's guards, in its order, the origin check and the limit, on every route. @public */
+/** The contribution guarding every page of the issuer's admin map with the `admin.users` group's guards, in its order, the origin check and the limit, on every route. @public */
 export function createAuthIssuerAdminGuards<Bindings = Record<string, unknown>>(
   options: AuthIssuerAdminGuardOptions<Bindings>,
 ): { readonly guards: readonly MiddlewareGuardGroup<Bindings>[]; readonly sessionMaxAgeAtLeastMs: number } {

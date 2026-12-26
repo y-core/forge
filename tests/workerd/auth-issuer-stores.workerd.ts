@@ -4,10 +4,13 @@ import { expect, test } from "@playwright/test";
 import { createAuthClientSessionStore } from "../../src/auth/issuer/stores/client-sessions";
 import { createAuthClientStore } from "../../src/auth/issuer/stores/clients";
 import { deriveAuthCodeKey, createAuthCodeStore } from "../../src/auth/issuer/stores/codes";
+import { createAuthIssuerConsoleStore } from "../../src/auth/issuer/stores/console";
 import { createAuthClientEventStore, purgeAuthClientEvents } from "../../src/auth/issuer/stores/events";
 import { createAuthClientGrantStore } from "../../src/auth/issuer/stores/grants";
+import { buildAuthInvitationRemoval, createAuthClientInvitationStore } from "../../src/auth/issuer/stores/invitations";
 import { createAuthUserTombstoneStore } from "../../src/auth/issuer/stores/tombstones";
 import type { AuthClientAccess, AuthClientSessionStore, AuthClientWriteStamp } from "../../src/auth/issuer/types";
+import { createAdminUserStore } from "../../src/auth/stores/admin-users";
 import { createAuthSessionStore } from "../../src/auth/stores/sessions";
 import { createD1Client } from "../../src/storage/db/client";
 import type { D1Client, SqlFragment } from "../../src/storage/db/types";
@@ -93,6 +96,103 @@ async function childCount(clientId: string): Promise<number> {
     .first<{ n: number }>();
   return row?.n ?? -1;
 }
+
+test.describe("the console's reads", () => {
+  test("lists each account's apps and each session's apps in slug order, through an index and never a scan of grants or sessions", async () => {
+    const [notes, books] = [await registered("notes"), await registered("books")];
+    const [ada, grace] = [await signedIn(), await signedIn()];
+    for (const clientId of [notes, books, notes]) await childOf(ada, clientId, "editor");
+    const store = createAuthIssuerConsoleStore(client, BOUNDS);
+    const apps = await store.listSessionApps([ada.parentId, grace.parentId]);
+    await createAuthClientStore(client).setDisabled(books, true, { at: SIGNED_IN_AT, adminId: null });
+    const access = await store.listAccess([ada.userId, grace.userId]);
+    expect([access.ok && [...access.data], apps.ok && [...apps.data]]).toEqual([
+      [
+        [
+          ada.userId,
+          [
+            { app: "books", role: "editor", disabled: true },
+            { app: "notes", role: "editor", disabled: false },
+          ],
+        ],
+      ],
+      [[ada.parentId, ["books", "notes"]]],
+    ]);
+
+    await registered("open", { policy: "open", defaultRole: "member" });
+    const ungranted = await store.listAccess([grace.userId]);
+    expect(ungranted.ok && ungranted.data.size).toBe(0);
+
+    const fragments: SqlFragment[] = [];
+    const recording = createAuthIssuerConsoleStore({ ...client, query: (fragment) => (fragments.push(fragment), client.query(fragment)) }, BOUNDS);
+    await recording.listAccess([ada.userId]);
+    await recording.listSessionApps([ada.parentId]);
+    const plans = await Promise.all(fragments.map((fragment) => explainPlan(db, fragment.text, fragment.params)));
+    expect([
+      hasIndexLookup(plans[0] ?? [], "sqlite_autoindex_auth_client_grants_1"),
+      hasTableScan(plans[0] ?? [], "auth_client_grants"),
+      hasIndexLookup(plans[1] ?? [], "auth_client_sessions_parent_id"),
+      hasTableScan(plans[1] ?? [], "auth_client_sessions"),
+    ]).toEqual([true, false, true, false]);
+  });
+});
+
+test.describe("the console's pages across the deployment", () => {
+  test("counts and lists only the sessions a resolve admits, and pages one app's sessions", async () => {
+    const notes = await registered("notes");
+    const [ada, grace] = [await signedIn(), await signedIn(SIGNED_IN_AT + 5)];
+    const at = SIGNED_IN_AT + BOUNDS.idleTimeoutMs;
+    await childOf(ada, notes);
+    await childOf(grace, notes);
+    const store = createAuthIssuerConsoleStore(client, BOUNDS);
+    const idsAt = async (when: number, page = {}) => {
+      const listed = await store.listSessions(when, page);
+      return listed.ok ? listed.data.map((session) => session.id) : listed.error;
+    };
+    const overview = await store.readOverview(at);
+    expect([overview.ok && overview.data.liveSessions, await idsAt(at), await idsAt(at - 1)]).toEqual([
+      1,
+      [grace.parentId],
+      [grace.parentId, ada.parentId],
+    ]);
+    expect(await idsAt(at - 1, { clientId: notes, after: grace.parentId })).toEqual([ada.parentId]);
+  });
+
+  test("counts each app's members and its live browser sessions once each", async () => {
+    const [notes, books] = [await registered("notes"), await registered("books")];
+    const [ada, idle] = [await signedIn(SIGNED_IN_AT + 5), await signedIn()];
+    for (const parent of [ada, ada, idle]) await childOf(parent, notes);
+    const counted = await createAuthIssuerConsoleStore(client, BOUNDS).countClients(SIGNED_IN_AT + BOUNDS.idleTimeoutMs, [notes, books]);
+    expect(counted.ok && [...counted.data]).toEqual([
+      [notes, { members: 2, liveSessions: 1 }],
+      [books, { members: 0, liveSessions: 0 }],
+    ]);
+  });
+
+  test("lists deletions newest first with the administrator who made each, and never in the apps' feed", async () => {
+    const adminId = await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT, isAdmin: true });
+    const [ada, grace] = [await signedUp(db, SIGNED_IN_AT), await signedUp(db, SIGNED_IN_AT)];
+    expect(await createAdminUserStore(client).remove({ id: ada, adminId })).toEqual({ ok: true, data: "changed" });
+    await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(grace)).run();
+    const tombstones = createAuthUserTombstoneStore(client);
+    const read = async (page = {}) => {
+      const listed = await tombstones.list(page);
+      return listed.ok ? listed.data.map((deletion) => [deletion.userId, deletion.adminId]) : listed.error;
+    };
+    expect([await read(), await read({ byAdmin: true })]).toEqual([
+      [
+        [grace, null],
+        [ada, adminId],
+      ],
+      [[ada, adminId]],
+    ]);
+    const feed = await tombstones.listAfter(0);
+    expect(feed.ok && feed.data.map((tombstone) => Object.keys(tombstone))).toEqual([
+      ["seq", "userId", "deletedAt"],
+      ["seq", "userId", "deletedAt"],
+    ]);
+  });
+});
 
 test.describe("codes", () => {
   const grant = {
@@ -376,8 +476,8 @@ test.describe("access", () => {
       await boundRows("SELECT access_policy, default_role, updated_at FROM auth_clients WHERE id = ?", convertUuidToBytes(notes)),
       found.ok && found.data?.access,
     ]).toEqual([
-      { ok: true, data: true },
-      { ok: true, data: true },
+      { ok: true, data: "written" },
+      { ok: true, data: "written" },
       [{ access_policy: "invite", default_role: null, updated_at: 3_000 }],
       { policy: "invite" },
     ]);
@@ -520,10 +620,10 @@ test.describe("client events", () => {
     });
   }
 
-  test("an update setting what the client already holds answers true and records nothing", async () => {
+  test("an update setting what the client already holds answers as written and records nothing", async () => {
     const notes = await registered("notes");
     expect([await createAuthClientStore(client).setAccess(notes, { policy: "invite" }, byAdmin(2_000)), await eventRows()]).toEqual([
-      { ok: true, data: true },
+      { ok: true, data: "written" },
       [recorded("client-created", notes, SIGNED_IN_AT)],
     ]);
   });
@@ -555,7 +655,7 @@ test.describe("client events", () => {
       const grants = createAuthClientGrantStore(client);
       await grants.put(member, "member", byAdmin(2_000));
       const before = await eventRows();
-      expect([await grants.put(member, "member", byAdmin(3_000)), await eventRows()]).toEqual([{ ok: true, data: undefined }, before]);
+      expect([await grants.put(member, "member", byAdmin(3_000)), await eventRows()]).toEqual([{ ok: true, data: "written" }, before]);
     });
 
     test("revoke of a grant not held", async () => {
@@ -768,5 +868,72 @@ test.describe("grantOpenDefault", () => {
     await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(member.userId)).run();
     const granted = await createAuthClientGrantStore(client).grantOpenDefault(member, 2_000);
     expect([!granted.ok && granted.error.code, await grantRowsOf(member), await grantAutos()]).toEqual(["reference", [], []]);
+  });
+});
+
+test.describe("role lists and invitations", () => {
+  const system = { at: SIGNED_IN_AT, adminId: null };
+
+  async function verifiedUser(): Promise<{ readonly userId: string; readonly email: string }> {
+    const userId = await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT });
+    const [row] = await boundRows<{ email: string }>("SELECT email FROM auth_users WHERE id = ?", convertUuidToBytes(userId));
+    return { userId, email: row?.email ?? "" };
+  }
+
+  test("a role a grant or an invitation holds stays in the list, and one left out is granted to nobody", async () => {
+    const clientId = await registered("notes");
+    const clients = createAuthClientStore(client);
+    const grants = createAuthClientGrantStore(client);
+    const [ada, grace] = [await verifiedUser(), await verifiedUser()];
+    await grants.put({ userId: ada.userId, clientId }, "editor", system);
+    await createAuthClientInvitationStore(client).invite({ clientId, email: grace.email }, "viewer", system);
+    expect([
+      await clients.setRoles(clientId, ["admin"], system),
+      await clients.setRoles(clientId, ["editor", "viewer"], system),
+      await grants.put({ userId: ada.userId, clientId }, "admin", system),
+      await createAuthClientInvitationStore(client).invite({ clientId, email: "new@example.test" }, "admin", system),
+    ]).toEqual([
+      { ok: true, data: { status: "roles-in-use", inUse: ["editor", "viewer"] } },
+      { ok: true, data: { status: "written" } },
+      { ok: true, data: "role-unlisted" },
+      { ok: true, data: "role-unlisted" },
+    ]);
+  });
+
+  test("two claims racing for one invitation write one grant and one event, and both answer it", async () => {
+    const clientId = await registered("notes");
+    const { userId, email } = await verifiedUser();
+    await createAuthClientInvitationStore(client).invite({ clientId, email }, "editor", system);
+    const claim = () => createAuthClientGrantStore(client).claimInvitation({ userId, clientId }, SIGNED_IN_AT + 1);
+    const claimed = await Promise.all([claim(), claim()]);
+    expect([
+      claimed.map((outcome) => outcome.ok && outcome.data?.role),
+      await boundRows("SELECT role FROM auth_client_grants"),
+      await boundRows("SELECT count(*) AS n FROM auth_client_events WHERE action = 'invitation-claimed'"),
+      await boundRows("SELECT id FROM auth_client_invitations"),
+    ]).toEqual([["editor", "editor"], [{ role: "editor" }], [{ n: 1 }], []]);
+  });
+
+  test("an account invited, granted directly, then revoked has nothing left to claim", async () => {
+    const clientId = await registered("notes");
+    const { userId, email } = await verifiedUser();
+    const grants = createAuthClientGrantStore(client);
+    await createAuthClientInvitationStore(client).invite({ clientId, email }, "editor", system);
+    await grants.put({ userId, clientId }, "viewer", system);
+    await grants.revoke({ userId, clientId }, system);
+    expect(await grants.claimInvitation({ userId, clientId }, SIGNED_IN_AT + 1)).toEqual({ ok: true, data: null });
+  });
+
+  test("removing an account deletes its invitations in the batch that stamps its tombstone", async () => {
+    const clientId = await registered("notes");
+    const { userId, email } = await verifiedUser();
+    const adminId = await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT, isAdmin: true });
+    await createAuthClientInvitationStore(client).invite({ clientId, email }, "editor", system);
+    const removed = await createAdminUserStore(client).remove({ id: userId, adminId, alongside: buildAuthInvitationRemoval });
+    expect([
+      removed,
+      await boundRows("SELECT id FROM auth_client_invitations"),
+      await boundRows("SELECT count(*) AS n FROM auth_user_tombstones WHERE admin_id = ?", convertUuidToBytes(adminId)),
+    ]).toEqual([{ ok: true, data: "changed" }, [], [{ n: 1 }]]);
   });
 });

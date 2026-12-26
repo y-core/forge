@@ -186,6 +186,8 @@ describe("defineAdminRoutes", () => {
         "/admin/users/:id/factors/reset",
         "/admin/users/:id/factors/unlock",
         "/admin/users/:id/remove",
+        "/admin/users/:id/sessions/revoke",
+        "/admin/users/:id/sessions/revoke-all",
         "/admin/elevate",
       ].sort(),
     );
@@ -212,6 +214,8 @@ describe("defineAdminRoutes", () => {
         clearLocks: () => new Response("unlocked"),
         update: () => new Response("updated"),
         remove: () => new Response("removed"),
+        revokeSession: () => new Response("ended"),
+        revokeSessions: () => new Response("ended"),
       },
     });
     app.map(routes.elevate, { actions: { show: () => new Response("elevate"), submit: () => new Response("elevated") } });

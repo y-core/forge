@@ -58,7 +58,7 @@ async function trustedClient(stores: AuthIssuerStores, request: AuthorizeRequest
   return matchClientRedirectUri(request.redirectUri, client.redirectUris).ok ? client : "unregistered-redirect";
 }
 
-async function findOrOpenGrant(
+async function findOrMakeGrant(
   stores: AuthIssuerStores,
   client: AuthClient,
   userId: string,
@@ -66,7 +66,9 @@ async function findOrOpenGrant(
 ): Promise<AuthStoreResult<AuthClientGrant | null>> {
   const member = { userId, clientId: client.id };
   const found = await stores.grants.find(member);
-  if (!found.ok || found.data !== null || client.access.policy === "invite") return found;
+  if (!found.ok || found.data !== null) return found;
+  const claimed = await stores.grants.claimInvitation(member, at);
+  if (!claimed.ok || claimed.data !== null || client.access.policy === "invite") return claimed;
   return stores.grants.grantOpenDefault(member, at);
 }
 
@@ -96,7 +98,7 @@ export function createAuthorizeAction<Bindings>(options: AuthIssuerOptions<Bindi
     if (typeof client === "string") return renderAuthIssuerRefused(c, client, options.views, options.auth.brand);
 
     const identity = admittedIdentity(c);
-    const grant = await findOrOpenGrant(stores, client, identity.userId, authNow(options.auth));
+    const grant = await findOrMakeGrant(stores, client, identity.userId, authNow(options.auth));
     if (!grant.ok) return unavailable();
     if (grant.data === null)
       return renderAuthIssuerDenied(

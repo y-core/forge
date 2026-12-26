@@ -3,13 +3,21 @@ import { importAuthKeyRing } from "@y-core/forge/auth";
 import type { AuthNotifier } from "@y-core/forge/auth";
 import {
   createAuthBackChannelService,
+  createAuthClientEventStore,
   createAuthClientGrantStore,
+  createAuthClientInvitationStore,
   createAuthClientStore,
   createAuthCodeStore,
+  createAuthIssuerAdminGuards,
+  createAuthIssuerConsole,
+  createAuthIssuerConsoleStore,
   createAuthIssuerGuards,
   createAuthIssuerJourney,
+  createAuthUserTombstoneStore,
+  defineAuthIssuerAdminRoutes,
   defineAuthIssuerRoutes,
   registerAuthIssuer,
+  registerAuthIssuerAdmin,
 } from "@y-core/forge/auth/issuer";
 import {
   createAuthGuards,
@@ -71,6 +79,7 @@ const authMap = defineAuthRoutes("/auth");
 const accountMap = defineAccountRoutes("/account");
 const adminMap = defineAdminRoutes("/admin");
 const issuerMap = defineAuthIssuerRoutes("/");
+const issuerAdminMap = defineAuthIssuerAdminRoutes("/admin");
 const paths = { auth: createAuthPaths(authMap), account: createAuthPaths(accountMap), admin: createAuthPaths(adminMap) };
 
 const resolveServices = createAuthRequestServices<IssuerEnv>({
@@ -88,12 +97,24 @@ const issuerStores = (c: Parameters<typeof resolveServices>[0]) => {
   return { clients: createAuthClientStore(db), grants: createAuthClientGrantStore(db), codes: createAuthCodeStore(db) };
 };
 
+const issuerAdminStores = (c: Parameters<typeof resolveServices>[0]) => {
+  const db = createD1Client(c.env.DB);
+  return {
+    ...issuerStores(c),
+    invitations: createAuthClientInvitationStore(db),
+    events: createAuthClientEventStore(db),
+    tombstones: createAuthUserTombstoneStore(db),
+    console: createAuthIssuerConsoleStore(db, resolveServices),
+  };
+};
+
 const options: AuthWebOptions<IssuerEnv> = {
   resolveServices,
   paths,
   icon: () => null,
   turnstile: { keys: (c) => ({ siteKey: "auth-central-site-key", secretKey: c.env.TURNSTILE_SECRET_KEY }) },
   journey: createAuthIssuerJourney({ routes: issuerMap, stores: issuerStores }),
+  console: createAuthIssuerConsole({ routes: issuerAdminMap, paths, store: (c) => issuerAdminStores(c).console, icon: () => null }),
 };
 
 const enrollment = {
@@ -103,7 +124,7 @@ const enrollment = {
   settledPath: paths.account.passkeys(),
 };
 
-/** The auth host's public Worker: its own auth pages, `/account`, `/authorize` and the global `/signout`, through one chain. */
+/** The auth host's public Worker: its own auth pages, `/account`, the admin console, `/authorize` and the global `/signout`, through one chain. */
 export function createIssuerApp(): Forge<IssuerEnv> {
   const app = new Forge<IssuerEnv>();
   app.setShell(createPageShell<IssuerEnv>({ stylesheet: "/assets/app.css", theme: resolveThemeHint }));
@@ -128,11 +149,13 @@ export function createIssuerApp(): Forge<IssuerEnv> {
         rateLimit: { auth: limit, account: limit, admin: limit },
       }),
       createAuthIssuerGuards<IssuerEnv>({ routes: issuerMap, auth, enrollment, web: options, origin, rateLimit: limit }),
+      createAuthIssuerAdminGuards<IssuerEnv>({ routes: issuerAdminMap, auth, enrollment, web: options, origin, rateLimit: limit }),
     ],
   });
   registerAuth(app, authMap, options);
   registerAccount(app, accountMap, options);
   registerAdmin(app, adminMap, options);
+  registerAuthIssuerAdmin(app, issuerAdminMap, { auth: options, stores: issuerAdminStores, icon: () => null });
   registerAuthIssuer(app, issuerMap, { auth: options, stores: issuerStores, publicOrigin: (c) => c.env.AUTH_PUBLIC_ORIGIN });
   return app;
 }

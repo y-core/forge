@@ -48,6 +48,10 @@ describe("AccountHomeView", () => {
     });
   });
 
+  it("ends with an Administration row where it is given the console's path", async () => {
+    expect(rowsOf(await home({ adminPath: "/admin" })).at(-1)).toEqual({ label: "Administration", href: "/admin", chevron: true });
+  });
+
   it("splits the rows with a separator between each pair, none above the first", async () => {
     const items = (await home()).split("<li>").slice(1);
     expect(items.map((item) => valuesOf(item, "data-slot").filter((slot) => slot === "separator").length)).toEqual([0, 1, 1, 1, 1, 1, 1]);

@@ -215,6 +215,7 @@ export interface ClientRow {
   disabled_at: number | null;
   access_policy: string;
   default_role: string | null;
+  roles: string;
   created_at: number;
   updated_at: number;
 }
@@ -226,6 +227,17 @@ export interface ClientGrantRow {
   role: string;
   created_at: number;
   updated_at: number;
+}
+
+/** An `auth_client_invitations` row. @internal */
+export interface ClientInvitationRow {
+  id: unknown;
+  client_id: unknown;
+  email_key: string;
+  role: string;
+  admin_id: unknown;
+  created_at: number;
+  expires_at: number;
 }
 
 /** An `auth_client_events` row. @internal */
@@ -251,6 +263,7 @@ export interface UserTombstoneRow {
   seq: number;
   user_id: unknown;
   deleted_at: number;
+  admin_id: unknown;
 }
 
 /** What a scheduled `totp-app` secret purge acts on. @public */

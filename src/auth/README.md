@@ -139,6 +139,9 @@ set the admin flag.
 - **If `remove` answers `referenced`, a key of yours blocks the delete** ([Applying the auth schema](#applying-the-auth-schema-to-your-database)).
 - **Deactivation signs the user out on their next request and revokes their access tokens**, and reactivation revives neither.
 
+The auth host of central mode adds a console over these pages, with every app, session and activity log
+([`src/auth/issuer/README.md`][issuer-console]).
+
 The first-admin claim needs an administrator approval ([`src/auth/web/README.md`][web-approval], [`AUTH_FLOWS.md`][af] §6).
 
 ## Issuing API tokens
@@ -284,6 +287,7 @@ The views draw glyphs from **your** sprite, which covers `AuthIconName`. Lucide 
 [relying-readme]: relying/README.md
 [sh-8]: ../../docs/SECURITY_HARDENING.md#8-secret-strength--one-rule-for-every-secret
 [testing-conformance]: ../testing/README.md#holding-an-auth-store-of-your-own-to-its-rules
+[issuer-console]: issuer/README.md#giving-the-admin-pages-one-console
 [web-approval]: web/README.md#requiring-administrator-approval-on-a-route
 [web-bearer]: web/README.md#guarding-an-api-with-a-bearer-token
 [web-readme]: web/README.md

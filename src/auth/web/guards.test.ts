@@ -1531,13 +1531,13 @@ describe("requireFreshStepUp", () => {
     const single = (seed: SessionSeed) => {
       const app = freshApp(seed, HOUR, { status: "satisfied" });
       mapHandler(app, "POST", "/account/email", () => new Response("email"));
-      mapHandler(app, "PATCH", "/admin/users/:id", () => new Response("updated"));
+      mapHandler(app, "POST", "/admin/users/:id", () => new Response("updated"));
       return app;
     };
     const requests = [
       ["/account/email", { method: "POST" }],
       ["/account/passkeys", { method: "POST" }],
-      ["/admin/users/u2", { method: "PATCH" }],
+      ["/admin/users/u2", { method: "POST" }],
     ] as const;
     const answers = async (seed: SessionSeed) =>
       Promise.all(requests.map(async ([path, init]) => locationOf(await single(seed).request(path, init))));
@@ -1568,7 +1568,7 @@ describe("requireFreshStepUp", () => {
     expect(factors.calls).toEqual(["u1"]);
   });
 
-  it("holds the admin group's `PATCH /admin/users/:id` to a fresh mark, and admits it once the session steps up", async () => {
+  it("holds the admin group's `POST /admin/users/:id` to a fresh mark, and admits it once the session steps up", async () => {
     const app = (seed: SessionSeed) => {
       const built = guardedApp(
         [
@@ -1579,15 +1579,15 @@ describe("requireFreshStepUp", () => {
         ],
         seed,
       );
-      mapHandler(built, "PATCH", "/admin/users/:id", () => new Response("updated"));
+      mapHandler(built, "POST", "/admin/users/:id", () => new Response("updated"));
       return built;
     };
 
-    const stale = await app({ userId: "u1", stepUpAt: Date.now() - 2 * HOUR }).request("/admin/users/u2", { method: "PATCH" });
+    const stale = await app({ userId: "u1", stepUpAt: Date.now() - 2 * HOUR }).request("/admin/users/u2", { method: "POST" });
     expect(stale.status).toBe(303);
     expect(stale.headers.get("location")).toBe("/auth/verify");
 
-    const marked = await app({ userId: "u1", stepUpAt: Date.now() - 1_000 }).request("/admin/users/u2", { method: "PATCH" });
+    const marked = await app({ userId: "u1", stepUpAt: Date.now() - 1_000 }).request("/admin/users/u2", { method: "POST" });
     expect(await marked.text()).toBe("updated");
   });
 
@@ -3067,6 +3067,8 @@ describe("createAuthGuards", () => {
       "/users/:id/factors",
       "/users/:id/factors/reset",
       "/users/:id/factors/unlock",
+      "/users/:id/sessions/revoke",
+      "/users/:id/sessions/revoke-all",
       "/users/:id/remove",
       "/elevate",
     ];

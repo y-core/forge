@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, it } from "bun:test";
 
-import type { AuthClientEventStore, AuthClientGrantStore, AuthClientSessionStore, AuthClientStore } from "../auth/issuer/types";
+import type {
+  AuthClientEventStore,
+  AuthClientGrantStore,
+  AuthClientInvitationStore,
+  AuthClientSessionStore,
+  AuthClientStore,
+} from "../auth/issuer/types";
 import type { AuthSessionStoreOptions } from "../auth/stores/types";
 import type {
   AccessTokenStore,
@@ -34,10 +40,11 @@ export interface AuthStoreConformanceStores {
   readonly otpState: OtpStateStore;
 }
 
-/** The auth host's client, grant and child-session stores, over the backend the embedded stores share. @public */
+/** The auth host's client, grant, invitation and child-session stores, over the backend the embedded stores share. @public */
 export interface AuthIssuerConformanceStores {
   readonly clients: AuthClientStore;
   readonly clientGrants: AuthClientGrantStore;
+  readonly clientInvitations: AuthClientInvitationStore;
   readonly clientEvents: AuthClientEventStore;
   readonly clientSessions: AuthClientSessionStore;
 }

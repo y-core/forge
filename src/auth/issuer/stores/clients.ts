@@ -2,6 +2,7 @@ import { err, ok } from "../../../result/result";
 import { sql } from "../../../storage/db/sql";
 import type { D1Client, SqlFragment } from "../../../storage/db/types";
 import { convertBytesToUuid, generateUuidv7Bytes } from "../../../storage/db/uuid";
+import { acceptsClientRole } from "../../clients/registration";
 import { AuthStoreError } from "../../errors";
 import { blobBytes, pageLimit, readMaybe, readRow, storeError, uuidKey } from "../../stores/rows";
 import type { ClientRow } from "../../stores/types";
@@ -9,10 +10,10 @@ import type { AuthStoreResult } from "../../types";
 import type { AuthClient, AuthClientAccess, AuthClientEventAction, AuthClientStore, AuthClientWriteStamp } from "../types";
 import { authClientEventStatement, runClientWrite } from "./events";
 
-function readUriList(value: string): readonly string[] {
+function readStringList(value: string): readonly string[] {
   const parsed: unknown = JSON.parse(value);
-  if (!Array.isArray(parsed) || !parsed.every((uri) => typeof uri === "string")) {
-    throw new TypeError("client store: expected a URI list to read back as a JSON array of strings");
+  if (!Array.isArray(parsed) || !parsed.every((entry) => typeof entry === "string")) {
+    throw new TypeError("client store: expected a list to read back as a JSON array of strings");
   }
   return parsed as string[];
 }
@@ -27,9 +28,9 @@ function accessColumns(access: AuthClientAccess): Pick<ClientRow, "access_policy
   return { access_policy: access.policy, default_role: access.policy === "open" ? access.defaultRole : null };
 }
 
-/** Whether `wanted` names the URIs `held` does, in the same order. @internal */
-export function isSameUriList(held: readonly string[], wanted: readonly string[]): boolean {
-  return held.length === wanted.length && held.every((uri, index) => uri === wanted[index]);
+/** Whether `wanted` names the URIs or roles `held` does, in the same order. @internal */
+export function isSameClientList(held: readonly string[], wanted: readonly string[]): boolean {
+  return held.length === wanted.length && held.every((entry, index) => entry === wanted[index]);
 }
 
 /** Whether `wanted` is `held`'s policy and, for an open client, its default role. @internal */
@@ -43,15 +44,29 @@ function readClient(row: ClientRow): AuthClient {
     id: convertBytesToUuid(blobBytes(row.id)),
     slug: row.slug,
     name: row.name,
-    redirectUris: readUriList(row.redirect_uris),
-    postLogoutUris: readUriList(row.post_logout_uris),
+    redirectUris: readStringList(row.redirect_uris),
+    postLogoutUris: readStringList(row.post_logout_uris),
     secretHash: blobBytes(row.secret_hash),
     previousSecretHash: row.previous_secret_hash === null || row.previous_secret_hash === undefined ? null : blobBytes(row.previous_secret_hash),
     disabledAt: row.disabled_at,
     access: readAccess(row),
+    roles: readStringList(row.roles),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+/** Holds where the client `clientKey` names lists `role`, lists none, or does not exist. @internal */
+export function clientAcceptsRole(clientKey: Uint8Array<ArrayBuffer>, role: string): SqlFragment {
+  return sql`NOT EXISTS (SELECT 1 FROM auth_clients AS listing WHERE listing.id = ${clientKey} AND listing.roles <> '[]'
+             AND NOT EXISTS (SELECT 1 FROM json_each(listing.roles) WHERE value = ${role}))`;
+}
+
+function heldRolesOutside(clientKey: Uint8Array<ArrayBuffer>, roles: string, at: number): SqlFragment {
+  return sql`SELECT role FROM (SELECT role FROM auth_client_grants WHERE client_id = ${clientKey}
+             UNION SELECT role FROM auth_client_invitations WHERE client_id = ${clientKey} AND expires_at > ${at}
+             UNION SELECT default_role FROM auth_clients WHERE id = ${clientKey} AND default_role IS NOT NULL)
+             WHERE role NOT IN (SELECT value FROM json_each(${roles}))`;
 }
 
 interface ClientWriteTarget {
@@ -69,19 +84,31 @@ function changedClientEvent(clientKey: Uint8Array<ArrayBuffer>, adminKey: Uint8A
   return authClientEventStatement({ clientKey, userKey: null, adminKey, action: target.action, at: target.stamp.at }, sql`changes() > 0`);
 }
 
+function clientUpdate(
+  key: Uint8Array<ArrayBuffer>,
+  adminKey: Uint8Array<ArrayBuffer> | null,
+  target: ClientWriteTarget,
+  { set, differs }: ClientChange,
+  guard: SqlFragment,
+): SqlFragment[] {
+  return [
+    sql`UPDATE auth_clients SET ${set}, updated_at = ${target.stamp.at} WHERE id = ${key} AND ${differs} AND ${guard}`,
+    changedClientEvent(key, adminKey, target),
+    sql`SELECT id FROM auth_clients WHERE id = ${key}`,
+  ];
+}
+
 async function updateClient(
   db: D1Client,
   operation: string,
   target: ClientWriteTarget,
-  { set, differs }: ClientChange,
+  change: ClientChange,
   sweep: (key: Uint8Array<ArrayBuffer>, guard: SqlFragment) => SqlFragment[] = () => [],
 ): Promise<AuthStoreResult<boolean>> {
   const key = uuidKey(target.clientId);
   if (!key) return ok(false);
   const outcome = await runClientWrite(db, operation, target.stamp, (adminKey, guard) => [
-    sql`UPDATE auth_clients SET ${set}, updated_at = ${target.stamp.at} WHERE id = ${key} AND ${differs} AND ${guard}`,
-    changedClientEvent(key, adminKey, target),
-    sql`SELECT id FROM auth_clients WHERE id = ${key}`,
+    ...clientUpdate(key, adminKey, target, change, guard),
     ...sweep(key, guard),
   ]);
   return outcome.ok ? ok((outcome.data[2]?.results.length ?? 0) > 0) : outcome;
@@ -93,7 +120,10 @@ export function createAuthClientStore(db: D1Client): AuthClientStore {
     async create(input, stamp) {
       const { at } = stamp;
       const clientKey = input.id === undefined ? generateUuidv7Bytes() : uuidKey(input.id);
-      if (clientKey === null) return err(new AuthStoreError("invalid", "clients.create"));
+      const { access, roles = [] } = input;
+      if (clientKey === null || (access.policy === "open" && !acceptsClientRole(roles, access.defaultRole))) {
+        return err(new AuthStoreError("invalid", "clients.create"));
+      }
       const row: ClientRow = {
         id: clientKey,
         slug: input.slug,
@@ -103,14 +133,15 @@ export function createAuthClientStore(db: D1Client): AuthClientStore {
         secret_hash: input.secretHash,
         previous_secret_hash: null,
         disabled_at: null,
-        ...accessColumns(input.access),
+        ...accessColumns(access),
+        roles: JSON.stringify(roles),
         created_at: at,
         updated_at: at,
       };
       const outcome = await runClientWrite(db, "clients.create", stamp, (adminKey, guard) => [
-        sql`INSERT INTO auth_clients (id, slug, name, redirect_uris, post_logout_uris, secret_hash, access_policy, default_role, created_at, updated_at)
+        sql`INSERT INTO auth_clients (id, slug, name, redirect_uris, post_logout_uris, secret_hash, access_policy, default_role, roles, created_at, updated_at)
             SELECT ${clientKey}, ${row.slug}, ${row.name}, ${row.redirect_uris}, ${row.post_logout_uris}, ${row.secret_hash},
-                   ${row.access_policy}, ${row.default_role}, ${at}, ${at} WHERE ${guard}`,
+                   ${row.access_policy}, ${row.default_role}, ${row.roles}, ${at}, ${at} WHERE ${guard}`,
         authClientEventStatement({ clientKey, userKey: null, adminKey, action: "client-created", at }, guard),
       ]);
       return outcome.ok ? readRow("clients.create", () => readClient(row)) : outcome;
@@ -185,17 +216,38 @@ export function createAuthClientStore(db: D1Client): AuthClientStore {
       );
     },
 
-    setAccess(clientId, access, stamp) {
+    async setAccess(clientId, access, stamp) {
+      const key = uuidKey(clientId);
+      if (!key) return ok("not-found");
       const columns = accessColumns(access);
-      return updateClient(
-        db,
-        "clients.setAccess",
-        { clientId, stamp, action: "client-access-changed" },
-        {
-          set: sql`access_policy = ${columns.access_policy}, default_role = ${columns.default_role}`,
-          differs: sql`(access_policy != ${columns.access_policy} OR default_role IS NOT ${columns.default_role})`,
-        },
-      );
+      const accepted = columns.default_role === null ? sql`1` : clientAcceptsRole(key, columns.default_role);
+      const change = {
+        set: sql`access_policy = ${columns.access_policy}, default_role = ${columns.default_role}`,
+        differs: sql`(access_policy != ${columns.access_policy} OR default_role IS NOT ${columns.default_role}) AND ${accepted}`,
+      };
+      const outcome = await runClientWrite(db, "clients.setAccess", stamp, (adminKey, guard) => [
+        ...clientUpdate(key, adminKey, { clientId, stamp, action: "client-access-changed" }, change, guard),
+        sql`SELECT ${accepted} AS accepted`,
+      ]);
+      if (!outcome.ok) return outcome;
+      if ((outcome.data[2]?.results.length ?? 0) === 0) return ok("not-found");
+      return ok((outcome.data[3]?.results[0] as { accepted?: number } | undefined)?.accepted === 1 ? "written" : "role-unlisted");
+    },
+
+    async setRoles(clientId, roles, stamp) {
+      const key = uuidKey(clientId);
+      if (!key) return ok({ status: "not-found" });
+      const listed = JSON.stringify(roles);
+      const leftOut = roles.length === 0 ? sql`SELECT NULL AS role WHERE 0` : heldRolesOutside(key, listed, stamp.at);
+      const change = { set: sql`roles = ${listed}`, differs: sql`roles != ${listed} AND NOT EXISTS (${leftOut})` };
+      const outcome = await runClientWrite(db, "clients.setRoles", stamp, (adminKey, guard) => [
+        ...clientUpdate(key, adminKey, { clientId, stamp, action: "client-roles-changed" }, change, guard),
+        leftOut,
+      ]);
+      if (!outcome.ok) return outcome;
+      if ((outcome.data[2]?.results.length ?? 0) === 0) return ok({ status: "not-found" });
+      const inUse = ((outcome.data[3]?.results ?? []) as { role: string }[]).map((row) => row.role).sort();
+      return ok(inUse.length === 0 ? { status: "written" } : { status: "roles-in-use", inUse });
     },
   };
 }

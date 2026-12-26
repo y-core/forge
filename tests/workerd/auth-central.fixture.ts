@@ -95,12 +95,18 @@ interface AuthCentralApp {
   readonly vars?: Readonly<Record<string, string>>;
 }
 
+interface AuthCentralAccount {
+  readonly enrolled?: boolean;
+  readonly email?: string;
+  readonly isAdmin?: boolean;
+}
+
 function schema(path: string): { name: string; sql: string } {
   const url = new URL(path, fixture);
   return { name: url.pathname, sql: readFileSync(url, "utf-8") };
 }
 
-/** Migrates the auth host and every app, registers each app as a client and binds its id and `issuerVars`, and answers the auth host's env and a maker of granted accounts, enrolled unless told otherwise. */
+/** Migrates the auth host and every app, registers each app as a client and binds its id and `issuerVars`, and answers the auth host's env and a maker of granted accounts, enrolled and no administrators unless told otherwise. */
 export async function seedAuthCentralFleet(
   served: ServedWorker,
   issuerWorker: string,
@@ -133,9 +139,11 @@ export async function seedAuthCentralFleet(
   const issuerEnv = await served.harness.getWorker<IssuerEnv>(issuerWorker).getEnv();
   const db = createD1Client(issuerEnv.DB as D1Database);
 
-  async function account(grants: Readonly<Record<string, string>>, { enrolled = true }: { enrolled?: boolean } = {}): Promise<string> {
-    const email = `${generateUuidv7()}@example.com`;
-    const created = await createUserStore(db).create({ email, emailKey: email, emailVerifiedAt: Date.now(), isAdmin: false }, Date.now());
+  async function account(
+    grants: Readonly<Record<string, string>>,
+    { enrolled = true, email = `${generateUuidv7()}@example.com`, isAdmin = false }: AuthCentralAccount = {},
+  ): Promise<string> {
+    const created = await createUserStore(db).create({ email, emailKey: email, emailVerifiedAt: Date.now(), isAdmin }, Date.now());
     if (!created.ok) throw created.error;
     for (const [worker, role] of Object.entries(grants)) {
       const granted = await createAuthClientGrantStore(db).put({ userId: created.data.id, clientId: clients[worker] ?? "" }, role, {

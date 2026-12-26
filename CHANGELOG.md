@@ -18,13 +18,85 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- **`src/auth/schema.sql` gains `auth_user_tombstones.admin_id` and partial indexes**, one of which replaces
+  `auth_users_active_admin`. Run `forge db migrate compose` and apply the migration before you deploy, because deleting an account as an
+  administrator writes the column.
+- **`src/auth/issuer/schema.sql` gains `auth_clients.roles`, `auth_client_invitations`, an index and new event actions.** An auth host applies its
+  composed migration before it deploys, because `/authorize` reads the new table. Every client keeps accepting any role.
+- **`AuthClientStore` gains `setRoles`, its `setAccess` answers an `AuthClientRoleWrite`, and `AuthClient` holds `roles`.** Compare the answer with
+  `"written"` where you read a boolean; `"role-unlisted"` is new.
+- **`AuthClientGrantStore` gains `claimInvitation`, and its `put` answers `"written"` or `"role-unlisted"`.** `AuthIssuerStores.grants` needs the
+  new method; a store built by `createAuthClientGrantStore` has it.
+- **`AuthClientEventAction` gains `client-roles-changed`, `invitation-added`, `invitation-canceled` and `invitation-claimed`**, and
+  `ClientAccessReason` gains `unlisted-role`. Add each to a `switch` or record of yours that covers them all.
+- **`AuthIssuerConformanceStores` gains `clientInvitations`.** Pass `createAuthClientInvitationStore(db)`, or your own store.
+- **`AdminUserStore.remove` takes an `AdminUserRemoval`**, whose `alongside` is an `AdminUserRemovalStatement` that a store of your own runs
+  in the deleting batch, ahead of the delete. The console passes one, so a deleted account leaves no invitation to its address.
+- **`AdminUserStore` gains `findByIds`, `listLocks` and `revokeSessions`, and its `list` takes a `filter`.** Add all four to a store of your own;
+  `describeAuthStoreConformance` holds it to them.
+- **`AuthSecurityEventStore`, `AuthClientEventStore` and `AuthUserTombstoneStore` each gain `list`.** Add it to a store of your own; the conformance
+  suite holds both event stores to it.
+- **`AuthIssuerAdminStores` gains `console`, `invitations` and `tombstones`, and its `events` is the whole `AuthClientEventStore`.** Build each
+  as `src/auth/issuer/README.md` shows.
+- **`registerAuthIssuerAdmin` requires `icon`**, an `AuthIssuerAdminIcon`, which now draws `chevron-down` too. Pass your sprite's component beside
+  `auth` and `stores`; the pages no longer read `auth.icon`.
+- **A `views` override of an app page receives new props.** The app and listing pages take an `AuthIssuerCountedClient`, the app page `roles` and
+  `tokens.roles`, and the members page `invitations`, `invitationsCursor` and `cancelToken`.
+- **Disabling an app asks first in a dialog.** Its `data-ref`s are `issuer-disable-open` and `issuer-disable-submit`, and the button that enables
+  it is `issuer-enable-submit` in place of `issuer-status-submit`.
+- **`defineAuthIssuerAdminRoutes` serves its base path, `/sessions` and `/activity`.** Remove a route of your own at one of them.
+- **The admin role and status forms post, and `defineAdminRoutes` maps `users.update` as `POST /users/:id`** instead of `PATCH`. Change a request of
+  your own that sends the `PATCH`.
+- **`defineAdminRoutes` gains `users.revokeSession` and `users.revokeSessions`.** `registerAdmin` serves both; add them where you map
+  `routes.users` yourself.
+- **Deleting an account and resetting its factors ask first in a dialog.** The page's `data-ref`s follow: `admin-delete-open` opens it beside
+  `admin-delete-submit`, and `factors-reset` is now `factors-reset-open` and `factors-reset-submit`.
+
 ### Added
 
+- **An auth host gets an admin console** through `AuthWebOptions.console`: one navigation bar over every admin page, an
+  Administration row on the account home, and each account's apps, sessions, locks and recent activity.
+- **`createAuthIssuerConsole` builds it over `createAuthIssuerConsoleStore`.** Its types are `AuthIssuerConsoleOptions`, `AuthIssuerConsoleStore`,
+  `AuthConsoleOptions`, `AuthConsoleAccess` and `AuthConsoleSection`. The mount is in `src/auth/issuer/README.md`.
+- **An overview at `/admin` counts users, administrators, apps, live sessions and pending invitations**, names what needs
+  attention and shows the latest administrator actions. Its types are `AuthIssuerOverview`, `AuthIssuerFlaggedApp` and `AuthIssuerOverviewViewProps`.
+- **`/admin/sessions` lists every live session with its user, device and apps**, filters by app, and ends one. Its types are `AuthIssuerSession`,
+  `AuthIssuerSessionPage`, `AuthIssuerSessionRow` and `AuthIssuerSessionsViewProps`.
+- **`/admin/activity` shows account events, app events and deletions**, all of them or administrators' alone. An override receives
+  `AuthIssuerActivityViewProps`, with `AuthIssuerActivityLog`, `AuthIssuerActivityEntry`, `AuthIssuerActivityAction` and
+  `AuthIssuerActivityAccount`.
+- **An administrator can invite an address with no account to an app.** The person gets the invited role at their first sign-in there; forge sends
+  no email. `createAuthClientInvitationStore`, `AuthClientInvitationStore`, `AuthClientInvitation` and `AuthIssuerPendingInvitation` are new.
+- **`purgeAuthClientInvitations` deletes expired invitations**, which last `AUTH_CLIENT_INVITATION_TTL_MS`. Schedule it beside
+  `purgeAuthClientEvents`.
+- **An app can list the roles it knows, and a grant of any other is refused**, on its page or through `forge auth client`'s `--role` and
+  `--any-role`. `AuthClientRolesWrite` is what `setRoles` answers.
+- **`checkClientRoles` and `createClientRolesSchema` check a list of roles**, at most `CLIENT_ROLES_MAX`. `ClientRolesReason` and
+  `ClientRolesRefusal` are their types.
+- **The app pages show each app's members, live sessions and dates**, through `AuthIssuerConsoleStore.countClients` and `AuthIssuerClientCounts`.
+- **The new `list` reads take an `AuthFleetEventPage` or an `AuthUserDeletionPage`** and answer newest first. `AuthNamedClientEvent` adds the app's
+  name to an event, and `AuthUserDeletion` the administrator to a deletion.
+- **`AuthPageOptions.frame` wraps a full page and no fragment**, and `AuthPageFrame` is its type.
+- **`AdminUserConsole`, `AdminUserSession` and `AdminUsersConsole`** are the props a `views` override of the account and listing pages receives
+  under the console.
+- **The user listing filters and shows each account's apps** under the console.
+- **An administrator can end a user's sessions**, one or all, through `AdminUserStore.revokeSessions` and `AdminUserService.revokeSessions`. The
+  change is recorded as `sessions-revoked` naming them, and their own account is refused.
+- **`AdminUserStore.list` filters** by `admins`, `deactivated`, `locked` or `unverified`. `AdminUserFilter` and `AdminUserPage` are its types.
+- **`AdminUserService.viewMany` reads many accounts in one query.** The app and grant admin pages use it in place of one read per account.
+- **The tombstone of a deleted account names the administrator who deleted it.** The deletion feed relying apps read does not carry it.
 - **`applyMiddlewareChain` takes `maintenance`** (`MiddlewareMaintenance`), which answers `503` on every route but the `open` ones while the Worker
   secret `MAINTENANCE_MODE` is set. Declare it with `MAINTENANCE_SECRET`, and stop cron work with `isUnderMaintenance(env)`. The runbook is in
   `src/app/README.md`.
 - **`forge cf maintenance on | off | status`** flips that secret on a deployed Worker, from the host. `on` takes `--until` for `Retry-After`.
 - **`Refusal` has a `maintenance` member.** Add its case to an `onRefuse` that switches over every `guard`. Its log lines are `warn`, not `error`.
+
+### Fixed
+
+- **The admin delete, role and status forms work without script.** None named its route in `action`, so the browser posted to the page instead.
+- **Granting an account the role it already holds keeps the grant's `updated_at`.** The conformance suite holds a store of your own to it.
 
 ---
 

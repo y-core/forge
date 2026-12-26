@@ -1106,6 +1106,7 @@ describe("createAdminUserStore — an acting administrator who no longer is one,
     ["setDeactivated", (store, ids, adminId) => store.setDeactivated({ id: ids.member, deactivated: true, at: 9, adminId })],
     ["setDeactivated on a closed account", (store, ids, adminId) => store.setDeactivated({ id: ids.closed, deactivated: true, at: 9, adminId })],
     ["setDeactivated reactivating", (store, ids, adminId) => store.setDeactivated({ id: ids.closed, deactivated: false, at: 9, adminId })],
+    ["revokeSessions", (store, ids, adminId) => store.revokeSessions({ id: ids.member, at: 9, adminId })],
     ["remove", (store, ids, adminId) => store.remove({ id: ids.member, adminId })],
     ["resetFactors", (store, ids, adminId) => store.resetFactors({ id: ids.member, at: 9, adminId })],
     ["clearLocks", (store, ids, adminId) => store.clearLocks({ id: ids.member, at: 9, adminId })],
@@ -1199,9 +1200,10 @@ describe("AdminUserStore writes an administrator makes", () => {
       Parameters<AdminUserStore["setDeactivated"]>["length"],
       Parameters<AdminUserStore["resetFactors"]>["length"],
       Parameters<AdminUserStore["clearLocks"]>["length"],
+      Parameters<AdminUserStore["revokeSessions"]>["length"],
       Parameters<AdminUserStore["remove"]>["length"],
     ];
-    const arity: Arity = [1, 1, 1, 1, 1];
-    expect(arity).toEqual([1, 1, 1, 1, 1]);
+    const arity: Arity = [1, 1, 1, 1, 1, 1];
+    expect(arity).toEqual([1, 1, 1, 1, 1, 1]);
   });
 });

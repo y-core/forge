@@ -49,6 +49,9 @@ function contribution(withRefuse = false) {
 const id = NOTES.id;
 
 const PAGES = [
+  adminRoutes.overview.href(),
+  adminRoutes.sessions.href(),
+  adminRoutes.activity.href(),
   adminRoutes.clients.list.href(),
   adminRoutes.clients.new.href(),
   adminRoutes.clients.show.href({ id }),
@@ -73,7 +76,9 @@ const WRITES: readonly (readonly [string, Record<string, string>])[] = [
   [adminRoutes.clients.retire.href({ id }), {}],
   [adminRoutes.clients.status.href({ id }), { status: "disabled" }],
   [adminRoutes.clients.access.href({ id }), { access_policy: "open", default_role: "member" }],
+  [adminRoutes.clients.roles.href({ id }), { roles: "member" }],
   [adminRoutes.clients.addMember.href({ id }), { email: fixedGrace.email, role: "member" }],
+  [adminRoutes.clients.cancelInvitation.href({ id }), { invitation_id: id }],
   [adminRoutes.grants.put.href({ id: fixedGrace.id }), { client_id: id, role: "member" }],
   [adminRoutes.grants.revoke.href({ id: fixedGrace.id }), { client_id: id }],
 ];
@@ -103,6 +108,9 @@ describe("createAuthIssuerAdminGuards", () => {
     expect([rest.length, group?.paths, group?.guards?.length, group?.origin, group?.rateLimit, group?.csrfCovers]).toEqual([
       0,
       [
+        "/admin",
+        "/admin/sessions",
+        "/admin/activity",
         "/admin/clients",
         "/admin/clients/new",
         "/admin/clients/:id",
@@ -111,7 +119,9 @@ describe("createAuthIssuerAdminGuards", () => {
         "/admin/clients/:id/secret/retire",
         "/admin/clients/:id/status",
         "/admin/clients/:id/access",
+        "/admin/clients/:id/roles",
         "/admin/clients/:id/members",
+        "/admin/clients/:id/invitations/cancel",
         "/admin/users/:id/grants",
         "/admin/users/:id/grants/revoke",
       ],
@@ -119,6 +129,9 @@ describe("createAuthIssuerAdminGuards", () => {
       { allowedOrigins: ["https://auth.example.test"] },
       { binding: "LIMITER" },
       [
+        "/admin",
+        "/admin/sessions",
+        "/admin/activity",
         "/admin/clients",
         "/admin/clients/new",
         "/admin/clients/:id",
@@ -127,7 +140,9 @@ describe("createAuthIssuerAdminGuards", () => {
         "/admin/clients/:id/secret/retire",
         "/admin/clients/:id/status",
         "/admin/clients/:id/access",
+        "/admin/clients/:id/roles",
         "/admin/clients/:id/members",
+        "/admin/clients/:id/invitations/cancel",
         "/admin/users/:id/grants",
         "/admin/users/:id/grants/revoke",
       ],

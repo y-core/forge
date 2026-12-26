@@ -5,9 +5,11 @@ import { importKeyRing } from "../../crypto/keyring/ring";
 import { bytesToHex } from "../../crypto/primitives/bytes";
 import { TURNSTILE_FIELD_DEFAULT } from "../../form/constants";
 import { TURNSTILE_TEST_KEYS } from "../../form/turnstile-keys.dev";
+import { jsx } from "../../render/jsx/jsx-runtime";
 import { err, ok } from "../../result/result";
 import { createSignedCookie } from "../../session/cookie";
 import { sessionCtx } from "../../session/session";
+import { sql } from "../../storage/db/sql";
 import { generateUuidv7 } from "../../storage/db/uuid";
 import { readQrCode } from "../../ui/core/qr-code.fixture";
 import type { ForgeIcon } from "../../ui/core/types";
@@ -58,6 +60,7 @@ import type {
   AuthRequestServices,
   AuthRequestServicesResolver,
   AuthTurnstileOptions,
+  AuthConsoleOptions,
   AuthWebOptions,
   AuthWebPaths,
 } from "./types";
@@ -553,15 +556,18 @@ export function createFakeAuthCredentialStore(credentials: readonly AuthCredenti
 /** An administrative store over `users`, each page cut to `page.limit`, with every write reporting `changed`. @internal */
 export function createFakeAdminUserStore(users: readonly AuthUser[], overrides: Partial<AdminUserStore> = {}): AdminUserStore {
   return {
+    findByIds: async (ids) => ok(new Map(ids.map((id) => [id, users.find((user) => user.id.toLowerCase() === id.toLowerCase()) ?? null]))),
     list: async (page = {}) => ok(users.slice(0, page.limit)),
     search: async (query, page = {}) => ok(users.filter((user) => user.email.startsWith(query)).slice(0, page.limit)),
     // Case-insensitively, as the real store is: it keys on a UUID's bytes, so an uppercased id
     // reaches the same row — and a fixture that missed it would hide the guard that must catch it.
     findById: async (id) => ok(users.find((user) => user.id.toLowerCase() === id.toLowerCase()) ?? null),
+    listLocks: async () => ok([]),
     countAdmins: async () => ok(users.filter((user) => user.isAdmin && user.deactivatedAt === null).length),
     claimFirstAdmin: async () => ok(users.some((user) => user.isAdmin && user.deactivatedAt === null) ? "admin-exists" : "changed"),
     setAdmin: async () => ok("changed" as const),
     setDeactivated: async () => ok("changed" as const),
+    revokeSessions: async () => ok("changed" as const),
     remove: async () => ok("changed" as const),
     resetFactors: async () => ok("changed" as const),
     clearLocks: async () => ok("changed" as const),
@@ -617,14 +623,32 @@ export function createFakeAuthWebPaths(): AuthWebPaths {
   };
 }
 
-/** Creates an icon component that renders nothing. @internal */
-export function createFakeAuthIcon(): ForgeIcon<AuthIconName> {
+/** An `AuthWebOptions.console` whose frame marks its section on one wrapper, holding no apps. @internal */
+export function createFakeAuthConsole(overrides: Partial<AuthConsoleOptions> = {}): AuthConsoleOptions {
+  return {
+    homePath: "/admin/users",
+    accessPath: (userId) => `/admin/users/${userId}/grants`,
+    frame: async (_c, section, content) => jsx("main", { "data-ref": "console-frame", "data-section": section, children: content }),
+    listAccess: async () => ok(new Map()),
+    listSessionApps: async () => ok(new Map()),
+    alongsideRemoval: (_userKey, guard) => sql`SELECT 1 WHERE ${guard}`,
+    ...overrides,
+  };
+}
+
+/** Creates an icon component that renders nothing, for these pages and the auth host's own. @internal */
+export function createFakeAuthIcon(): ForgeIcon<AuthIconName | "chevron-down"> {
   return () => null;
 }
 
 /** An `AuthSecurityEventStore` answering `rows` for their user, newest first as given, those with an id below `page.after` up to `page.limit`. @internal */
 export function createFakeSecurityEventStore(rows: readonly AuthSecurityEvent[]): AuthSecurityEventStore {
   return {
+    list: async (page = {}) => {
+      const { after, limit, byAdmin } = page;
+      const held = rows.filter((row) => (!byAdmin || row.adminId !== null) && (after === undefined || row.id < after));
+      return ok(held.slice(0, limit));
+    },
     listByUser: async (userId, page = {}) => {
       const { after, limit } = page;
       const own = rows.filter((row) => row.userId === userId && (after === undefined || row.id < after));

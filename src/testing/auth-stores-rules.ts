@@ -1,11 +1,13 @@
 import { expect } from "bun:test";
 
-import { AUTH_FACTOR_GUESS_CEILING } from "../auth/config";
+import { AUTH_FACTOR_GUESS_CEILING, AUTH_OTP_GUESS_CEILING } from "../auth/config";
 import { AuthStoreError } from "../auth/errors";
 import type { AuthClient, AuthClientWriteStamp } from "../auth/issuer/types";
 import type {
+  AdminUserPage,
   AuthFactor,
   AuthFactorKind,
+  AuthFleetEventPage,
   AuthGuessBudget,
   AuthOtpGuessBudget,
   AuthSecurityEventType,
@@ -742,6 +744,101 @@ async function checkClearLocks({ stores }: AuthStoreConformanceFixture): Promise
   expect([next.factor?.failedTotal, next.lockStarted]).toEqual([1, false]);
 }
 
+async function checkAdminList({ stores }: AuthStoreConformanceFixture): Promise<void> {
+  const admin = await signUp(stores, "admin", true);
+  const former = await signUp(stores, "former", true);
+  const locked = await signUp(stores, "ada");
+  const mailLocked = await signUp(stores, "grace");
+  const guessed = await signUp(stores, "alan");
+  const unverified = must(await stores.users.create({ email: "new@example.test", emailKey: "new@example.test" }, T0));
+  must(await stores.adminUsers.setDeactivated({ id: former.id, adminId: admin.id, deactivated: true, at: T0 }));
+  for (const user of [locked, guessed]) await enrollConfirmed(stores, user.id, "totp-app", secretUnder(1, 9));
+  await spendTotpGuesses(stores, locked.id, AUTH_FACTOR_GUESS_CEILING);
+  await spendTotpGuesses(stores, guessed.id, AUTH_FACTOR_GUESS_CEILING - 1);
+  const budget = otpBudget({ maxAttempts: AUTH_OTP_GUESS_CEILING, ceiling: AUTH_OTP_GUESS_CEILING });
+  must(await stores.otpState.issue(mailLocked.id, otpState("c2VhbGVk", T0), 60_000, hashOf(1), budget, NO_ORIGIN));
+  for (const offset of Array.from({ length: AUTH_OTP_GUESS_CEILING }, (_, index) => index)) {
+    must(await stores.otpState.countAttempt(mailLocked.id, T0 + offset, budget, hashOf(1)));
+  }
+
+  const listed = async (page: AdminUserPage) => must(await stores.adminUsers.list(page)).map((user) => user.id);
+  expect(await listed({ filter: "admins" })).toEqual([former.id, admin.id]);
+  expect(await listed({ filter: "deactivated" })).toEqual([former.id]);
+  expect(await listed({ filter: "locked" })).toEqual([mailLocked.id, locked.id]);
+  expect(await listed({ filter: "unverified" })).toEqual([unverified.id]);
+  const locks = async (id: string) => must(await stores.adminUsers.listLocks(id));
+  expect([await locks(locked.id), await locks(mailLocked.id), await locks(guessed.id)]).toEqual([["totp-app"], ["email-otp"], []]);
+  expect(await listed({ filter: "locked", limit: 1 })).toEqual([mailLocked.id]);
+  expect(await listed({ filter: "locked", after: mailLocked.id })).toEqual([locked.id]);
+  expect(must(await stores.adminUsers.clearLocks({ id: guessed.id, adminId: admin.id, at: T0 }))).toBe("unchanged");
+  for (const user of [locked, mailLocked]) {
+    expect(must(await stores.adminUsers.clearLocks({ id: user.id, adminId: admin.id, at: T0 }))).toBe("changed");
+  }
+  expect(await listed({ filter: "locked" })).toEqual([]);
+}
+
+async function checkEventList({ stores }: AuthStoreConformanceFixture): Promise<void> {
+  const admin = await signUp(stores, "admin", true);
+  const [ada, grace] = [await signUp(stores, "ada"), await signUp(stores, "grace")];
+  must(await stores.adminUsers.setDeactivated({ id: ada.id, adminId: admin.id, deactivated: true, at: T0 }));
+  await signIn(stores, grace.id, hashOf(1));
+  must(await stores.adminUsers.setAdmin({ id: grace.id, adminId: admin.id, isAdmin: true, at: T0 }));
+
+  const listed = async (page: AuthFleetEventPage) => must(await stores.securityEvents.list(page)).map((event) => [event.userId, event.type]);
+  const [promoted, signedIn, deactivated] = [
+    [grace.id, "admin-granted"],
+    [grace.id, "signed-in"],
+    [ada.id, "account-deactivated"],
+  ];
+  expect((await listed({ limit: 200 })).slice(0, 3)).toEqual([promoted, signedIn, deactivated]);
+  expect((await listed({ byAdmin: true, limit: 200 })).slice(0, 2)).toEqual([promoted, deactivated]);
+  const [first] = must(await stores.securityEvents.list({ byAdmin: true, limit: 1 }));
+  expect((await listed({ byAdmin: true, after: first?.id ?? "", limit: 1 })).slice(0, 1)).toEqual([deactivated]);
+}
+
+async function checkAdminFindByIds({ stores }: AuthStoreConformanceFixture): Promise<void> {
+  const [ada, grace] = [await signUp(stores, "ada"), await signUp(stores, "grace")];
+  const missing = Array.from({ length: 150 }, () => crypto.randomUUID());
+  const shouted = ada.id.toUpperCase();
+  const found = must(await stores.adminUsers.findByIds([ada.id, shouted, ...missing, "not-a-uuid", grace.id, ada.id]));
+  expect([found.size, found.get(ada.id), found.get(shouted), found.get(grace.id)]).toEqual([missing.length + 4, ada, ada, grace]);
+  expect([...missing, "not-a-uuid"].filter((id) => found.get(id) !== null)).toEqual([]);
+  expect(must(await stores.adminUsers.findByIds([])).size).toBe(0);
+}
+
+async function checkAdminRevokeSessions(fixture: AuthStoreConformanceFixture): Promise<void> {
+  const { stores } = fixture;
+  const admin = await signUp(stores, "admin", true);
+  const [ada, grace] = [await signUp(stores, "ada"), await signUp(stores, "grace")];
+  await signIn(stores, admin.id, hashOf(9));
+  await signIn(stores, grace.id, hashOf(8));
+  for (const seed of [1, 2, 3]) await signIn(stores, ada.id, hashOf(seed), T0 + seed);
+  const sessionId = must(await stores.sessions.listByUser(ada.id, T0 + 4)).at(-1)?.id ?? "";
+  const write = { id: ada.id, adminId: admin.id, at: T0 + 5 };
+  const live = () => Promise.all([1, 2, 3, 8, 9].map((seed) => isLive(stores, hashOf(seed), T0 + 6)));
+
+  expect(must(await stores.adminUsers.revokeSessions({ ...write, id: grace.id, sessionId }))).toBe("unchanged");
+  expect(must(await stores.adminUsers.revokeSessions({ ...write, sessionId: "not-a-uuid" }))).toBe("unchanged");
+  expect(must(await stores.adminUsers.revokeSessions({ ...write, id: admin.id }))).toBe("self");
+  expect(must(await stores.adminUsers.revokeSessions({ ...write, id: admin.id.toUpperCase() }))).toBe("self");
+  expect(must(await stores.adminUsers.revokeSessions({ ...write, id: crypto.randomUUID() }))).toBe("not-found");
+  expect((await withWritesFailing(fixture, () => stores.adminUsers.revokeSessions(write))).ok).toBe(false);
+  expect([await live(), await countEvents(stores, ada.id, "sessions-revoked")]).toEqual([[true, true, true, true, true], 0]);
+
+  expect(must(await stores.adminUsers.revokeSessions({ ...write, sessionId }))).toBe("changed");
+  expect(must(await stores.adminUsers.revokeSessions({ ...write, sessionId }))).toBe("unchanged");
+  expect([await live(), await countEvents(stores, ada.id, "sessions-revoked")]).toEqual([[false, true, true, true, true], 1]);
+
+  expect(must(await stores.adminUsers.revokeSessions(write))).toBe("changed");
+  expect(must(await stores.adminUsers.revokeSessions(write))).toBe("unchanged");
+  expect(await live()).toEqual([false, false, false, true, true]);
+  const revoked = must(await stores.securityEvents.listByUser(ada.id)).filter((event) => event.type === "sessions-revoked");
+  expect(revoked.map((event) => [event.adminId, event.sessionId, event.at])).toEqual([
+    [admin.id, null, T0 + 5],
+    [admin.id, null, T0 + 5],
+  ]);
+}
+
 async function checkAdminRemove(fixture: AuthStoreConformanceFixture): Promise<void> {
   const { stores } = fixture;
   const admin = await signUp(stores, "admin", true);
@@ -798,9 +895,14 @@ async function checkActingAdmin({ stores }: AuthStoreConformanceFixture): Promis
       await stores.adminUsers.setDeactivated({ ...write, deactivated: true }),
       await stores.adminUsers.resetFactors(write),
       await stores.adminUsers.clearLocks(write),
+      await stores.adminUsers.revokeSessions(write),
       await stores.adminUsers.remove({ id: user.id, adminId }),
     ];
     expect(answers.map(must)).toEqual(answers.map(() => "actor-not-admin"));
+  }
+  for (const adminId of ended.slice(0, 2)) {
+    expect(must(await stores.adminUsers.revokeSessions({ id: adminId, adminId, at: T0 + 2 }))).toBe("actor-not-admin");
+    expect(must(await stores.adminUsers.revokeSessions({ id: user.id, sessionId: "not-a-uuid", adminId, at: T0 + 2 }))).toBe("actor-not-admin");
   }
   expect(await held()).toEqual(before);
 }
@@ -1168,15 +1270,43 @@ async function checkClientSetAccess({ fixture, issuer }: IssuerSubject): Promise
   const client = await registerClient(issuer, stamp, "notes");
   const accessOf = async () => must(await issuer.clients.findById(client.id))?.access;
 
-  expect(must(await issuer.clients.setAccess(client.id, { policy: "open", defaultRole: "reader" }, stamp))).toBe(true);
+  expect(must(await issuer.clients.setAccess(client.id, { policy: "open", defaultRole: "reader" }, stamp))).toBe("written");
   expect(await accessOf()).toEqual({ policy: "open", defaultRole: "reader" });
-  expect(must(await issuer.clients.setAccess(client.id, { policy: "invite" }, stamp))).toBe(true);
+  expect(must(await issuer.clients.setAccess(client.id, { policy: "invite" }, stamp))).toBe("written");
   expect(await accessOf()).toEqual({ policy: "invite" });
   expect(must(await issuer.clientGrants.grantOpenDefault({ userId: admin.id, clientId: client.id }, T0 + 1))).toBeNull();
 
-  expect(must(await issuer.clients.setAccess(crypto.randomUUID(), { policy: "open", defaultRole: "reader" }, stamp))).toBe(false);
+  expect(must(await issuer.clients.setAccess(crypto.randomUUID(), { policy: "open", defaultRole: "reader" }, stamp))).toBe("not-found");
   const changes = must(await issuer.clientEvents.listByClient(client.id)).filter((event) => event.action === "client-access-changed");
   expect(changes).toHaveLength(2);
+}
+
+async function checkClientRoles({ fixture, issuer }: IssuerSubject): Promise<void> {
+  const admin = await signUp(fixture.stores, "admin", true);
+  const user = await signUp(fixture.stores, "ada");
+  const stamp = { at: T0, adminId: admin.id };
+  const { clients, clientGrants } = issuer;
+  const { id } = await registerClient(issuer, stamp, "notes");
+  const member = { userId: user.id, clientId: id };
+  const actionsOf = async () => must(await issuer.clientEvents.listByClient(id)).map((event) => event.action);
+
+  expect(must(await clientGrants.put(member, "reader", stamp))).toBe("written");
+  must(await clients.setAccess(id, { policy: "open", defaultRole: "guest" }, stamp));
+  const before = [must(await clients.findById(id)), await actionsOf()];
+  expect(must(await clients.setRoles(id, ["writer"], stamp))).toEqual({ status: "roles-in-use", inUse: ["guest", "reader"] });
+  expect([must(await clients.findById(id)), await actionsOf()]).toEqual(before);
+
+  expect(must(await clients.setRoles(id, ["guest", "reader"], stamp))).toEqual({ status: "written" });
+  const listed = [must(await clients.findById(id)), must(await clientGrants.find(member)), await actionsOf()];
+  expect(must(await clients.setAccess(id, { policy: "open", defaultRole: "writer" }, stamp))).toBe("role-unlisted");
+  expect(must(await clientGrants.put(member, "writer", stamp))).toBe("role-unlisted");
+  expect(must(await clientGrants.put({ userId: admin.id, clientId: id }, "writer", stamp))).toBe("role-unlisted");
+  expect(must(await clientGrants.find({ userId: admin.id, clientId: id }))).toBeNull();
+  expect([must(await clients.findById(id)), must(await clientGrants.find(member)), await actionsOf()]).toEqual(listed);
+
+  must(await clients.setRoles(id, [], stamp));
+  expect(must(await clientGrants.put(member, "writer", stamp))).toBe("written");
+  expect(must(await clients.setRoles(crypto.randomUUID(), ["reader"], stamp))).toEqual({ status: "not-found" });
 }
 
 async function checkUniqueSlug({ fixture, issuer }: IssuerSubject): Promise<void> {
@@ -1240,6 +1370,78 @@ async function checkGrantOpenDefault({ fixture, issuer }: IssuerSubject): Promis
   );
 }
 
+const INVITED_MS = 30 * 24 * 60 * 60 * 1000;
+
+async function checkInvitationClaim({ fixture, issuer }: IssuerSubject): Promise<void> {
+  const { users } = fixture.stores;
+  const { clients, clientGrants, clientInvitations } = issuer;
+  const admin = await signUp(fixture.stores, "admin", true);
+  const stamp = { at: T0, adminId: admin.id };
+  const { id: clientId } = await registerClient(issuer, stamp, "notes");
+  const invite = async (email: string, role = "reader") => must(await clientInvitations.invite({ clientId, email }, role, stamp));
+  const claim = async (userId: string, at = T0 + 1) => must(await clientGrants.claimInvitation({ userId, clientId }, at))?.role ?? null;
+  const pending = async (at = T0 + 1) => must(await clientInvitations.listByClient(clientId, at)).map((invitation) => invitation.email);
+
+  const ada = await signUp(fixture.stores, "ada");
+  expect([await invite(" ADA@example.test "), await invite("ada@example.test"), await pending()]).toEqual([
+    "written",
+    "written",
+    ["ada@example.test"],
+  ]);
+  must(await clients.setDisabled(clientId, true, stamp));
+  expect(await claim(ada.id)).toBeNull();
+  must(await clients.setDisabled(clientId, false, stamp));
+  expect([await claim(ada.id, T0 + INVITED_MS), await claim(admin.id), await pending(T0 + INVITED_MS)]).toEqual([null, null, []]);
+  expect(await Promise.all([claim(ada.id), claim(ada.id)])).toEqual(["reader", "reader"]);
+  expect(await pending()).toEqual([]);
+
+  const unverified = "grace@example.test";
+  const grace = must(await users.create({ email: unverified, emailKey: unverified, isAdmin: false, emailVerifiedAt: null }, T0));
+  await invite(unverified);
+  expect(await claim(grace.id)).toBeNull();
+  must(await users.markEmailVerified(grace.id, unverified, T0 + 1));
+  expect(await claim(grace.id, T0 + 2)).toBe("reader");
+
+  const events = must(await issuer.clientEvents.listByClient(clientId, { limit: 200 })).filter((event) => event.action.startsWith("invitation-"));
+  expect(events.map((event) => [event.action, event.userId, event.adminId]).sort()).toEqual(
+    [
+      ["invitation-added", null, admin.id],
+      ["invitation-added", null, admin.id],
+      ["invitation-claimed", ada.id, null],
+      ["invitation-claimed", grace.id, null],
+    ].sort(),
+  );
+}
+
+async function checkInvitationDrop({ fixture, issuer }: IssuerSubject): Promise<void> {
+  const admin = await signUp(fixture.stores, "admin", true);
+  const user = await signUp(fixture.stores, "ada");
+  const stamp = { at: T0, adminId: admin.id };
+  const { clients, clientGrants, clientInvitations } = issuer;
+  const { id: clientId } = await registerClient(issuer, stamp, "notes");
+  const member = { userId: user.id, clientId };
+  const invitee = { clientId, email: "ada@example.test" };
+  const pending = async () => must(await clientInvitations.listByClient(clientId, T0 + 1));
+
+  must(await clientInvitations.invite(invitee, "reader", stamp));
+  expect(must(await clients.setRoles(clientId, ["writer"], stamp))).toEqual({ status: "roles-in-use", inUse: ["reader"] });
+  must(await clientGrants.put(member, "writer", stamp));
+  expect(await pending()).toEqual([]);
+  must(await clientInvitations.invite(invitee, "writer", stamp));
+  must(await clientGrants.put(member, "writer", { ...stamp, at: T0 + 1 }));
+  expect([await pending(), must(await clientGrants.find(member))?.updatedAt]).toEqual([[], T0]);
+  must(await clientInvitations.invite(invitee, "reader", stamp));
+  expect(must(await clientGrants.revoke(member, stamp))).toBe(true);
+  expect([await pending(), must(await clientGrants.claimInvitation(member, T0 + 1))]).toEqual([[], null]);
+
+  must(await clientInvitations.invite(invitee, "reader", stamp));
+  const [held] = await pending();
+  const cancel = async () => must(await clientInvitations.cancel({ clientId, id: held?.id ?? "" }, stamp));
+  expect([await cancel(), await cancel(), must(await clientGrants.claimInvitation(member, T0 + 1))]).toEqual([true, false, null]);
+  must(await clients.setRoles(clientId, ["writer"], stamp));
+  expect([must(await clientInvitations.invite(invitee, "reader", stamp)), await pending()]).toEqual(["role-unlisted", []]);
+}
+
 async function checkClientEvents({ fixture, issuer }: IssuerSubject): Promise<void> {
   const admin = await signUp(fixture.stores, "admin", true);
   const user = await signUp(fixture.stores, "ada");
@@ -1256,7 +1458,8 @@ async function checkClientEvents({ fixture, issuer }: IssuerSubject): Promise<vo
     must(await issuer.clients.retirePreviousSecret(client.id, stamp)),
     must(await issuer.clients.setDisabled(client.id, true, stamp)),
     must(await issuer.clients.setDisabled(client.id, false, stamp)),
-  ]).toEqual([true, "changed", "previous-secret-live", true, true, true]);
+    must(await issuer.clients.setRoles(client.id, ["reader", "writer"], stamp)),
+  ]).toEqual([true, "changed", "previous-secret-live", true, true, true, { status: "written" }]);
   must(await issuer.clientGrants.put(member, "reader", stamp));
   must(await issuer.clientGrants.put(member, "reader", stamp));
   must(await issuer.clientGrants.put(member, "writer", stamp));
@@ -1278,12 +1481,21 @@ async function checkClientEvents({ fixture, issuer }: IssuerSubject): Promise<vo
       "secret-retired",
       "client-disabled",
       "client-enabled",
+      "client-roles-changed",
       "grant-added",
       "grant-role-changed",
       "grant-revoked",
     ].sort(),
   );
   expect(events.every((event) => event.adminId === admin.id)).toBe(true);
+
+  const other = await registerClient(issuer, { at: T0, adminId: null }, "books");
+  const [latest, second] = must(await issuer.clientEvents.list({ limit: 2 }));
+  expect([latest?.clientId, latest?.clientName, latest?.adminId, second?.id]).toEqual([other.id, other.name, null, events[0]?.id]);
+  expect(must(await issuer.clientEvents.list({ after: second?.id ?? "", limit: 200 })).map((event) => event.id)).toEqual(
+    events.slice(1).map((event) => event.id),
+  );
+  expect(must(await issuer.clientEvents.list({ byAdmin: true, limit: 200 })).map((event) => event.id)).toEqual(events.map((event) => event.id));
 }
 
 async function checkClientUnchanged({ fixture, issuer }: IssuerSubject): Promise<void> {
@@ -1295,9 +1507,9 @@ async function checkClientUnchanged({ fixture, issuer }: IssuerSubject): Promise
   const access = { policy: "open", defaultRole: "reader" } as const;
   const actionsOf = async () => must(await issuer.clientEvents.listByClient(id)).map((event) => event.action);
   const clientOf = async () => must(await clients.findById(id));
-  const expectNothingWritten = async (write: (at: number) => Promise<AuthStoreResult<boolean>>) => {
+  const expectNothingWritten = async (write: (at: number) => Promise<AuthStoreResult<unknown>>, answer: unknown = true) => {
     const before = [await clientOf(), await actionsOf()];
-    expect(must(await write(T0 + 10))).toBe(true);
+    expect(must(await write(T0 + 10))).toEqual(answer);
     expect([await clientOf(), await actionsOf()]).toEqual(before);
   };
 
@@ -1306,7 +1518,9 @@ async function checkClientUnchanged({ fixture, issuer }: IssuerSubject): Promise
   must(await clients.setUris(id, uris, stamp));
   await expectNothingWritten((at) => clients.setUris(id, uris, { ...stamp, at }));
   must(await clients.setAccess(id, access, stamp));
-  await expectNothingWritten((at) => clients.setAccess(id, access, { ...stamp, at }));
+  await expectNothingWritten((at) => clients.setAccess(id, access, { ...stamp, at }), "written");
+  must(await clients.setRoles(id, ["reader"], stamp));
+  await expectNothingWritten((at) => clients.setRoles(id, ["reader"], { ...stamp, at }), { status: "written" });
   must(await clients.setDisabled(id, true, stamp));
   await expectNothingWritten((at) => clients.setDisabled(id, true, { ...stamp, at }));
 }
@@ -1319,10 +1533,13 @@ async function checkClientActingAdmin({ fixture, issuer }: IssuerSubject): Promi
   const member = { userId: user.id, clientId: client.id };
   must(await issuer.clientGrants.put(member, "reader", { at: T0, adminId: null }));
   must(await issuer.clients.rotateSecret(client.id, hashOf(71), { at: T0, adminId: null }));
+  must(await issuer.clientInvitations.invite({ clientId: client.id, email: "invited@example.test" }, "reader", { at: T0, adminId: null }));
+  const [invited] = must(await issuer.clientInvitations.listByClient(client.id, T0 + 1));
   const uris = { redirectUris: ["https://moved.example.test/callback"], postLogoutUris: [] };
   const held = async () => [
     must(await issuer.clients.findById(client.id)),
     must(await issuer.clientGrants.find(member)),
+    must(await issuer.clientInvitations.listByClient(client.id, T0 + 1)),
     must(await issuer.clientEvents.listByClient(client.id, { limit: 200 })),
   ];
   const before = await held();
@@ -1334,17 +1551,37 @@ async function checkClientActingAdmin({ fixture, issuer }: IssuerSubject): Promi
       await issuer.clients.create(created, stamp),
       await issuer.clients.setUris(client.id, uris, stamp),
       await issuer.clients.setAccess(client.id, { policy: "open", defaultRole: "reader" }, stamp),
+      await issuer.clients.setRoles(client.id, ["reader"], stamp),
       await issuer.clients.rotateSecret(client.id, hashOf(72), stamp),
       await issuer.clients.retirePreviousSecret(client.id, stamp),
       await issuer.clients.setDisabled(client.id, true, stamp),
       await issuer.clientGrants.put(member, "writer", stamp),
       await issuer.clientGrants.put({ userId: other.id, clientId: client.id }, "reader", stamp),
       await issuer.clientGrants.revoke(member, stamp),
+      await issuer.clientInvitations.invite({ clientId: client.id, email: "other@example.test" }, "reader", stamp),
+      await issuer.clientInvitations.cancel({ clientId: client.id, id: invited?.id ?? "" }, stamp),
     ];
     expect(answers.map((answer) => (answer.ok ? answer.data : answer.error.code))).toEqual(answers.map(() => "forbidden"));
   }
   expect(await held()).toEqual(before);
   expect(must(await issuer.clientGrants.find({ userId: other.id, clientId: client.id }))).toBeNull();
+}
+
+async function checkAdminRevokeCascade({ fixture: { stores }, issuer }: IssuerSubject): Promise<void> {
+  const admin = await signUp(stores, "admin", true);
+  const user = await signUp(stores, "ada");
+  const stamp = { at: T0, adminId: admin.id };
+  const notes = await registerClient(issuer, stamp, "notes");
+  must(await issuer.clientGrants.put({ userId: user.id, clientId: notes.id }, "member", stamp));
+  await signIn(stores, user.id, hashOf(1));
+  await signIn(stores, user.id, hashOf(2), T0 + 1);
+  const [second, first] = must(await stores.sessions.listByUser(user.id, T0 + 2)).map((session) => session.id);
+  must(await issuer.clientSessions.create({ parentId: first ?? "", clientId: notes.id, tokenHash: hashOf(81), signedInAt: T0 + 1 }));
+  must(await issuer.clientSessions.create({ parentId: second ?? "", clientId: notes.id, tokenHash: hashOf(82), signedInAt: T0 + 1 }));
+  const resolves = async (seed: number) => must(await issuer.clientSessions.resolveForClient(hashOf(seed), notes.id, T0 + 3)) !== null;
+  expect([await resolves(81), await resolves(82)]).toEqual([true, true]);
+  expect(must(await stores.adminUsers.revokeSessions({ id: user.id, sessionId: first ?? "", adminId: admin.id, at: T0 + 2 }))).toBe("changed");
+  expect([await resolves(81), await resolves(82)]).toEqual([false, true]);
 }
 
 async function checkRemoveParent({ fixture, issuer }: IssuerSubject): Promise<void> {
@@ -1419,8 +1656,21 @@ export const storeRules: readonly AuthStoreRule<AuthStoreConformanceFixture>[] =
     rule: "AdminUserStore.clearLocks clears an authenticator app at the guess ceiling as well as a stamped lock, and answers unchanged and records nothing where neither is",
     check: checkClearLocks,
   },
+  {
+    rule: "AdminUserStore.list narrows to administrators, deactivated, locked or unverified accounts, and listLocks names each lock, calling locked what clearLocks unlocks",
+    check: checkAdminList,
+  },
+  {
+    rule: "AdminUserStore.findByIds maps every id asked for, whatever their number, with null for one no account holds",
+    check: checkAdminFindByIds,
+  },
+  {
+    rule: "AdminUserStore.revokeSessions ends one session or all, naming the administrator only where one went, and refuses their own account",
+    check: checkAdminRevokeSessions,
+  },
   { rule: "AdminUserStore.remove answers referenced and leaves every child when a constraint refuses", check: checkAdminRemove },
   { rule: "every AdminUserStore write by an account that is no active administrator changes and records nothing", check: checkActingAdmin },
+  { rule: "AuthSecurityEventStore.list answers every account's events newest first, and administrators' alone where asked", check: checkEventList },
   { rule: "IdentityLinkStore.unlink of another user's link unlinks nothing", check: checkIdentityUnlink },
   { rule: "OtpStateStore.discard drops only the named code and frees the cooldown only for the last issue", check: checkOtpDiscard },
   { rule: "OtpStateStore.issue hands one code to parallel requests and answers issued, locked or refused", check: checkOtpIssue },
@@ -1455,17 +1705,27 @@ export const storeRules: readonly AuthStoreRule<AuthStoreConformanceFixture>[] =
 /** The rules the auth host's stores are held to beside them. @internal */
 export const issuerRules: readonly AuthStoreRule<IssuerSubject>[] = [
   {
-    rule: "AuthClientStore's writes answer true, move no stamp and record nothing where the client already holds what they ask",
+    rule: "AuthClientStore's writes answer as written, move no stamp and record nothing where the client already holds what they ask",
     check: checkClientUnchanged,
   },
   { rule: "AuthClientStore.setAccess never leaves open without a role or invite with one", check: checkClientSetAccess },
+  { rule: "no role outside a client's list is granted, made its default or left held by a new list", check: checkClientRoles },
   { rule: "AuthClientStore.create conflicts on a slug another client holds", check: checkUniqueSlug },
   { rule: "AuthClientSessionStore.create conflicts on a token hash already stored", check: checkUniqueClientSession },
   { rule: "AuthClientGrantStore.grantOpenDefault grants nothing after a switch to invite or a disable", check: checkGrantOpenDefault },
+  {
+    rule: "AuthClientGrantStore.claimInvitation grants only a live invitation's role, to its verified address, once, while the client is enabled",
+    check: checkInvitationClaim,
+  },
+  {
+    rule: "an invitation holds its role in the client's list and goes with a grant given, repeated or revoked, a repeated grant keeping its stamp",
+    check: checkInvitationDrop,
+  },
   { rule: "every AuthClientStore and AuthClientGrantStore write records one event only where it matched", check: checkClientEvents },
   {
-    rule: "every AuthClientStore and AuthClientGrantStore write by an account that is no active administrator answers forbidden",
+    rule: "every AuthClientStore, AuthClientGrantStore and AuthClientInvitationStore write by an account that is no active administrator answers forbidden",
     check: checkClientActingAdmin,
   },
+  { rule: "AdminUserStore.revokeSessions deletes every app session under the session it ends, and no other", check: checkAdminRevokeCascade },
   { rule: "AuthClientSessionStore.removeParent records only where a parent goes, and deletes its children", check: checkRemoveParent },
 ];

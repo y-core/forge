@@ -48,12 +48,22 @@ export const authCentralTest = harnessTest({
   ],
 });
 
-/** Seeds a notes member and sets their auth-host session cookie on `context`, stepped up at `stepUpAt`; answers the user's id. */
-export async function signedInAtIssuer(context: BrowserContext, fleet: AuthCentralFleet, stepUpAt = Date.now() - 1_000): Promise<string> {
-  const userId = await fleet.account({ [AUTH_CENTRAL_WORKER.notes]: "member" });
+/** Sets the auth-host session cookie of `userId` on `context`, stepped up at `stepUpAt`. */
+export async function signInAtIssuer(
+  context: BrowserContext,
+  fleet: AuthCentralFleet,
+  userId: string,
+  stepUpAt = Date.now() - 1_000,
+): Promise<void> {
   const pair = await issuerSessionCookie(fleet.issuerEnv, fleet.issuer, userId, stepUpAt);
   const at = pair.indexOf("=");
   await context.addCookies([{ name: pair.slice(0, at), value: pair.slice(at + 1), url: fleet.issuer }]);
+}
+
+/** Seeds a notes member and sets their auth-host session cookie on `context`, stepped up at `stepUpAt`; answers the user's id. */
+export async function signedInAtIssuer(context: BrowserContext, fleet: AuthCentralFleet, stepUpAt = Date.now() - 1_000): Promise<string> {
+  const userId = await fleet.account({ [AUTH_CENTRAL_WORKER.notes]: "member" });
+  await signInAtIssuer(context, fleet, userId, stepUpAt);
   return userId;
 }
 
@@ -67,9 +77,7 @@ export async function signedInWithKnownTotp(context: BrowserContext, fleet: Auth
     Date.now(),
   );
   if (!enrolled.ok) throw enrolled.error;
-  const pair = await issuerSessionCookie(fleet.issuerEnv, fleet.issuer, userId, stepUpAt);
-  const at = pair.indexOf("=");
-  await context.addCookies([{ name: pair.slice(0, at), value: pair.slice(at + 1), url: fleet.issuer }]);
+  await signInAtIssuer(context, fleet, userId, stepUpAt);
   return `otpauth://totp/forge:${userId}?secret=${TOTP_BASE32}`;
 }
 

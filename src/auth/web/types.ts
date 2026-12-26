@@ -28,6 +28,7 @@ import type { AuthSignupFlow } from "../flows/types";
 import type { AuthOptions } from "../keys/types";
 import type { AuthSessionStoreOptions } from "../stores/types";
 import type { AccessTokenService } from "../tokens/types";
+import type { AdminUserRemovalStatement } from "../types";
 import type { AdminUserStore } from "../types";
 import type { AuthNotifier } from "../types";
 import type { AuthStoreResult } from "../types";
@@ -346,6 +347,39 @@ export interface AuthJourneyOptions<Bindings = Record<string, unknown>> {
   readonly resolveReturn: (c: AppContext<Bindings>, clientId: string) => Promise<AuthReturnLink | null>;
 }
 
+/** The admin console's pages, one navigation item each. @public */
+export type AuthConsoleSection = "overview" | "users" | "apps" | "sessions" | "activity";
+
+/** One app an account holds a grant for, and its role there; an open app admits an account before it holds one. @public */
+export interface AuthConsoleAccess {
+  readonly app: string;
+  readonly role: string;
+  /** Whether the app is disabled, which keeps everyone out whatever their role. */
+  readonly disabled: boolean;
+}
+
+/** The admin console drawn around the admin pages, and the app data only the auth host's issuer can read; `createAuthIssuerConsole` builds it. @public */
+export interface AuthConsoleOptions<Bindings = Record<string, unknown>> {
+  /** Where the account home's Administration row leads. */
+  readonly homePath: string;
+  /** The page changing the account's access to each app. */
+  readonly accessPath: (userId: string) => string;
+  /** Wraps a full admin page in the shared navigation, `section` marked current; never called for an htmx fragment. */
+  readonly frame: (c: AppContext<Bindings>, section: AuthConsoleSection, content: JSXNode) => Promise<JSXNode>;
+  /** Each account's granted apps, in one query whatever the count; an account with none has no entry. */
+  readonly listAccess: (
+    c: AppContext<Bindings>,
+    userIds: readonly string[],
+  ) => Promise<AuthStoreResult<ReadonlyMap<string, readonly AuthConsoleAccess[]>>>;
+  /** The names of the apps signed in to under each browser session, in one query whatever the count; a session with none has no entry. */
+  readonly listSessionApps: (
+    c: AppContext<Bindings>,
+    sessionIds: readonly string[],
+  ) => Promise<AuthStoreResult<ReadonlyMap<string, readonly string[]>>>;
+  /** Runs in the batch deleting an account, so its address leaves no invitation for a later account there to claim. */
+  readonly alongsideRemoval: AdminUserRemovalStatement;
+}
+
 /** What every loader, action factory and `register*` needs. @public */
 export interface AuthWebOptions<Bindings = Record<string, unknown>> {
   /** Builds this request's services; per request because a passkey ceremony is bound to its session. */
@@ -371,6 +405,8 @@ export interface AuthWebOptions<Bindings = Record<string, unknown>> {
   readonly journey?: AuthJourneyOptions<Bindings> | undefined;
   /** The auth host's name and logo, drawn in the top bar of every page forge frames in `AuthLayout` on the auth host — the approval prompt where `defineApproval` is given it too; absent, the bar's left side stays empty. */
   readonly brand?: AuthBrand | undefined;
+  /** Draws the admin pages as one console, with each account's apps, sessions, locks and activity; absent, they stand alone. */
+  readonly console?: AuthConsoleOptions<Bindings> | undefined;
 }
 
 /** An auth form a Turnstile widget guards; `resend` is the verify page's ask for another code. @internal */
@@ -481,7 +517,12 @@ export interface AuthPageOptions<Name extends AuthViewName> {
   readonly siteData?: AuthSiteDataProps | undefined;
   /** The query parameter whose return-to URL's theme the page remembers in `__Host-theme`; the loaders pass `AuthWebOptions.returnParam`. Defaults to `next`. */
   readonly returnParam?: string | undefined;
+  /** Wraps the page where it is served as a full document, never as an htmx fragment. */
+  readonly frame?: AuthPageFrame | undefined;
 }
+
+/** Wraps a full page's content. @public */
+export type AuthPageFrame = (content: JSXNode) => Promise<JSXNode>;
 
 /** Which factor the verify page is asking for, and whose account it is asking about. @internal */
 export interface AuthVerifyDemand {

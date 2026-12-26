@@ -12,6 +12,7 @@ import type {
   ClientNameReason,
   ClientRegistrationInput,
   ClientRegistrationRefusal,
+  ClientRolesRefusal,
   ClientUrisRefusal,
 } from "./types";
 
@@ -36,6 +37,9 @@ export const CLIENT_URI_MAX = 2048;
 /** The longest role a grant or a client's default role holds. */
 export const CLIENT_ROLE_MAX = 32;
 
+/** The most roles a client lists. */
+export const CLIENT_ROLES_MAX = 20;
+
 // Each app matches a role in its own code, so it is held to one plain spelling.
 const CLIENT_ROLE_SHAPE = new RegExp(`^[a-z][a-z0-9_-]{0,${CLIENT_ROLE_MAX - 1}}$`);
 
@@ -50,6 +54,11 @@ export function isClientSlug(slug: string): boolean {
 /** Whether `role` is 1 to `CLIENT_ROLE_MAX` lowercase letters, digits, dashes and underscores, opening on a letter. */
 export function isClientRole(role: string): boolean {
   return CLIENT_ROLE_SHAPE.test(role);
+}
+
+/** Whether a client listing `roles` admits `role`: one it lists, or any while it lists none. @internal */
+export function acceptsClientRole(roles: readonly string[], role: string): boolean {
+  return roles.length === 0 || roles.includes(role);
 }
 
 /** Whether `policy` names one of `CLIENT_ACCESS_POLICIES`. @internal */
@@ -76,16 +85,28 @@ export function checkClientUris(uris: readonly string[], required: boolean): Gua
   return ok();
 }
 
-/** Checks the policy is one of `CLIENT_ACCESS_POLICIES`, a default role is named with `open` and only with it, and the role passes `isClientRole`. @internal */
-export function checkClientAccess(access: ClientAccessInput): GuardResult<ClientAccessReason> {
+/** Checks a role list is at most `CLIENT_ROLES_MAX` long, unrepeated, and each role passes `isClientRole`. */
+export function checkClientRoles(roles: readonly string[]): GuardResult<ClientRolesRefusal> {
+  if (roles.length > CLIENT_ROLES_MAX) return err({ reason: "too-many", role: null });
+  for (const [index, role] of roles.entries()) {
+    if (!isClientRole(role)) return err({ reason: "malformed", role });
+    if (roles.indexOf(role) !== index) return err({ reason: "repeated", role });
+  }
+  return ok();
+}
+
+/** Checks the policy is one of `CLIENT_ACCESS_POLICIES`, a default role is named with `open` and only with it, and the role passes `isClientRole` and is one a client listing `roles` admits. @internal */
+export function checkClientAccess(access: ClientAccessInput, roles: readonly string[] = []): GuardResult<ClientAccessReason> {
   const { policy, defaultRole } = access;
   if (!isClientAccessPolicy(policy)) return err("unknown-policy");
   if (policy === "invite" && defaultRole !== undefined) return err("role-without-open");
   if (policy === "open" && defaultRole === undefined) return err("open-without-role");
-  return defaultRole === undefined || isClientRole(defaultRole) ? ok() : err("malformed-role");
+  if (defaultRole === undefined) return ok();
+  if (!isClientRole(defaultRole)) return err("malformed-role");
+  return acceptsClientRole(roles, defaultRole) ? ok() : err("unlisted-role");
 }
 
-/** Checks each field of a registration in turn, answering the first refused: slug, name, both URI lists, access, then any id and secret given. @internal */
+/** Checks each field of a registration in turn, answering the first refused: slug, name, both URI lists, roles, access, then any id and secret given. @internal */
 export function checkClientRegistration(registration: ClientRegistrationInput): GuardResult<ClientRegistrationRefusal> {
   if (!isClientSlug(registration.slug)) return err({ field: "slug" });
   const name = checkClientName(registration.name);
@@ -94,7 +115,10 @@ export function checkClientRegistration(registration: ClientRegistrationInput): 
   if (!redirectUris.ok) return err({ field: "redirectUris", ...redirectUris.error });
   const postLogoutUris = checkClientUris(registration.postLogoutUris, false);
   if (!postLogoutUris.ok) return err({ field: "postLogoutUris", ...postLogoutUris.error });
-  const access = checkClientAccess(registration);
+  const { roles = [] } = registration;
+  const listed = checkClientRoles(roles);
+  if (!listed.ok) return err({ field: "roles", ...listed.error });
+  const access = checkClientAccess(registration, roles);
   if (!access.ok) return err({ field: "access", reason: access.error });
   const { id, secret } = registration;
   if (id !== undefined && !AUTH_UUID_SHAPE.test(id)) return err({ field: "id" });
@@ -117,6 +141,14 @@ export function createClientNameSchema() {
   return v.pipe(
     v.string(),
     v.check((name) => checkClientName(name).ok),
+  );
+}
+
+/** The list of roles a client knows, held to `checkClientRoles`. */
+export function createClientRolesSchema() {
+  return v.pipe(
+    v.array(v.string()),
+    v.check((roles) => checkClientRoles(roles).ok),
   );
 }
 

@@ -12,7 +12,16 @@ import { createAdminUserService } from "../admin/service";
 import type { AuthFactorService, EnrollableFactorService, TotpAppFactorService, TotpReplaceableFactorService } from "../factors/types";
 import { PASSKEY_CSRF_HEADER_DEFAULT } from "../passkey-contract";
 import type { AuthFactorKind, PasskeyMode } from "../types";
-import type { AuthPerRequest, AuthRequestSurface, AuthTurnstileCheck, AuthTurnstileFlow, AuthTurnstileOptions, AuthWebOptions } from "./types";
+import type {
+  AuthConsoleSection,
+  AuthPageFrame,
+  AuthPerRequest,
+  AuthRequestSurface,
+  AuthTurnstileCheck,
+  AuthTurnstileFlow,
+  AuthTurnstileOptions,
+  AuthWebOptions,
+} from "./types";
 import type { AuthBrand, AuthPasskeyContract, AuthTopBar, AuthTurnstileWidget } from "./views/types";
 
 type AuthServicesMemo = ContextVar<Promise<AuthRequestSurface>>;
@@ -231,4 +240,14 @@ export async function authTurnstileCheck<Bindings>(
   flow: AuthTurnstileFlow,
 ): Promise<AuthTurnstileCheck> {
   return turnstileCheckFor(c, requireAuthTurnstile("auth/web", options), AUTH_TURNSTILE_ACTIONS[flow]);
+}
+
+/** The console's frame for an admin page of `section`, or `undefined` where the deployment mounts none. @internal */
+export function authConsoleFrame<Bindings>(
+  c: AppContext<Bindings>,
+  options: AuthWebOptions<Bindings>,
+  section: AuthConsoleSection,
+): AuthPageFrame | undefined {
+  const { console: mounted } = options;
+  return mounted === undefined ? undefined : (content) => mounted.frame(c, section, content);
 }

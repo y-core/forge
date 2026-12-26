@@ -24,6 +24,7 @@ export interface ClientReport {
   /** Whether a previous secret is still accepted beside the current one. */
   readonly previousSecretValid: boolean;
   readonly access: AuthClientAccess;
+  readonly roles: readonly string[];
 }
 
 /** What `forge auth client add` registers. @internal */
@@ -38,9 +39,11 @@ export interface ClientRegistration {
   readonly policy: string;
   /** The role an open client grants on first sign-in; named only with `open`. */
   readonly defaultRole: string | undefined;
+  /** The roles the client knows; none accepts any. */
+  readonly roles: readonly string[];
 }
 
-/** What `forge auth client update` replaces: the URI lists as a pair, the access, or both. @internal */
+/** What `forge auth client update` replaces: the URI lists as a pair, the access, the roles, or any of them together. @internal */
 export interface ClientUpdate {
   readonly slug: string;
   readonly uris: AuthClientUris | undefined;
@@ -48,6 +51,8 @@ export interface ClientUpdate {
   readonly policy: string | undefined;
   /** The role an open client grants on first sign-in; named only with `--policy open`. */
   readonly defaultRole: string | undefined;
+  /** The roles the client knows from now on, none to accept any; the list is kept when undefined. */
+  readonly roles: readonly string[] | undefined;
 }
 
 /** What `forge auth user add --tests` creates. @internal */

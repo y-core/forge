@@ -4,10 +4,11 @@ import { issueCsrfToken } from "../../form/csrf";
 import { csrfHeaderCtx } from "../../form/csrf-context";
 import { sessionCtx } from "../../session/session";
 import { AUTH_SITE_DATA_OWED_SESSION_KEY } from "./identity";
+import { authConsoleFrame } from "./options";
 import { renderAuthPage } from "./render";
 import { AUTH_VIEW_GUARDS, resolveAuthView } from "./resolve";
 import { hasSiteDataOwedCookie } from "./site-data";
-import type { AuthPageState, AuthWebOptions } from "./types";
+import type { AuthPageFrame, AuthPageState, AuthWebOptions } from "./types";
 import type { AuthViewName } from "./types";
 import type { AuthViewRequest } from "./types";
 import type { AuthSiteDataProps } from "./views/types";
@@ -23,6 +24,7 @@ async function authPage<Name extends AuthViewName, Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
   request: AuthViewRequest<Name>,
+  frame?: AuthPageFrame,
 ): Promise<Response> {
   const resolved = await resolveAuthView(c, options, request);
   if (!resolved.ok) return resolved.error;
@@ -36,6 +38,7 @@ async function authPage<Name extends AuthViewName, Bindings>(
     ...(views === undefined ? {} : { views }),
     ...(status === undefined ? {} : { status }),
     ...(siteData === undefined ? {} : { siteData }),
+    ...(frame === undefined ? {} : { frame }),
   });
 }
 
@@ -197,17 +200,22 @@ export function loadAdminUserFactors<Bindings>(
   options: AuthWebOptions<Bindings>,
   state: AuthPageState = {},
 ): Promise<Response> {
-  return authPage(c, options, { name: "adminUserFactors", state, guarded: AUTH_VIEW_GUARDS.adminUserFactors });
+  return authPage(
+    c,
+    options,
+    { name: "adminUserFactors", state, guarded: AUTH_VIEW_GUARDS.adminUserFactors },
+    authConsoleFrame(c, options, "users"),
+  );
 }
 
 /** The administrative user listing, with its search form and its forward cursor. @public */
 export function loadAdminUsers<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, state: AuthPageState = {}): Promise<Response> {
-  return authPage(c, options, { name: "adminUsers", state, guarded: AUTH_VIEW_GUARDS.adminUsers });
+  return authPage(c, options, { name: "adminUsers", state, guarded: AUTH_VIEW_GUARDS.adminUsers }, authConsoleFrame(c, options, "users"));
 }
 
 /** One account as an administrator sees it. @public */
 export function loadAdminUser<Bindings>(c: AppContext<Bindings>, options: AuthWebOptions<Bindings>, state: AuthPageState = {}): Promise<Response> {
-  return authPage(c, options, { name: "adminUser", state, guarded: AUTH_VIEW_GUARDS.adminUser });
+  return authPage(c, options, { name: "adminUser", state, guarded: AUTH_VIEW_GUARDS.adminUser }, authConsoleFrame(c, options, "users"));
 }
 
 /** One account's role, status and deletion controls. @public */
@@ -216,7 +224,7 @@ export function loadAdminUserEdit<Bindings>(
   options: AuthWebOptions<Bindings>,
   state: AuthPageState = {},
 ): Promise<Response> {
-  return authPage(c, options, { name: "adminUserEdit", state, guarded: AUTH_VIEW_GUARDS.adminUserEdit });
+  return authPage(c, options, { name: "adminUserEdit", state, guarded: AUTH_VIEW_GUARDS.adminUserEdit }, authConsoleFrame(c, options, "users"));
 }
 
 /** The first-admin claim: one explicit confirmation, disabled with its reason once an admin exists. @public */

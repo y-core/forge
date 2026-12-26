@@ -64,6 +64,15 @@ export function uuidKey(id: string): Uint8Array<ArrayBuffer> | null {
   }
 }
 
+/** The accounts, sessions or clients `ids` name as one `IN` operand, or `null` where none is a canonical UUID; one JSON array rather than a parameter per id, because D1 binds at most a hundred. @internal */
+export function uuidKeySet(ids: readonly string[]): SqlFragment | null {
+  const keys = ids.flatMap((id) => {
+    const key = uuidKey(id);
+    return key === null ? [] : [convertBytesToUuid(key).replaceAll("-", "")];
+  });
+  return keys.length === 0 ? null : sql`(SELECT unhex(value) FROM json_each(${JSON.stringify(keys)}))`;
+}
+
 /** Runs a row decode inside the `Result` boundary, answering a corrupt column as `unavailable`. @internal */
 export function readRow<T>(operation: string, read: () => T): AuthStoreResult<T> {
   try {
@@ -148,7 +157,8 @@ export function readAuthSession(row: AuthSessionRow): AuthSessionResolved {
   return { user: { id: toUuid(row.id), email: row.email, isAdmin: flag(row.is_admin) }, session: readAuthSessionRecord(row) };
 }
 
-function toUuidOrNull(value: unknown): string | null {
+/** A nullable BLOB column's UUID. @internal */
+export function toUuidOrNull(value: unknown): string | null {
   return value === null || value === undefined ? null : toUuid(value);
 }
 

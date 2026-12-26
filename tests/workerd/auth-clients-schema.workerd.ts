@@ -15,6 +15,8 @@ import {
   AUTH_TOTP_MAX_ATTEMPTS,
 } from "../../src/auth/config";
 import { createAuthClientStore } from "../../src/auth/issuer/stores/clients";
+import { createAuthClientInvitationStore } from "../../src/auth/issuer/stores/invitations";
+import { createAuthUserTombstoneStore } from "../../src/auth/issuer/stores/tombstones";
 import { createAdminUserStore } from "../../src/auth/stores/admin-users";
 import { purgeAuthEphemera } from "../../src/auth/stores/ephemera";
 import { createFactorStore } from "../../src/auth/stores/factors";
@@ -504,6 +506,51 @@ test("composes auth_client_events over an issuer schema without it, adding the t
   });
 });
 
+const INVITATIONS_TABLE = /CREATE TABLE IF NOT EXISTS auth_client_invitations [\s\S]*?(?=CREATE TABLE)/;
+const CLAIM_ACTIONS = ",'invitation-added','invitation-canceled','invitation-claimed'";
+
+function withoutRolesAndInvitations(schema: string): string {
+  const cut = [
+    [INVITATIONS_TABLE, ""],
+    ["  roles TEXT NOT NULL DEFAULT '[]',\n", ""],
+    ["'client-roles-changed',", ""],
+    [CLAIM_ACTIONS, ""],
+    ["'grant-auto','invitation-claimed')) = (user_id", "'grant-auto')) = (user_id"],
+    ["action NOT IN ('grant-auto','invitation-claimed')", "action <> 'grant-auto'"],
+  ] as const;
+  return cut.reduce((composed, [declared, former]) => {
+    const next = composed.replace(declared, former);
+    if (next === composed) throw new Error(`the issuer schema no longer declares ${String(declared)}`);
+    return next;
+  }, schema);
+}
+
+test("composes role lists and invitations over an issuer schema without them, keeping every client, grant, child session and event", async () => {
+  await inRoot(async (root, open) => {
+    await composeAndMigrate(root, { "schema.sql": fixedBase, "issuer.sql": withoutRolesAndInvitations(fixedIssuer) }, "auth");
+    const db = await open();
+    const [user, client, event] = [await insertUser(db), await insertClient(db), key()];
+    await insertGrant(db, user, client);
+    const child = await insertClientSession(db, await insertSession(db, user), client);
+    await run(db, "INSERT INTO auth_client_events (id, client_id, action, at) VALUES (?, ?, 'client-created', 1)", event, client);
+
+    await composeAndMigrate(root, { "schema.sql": fixedBase, "issuer.sql": fixedIssuer }, "invitations");
+    const store = createD1Client(db.binding);
+    const clientId = convertBytesToUuid(client);
+    const system = { at: 2, adminId: null };
+    const found = await createAuthClientStore(store).findById(clientId);
+    expect({
+      roles: found.ok && found.data?.roles,
+      grant: await count(db, "auth_client_grants", "user_id = ? AND client_id = ?", user, client),
+      child: await count(db, "auth_client_sessions", "id = ?", child),
+      event: await count(db, "auth_client_events", "id = ? AND action = 'client-created'", event),
+      invited: await createAuthClientInvitationStore(store).invite({ clientId, email: "grace@example.test" }, "member", system),
+    }).toEqual({ roles: [], grant: 1, child: 1, event: 1, invited: { ok: true, data: "written" } });
+    await run(db, "DELETE FROM auth_clients WHERE id = ?", client);
+    expect(await count(db, "auth_client_invitations", "client_id = ?", client)).toBe(0);
+  });
+});
+
 test.describe("the client events CHECKs, on a private real D1", () => {
   let d1: TestD1;
 
@@ -546,6 +593,9 @@ test.describe("the client events CHECKs, on a private real D1", () => {
       ["a grant action naming no account", "grant-added", false, true],
       ["a client action naming an account", "client-updated", true, true],
       ["a grant-auto naming an administrator", "grant-auto", true, true],
+      ["a claim naming an administrator", "invitation-claimed", true, true],
+      ["a claim naming no account", "invitation-claimed", false, false],
+      ["an invitation naming an account", "invitation-added", true, true],
     ] as const) {
       test(name, async () => {
         const client = await registeredClient();
@@ -563,6 +613,9 @@ test.describe("the client events CHECKs, on a private real D1", () => {
       ["a client action by no administrator", "client-created", false, false],
       ["a grant action naming the account and the administrator", "grant-role-changed", true, true],
       ["a grant-auto naming the account and no administrator", "grant-auto", true, false],
+      ["an invitation by an administrator, naming no account", "invitation-added", false, true],
+      ["a canceled invitation", "invitation-canceled", false, true],
+      ["a claim naming the account and no administrator", "invitation-claimed", true, false],
     ] as const) {
       test(name, async () => {
         const client = await registeredClient();
@@ -610,21 +663,47 @@ test.describe("the base schema's deletion log, on a private real D1", () => {
   const clock = { from: 0 };
   const hex = (id: string) => id.replaceAll("-", "");
 
-  async function tombstones(): Promise<{ userId: string; inWindow: boolean }[]> {
-    const rows = await d1.rows<{ user_id: string; deleted_at: number }>(
-      "SELECT lower(hex(user_id)) AS user_id, deleted_at FROM auth_user_tombstones ORDER BY seq",
+  async function tombstones(): Promise<{ userId: string; adminId: string | null; inWindow: boolean }[]> {
+    const rows = await d1.rows<{ user_id: string; admin_id: string | null; deleted_at: number }>(
+      "SELECT lower(hex(user_id)) AS user_id, iif(admin_id IS NULL, NULL, lower(hex(admin_id))) AS admin_id, deleted_at FROM auth_user_tombstones ORDER BY seq",
     );
-    return rows.map((row) => ({ userId: row.user_id, inWindow: row.deleted_at >= clock.from && row.deleted_at <= Date.now() }));
+    return rows.map((row) => ({
+      userId: row.user_id,
+      adminId: row.admin_id,
+      inWindow: row.deleted_at >= clock.from && row.deleted_at <= Date.now(),
+    }));
   }
 
-  test("writes one tombstone for the member an admin removes, and none when the last admin's removal is refused", async () => {
+  test("writes one tombstone naming the admin who removes the member, and neither writes nor stamps one when the last admin's removal is refused", async () => {
     const member = await signedUp(d1, 1, { verifiedAt: 1 });
     const admin = await signedUp(d1, 1, { verifiedAt: 1, isAdmin: true });
     const admins = createAdminUserStore(createD1Client(d1.binding));
     clock.from = Date.now();
     expect(await admins.remove({ id: member, adminId: admin })).toEqual({ ok: true, data: "changed" });
     expect(await admins.remove({ id: admin, adminId: admin })).toEqual({ ok: true, data: "last-admin-delete" });
-    expect(await tombstones()).toEqual([{ userId: hex(member), inWindow: true }]);
+    expect(await tombstones()).toEqual([{ userId: hex(member), adminId: hex(admin), inWindow: true }]);
+  });
+
+  test("leaves the newest tombstone's administrator alone when a later removal deletes nothing", async () => {
+    const [gone, admin, other] = [
+      await signedUp(d1, 1, { verifiedAt: 1 }),
+      await signedUp(d1, 1, { verifiedAt: 1, isAdmin: true }),
+      await signedUp(d1, 1, { verifiedAt: 1, isAdmin: true }),
+    ];
+    const admins = createAdminUserStore(createD1Client(d1.binding));
+    clock.from = Date.now();
+    expect(await admins.remove({ id: gone, adminId: admin })).toEqual({ ok: true, data: "changed" });
+    expect(await admins.remove({ id: gone, adminId: other })).toEqual({ ok: true, data: "not-found" });
+    expect(await tombstones()).toEqual([{ userId: hex(gone), adminId: hex(admin), inWindow: true }]);
+  });
+
+  test("feeds the relying apps an administrator's deletion without naming who made it", async () => {
+    const member = await signedUp(d1, 1, { verifiedAt: 1 });
+    const admin = await signedUp(d1, 1, { verifiedAt: 1, isAdmin: true });
+    const client = createD1Client(d1.binding);
+    await createAdminUserStore(client).remove({ id: member, adminId: admin });
+    const fed = await createAuthUserTombstoneStore(client).listAfter(0);
+    expect(fed).toEqual({ ok: true, data: [{ seq: 1, userId: member, deletedAt: expect.any(Number) }] });
   });
 
   test("writes one tombstone for each stale unverified account the purge deletes, and none for the accounts it keeps", async () => {
@@ -638,7 +717,7 @@ test.describe("the base schema's deletion log, on a private real D1", () => {
     const purged = await purgeAuthEphemera(createD1Client(d1.binding), PURGE_AT, { unverifiedUserTtlMs: TTL_MS, securityEventTtlMs: EVENT_TTL_MS });
     expect(purged.ok && purged.data.deleted.find((entry) => entry.table === "users")?.rows).toBe(2);
     expect((await tombstones()).sort((a, b) => a.userId.localeCompare(b.userId))).toEqual(
-      stale.map((id) => ({ userId: hex(id), inWindow: true })).sort((a, b) => a.userId.localeCompare(b.userId)),
+      stale.map((id) => ({ userId: hex(id), adminId: null, inWindow: true })).sort((a, b) => a.userId.localeCompare(b.userId)),
     );
   });
 });

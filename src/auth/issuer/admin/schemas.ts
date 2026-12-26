@@ -3,22 +3,22 @@ import { v } from "../../../validation/validation";
 import {
   CLIENT_ACCESS_POLICIES,
   CLIENT_NAME_MAX,
+  CLIENT_ROLES_MAX,
   CLIENT_ROLE_MAX,
   CLIENT_SLUG_MAX,
   CLIENT_URIS_MAX,
   createClientNameSchema,
+  createClientRolesSchema,
   createClientSlugSchema,
   createClientUrisSchema,
   isClientRole,
 } from "../../clients/registration";
 import type { ClientAccessPolicy } from "../../clients/types";
 import { AUTH_UUID_SHAPE } from "../../config";
+import { createAuthEmailField } from "../../web/schemas";
 import type { AuthClientAccess } from "../types";
 
 const ROLE_RULE = `1 to ${CLIENT_ROLE_MAX} lowercase letters, digits, dashes and underscores, starting with a letter`;
-
-// Longest address the RFC 5321 path allows, so a hostile field cannot become an unbounded read.
-const EMAIL_MAX = 254;
 
 /** The wording each refused field is answered with, by its form name. @internal */
 export const AUTH_ISSUER_FIELD_REFUSALS: Readonly<Record<string, string>> = {
@@ -26,8 +26,9 @@ export const AUTH_ISSUER_FIELD_REFUSALS: Readonly<Record<string, string>> = {
   slug: `Use 1 to ${CLIENT_SLUG_MAX} lowercase letters, digits and dashes, neither starting nor ending with a dash.`,
   redirect_uris: `Enter one to ${CLIENT_URIS_MAX} https addresses, one per line, none with a # fragment or a user name.`,
   post_logout_uris: `Enter up to ${CLIENT_URIS_MAX} https addresses, one per line, none with a # fragment or a user name.`,
-  email: "Enter the email address of an existing account.",
+  email: "Enter an email address, like ada@example.com.",
   role: `Use ${ROLE_RULE}.`,
+  roles: `Enter up to ${CLIENT_ROLES_MAX} roles, one per line, each ${ROLE_RULE}, none twice.`,
   access_policy: "Choose who can sign in to the app.",
   default_role: `For an app anyone with an account can sign in to, enter a default role of ${ROLE_RULE}.`,
 };
@@ -35,7 +36,7 @@ export const AUTH_ISSUER_FIELD_REFUSALS: Readonly<Record<string, string>> = {
 /** The refusal for a field no entry names: a form someone built by hand. @internal */
 export const AUTH_ISSUER_FORM_REFUSAL = "We could not read that form. Reload the page and try again.";
 
-function uriList(required: boolean) {
+function lineList() {
   return v.pipe(
     createFormMultilineText(),
     v.transform((typed) =>
@@ -44,8 +45,11 @@ function uriList(required: boolean) {
         .map((line) => line.trim())
         .filter((line) => line !== ""),
     ),
-    createClientUrisSchema(required),
   );
+}
+
+function uriList(required: boolean) {
+  return v.pipe(lineList(), createClientUrisSchema(required));
 }
 
 function roleField() {
@@ -102,14 +106,24 @@ export function createAuthIssuerClientSchema() {
   );
 }
 
+/** The roles one app knows, one per line, none accepting any role. @internal */
+export function createAuthIssuerRolesSchema() {
+  return v.strictObject({ roles: v.pipe(lineList(), createClientRolesSchema()) });
+}
+
 /** The status form: the state the app is moved to. @internal */
 export function createAuthIssuerStatusSchema() {
   return v.strictObject({ status: v.picklist(["enabled", "disabled"]) });
 }
 
-/** The add-a-member form: the account's address and the role it is admitted in. @internal */
+/** The add-a-member form: the address and the role it is admitted in or invited to. @internal */
 export function createAuthIssuerMemberSchema() {
-  return v.strictObject({ email: v.pipe(createFormText(), v.minLength(1), v.maxLength(EMAIL_MAX)), role: roleField() });
+  return v.strictObject({ email: createAuthEmailField(), role: roleField() });
+}
+
+/** The cancel form on a pending invitation. @internal */
+export function createAuthIssuerCancelSchema() {
+  return v.strictObject({ invitation_id: v.pipe(createFormText(), v.regex(AUTH_UUID_SHAPE)) });
 }
 
 /** The grant form on an account's access page: the app and the role, granted or changed in one write. @internal */

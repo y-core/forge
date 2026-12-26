@@ -12,19 +12,41 @@ import { Link } from "../../../ui/core/link";
 import { Pagination } from "../../../ui/core/pagination";
 import { Table } from "../../../ui/core/table";
 import { cn } from "../../../ui/core/utils/cn";
+import type { AdminUserFilter } from "../../types";
 import { AUTH_COPY } from "../content";
+import { ADMIN_USER_FILTERS } from "../schemas";
+import type { AuthConsoleAccess } from "../types";
+import { AdminAccessList } from "./admin-user-console";
+import { AuthFilterLinks } from "./filter-links";
 import { nestedHeadingLevel } from "./heading";
 import { AuthTimestamp } from "./timestamp";
 import type { AdminUsersViewProps } from "./types";
 
-/** The administrative user listing, with its search form and its forward cursor. @public */
-export const AdminUsersView: FC<AdminUsersViewProps> = ({ users, query, nextCursor, paths, icon: AppIcon, class: cls, level }) => {
+const UserAccess: FC<{ readonly access: readonly AuthConsoleAccess[] }> = ({ access }) =>
+  access.length === 0 ? <span class='text-sm text-muted-foreground'>{AUTH_COPY.admin.users.noAccess}</span> : <AdminAccessList access={access} />;
+
+const UserFilters: FC<{ readonly paths: AdminUsersViewProps["paths"]; readonly current: AdminUserFilter | "everyone" | null }> = ({
+  paths,
+  current,
+}) => {
+  const copy = AUTH_COPY.admin.users;
+  const links = [
+    { key: "everyone", label: copy.everyone, href: paths.users.list() },
+    ...ADMIN_USER_FILTERS.map((key) => ({ key, label: copy.filter[key], href: paths.users.list({}, { searchParams: { filter: key } }) })),
+  ];
+  return <AuthFilterLinks label={copy.filters} links={links} current={current} dataRef='admin-user-filter' />;
+};
+
+/** The administrative user listing, with its search form and its forward cursor, and under the admin console its filters and each account's apps. @public */
+export const AdminUsersView: FC<AdminUsersViewProps> = ({ users, query, nextCursor, console: held, paths, icon: AppIcon, class: cls, level }) => {
   const Heading = `h${level ?? 1}` as "h1";
   const copy = AUTH_COPY.admin.users;
   const searched = query !== "";
   const listPath = paths.users.list();
-  const nextSearch = query === "" ? { after: nextCursor } : { q: query, after: nextCursor };
-  const nextPath = nextCursor === null ? null : paths.users.list({}, { searchParams: nextSearch });
+  const filter = held?.filter ?? null;
+  const narrowed = { ...(query === "" ? {} : { q: query }), ...(filter === null ? {} : { filter }) };
+  const nextPath = nextCursor === null ? null : paths.users.list({}, { searchParams: { ...narrowed, after: nextCursor } });
+  const emptyTitle = filter === null ? copy.emptyTitle(searched) : copy.filteredTitle;
 
   return (
     <div class={cn("mx-auto flex w-full max-w-4xl flex-col gap-6", cls)}>
@@ -36,10 +58,11 @@ export const AdminUsersView: FC<AdminUsersViewProps> = ({ users, query, nextCurs
         </FormField>
         <Button type='submit'>{copy.search}</Button>
       </Form>
+      {held === undefined ? null : <UserFilters paths={paths} current={searched ? null : (filter ?? "everyone")} />}
       {users.length === 0 ? (
         <EmptyState>
-          <EmptyState.Title level={nestedHeadingLevel(level ?? 1)}>{copy.emptyTitle(searched)}</EmptyState.Title>
-          <EmptyState.Description>{copy.emptyDescription(searched)}</EmptyState.Description>
+          <EmptyState.Title level={nestedHeadingLevel(level ?? 1)}>{emptyTitle}</EmptyState.Title>
+          {filter === null ? <EmptyState.Description>{copy.emptyDescription(searched)}</EmptyState.Description> : null}
           <EmptyState.Actions>
             <Button asChild tone='neutral' appearance='outline'>
               <a href={listPath} data-ref='admin-user-clear'>
@@ -55,6 +78,7 @@ export const AdminUsersView: FC<AdminUsersViewProps> = ({ users, query, nextCurs
               <Table.Head>{copy.email}</Table.Head>
               <Table.Head>{copy.role}</Table.Head>
               <Table.Head>{copy.status}</Table.Head>
+              {held === undefined ? null : <Table.Head>{copy.access}</Table.Head>}
               <Table.Head>{copy.verified}</Table.Head>
               <Table.Head>{copy.created}</Table.Head>
               <Table.Head>
@@ -76,6 +100,11 @@ export const AdminUsersView: FC<AdminUsersViewProps> = ({ users, query, nextCurs
                     {AUTH_COPY.admin.status(user.deactivatedAt === null)}
                   </Badge>
                 </Table.Cell>
+                {held === undefined ? null : (
+                  <Table.Cell>
+                    <UserAccess access={held.access.get(user.id) ?? []} />
+                  </Table.Cell>
+                )}
                 <Table.Cell>
                   {user.emailVerifiedAt === null ? (
                     <Badge tone='warning' data-ref='admin-user-verified'>

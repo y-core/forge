@@ -84,6 +84,9 @@ const OWN_PAGE = '<main data-view="own">own page</main>';
 const INVITE_TYPED = { accessPolicy: "invite", defaultRole: "" };
 const LISTED = { redirectUris: "https://notes.example.test/auth/callback", postLogoutUris: "https://notes.example.test/" };
 
+const NOTES_SUMMARY = { id, slug: "notes", name: "Notes", disabledAt: null, access: NOTES.access, roles: [], createdAt: 1, updatedAt: 1 };
+const COUNTS = { members: 0, liveSessions: 0 };
+
 describe("the app listing", () => {
   it("lists every app by slug, linking each to its page", async () => {
     const { browser } = await signedIn(createFakeIssuerAdminStores([client({ id: "01920000-0000-7000-8000-000000000002", slug: "tasks" }), NOTES]));
@@ -411,6 +414,12 @@ describe("the app page's writes", () => {
       fields: { access_policy: "open", default_role: "member" },
     },
     {
+      name: "the roles it lists",
+      stores: () => createFakeIssuerAdminStores([client({ roles: ["admin", "member"] })]),
+      action: clients.roles.href({ id }),
+      fields: { roles: "admin\r\nmember\r\n" },
+    },
+    {
       name: "the enabled status it holds",
       stores: () => createFakeIssuerAdminStores(),
       action: clients.status.href({ id }),
@@ -454,6 +463,7 @@ describe("the app page's writes", () => {
     ["retire", clients.retire.href({ id: "01920000-0000-7000-8000-0000000000ff" }), {}],
     ["status", clients.status.href({ id: "01920000-0000-7000-8000-0000000000ff" }), { status: "disabled" }],
     ["access", clients.access.href({ id: "01920000-0000-7000-8000-0000000000ff" }), { access_policy: "open", default_role: "member" }],
+    ["roles", clients.roles.href({ id: "01920000-0000-7000-8000-0000000000ff" }), { roles: "member" }],
   ])("answers the %s write to an unknown app with 404", async (_name, action, fields) => {
     const { browser } = await signedIn();
     expect((await browser.postWithToken(action, fields)).status).toBe(404);
@@ -468,9 +478,10 @@ describe("the app page's writes", () => {
         clients.retire.href({ id }),
         clients.status.href({ id }),
         clients.access.href({ id }),
+        clients.roles.href({ id }),
       ].map(async (action) => [(await browser.postWithToken(action, { status: "disabled", access_policy: "invite", default_role: "" })).status]),
     );
-    expect(answers).toEqual([[503], [503], [503], [503], [503]]);
+    expect(answers).toEqual([[503], [503], [503], [503], [503], [503]]);
   });
 
   const WRITES = [
@@ -479,11 +490,21 @@ describe("the app page's writes", () => {
     ["retirePreviousSecret", clients.retire, {}],
     ["setDisabled", clients.status, { status: "disabled" }],
     ["setAccess", clients.access, { access_policy: "open", default_role: "member" }],
+    ["setRoles", clients.roles, { roles: "member" }],
   ] as const;
+
+  const GONE = {
+    setUris: false,
+    rotateSecret: "not-found",
+    retirePreviousSecret: false,
+    setDisabled: false,
+    setAccess: "not-found",
+    setRoles: { status: "not-found" },
+  };
 
   it.each(WRITES)("answers 503 when %s alone fails, and 404 when the app went away before it, changing no row", async (method, route, fields) => {
     const statuses = [];
-    for (const answer of [err(new AuthStoreError("unavailable", method)), ok(method === "rotateSecret" ? "not-found" : false)]) {
+    for (const answer of [err(new AuthStoreError("unavailable", method)), ok(GONE[method])]) {
       const held = { ...NOTES, previousSecretHash: method === "retirePreviousSecret" ? new Uint8Array(32) : null };
       const { browser, stores } = await signedIn(createFakeIssuerAdminStores([held]));
       Object.assign(stores.clients, { [method]: async () => answer });
@@ -514,11 +535,153 @@ describe("the app page's writes", () => {
   });
 });
 
+function offeredOf(html: string, field: string): { readonly offered: string[]; readonly selected: string[] } {
+  const options = findTags(findElement(html, "select", `name="${field}"`), 'data-slot="select-option"');
+  const valuesOf = (tags: readonly string[]) => tags.map((tag) => readAttribute(tag, "value"));
+  return { offered: valuesOf(options), selected: valuesOf(options.filter((tag) => "selected" in readAttributes(tag))) };
+}
+
+describe("the roles an app knows", () => {
+  const show = clients.show.href({ id });
+  const LISTING = client({ roles: ["admin", "member"] });
+
+  it("saves the roles typed one per line, dropping blank lines, and returns to the app's page", async () => {
+    const { browser, stores } = await signedIn();
+    const res = await browser.submit(show, clients.roles.href({ id }), { roles: " admin \r\n\r\nmember" });
+    expect([res.status, res.headers.get("location"), stores.clientRows.get(id)?.roles]).toEqual([303, show, ["admin", "member"]]);
+  });
+
+  it("empties the list, so the app accepts any role again", async () => {
+    const { browser, stores } = await signedIn(createFakeIssuerAdminStores([LISTING]));
+    const res = await browser.submit(show, clients.roles.href({ id }), { roles: "" });
+    expect([res.status, stores.clientRows.get(id)?.roles]).toEqual([303, []]);
+  });
+
+  it.each([
+    ["an uppercase role", "Admin"],
+    ["a role named twice", "admin\nadmin"],
+    ["more roles than an app lists", Array.from({ length: 21 }, (_, index) => `role-${index}`).join("\n")],
+  ])("refuses %s at the field with 422, keeping what was typed and changing nothing", async (_name, typed) => {
+    const { browser, stores } = await signedIn(createFakeIssuerAdminStores([LISTING]));
+    const res = await browser.submit(show, clients.roles.href({ id }), { roles: typed });
+    const html = await res.text();
+    expect([res.status, errorOf(html, "roles"), valueOf(html, "roles"), stores.clientRows.get(id)]).toEqual([
+      422,
+      AUTH_ISSUER_FIELD_REFUSALS.roles,
+      typed,
+      LISTING,
+    ]);
+  });
+
+  it("refuses a list leaving out a role a grant or the default holds with 409, naming each and keeping what was typed", async () => {
+    const open = client({ access: { policy: "open", defaultRole: "member" } });
+    const held = { userId: fixedGrace.id, clientId: id, role: "editor", createdAt: 1, updatedAt: 1 };
+    const { browser, stores } = await signedIn(createFakeIssuerAdminStores([open], [held]));
+    const res = await browser.submit(show, clients.roles.href({ id }), { roles: "admin" });
+    const html = await res.text();
+    expect([res.status, errorOf(html, "roles"), valueOf(html, "roles"), stores.clientRows.get(id)]).toEqual([
+      409,
+      "Still in use, by someone with access, a pending invitation or the default role: editor, member. Keep each one, or change who holds it first.",
+      "admin",
+      open,
+    ]);
+  });
+
+  it("refuses a list leaving out a role only a pending invitation holds with 409", async () => {
+    const invitation = { clientId: id, email: "new@example.test", adminId: null, createdAt: 1, expiresAt: Number.MAX_SAFE_INTEGER };
+    const invited = { ...invitation, id: fixedGrace.id, role: "viewer" };
+    const { browser } = await signedIn(createFakeIssuerAdminStores([LISTING], [], null, [], [invited]));
+    const res = await browser.submit(show, clients.roles.href({ id }), { roles: "admin" });
+    expect([res.status, errorOf(await res.text(), "roles")]).toEqual([
+      409,
+      "Still in use, by someone with access, a pending invitation or the default role: viewer. Keep each one, or change who holds it first.",
+    ]);
+  });
+
+  it("offers the default role from the list, or none, and as text while the list is empty", async () => {
+    const listing = await signedIn(createFakeIssuerAdminStores([client({ ...LISTING, access: { policy: "open", defaultRole: "member" } })]));
+    const invite = await signedIn(createFakeIssuerAdminStores([LISTING]));
+    const any = await signedIn();
+    const pageOf = async ({ browser }: { readonly browser: Browser }) => (await browser.get(show)).text();
+    expect([
+      offeredOf(await pageOf(listing), "default_role"),
+      offeredOf(await pageOf(invite), "default_role"),
+      findElements(await pageOf(any), "select", 'name="default_role"'),
+      inputOf(await pageOf(any), "default_role"),
+    ]).toEqual([{ offered: ["", "admin", "member"], selected: ["member"] }, { offered: ["", "admin", "member"], selected: [""] }, [], ""]);
+  });
+
+  it("refuses a default role the app does not list with 409, showing the list as it stands when the write ran", async () => {
+    const stores = createFakeIssuerAdminStores();
+    const { setAccess } = stores.clients;
+    const edited = {
+      ...stores.clients,
+      setAccess: (...args: Parameters<typeof setAccess>) => {
+        stores.clientRows.set(id, LISTING);
+        return setAccess(...args);
+      },
+    };
+    const { browser } = await signedIn({ ...stores, clients: edited });
+    const res = await browser.submit(show, clients.access.href({ id }), { access_policy: "open", default_role: "editor" });
+    const html = await res.text();
+    expect([res.status, errorOf(html, "default_role"), offeredOf(html, "default_role"), stores.clientRows.get(id)]).toEqual([
+      409,
+      "Notes does not list that role. It lists admin, member.",
+      { offered: ["", "admin", "member"], selected: [""] },
+      LISTING,
+    ]);
+  });
+
+  it("answers 503 when the app cannot be read back after a refused default role, and 404 when it went", async () => {
+    const statuses = [];
+    for (const answer of [err(new AuthStoreError("unavailable", "clients.findById")), ok(null)]) {
+      const stores = createFakeIssuerAdminStores([LISTING]);
+      const setAccess = async () => {
+        Object.assign(stores.clients, { findById: async () => answer });
+        return ok("role-unlisted" as const);
+      };
+      const { browser } = await signedIn({ ...stores, clients: Object.assign(stores.clients, { setAccess }) });
+      statuses.push((await browser.submit(show, clients.access.href({ id }), { access_policy: "open", default_role: "admin" })).status);
+    }
+    expect(statuses).toEqual([503, 404]);
+  });
+});
+
+describe("the counts and dates of an app", () => {
+  const counts = async (_at: number, ids: readonly string[]) => ok(new Map(ids.map((app) => [app, { members: 3, liveSessions: 2 }])));
+  const countsOf = (html: string, tag: string) =>
+    ["issuer-client-members-count", "issuer-client-sessions-count"].map((ref) => readInnerMarkup(findElement(html, tag, `data-ref="${ref}"`)));
+
+  it("shows the members and live sessions on the listing and the app's page, which links each, and dates the app", async () => {
+    const stores = createFakeIssuerAdminStores([client({ createdAt: Date.UTC(2026, 0, 2, 9), updatedAt: Date.UTC(2026, 0, 3, 10) })]);
+    const { browser } = await signedIn({ ...stores, console: { ...stores.console, countClients: counts } });
+    const listing = await (await browser.get(clients.list.href())).text();
+    const page = await (await browser.get(clients.show.href({ id }))).text();
+    expect({
+      listing: countsOf(listing, "td"),
+      page: countsOf(page, "a"),
+      links: ["issuer-client-members-count", "issuer-client-sessions-count"].map((ref) => readAttribute(page, "href", `data-ref="${ref}"`)),
+      dates: ["issuer-client-created", "issuer-client-updated"].map((ref) => readAttribute(page, "datetime", `data-ref="${ref}"`)),
+    }).toEqual({
+      listing: ["3", "2"],
+      page: ["3", "2"],
+      links: [`/admin/clients/${id}/members`, `/admin/sessions?app=${id}`],
+      dates: ["2026-01-02T09:00:00.000Z", "2026-01-03T10:00:00.000Z"],
+    });
+  });
+
+  it("answers 503 on both pages when the counts cannot be read", async () => {
+    const stores = createFakeIssuerAdminStores();
+    const down = async () => err(new AuthStoreError("unavailable", "console.countClients"));
+    const { browser } = await signedIn({ ...stores, console: { ...stores.console, countClients: down } });
+    expect([(await browser.get(clients.list.href())).status, (await browser.get(clients.show.href({ id }))).status]).toEqual([503, 503]);
+  });
+});
+
 describe("options.views on the app pages", () => {
   // Disabled and holding a previous secret, so a summary passing those through is told apart from one defaulting them.
   const RETIRING = client({ disabledAt: 5, previousSecretHash: new Uint8Array(32).fill(7), createdAt: 2, updatedAt: 6 });
-  const RETIRING_SUMMARY = { id, slug: "notes", name: "Notes", disabledAt: 5, access: NOTES.access };
-  const NOTES_SUMMARY = { id, slug: "notes", name: "Notes", disabledAt: null, access: NOTES.access };
+  const RETIRING_SUMMARY = { id, slug: "notes", name: "Notes", disabledAt: 5, access: NOTES.access, roles: [], createdAt: 2, updatedAt: 6 };
 
   it("hands clients exactly the summaries, the cursor, the routes and the icon, under the default page's 200 and headers", async () => {
     const page = recordingView<AuthIssuerClientsViewProps>();
@@ -537,7 +700,7 @@ describe("options.views on the app pages", () => {
       head: { ...served.fallback.head, status: 200 },
       body: issuerDocument("Apps", OWN_PAGE),
       keys: ["clients", "icon", "nextCursor", "routes"],
-      seen: [{ clients: [RETIRING_SUMMARY], nextCursor: null, routes: adminRoutes, icon: served.web.icon }],
+      seen: [{ clients: [{ ...RETIRING_SUMMARY, ...COUNTS }], nextCursor: null, routes: adminRoutes, icon: served.web.icon }],
       defaultRendered: true,
     });
   });
@@ -612,7 +775,16 @@ describe("options.views on the app pages", () => {
         keys: ["client", "icon", "rotated", "routes", "secret"],
         seen: [
           {
-            client: { id: held?.id, slug, name: held?.name, disabledAt: null, access: NOTES.access },
+            client: {
+              id: held?.id,
+              slug,
+              name: held?.name,
+              disabledAt: null,
+              access: NOTES.access,
+              roles: [],
+              createdAt: held?.createdAt,
+              updatedAt: rotated ? NOTES.updatedAt : held?.updatedAt,
+            },
             secret,
             rotated,
             routes: adminRoutes,
@@ -673,15 +845,16 @@ describe("options.views on the app pages", () => {
       }).toStrictEqual({
         head: { ...served.fallback.head, status },
         body: issuerDocument("Notes", OWN_PAGE),
-        keys: ["access", "client", "fieldError", "history", "historyCursor", "icon", "previousSecretLive", "routes", "tokens", "values"],
+        keys: ["access", "client", "fieldError", "history", "historyCursor", "icon", "previousSecretLive", "roles", "routes", "tokens", "values"],
         seen: [
           {
-            client: summary,
+            client: { ...summary, ...COUNTS },
             values,
             access: INVITE_TYPED,
+            roles: "",
             previousSecretLive,
             fieldError,
-            tokens: { uris: token, rotate: token, retire: token, status: token, access: token },
+            tokens: { uris: token, rotate: token, retire: token, status: token, access: token, roles: token },
             history: [],
             historyCursor: null,
             routes: adminRoutes,
@@ -788,12 +961,13 @@ describe("a body over the auth form cap sent with a header CSRF token", () => {
       body: issuerDocument("Notes", OWN_PAGE),
       seen: [
         {
-          client: { id, slug: "notes", name: "Notes", disabledAt: null, access: NOTES.access },
+          client: { ...NOTES_SUMMARY, ...COUNTS },
           values,
           access,
+          roles: "",
           previousSecretLive: false,
           fieldError: FIELD_ERROR,
-          tokens: { uris: token, rotate: token, retire: token, status: token, access: token },
+          tokens: { uris: token, rotate: token, retire: token, status: token, access: token, roles: token },
           history: [],
           historyCursor: null,
           routes: adminRoutes,
@@ -923,6 +1097,11 @@ describe("who each write is stamped with", () => {
       drive: (b: Browser) => b.postWithToken(clients.status.href({ id }), { status: "disabled" }),
     },
     {
+      name: "a change of roles",
+      stores: () => createFakeIssuerAdminStores(),
+      drive: (b: Browser) => b.postWithToken(clients.roles.href({ id }), { roles: "member" }),
+    },
+    {
       name: "an access change",
       stores: () => createFakeIssuerAdminStores(),
       drive: (b: Browser) => b.postWithToken(clients.access.href({ id }), { access_policy: "open", default_role: "member" }),
@@ -994,7 +1173,10 @@ describe("an app's history", () => {
     const asked: unknown[] = [];
     const counted = {
       ...stores,
-      events: { listByClient: (...args: Parameters<typeof stores.events.listByClient>) => (asked.push(args), stores.events.listByClient(...args)) },
+      events: {
+        ...stores.events,
+        listByClient: (...args: Parameters<typeof stores.events.listByClient>) => (asked.push(args), stores.events.listByClient(...args)),
+      },
     };
     const { browser } = await signedIn(counted);
     const cursor = event(9).id;
@@ -1011,7 +1193,10 @@ describe("an app's history", () => {
     let reads = 0;
     const counted = {
       ...stores,
-      events: { listByClient: (...args: Parameters<typeof stores.events.listByClient>) => (reads++, stores.events.listByClient(...args)) },
+      events: {
+        ...stores.events,
+        listByClient: (...args: Parameters<typeof stores.events.listByClient>) => (reads++, stores.events.listByClient(...args)),
+      },
     };
     const { browser } = await signedIn(counted);
     const res = await browser.get(`${show}?after=${encodeURIComponent("' OR 1=1 --")}`);
@@ -1025,7 +1210,7 @@ describe("an app's history", () => {
   });
 
   it("answers 503 when an address the history names cannot be read, and renders when the history names nobody", async () => {
-    const down = { findById: async () => err(new AuthStoreError("unavailable", "adminUsers.findById")) };
+    const down = { findByIds: async () => err(new AuthStoreError("unavailable", "adminUsers.findByIds")) };
     const named = await signedIn(createFakeIssuerAdminStores([NOTES], [], null, [event(1, { adminId: fixedAda.id })]), down);
     const nobody = await signedIn(createFakeIssuerAdminStores([NOTES], [], null, [event(1)]), down);
     const refused = await named.browser.get(show);

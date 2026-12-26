@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test";
 
+import { createAuthIssuerConsoleStore } from "../../src/auth/issuer/stores/console";
+import { createAuthClientEventStore } from "../../src/auth/issuer/stores/events";
+import { createAuthClientGrantStore } from "../../src/auth/issuer/stores/grants";
+import { createAuthClientInvitationStore, purgeAuthClientInvitations } from "../../src/auth/issuer/stores/invitations";
+import { createAuthUserTombstoneStore } from "../../src/auth/issuer/stores/tombstones";
 import { createAccessTokenStore } from "../../src/auth/stores/access-tokens";
 import { createAdminUserStore } from "../../src/auth/stores/admin-users";
 import { createCredentialStore } from "../../src/auth/stores/credentials";
@@ -19,10 +24,12 @@ import { openAuthD1 } from "./auth-d1.fixture";
 
 let db: TestD1;
 
+const BOUNDS = { absoluteLifetimeMs: 3_600_000, idleTimeoutMs: 600_000 };
+
 test.describe.configure({ mode: "serial", timeout: 120_000 });
 
 test.beforeAll(async () => {
-  db = await openAuthD1();
+  db = await openAuthD1({ issuer: true });
 });
 
 test.afterAll(async () => {
@@ -98,6 +105,58 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
     index: "auth_users_email_key",
     ordered: true,
   },
+  ...(
+    [
+      ["admins", "auth_users_admin"],
+      ["deactivated", "auth_users_deactivated"],
+      ["unverified", "auth_users_unverified"],
+    ] as const
+  ).flatMap(([filter, index]) => [
+    {
+      title: `adminUsers.list of ${filter} accounts reaches its rows in page order through ${index}`,
+      run: (c: D1Client) => createAdminUserStore(c).list({ filter }),
+      at: 0,
+      index,
+      ordered: true as const,
+    },
+    {
+      title: `adminUsers.list of ${filter} accounts under a cursor reaches its rows in page order through ${index}`,
+      run: (c: D1Client) => createAdminUserStore(c).list({ filter, after: generateUuidv7() }),
+      at: 0,
+      index,
+      ordered: true as const,
+    },
+  ]),
+  ...["auth_factors_failed", "auth_otp_budget_failed", "sqlite_autoindex_auth_users_1"].map((index) => ({
+    title: `adminUsers.list of locked accounts reaches them through ${index}`,
+    run: (c: D1Client) => createAdminUserStore(c).list({ filter: "locked" }),
+    at: 0,
+    index,
+  })),
+  {
+    title: "adminUsers.findByIds reaches its rows through sqlite_autoindex_auth_users_1",
+    run: (c) => createAdminUserStore(c).findByIds([generateUuidv7(), generateUuidv7()]),
+    at: 0,
+    index: "sqlite_autoindex_auth_users_1",
+  },
+  ...["auth_factors_user_kind", "sqlite_autoindex_auth_otp_budget_1"].map((index) => ({
+    title: `adminUsers.listLocks reaches one account's row through ${index}`,
+    run: (c: D1Client) => createAdminUserStore(c).listLocks(generateUuidv7()),
+    at: 0,
+    index,
+  })),
+  {
+    title: "adminUsers.revokeSessions reaches one session by its id",
+    run: (c) => createAdminUserStore(c).revokeSessions({ id: generateUuidv7(), sessionId: generateUuidv7(), at: 1, adminId: generateUuidv7() }),
+    at: 1,
+    index: "sqlite_autoindex_auth_sessions_2",
+  },
+  {
+    title: "adminUsers.revokeSessions reaches the owner's sessions through auth_sessions_user_id",
+    run: (c) => createAdminUserStore(c).revokeSessions({ id: generateUuidv7(), at: 1, adminId: generateUuidv7() }),
+    at: 1,
+    index: "auth_sessions_user_id",
+  },
   {
     title: "credentials.listByUser reaches the owner's rows in order through auth_credentials_user_id",
     run: (c) => createCredentialStore(c).listByUser(generateUuidv7()),
@@ -149,6 +208,97 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
     at: 0,
     index: "auth_security_events_user_id",
   },
+  ...[undefined, generateUuidv7()].flatMap((after) => {
+    const page = after === undefined ? {} : { after };
+    const under = after === undefined ? "" : " under a cursor";
+    return [
+      {
+        title: `securityEvents.list${under} reads in page order through the primary key`,
+        run: (c: D1Client) => createSecurityEventStore(c).list(page),
+        at: 0,
+        index: "sqlite_autoindex_auth_security_events_1",
+        ordered: true as const,
+      },
+      {
+        title: `securityEvents.list of administrators' events${under} reads in page order through auth_security_events_admin`,
+        run: (c: D1Client) => createSecurityEventStore(c).list({ ...page, byAdmin: true }),
+        at: 0,
+        index: "auth_security_events_admin",
+        ordered: true as const,
+      },
+      {
+        title: `clientEvents.list${under} reads in page order through the primary key`,
+        run: (c: D1Client) => createAuthClientEventStore(c).list(page),
+        at: 0,
+        index: "sqlite_autoindex_auth_client_events_1",
+        ordered: true as const,
+      },
+      {
+        title: `clientEvents.list of administrators' events${under} reads in page order through auth_client_events_admin`,
+        run: (c: D1Client) => createAuthClientEventStore(c).list({ ...page, byAdmin: true }),
+        at: 0,
+        index: "auth_client_events_admin",
+        ordered: true as const,
+      },
+      {
+        title: `console.listSessions${under} reads in page order through the unique session id`,
+        run: (c: D1Client) => createAuthIssuerConsoleStore(c, BOUNDS).listSessions(1, page),
+        at: 0,
+        index: "sqlite_autoindex_auth_sessions_2",
+        ordered: true as const,
+      },
+      {
+        title: `console.listSessions of one app${under} reaches its sessions in page order through auth_client_sessions_client_id`,
+        run: (c: D1Client) => createAuthIssuerConsoleStore(c, BOUNDS).listSessions(1, { ...page, clientId: generateUuidv7() }),
+        at: 0,
+        index: "auth_client_sessions_client_id",
+        ordered: true as const,
+      },
+    ];
+  }),
+  ...[undefined, 7].map((after) => ({
+    title: `tombstones.list of administrators' deletions${after === undefined ? "" : " under a cursor"} reads in page order through auth_user_tombstones_admin`,
+    run: (c: D1Client) => createAuthUserTombstoneStore(c).list(after === undefined ? { byAdmin: true } : { byAdmin: true, after }),
+    at: 0,
+    index: "auth_user_tombstones_admin",
+    ordered: true as const,
+  })),
+  ...["auth_users_admin", "auth_factors_failed", "auth_otp_budget_failed", "auth_client_invitations_expires_at"].map((index) => ({
+    title: `console.readOverview counts through ${index}`,
+    run: (c: D1Client) => createAuthIssuerConsoleStore(c, BOUNDS).readOverview(1),
+    at: 0,
+    index,
+  })),
+  ...(
+    [
+      ["members", 0, "auth_client_grants_client_id"],
+      ["live sessions", 1, "auth_client_sessions_client_id"],
+    ] as const
+  ).map(([counted, at, index]) => ({
+    title: `console.countClients counts ${counted} through ${index}`,
+    run: (c: D1Client) => createAuthIssuerConsoleStore(c, BOUNDS).countClients(1, [generateUuidv7(), generateUuidv7()]),
+    at,
+    index,
+  })),
+  ...[undefined, generateUuidv7()].map((after) => ({
+    title: `clientInvitations.listByClient${after === undefined ? "" : " under a cursor"} reads in page order through auth_client_invitations_client_id`,
+    run: (c: D1Client) => createAuthClientInvitationStore(c).listByClient(generateUuidv7(), 1, after === undefined ? {} : { after }),
+    at: 0,
+    index: "auth_client_invitations_client_id",
+    ordered: true as const,
+  })),
+  {
+    title: "clientGrants.claimInvitation reaches the invitation through its address's unique index",
+    run: (c) => createAuthClientGrantStore(c).claimInvitation({ userId: generateUuidv7(), clientId: generateUuidv7() }, 1),
+    at: 0,
+    index: "sqlite_autoindex_auth_client_invitations_2",
+  },
+  {
+    title: "purgeAuthClientInvitations reaches the expired rows through auth_client_invitations_expires_at",
+    run: (c) => purgeAuthClientInvitations(c, 1),
+    at: 0,
+    index: "auth_client_invitations_expires_at",
+  },
   {
     title: "sessions.resolve reaches its row through sqlite_autoindex_auth_sessions_1",
     run: (c) => createAuthSessionStore(c).resolve(new Uint8Array(32), 1),
@@ -180,34 +330,34 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
     index: "auth_recovery_codes_user_hash",
   },
   {
-    title: "adminUsers.claimFirstAdmin checks for an existing admin through auth_users_active_admin",
+    title: "adminUsers.claimFirstAdmin checks for an existing admin through auth_users_admin",
     run: (c) => createAdminUserStore(c).claimFirstAdmin(generateUuidv7(), 1),
     at: 0,
-    index: "auth_users_active_admin",
+    index: "auth_users_admin",
   },
   {
-    title: "adminUsers.countAdmins counts the active admins through auth_users_active_admin",
+    title: "adminUsers.countAdmins counts the active admins through auth_users_admin",
     run: (c) => createAdminUserStore(c).countAdmins(),
     at: 0,
-    index: "auth_users_active_admin",
+    index: "auth_users_admin",
   },
   {
-    title: "adminUsers.setAdmin's demotion counts the remaining admins through auth_users_active_admin",
+    title: "adminUsers.setAdmin's demotion counts the remaining admins through auth_users_admin",
     run: (c) => createAdminUserStore(c).setAdmin({ id: generateUuidv7(), isAdmin: false, at: 1, adminId: generateUuidv7() }),
     at: 0,
-    index: "auth_users_active_admin",
+    index: "auth_users_admin",
   },
   {
-    title: "adminUsers.setDeactivated counts the remaining admins through auth_users_active_admin",
+    title: "adminUsers.setDeactivated counts the remaining admins through auth_users_admin",
     run: (c) => createAdminUserStore(c).setDeactivated({ id: generateUuidv7(), deactivated: true, at: 1, adminId: generateUuidv7() }),
     at: 0,
-    index: "auth_users_active_admin",
+    index: "auth_users_admin",
   },
   {
-    title: "adminUsers.remove's guarded delete counts the remaining admins through auth_users_active_admin",
+    title: "adminUsers.remove's guarded delete counts the remaining admins through auth_users_admin",
     run: (c) => createAdminUserStore(c).remove({ id: generateUuidv7(), adminId: generateUuidv7() }),
     at: 1,
-    index: "auth_users_active_admin",
+    index: "auth_users_admin",
   },
 ];
 

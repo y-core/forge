@@ -176,7 +176,7 @@ describe("AuthFactorsView", () => {
       holder: headings(await panel({ manage: fixedAccount })),
       order: documentOrderOf(html, 'id="auth-factors-admin-heading"', 'data-slot="table"'),
     }).toEqual({
-      reset: ["h1 Sign-in methods", "h2 Administrator actions"],
+      reset: ["h1 Sign-in methods", "h2 Administrator actions", "h2 Reset second factors"],
       clearLocks: ["h1 Sign-in methods", "h2 Administrator actions"],
       holder: ["h1 Sign-in methods"],
       order: ['data-slot="table"', 'id="auth-factors-admin-heading"'],
@@ -190,6 +190,15 @@ describe("AuthFactorsView", () => {
       mains: html.match(/<main[\s>]/g)?.length,
       h1: elementsOf(html, "h1", 'class="text-xl').length,
     }).toEqual({ main: AUTH_FACTORS_ID, mains: 1, h1: 1 });
+  });
+
+  it("is a bare section at level 1 too where the page's own frame holds the <main>", async () => {
+    const html = await panel({ bare: true });
+    expect({
+      section: attrOf(html, 'data-slot="auth-step"', "id"),
+      mains: html.match(/<main[\s>]/g),
+      h1: elementsOf(html, "h1", 'class="text-xl').length,
+    }).toEqual({ section: AUTH_FACTORS_ID, mains: null, h1: 1 });
   });
 
   it("is a bare section carrying the panel's id below level 1, so the fragment an admin page swaps in holds no <main>", async () => {
@@ -248,17 +257,19 @@ describe("AuthFactorsView after a step-up by recovery code", () => {
 });
 
 describe("AuthFactorsView's administrative reset", () => {
-  it("posts a confirm-guarded reset to the path it is given, carrying its own token", async () => {
+  it("posts the reset from a dialog the opening button only opens, carrying its own token", async () => {
     const html = await panel({ reset: { path: "/admin/users/u2/factors/reset", csrfToken: "csrf-reset" } });
     const form = elementOf(html, "form", 'action="/admin/users/u2/factors/reset"');
     expect({
       post: attrOf(form, "hx-post", "hx-post"),
-      confirm: attrOf(form, "hx-confirm", "hx-confirm"),
+      confirm: words(elementOf(elementOf(html, "dialog", 'id="auth-factors-reset"'), "p", 'data-slot="dialog-description"')),
+      opener: attrOf(html, 'data-ref="factors-reset-open"', "type"),
       token: attrOf(form, 'name="_csrf"', "value"),
-      button: words(elementOf(form, "button", 'data-ref="factors-reset"')),
+      button: words(elementOf(form, "button", 'data-ref="factors-reset-submit"')),
     }).toEqual({
       post: "/admin/users/u2/factors/reset",
       confirm: "Remove every second factor and recovery code on this account, and sign it out everywhere? This cannot be undone.",
+      opener: "button",
       token: "csrf-reset",
       button: "Reset second factors",
     });
@@ -275,7 +286,7 @@ describe("AuthFactorsView's administrative reset", () => {
   });
 
   it("offers no reset on a panel given none, which is what the account holder reads", async () => {
-    expect(tagOf(await panel({ manage: fixedAccount }), 'data-ref="factors-reset"')).toBe("");
+    expect(tagOf(await panel({ manage: fixedAccount }), 'data-ref="factors-reset-submit"')).toBe("");
   });
 });
 

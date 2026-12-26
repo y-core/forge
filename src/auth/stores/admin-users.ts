@@ -1,8 +1,9 @@
 import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
 import type { D1Client, SqlFragment } from "../../storage/db/types";
+import { convertBytesToUuid } from "../../storage/db/uuid";
 import { AUTH_FACTOR_GUESS_CEILING, AUTH_OTP_GUESS_CEILING } from "../config";
-import type { AdminUserOutcome, AdminUserStore, AuthStoreResult, AuthUserPage } from "../types";
+import type { AdminUserFilter, AdminUserOutcome, AdminUserPage, AdminUserStore, AuthFactorKind, AuthStoreResult, AuthUserPage } from "../types";
 import { accessTokenRevocation } from "./access-tokens";
 import { normalizeEmail } from "./email";
 import { authSecurityEventStatement } from "./events";
@@ -19,9 +20,33 @@ import {
   readUser,
   storeError,
   uuidKey,
+  uuidKeySet,
 } from "./rows";
 import { authSessionRevocation, authSessionRotation } from "./sessions";
 import type { UserRow } from "./types";
+
+const otpLocked = sql`(locked_at IS NOT NULL OR failed_total >= ${AUTH_OTP_GUESS_CEILING})`;
+
+// The lock is stamped by the attempt after the one that reached the ceiling, so an app at the ceiling is locked already.
+const appLocked = sql`(locked_at IS NOT NULL
+        OR (kind = ${"totp-app"} AND confirmed_at IS NOT NULL AND failed_total >= ${AUTH_FACTOR_GUESS_CEILING}))`;
+
+// A lock is only ever stamped on a counted guess, so `failed_total > 0` drops no locked row; stating it is what lets SQLite read the partial indexes.
+/** The accounts with a factor or the emailed code locked, one `user_id` per lock. @internal */
+export const authLockedUserIds: SqlFragment = sql`SELECT user_id FROM auth_factors WHERE failed_total > 0 AND ${appLocked}
+  UNION ALL SELECT user_id FROM auth_otp_budget WHERE failed_total > 0 AND ${otpLocked}`;
+
+const LIST_FILTERS: Readonly<Record<AdminUserFilter, SqlFragment>> = {
+  admins: sql`is_admin = 1`,
+  deactivated: sql`deactivated_at IS NOT NULL`,
+  locked: sql`id IN (${authLockedUserIds})`,
+  unverified: sql`email_verified_at IS NULL`,
+};
+
+function canonicalId(id: string): string | null {
+  const key = uuidKey(id);
+  return key === null ? null : convertBytesToUuid(key);
+}
 
 function upperBound(prefix: string): string | null {
   const points = Array.from(prefix, (char) => char.codePointAt(0) ?? 0);
@@ -63,17 +88,42 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
       return outcome.ok ? readMaybe("adminUsers.findById", outcome.data, readUser) : err(storeError("adminUsers.findById", outcome.error));
     },
 
-    async list(page: AuthUserPage = {}) {
+    async findByIds(ids) {
+      // Each id in its canonical spelling, since one asked for in uppercase names the same row.
+      const wanted = new Map(ids.map((id) => [id, canonicalId(id)]));
+      const keys = uuidKeySet(ids);
+      if (keys === null) return ok(new Map(ids.map((id) => [id, null])));
+      const outcome = await db.query<UserRow>(sql`SELECT * FROM auth_users WHERE id IN ${keys}`);
+      if (!outcome.ok) return err(storeError("adminUsers.findByIds", outcome.error));
+      return readRow("adminUsers.findByIds", () => {
+        const held = new Map(outcome.data.map(readUser).map((user) => [user.id, user]));
+        return new Map([...wanted].map(([id, canonical]) => [id, (canonical === null ? null : held.get(canonical)) ?? null]));
+      });
+    },
+
+    async list(page: AdminUserPage = {}) {
       // Bytewise order on a UUIDv7 primary key *is* time order, so the cursor is the key itself and
       // no `created_at` index has to exist for a newest-first page to be cheap.
       const limit = pageLimit(page.limit);
       const cursor = page.after === undefined ? null : uuidKey(page.after);
       if (page.after !== undefined && !cursor) return ok([]);
+      const filter = page.filter === undefined ? null : LIST_FILTERS[page.filter];
+      const narrowed = filter === null ? sql`` : cursor ? sql` AND ${filter}` : sql` WHERE ${filter}`;
       const fragment = cursor
-        ? sql`SELECT * FROM auth_users WHERE id < ${cursor} ORDER BY id DESC LIMIT ${limit}`
-        : sql`SELECT * FROM auth_users ORDER BY id DESC LIMIT ${limit}`;
+        ? sql`SELECT * FROM auth_users WHERE id < ${cursor}${narrowed} ORDER BY id DESC LIMIT ${limit}`
+        : sql`SELECT * FROM auth_users${narrowed} ORDER BY id DESC LIMIT ${limit}`;
       const outcome = await db.query<UserRow>(fragment);
       return outcome.ok ? readRow("adminUsers.list", () => outcome.data.map(readUser)) : err(storeError("adminUsers.list", outcome.error));
+    },
+
+    async listLocks(id) {
+      const key = uuidKey(id);
+      if (!key) return ok([]);
+      const outcome = await db.query<{ kind: AuthFactorKind }>(
+        sql`SELECT kind FROM auth_factors WHERE user_id = ${key} AND ${appLocked}
+            UNION ALL SELECT ${"email-otp"} FROM auth_otp_budget WHERE user_id = ${key} AND ${otpLocked}`,
+      );
+      return outcome.ok ? ok(outcome.data.map((row) => row.kind)) : err(storeError("adminUsers.listLocks", outcome.error));
     },
 
     async search(query, page: AuthUserPage = {}) {
@@ -175,21 +225,53 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
       return stateRefusal(db, write, sql`deactivated_at IS NOT NULL`, "last-admin-deactivate");
     },
 
-    async remove({ id, adminId }) {
+    async revokeSessions({ id, sessionId, at, adminId }) {
+      const key = uuidKey(id);
+      const admin = uuidKey(adminId);
+      const session = sessionId === undefined ? null : uuidKey(sessionId);
+      if (!key) return ok("not-found");
+      if (!admin) return ok("actor-not-admin");
+      const acting = actingAdmin(admin);
+      const self = canonicalId(id) === canonicalId(adminId);
+      if (self || (sessionId !== undefined && !session)) {
+        // Read even with nothing to write, so an administrator demoted mid-request is answered `actor-not-admin` first.
+        return stateRefusal(db, { operation: "adminUsers.revokeSessions", key, acting }, sql`${self ? 0 : 1}`, "self");
+      }
+      const outcome = await db.batch<{ acting: number; present: number }>([
+        sql`SELECT ${acting} AS acting, (SELECT COUNT(*) FROM auth_users WHERE id = ${key}) AS present`,
+        authSessionRevocation(key, null, session === null ? acting : sql`id = ${session} AND ${acting}`),
+        authSecurityEventStatement(
+          { userKey: key, type: "sessions-revoked", factorKind: null, sessionTokenHash: null, adminKey: admin, at },
+          sql`changes() > 0`,
+        ),
+      ]);
+      if (!outcome.ok) return err(storeError("adminUsers.revokeSessions", outcome.error));
+      const probe = outcome.data[0]?.results[0];
+      if (probe?.acting === 0) return ok("actor-not-admin");
+      if (probe === undefined || probe.present === 0) return ok("not-found");
+      return (outcome.data[1]?.rowsWritten ?? 0) > 0 ? ok("changed") : ok("unchanged");
+    },
+
+    async remove({ id, adminId, alongside }) {
       const key = uuidKey(id);
       const admin = uuidKey(adminId);
       if (!key) return ok("not-found");
       if (!admin) return ok("actor-not-admin");
       const acting = actingAdmin(admin);
+      const removable = sql`id = ${key} AND ${notLastAdmin} AND ${acting}`;
       const outcome = await db.batch<{ acting: number; present: number; removable: number }>([
         sql`SELECT ${acting} AS acting, (SELECT COUNT(*) FROM auth_users WHERE id = ${key}) AS present,
                    (SELECT COUNT(*) FROM auth_users WHERE id = ${key} AND ${notLastAdmin}) AS removable`,
-        sql`DELETE FROM auth_users WHERE id = ${key} AND ${notLastAdmin} AND ${acting}`,
+        ...(alongside === undefined ? [] : [alongside(key, sql`EXISTS (SELECT 1 FROM auth_users WHERE ${removable})`)]),
+        sql`DELETE FROM auth_users WHERE ${removable}`,
+        // The trigger cannot know the administrator. Its row is the newest in the log here, and `changes()` tells it from an older one.
+        sql`UPDATE auth_user_tombstones SET admin_id = ${admin}
+            WHERE seq = (SELECT MAX(seq) FROM auth_user_tombstones) AND user_id = ${key} AND changes() > 0`,
       ]);
       if (!outcome.ok) return isAppKeyDeleteRefusal(outcome.error) ? ok("referenced") : err(storeError("adminUsers.remove", outcome.error));
       const probe = outcome.data[0]?.results[0];
       if (probe?.acting === 0) return ok("actor-not-admin");
-      return authGuardedDeleteOutcome("adminUsers.remove", probe, outcome.data.at(-1)?.rowsWritten ?? 0, "last-admin-delete");
+      return authGuardedDeleteOutcome("adminUsers.remove", probe, outcome.data.at(-2)?.rowsWritten ?? 0, "last-admin-delete");
     },
 
     async resetFactors({ id, at, adminId }) {
@@ -223,10 +305,6 @@ export function createAdminUserStore(db: D1Client): AdminUserStore {
       if (!key) return ok("not-found");
       if (!admin) return ok("actor-not-admin");
       const acting = actingAdmin(admin);
-      const otpLocked = sql`(locked_at IS NOT NULL OR failed_total >= ${AUTH_OTP_GUESS_CEILING})`;
-      // The lock is stamped by the attempt after the one that reached the ceiling, so an app at the ceiling is locked already.
-      const appLocked = sql`(locked_at IS NOT NULL
-        OR (kind = ${"totp-app"} AND confirmed_at IS NOT NULL AND failed_total >= ${AUTH_FACTOR_GUESS_CEILING}))`;
       const locked = sql`(EXISTS (SELECT 1 FROM auth_factors WHERE user_id = ${key} AND ${appLocked})
         OR EXISTS (SELECT 1 FROM auth_otp_budget WHERE user_id = ${key} AND ${otpLocked}))`;
       const outcome = await db.batch<{ acting: number; present: number }>([

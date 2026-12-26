@@ -1,6 +1,7 @@
 import { derivePkceChallenge, generatePkceVerifier } from "../auth/clients/pkce";
 import {
   CLIENT_NAME_MAX,
+  CLIENT_ROLES_MAX,
   CLIENT_ROLE_MAX,
   CLIENT_SLUG_MAX,
   CLIENT_URI_MAX,
@@ -8,11 +9,21 @@ import {
   checkClientRegistration,
 } from "../auth/clients/registration";
 import { CLIENT_SECRET_BYTES, generateClientSecret, hashClientSecret } from "../auth/clients/secret";
-import type { ClientAccessInput, ClientAccessReason, ClientRegistrationRefusal, ClientUrisReason, ClientUrisRefusal } from "../auth/clients/types";
+import type {
+  ClientAccessInput,
+  ClientAccessReason,
+  ClientRegistrationRefusal,
+  ClientRolesReason,
+  ClientRolesRefusal,
+  ClientUrisReason,
+  ClientUrisRefusal,
+} from "../auth/clients/types";
 import { createAuthClientStore } from "../auth/issuer/stores/clients";
 import { createD1Client } from "../storage/db/client";
 import type { D1Database } from "../storage/db/types";
 import type { TestAuthClient, TestAuthClientInput, TestPkcePair } from "./types";
+
+const ROLE_RULE = `1 to ${CLIENT_ROLE_MAX} lowercase letters, digits, dashes and underscores, starting with a letter`;
 
 function describeUrisRefusal(field: string, uris: readonly string[], refusal: ClientUrisRefusal): string {
   const { uri } = refusal;
@@ -27,12 +38,23 @@ function describeUrisRefusal(field: string, uris: readonly string[], refusal: Cl
   return refusals[refusal.reason];
 }
 
+function describeRolesRefusal(roles: readonly string[], refusal: ClientRolesRefusal): string {
+  const role = JSON.stringify(refusal.role);
+  const refusals: Record<ClientRolesReason, string> = {
+    "too-many": `roles names ${roles.length} roles; name at most ${CLIENT_ROLES_MAX}`,
+    malformed: `roles names ${role}, which is not a role: ${ROLE_RULE}`,
+    repeated: `roles names ${role} twice`,
+  };
+  return refusals[refusal.reason];
+}
+
 function describeAccessRefusal(access: ClientAccessInput, reason: ClientAccessReason): string {
   const refusals: Record<ClientAccessReason, string> = {
     "unknown-policy": `access.policy ${JSON.stringify(access.policy)} is neither open nor invite`,
     "role-without-open": "access.defaultRole is granted only by an open client",
     "open-without-role": "access.policy open needs a defaultRole",
-    "malformed-role": `access.defaultRole ${JSON.stringify(access.defaultRole)} is not a role: 1 to ${CLIENT_ROLE_MAX} lowercase letters, digits, dashes and underscores, starting with a letter`,
+    "malformed-role": `access.defaultRole ${JSON.stringify(access.defaultRole)} is not a role: ${ROLE_RULE}`,
+    "unlisted-role": `access.defaultRole ${JSON.stringify(access.defaultRole)} is not one of roles`,
   };
   return refusals[reason];
 }
@@ -46,6 +68,8 @@ function describeRegistrationRefusal(input: TestAuthClientInput, access: ClientA
     case "redirectUris":
     case "postLogoutUris":
       return describeUrisRefusal(refusal.field, input[refusal.field], refusal);
+    case "roles":
+      return describeRolesRefusal(input.roles ?? [], refusal);
     case "access":
       return describeAccessRefusal(access, refusal.reason);
     case "id":

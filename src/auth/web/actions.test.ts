@@ -113,7 +113,7 @@ import { AUTH_NOTICE_SESSION_KEY, listAuthEnrollmentPaths, createAuthPaths } fro
 import { AUTH_TOTP_SETUP_RESTARTED } from "./resolve";
 import { defineAuthRoutes } from "./routes";
 import type { AuthAdminGuardOptions, AuthIdentity, AuthRequestServices, AuthTurnstileOptions, AuthWebOptions } from "./types";
-import type { AuthJourneyOptions } from "./types";
+import type { AuthConsoleOptions, AuthJourneyOptions } from "./types";
 import { AUTH_ADMIN_USER_EDIT_ID } from "./views/admin-user-edit";
 import {
   admitAuthIdentity,
@@ -137,6 +137,7 @@ import {
   createFakeAuthSigninFlow,
   createFakeAuthSignupFlow,
   createFakeAuthUser,
+  createFakeAuthConsole,
   createFakeAuthUserStore,
   FAKE_TURNSTILE,
   FAKE_TURNSTILE_KEYS,
@@ -4510,9 +4511,9 @@ describe("createAdminUserActions", () => {
 
   it("re-renders the account at 200 when the write went through", async () => {
     const options = optionsWith({ users: createFakeAuthUserStore([signedIn]), admin: createFakeAdminUserStore([member]) });
-    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
+    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "POST", "/admin/users/:id", createAdminUserActions(options).update);
 
-    const res = await app.request("/admin/users/u2", formBody({ role: "admin", expectedRole: "member" }, "PATCH"));
+    const res = await app.request("/admin/users/u2", formBody({ role: "admin", expectedRole: "member" }, "POST"));
     expect(res.status).toBe(200);
   });
 
@@ -4522,9 +4523,9 @@ describe("createAdminUserActions", () => {
       users: createFakeAuthUserStore([signedIn]),
       admin: createFakeAdminUserStore([admin], { setAdmin: async () => ok("last-admin-demote" as const) }),
     });
-    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
+    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "POST", "/admin/users/:id", createAdminUserActions(options).update);
 
-    const res = await app.request("/admin/users/u2", formBody({ role: "member", expectedRole: "admin" }, "PATCH"));
+    const res = await app.request("/admin/users/u2", formBody({ role: "member", expectedRole: "admin" }, "POST"));
     expect(await adminRefusalOf(res)).toEqual({
       status: 409,
       reason: "This is the last admin who can still sign in — promote another admin before removing this role.",
@@ -4533,9 +4534,9 @@ describe("createAdminUserActions", () => {
 
   it("answers 404 for an account that is no longer there", async () => {
     const options = optionsWith({ users: createFakeAuthUserStore([signedIn]), admin: createFakeAdminUserStore([]) });
-    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
+    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "POST", "/admin/users/:id", createAdminUserActions(options).update);
 
-    const res = await app.request("/admin/users/u2", formBody({ role: "member", expectedRole: "admin" }, "PATCH"));
+    const res = await app.request("/admin/users/u2", formBody({ role: "member", expectedRole: "admin" }, "POST"));
     expect(await adminRefusalOf(res)).toEqual({ status: 404, reason: "Not Found" });
   });
 
@@ -4575,9 +4576,9 @@ describe("createAdminUserActions", () => {
     const deactivated: string[] = [];
     const admin = createFakeAdminUserStore([self], { setDeactivated: async ({ id }) => (deactivated.push(id), ok("changed" as const)) });
     const options = optionsWith({ users: createFakeAuthUserStore([self]), admin });
-    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
+    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "POST", "/admin/users/:id", createAdminUserActions(options).update);
 
-    const res = await app.request("/admin/users/u9", formBody({ status: "deactivated", expectedStatus: "active" }, "PATCH"));
+    const res = await app.request("/admin/users/u9", formBody({ status: "deactivated", expectedStatus: "active" }, "POST"));
     expect({ answer: await adminRefusalOf(res), deactivated }).toEqual({ answer: { status: 409, reason: SELF_REFUSAL }, deactivated: [] });
   });
 
@@ -4586,9 +4587,9 @@ describe("createAdminUserActions", () => {
     const demoted: string[] = [];
     const admin = createFakeAdminUserStore([self], { setAdmin: async ({ id }) => (demoted.push(id), ok("changed" as const)) });
     const options = optionsWith({ users: createFakeAuthUserStore([self]), admin });
-    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
+    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "POST", "/admin/users/:id", createAdminUserActions(options).update);
 
-    const res = await app.request("/admin/users/u9", formBody({ role: "member", expectedRole: "admin" }, "PATCH"));
+    const res = await app.request("/admin/users/u9", formBody({ role: "member", expectedRole: "admin" }, "POST"));
     expect({ answer: await adminRefusalOf(res), demoted }).toEqual({ answer: { status: 409, reason: SELF_REFUSAL }, demoted: [] });
   });
 
@@ -4598,9 +4599,9 @@ describe("createAdminUserActions", () => {
     const writes: unknown[] = [];
     const admin = createFakeAdminUserStore([self, other], { setAdmin: async (write) => (writes.push(write), ok("changed" as const)) });
     const options = optionsWith({ users: createFakeAuthUserStore([self]), admin });
-    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
+    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "POST", "/admin/users/:id", createAdminUserActions(options).update);
 
-    const res = await app.request("/admin/users/u2", formBody({ role: "member", expectedRole: "admin" }, "PATCH"));
+    const res = await app.request("/admin/users/u2", formBody({ role: "member", expectedRole: "admin" }, "POST"));
     expect(res.status).toBe(200);
     expect(writes).toEqual([{ id: "u2", isAdmin: false, at: 1_000, adminId: "u9" }]);
   });
@@ -4626,9 +4627,9 @@ describe("createAdminUserActions", () => {
     const writes: unknown[] = [];
     const admin = createFakeAdminUserStore([self], { setDeactivated: async (write) => (writes.push(write), ok("changed" as const)) });
     const options = optionsWith({ users: createFakeAuthUserStore([self]), admin });
-    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
+    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "POST", "/admin/users/:id", createAdminUserActions(options).update);
 
-    const res = await app.request("/admin/users/u9", formBody({ status: "active", expectedStatus: "deactivated" }, "PATCH"));
+    const res = await app.request("/admin/users/u9", formBody({ status: "active", expectedStatus: "deactivated" }, "POST"));
     expect(res.status).toBe(200);
     expect(writes).toEqual([{ id: "u9", deactivated: false, at: 1_000, adminId: "u9" }]);
   });
@@ -4679,6 +4680,94 @@ describe("createAdminUserActions", () => {
   });
 });
 
+describe("createAdminUserActions — ending an account's sessions", () => {
+  const member = createFakeAuthUser({ id: "u2", email: "member@example.com" });
+  const SESSION = "01920000-0000-7000-8000-0000000000aa";
+  const ONE = "/admin/users/u2/sessions/revoke";
+  const ALL = "/admin/users/u2/sessions/revoke-all";
+
+  function endingApp(
+    seed: Seed = { fresh: true, userId: "u9", admin: true },
+    answer: () => Promise<AuthStoreResult<AdminUserOutcome>> = async () => ok("changed"),
+  ) {
+    const writes: unknown[] = [];
+    const notices = createFakeSecurityNotices();
+    const admin = createFakeAdminUserStore([member, createFakeAuthUser({ id: "u9", email: signedIn.email, isAdmin: true })], {
+      revokeSessions: async (write) => (writes.push(write), answer()),
+    });
+    const options = optionsWith({ users: createFakeAuthUserStore([signedIn]), admin, notices });
+    const actions = createAdminUserActions({ ...options, now: () => 7_000 });
+    const app = mounted(actionApp(seed), "POST", "/admin/users/:id/sessions/revoke", actions.revokeSession);
+    return { app: mounted(app, "POST", "/admin/users/:id/sessions/revoke-all", actions.revokeSessions), writes, sent: notices.sent };
+  }
+
+  it("ends the one session its form names, or every one, returning to the account and mailing nobody", async () => {
+    const { app, writes, sent } = endingApp();
+    const answers = [await app.request(ONE, formBody({ session: SESSION })), await app.request(ALL, formBody({}))];
+    expect({ answers: answers.map((res) => [res.status, res.headers.get("location")]), writes, sent }).toEqual({
+      answers: [
+        [303, "/admin/users/u2/edit"],
+        [303, "/admin/users/u2/edit"],
+      ],
+      writes: [
+        { id: "u2", at: 7_000, adminId: "u9", sessionId: SESSION },
+        { id: "u2", at: 7_000, adminId: "u9" },
+      ],
+      sent: [],
+    });
+  });
+
+  it("returns to the account where the session had already ended", async () => {
+    expect((await endingApp(undefined, async () => ok("unchanged")).app.request(ONE, formBody({ session: SESSION }))).status).toBe(303);
+  });
+
+  it("refuses the administrator's own account at 409, saying where their sessions are", async () => {
+    const { app } = endingApp(undefined, async () => ok("self"));
+    expect(await adminRefusalOf(await app.request("/admin/users/u9/sessions/revoke-all", formBody({})))).toEqual({
+      status: 409,
+      reason: "These are your own sessions, so nothing was ended. End them from your account&#39;s session list.",
+    });
+  });
+
+  it("refuses a session field that is no id at 422, writing nothing", async () => {
+    const { app, writes } = endingApp();
+    expect([(await app.request(ONE, formBody({ session: "all" }))).status, writes]).toEqual([422, []]);
+  });
+
+  it.each([
+    { stored: "not-found", status: 404 },
+    { stored: "actor-not-admin", status: 403 },
+  ] as const)("answers $status when the store says $stored", async ({ stored, status }) => {
+    const { app } = endingApp(undefined, async () => ok(stored));
+    expect((await app.request(ALL, formBody({}))).status).toBe(status);
+  });
+
+  it("answers 503 when the store cannot say", async () => {
+    const { app } = endingApp(undefined, async () => err(new AuthStoreError("unavailable", "test")));
+    expect((await app.request(ALL, formBody({}))).status).toBe(503);
+  });
+
+  it.each([
+    { who: "an anonymous visitor", seed: {}, status: 303, location: "/auth/signin" },
+    { who: "a signed-in member", seed: { fresh: true, userId: "u9" }, status: 403, location: null },
+    {
+      who: "an administrator whose step-up is stale",
+      seed: { userId: "u9", admin: true, signedInAt: Date.now() - 86_400_000, stepUpAt: Date.now() - 86_400_000 },
+      status: 303,
+      location: "/auth/verify?next=%2Fadmin%2Fusers%2Fu2%2Fedit",
+    },
+  ])("turns $who away from both writes", async ({ seed, status, location }) => {
+    for (const [path, body] of [
+      [ONE, { session: SESSION }],
+      [ALL, {}],
+    ] as const) {
+      const { app, writes } = endingApp(seed);
+      const res = await app.request(path, formBody(body));
+      expect([res.status, res.headers.get("location"), writes]).toEqual([status, location, []]);
+    }
+  });
+});
+
 describe("createAdminUserActions — a page rendered before another administrator's change", () => {
   const STALE_REFUSAL = "This account changed since the page was loaded, so nothing was changed. Review it as it is now and try again.";
 
@@ -4691,7 +4780,7 @@ describe("createAdminUserActions — a page rendered before another administrato
       setDeactivated: async ({ id, deactivated }) => (writes.push(`setDeactivated:${id}:${deactivated}`), ok("changed" as const)),
     });
     const options = optionsWith({ users: createFakeAuthUserStore([signedIn]), admin, notices });
-    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
+    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "POST", "/admin/users/:id", createAdminUserActions(options).update);
     mapHandler(app, "GET", "/admin/users/:id/edit", (context) => loadAdminUserEdit(getAppContext(context), options));
     return {
       app,
@@ -4701,7 +4790,7 @@ describe("createAdminUserActions — a page rendered before another administrato
       async formOf(submitRef: string): Promise<Record<string, string>> {
         const html = await (await app.request("/admin/users/u2/edit")).text();
         const form =
-          elementsOf(html, "form", 'hx-patch="/admin/users/u2"').find(
+          elementsOf(html, "form", 'hx-post="/admin/users/u2"').find(
             (markup) => elementsOf(markup, "button", `data-ref="${submitRef}"`).length === 1,
           ) ?? "";
         const fields = [...form.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)].map(([, name, value]) => [name, value]);
@@ -4715,7 +4804,7 @@ describe("createAdminUserActions — a page rendered before another administrato
     const grant = await page.formOf("admin-role-submit");
     page.changeElsewhere({ deactivatedAt: 5 });
 
-    const res = await page.app.request("/admin/users/u2", formBody(grant, "PATCH"));
+    const res = await page.app.request("/admin/users/u2", formBody(grant, "POST"));
     expect({ status: res.status, writes: page.writes, sent: page.sent.map((sent) => sent.notice.type) }).toEqual({
       status: 200,
       writes: ["setAdmin:u2:true"],
@@ -4728,7 +4817,7 @@ describe("createAdminUserActions — a page rendered before another administrato
     const deactivate = await page.formOf("admin-status-submit");
     page.changeElsewhere({ isAdmin: false });
 
-    const res = await page.app.request("/admin/users/u2", formBody(deactivate, "PATCH"));
+    const res = await page.app.request("/admin/users/u2", formBody(deactivate, "POST"));
     expect({ status: res.status, writes: page.writes, sent: page.sent.map((sent) => sent.notice.type) }).toEqual({
       status: 200,
       writes: ["setDeactivated:u2:true"],
@@ -4741,7 +4830,7 @@ describe("createAdminUserActions — a page rendered before another administrato
     const demote = await page.formOf("admin-role-submit");
     page.changeElsewhere({ isAdmin: false });
 
-    const res = await page.app.request("/admin/users/u2", formBody(demote, "PATCH"));
+    const res = await page.app.request("/admin/users/u2", formBody(demote, "POST"));
     expect({ answer: await adminRefusalOf(res), writes: page.writes, sent: page.sent }).toEqual({
       answer: { status: 409, reason: STALE_REFUSAL },
       writes: [],
@@ -4754,7 +4843,7 @@ describe("createAdminUserActions — a page rendered before another administrato
     const deactivate = await page.formOf("admin-status-submit");
     page.changeElsewhere({ deactivatedAt: 5 });
 
-    const res = await page.app.request("/admin/users/u2", formBody(deactivate, "PATCH"));
+    const res = await page.app.request("/admin/users/u2", formBody(deactivate, "POST"));
     expect({ answer: await adminRefusalOf(res), writes: page.writes, sent: page.sent }).toEqual({
       answer: { status: 409, reason: STALE_REFUSAL },
       writes: [],
@@ -4765,7 +4854,7 @@ describe("createAdminUserActions — a page rendered before another administrato
   it("refuses at 422 a body carrying both the role and the status, as a v0.8.4 form did, writing neither", async () => {
     const page = consoleOver(createFakeAuthUser({ id: "u2", email: "member@example.com", deactivatedAt: 5 }));
 
-    const res = await page.app.request("/admin/users/u2", formBody({ role: "admin", status: "active" }, "PATCH"));
+    const res = await page.app.request("/admin/users/u2", formBody({ role: "admin", status: "active" }, "POST"));
     expect({ status: res.status, writes: page.writes }).toEqual({ status: 422, writes: [] });
   });
 });
@@ -4773,7 +4862,7 @@ describe("createAdminUserActions — a page rendered before another administrato
 describe("createAdminUserActions — the write path refuses an unprivileged request of its own accord", () => {
   const member = createFakeAuthUser({ id: "u2", email: "member@example.com" });
 
-  it("redirects an anonymous PATCH to sign-in rather than writing the role it carries", async () => {
+  it("redirects an anonymous POST to sign-in rather than writing the role it carries", async () => {
     let writes = 0;
     const admin = createFakeAdminUserStore([member], {
       setAdmin: async () => {
@@ -4782,9 +4871,9 @@ describe("createAdminUserActions — the write path refuses an unprivileged requ
       },
     });
     const options = optionsWith({ users: createFakeAuthUserStore([signedIn]), admin });
-    const app = mounted(actionApp(), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
+    const app = mounted(actionApp(), "POST", "/admin/users/:id", createAdminUserActions(options).update);
 
-    const res = await app.request("/admin/users/u2", formBody({ role: "admin", expectedRole: "member" }, "PATCH"));
+    const res = await app.request("/admin/users/u2", formBody({ role: "admin", expectedRole: "member" }, "POST"));
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/auth/signin");
     expect(writes).toBe(0);
@@ -4835,9 +4924,9 @@ describe("createAdminUserActions — the write path refuses an unprivileged requ
       },
     });
     const options = optionsWith({ users: createFakeAuthUserStore([member]), admin });
-    const app = mounted(actionApp({ userId: "u2", admin: false }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
+    const app = mounted(actionApp({ userId: "u2", admin: false }), "POST", "/admin/users/:id", createAdminUserActions(options).update);
 
-    const res = await app.request("/admin/users/u2", formBody({ role: "admin", expectedRole: "member" }, "PATCH"));
+    const res = await app.request("/admin/users/u2", formBody({ role: "admin", expectedRole: "member" }, "POST"));
     expect({ status: res.status, body: await res.text(), writes }).toEqual({ status: 403, body: "Forbidden", writes: 0 });
   });
 
@@ -4852,9 +4941,9 @@ describe("createAdminUserActions — the write path refuses an unprivileged requ
     const onRefuse = (c: AppContext) => new Response(`admin only: ${c.url.pathname}`, { status: 403 });
     const options = optionsWith({ users: createFakeAuthUserStore([member]), admin });
     const guarded = demotedBehindAdminChain(actionApp({ userId: "u2", admin: true }), onRefuse);
-    const app = mounted(guarded, "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
+    const app = mounted(guarded, "POST", "/admin/users/:id", createAdminUserActions(options).update);
 
-    const res = await app.request("/admin/users/u2", formBody({ role: "admin", expectedRole: "member" }, "PATCH"));
+    const res = await app.request("/admin/users/u2", formBody({ role: "admin", expectedRole: "member" }, "POST"));
     expect({ status: res.status, body: await res.text(), writes }).toEqual({ status: 403, body: "admin only: /admin/users/u2", writes: 0 });
   });
 
@@ -6841,7 +6930,7 @@ describe("the security notice each account-changing action sends", () => {
     const recorded = async ({ adminId }: AdminUserWrite) => (actors.push(adminId), ok(outcome));
     const admin = createFakeAdminUserStore([target], { setAdmin: recorded, setDeactivated: recorded });
     const options = optionsWith({ users: createFakeAuthUserStore([signedIn]), admin, notices });
-    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "PATCH", "/admin/users/:id", createAdminUserActions(options).update);
+    const app = mounted(actionApp({ fresh: true, userId: "u9", admin: true }), "POST", "/admin/users/:id", createAdminUserActions(options).update);
     return { app, notices, actors };
   }
 
@@ -6858,7 +6947,7 @@ describe("the security notice each account-changing action sends", () => {
   ] as const) {
     it(`records the acting administrator on ${name} and tells the account's own address`, async () => {
       const { app, notices, actors } = adminUpdate(target);
-      await app.request("/admin/users/u2", formBody(form, "PATCH"));
+      await app.request("/admin/users/u2", formBody(form, "POST"));
       expect({ actors, sent: notices.sent }).toEqual({
         actors: ["u9"],
         sent: [{ to: "member@example.com", notice: { type, factorKind: null, at: 1_000 } }],
@@ -6868,9 +6957,9 @@ describe("the security notice each account-changing action sends", () => {
 
   it("tells nobody of a role or status write that found the account already so, still answering it as done", async () => {
     const deactivated = adminUpdate(member, "unchanged");
-    const deactivate = await deactivated.app.request("/admin/users/u2", formBody({ status: "deactivated", expectedStatus: "active" }, "PATCH"));
+    const deactivate = await deactivated.app.request("/admin/users/u2", formBody({ status: "deactivated", expectedStatus: "active" }, "POST"));
     const granted = adminUpdate(member, "unchanged");
-    const grant = await granted.app.request("/admin/users/u2", formBody({ role: "admin", expectedRole: "member" }, "PATCH"));
+    const grant = await granted.app.request("/admin/users/u2", formBody({ role: "admin", expectedRole: "member" }, "POST"));
     expect({ statuses: [deactivate.status, grant.status], sent: [...deactivated.notices.sent, ...granted.notices.sent] }).toEqual({
       statuses: [200, 200],
       sent: [],
@@ -6879,9 +6968,9 @@ describe("the security notice each account-changing action sends", () => {
 
   it("tells nobody of a role or status change the last-admin guard refused", async () => {
     const demoted = adminUpdate({ ...member, isAdmin: true }, "last-admin-demote");
-    await demoted.app.request("/admin/users/u2", formBody({ role: "member", expectedRole: "admin" }, "PATCH"));
+    await demoted.app.request("/admin/users/u2", formBody({ role: "member", expectedRole: "admin" }, "POST"));
     const deactivated = adminUpdate(member, "last-admin-deactivate");
-    await deactivated.app.request("/admin/users/u2", formBody({ status: "deactivated", expectedStatus: "active" }, "PATCH"));
+    await deactivated.app.request("/admin/users/u2", formBody({ status: "deactivated", expectedStatus: "active" }, "POST"));
     expect([demoted.notices.sent, deactivated.notices.sent]).toEqual([[], []]);
   });
 
@@ -7554,7 +7643,7 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
     },
     {
       action: "an administrator's account update",
-      method: "PATCH",
+      method: "POST",
       path: "/admin/users/u2",
       fields: { role: "admin", expectedRole: "member" },
       acted: ["setAdmin:u2:true"],
@@ -7567,7 +7656,7 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
         const options = optionsWith({ users: createFakeAuthUserStore([signedIn]), admin });
         return mounted(
           ahead(actionApp({ fresh: true, userId: "u9", admin: true })),
-          "PATCH",
+          "POST",
           "/admin/users/:id",
           createAdminUserActions(options).update,
         );
@@ -7832,11 +7921,11 @@ describe("every action a signed-in account reaches answers only a request `requi
   const ROWS: readonly Row[] = [
     {
       name: "admin user update",
-      method: "PATCH",
+      method: "POST",
       pattern: "/admin/users/:id",
       path: "/admin/users/u2",
       action: (o) => createAdminUserActions(o).update,
-      body: formBody({ role: "admin", expectedRole: "member" }, "PATCH"),
+      body: formBody({ role: "admin", expectedRole: "member" }, "POST"),
       admin: true,
     },
     {
@@ -8246,10 +8335,10 @@ describe("each store call an action makes answers 503 when it fails, telling nob
     }[] = [
       {
         name: "update",
-        method: "PATCH",
+        method: "POST",
         pattern: "/admin/users/:id",
         path: "/admin/users/u2",
-        body: formBody({ role: "admin", expectedRole: "member" }, "PATCH"),
+        body: formBody({ role: "admin", expectedRole: "member" }, "POST"),
         handler: (actions) => actions.update,
       },
       {
@@ -8278,7 +8367,7 @@ describe("each store call an action makes answers 503 when it fails, telling nob
       },
     ];
 
-    function adminApp(store: Partial<AdminUserStore>, write: (typeof writes)[number]) {
+    function adminApp(store: Partial<AdminUserStore>, write: (typeof writes)[number], console?: AuthConsoleOptions) {
       const notices = createFakeSecurityNotices();
       const options = optionsWith({
         users: createFakeAuthUserStore([signedIn, member]),
@@ -8289,7 +8378,7 @@ describe("each store call an action makes answers 503 when it fails, telling nob
         actionApp({ fresh: true, userId: "u9", admin: true }),
         write.method,
         write.pattern,
-        write.handler(createAdminUserActions(options)),
+        write.handler(createAdminUserActions({ ...options, console })),
       );
       return { app, sent: notices.sent };
     }
@@ -8309,7 +8398,7 @@ describe("each store call an action makes answers 503 when it fails, telling nob
 
     it("answers a role change with 503 when the role cannot be written", async () => {
       const { app, sent } = adminApp({ setAdmin: down("adminUsers.setAdmin") }, byName("update"));
-      expect({ answer: await answerOf(app, "/admin/users/u2", formBody({ role: "admin", expectedRole: "member" }, "PATCH")), sent }).toEqual({
+      expect({ answer: await answerOf(app, "/admin/users/u2", formBody({ role: "admin", expectedRole: "member" }, "POST")), sent }).toEqual({
         answer: PLAIN,
         sent: [],
       });
@@ -8318,7 +8407,7 @@ describe("each store call an action makes answers 503 when it fails, telling nob
     it("answers a deactivation with 503 when the status cannot be written", async () => {
       const { app, sent } = adminApp({ setDeactivated: down("adminUsers.setDeactivated") }, byName("update"));
       expect({
-        answer: await answerOf(app, "/admin/users/u2", formBody({ status: "deactivated", expectedStatus: "active" }, "PATCH")),
+        answer: await answerOf(app, "/admin/users/u2", formBody({ status: "deactivated", expectedStatus: "active" }, "POST")),
         sent,
       }).toEqual({ answer: PLAIN, sent: [] });
     });
@@ -8326,6 +8415,17 @@ describe("each store call an action makes answers 503 when it fails, telling nob
     it("answers a deletion with 503 when the account cannot be removed", async () => {
       const { app, sent } = adminApp({ remove: down("adminUsers.remove") }, byName("remove"));
       expect({ answer: await answerOf(app, "/admin/users/u2", { method: "DELETE" }), sent }).toEqual({ answer: PLAIN, sent: [] });
+    });
+
+    it("hands a deletion the statement the console runs alongside it, and none without a console", async () => {
+      const passed: unknown[] = [];
+      const alongsideRemoval: AuthConsoleOptions["alongsideRemoval"] = (_userKey, guard) => guard;
+      for (const console of [{ ...createFakeAuthConsole(), alongsideRemoval }, undefined]) {
+        const remove: AdminUserStore["remove"] = async ({ alongside }) => (passed.push(alongside), ok("changed"));
+        const { app } = adminApp({ remove }, byName("remove"), console);
+        await app.request("/admin/users/u2", { method: "DELETE" });
+      }
+      expect(passed).toEqual([alongsideRemoval, undefined]);
     });
 
     it("answers a factor reset with 503 when the reset cannot be written", async () => {

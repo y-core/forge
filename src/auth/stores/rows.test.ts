@@ -171,6 +171,7 @@ describe("an id that is not a canonical UUID", () => {
       ["adminUsers.remove", admins.remove({ id, adminId: otherId }), missing],
       ["adminUsers.resetFactors", admins.resetFactors({ id, at: 1, adminId: otherId }), missing],
       ["securityEvents.listByUser", createSecurityEventStore(client).listByUser(id), empty],
+      ["securityEvents.list — cursor", createSecurityEventStore(client).list({ after: id }), empty],
       ["securityEvents.listByUser — cursor", createSecurityEventStore(client).listByUser(fixedUserId, { after: id }), empty],
       ["factors.listByUser", factors.listByUser(id), empty],
       ["factors.find", factors.find(id, "passkey"), none],
@@ -291,6 +292,7 @@ describe("a row that will not decode", () => {
       ["identityLinks.listByUser", createIdentityLinkStore(client).listByUser(fixedUserId)],
       ["sessions.resolve", createAuthSessionStore(client).resolve(new Uint8Array(32), 1)],
       ["sessions.listByUser", createAuthSessionStore(client).listByUser(fixedUserId, 1)],
+      ["securityEvents.list", createSecurityEventStore(client).list()],
       ["securityEvents.listByUser", createSecurityEventStore(client).listByUser(fixedUserId)],
     ];
   }
@@ -400,7 +402,7 @@ describe("schema drift", () => {
     for (const [, alias = ""] of statement.matchAll(/\bauth_\w+ AS (\w+)/g)) allowed.add(alias);
     const missing: string[] = [];
     // An `AS` alias names a result column, not a stored one, so it is not the schema's to declare.
-    const scanned = statement.replace(/\bAS\s+\w+/gi, "").replaceAll("(SELECT value FROM json_each(?))", "(?)");
+    const scanned = statement.replace(/\bAS\s+\w+/gi, "").replace(/\(SELECT (?:value|unhex\(value\)) FROM json_each\(\?\)\)/g, "(?)");
     for (const match of scanned.matchAll(/[a-z_][a-z0-9_]*/g)) {
       const word = match[0];
       if (KEYWORDS.has(word.toUpperCase()) || word.startsWith("auth_") || allowed.has(word)) continue;
@@ -455,9 +457,15 @@ describe("schema drift", () => {
       }),
       swept(createAdminUserStore(client), {
         findById: (admins) => admins.findById(fixedUserId),
+        findByIds: (admins) => admins.findByIds([fixedUserId, otherId]),
+        listLocks: (admins) => admins.listLocks(fixedUserId),
         list: async (admins) => {
           await admins.list();
           await admins.list({ after: otherId });
+          for (const filter of ["admins", "deactivated", "locked", "unverified"] as const) {
+            await admins.list({ filter });
+            await admins.list({ filter, after: otherId });
+          }
         },
         search: async (admins) => {
           await admins.search("a@b.test");
@@ -472,6 +480,10 @@ describe("schema drift", () => {
         setDeactivated: async (admins) => {
           await admins.setDeactivated({ id: fixedUserId, deactivated: true, at: 1, adminId: otherId });
           await admins.setDeactivated({ id: fixedUserId, deactivated: false, at: 1, adminId: otherId });
+        },
+        revokeSessions: async (admins) => {
+          await admins.revokeSessions({ id: fixedUserId, at: 1, adminId: otherId });
+          await admins.revokeSessions({ id: fixedUserId, sessionId: otherId, at: 1, adminId: otherId });
         },
         remove: (admins) => admins.remove({ id: fixedUserId, adminId: otherId }),
         resetFactors: (admins) => admins.resetFactors({ id: fixedUserId, at: 1, adminId: otherId }),
@@ -580,6 +592,10 @@ describe("schema drift", () => {
         },
       }),
       swept(createSecurityEventStore(client), {
+        list: async (events) => {
+          await events.list();
+          await events.list({ after: otherId, byAdmin: true });
+        },
         listByUser: async (events) => {
           await events.listByUser(fixedUserId);
           await events.listByUser(fixedUserId, { after: otherId });

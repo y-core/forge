@@ -155,6 +155,7 @@ var CLIENT_NAME_MAX = 100;
 var CLIENT_URIS_MAX = 10;
 var CLIENT_URI_MAX = 2048;
 var CLIENT_ROLE_MAX = 32;
+var CLIENT_ROLES_MAX = 20;
 var CLIENT_ROLE_SHAPE = new RegExp(`^[a-z][a-z0-9_-]{0,${CLIENT_ROLE_MAX - 1}}$`);
 var CLIENT_ACCESS_POLICIES = ["invite", "open"];
 function isClientSlug(slug) {
@@ -162,6 +163,9 @@ function isClientSlug(slug) {
 }
 function isClientRole(role) {
   return CLIENT_ROLE_SHAPE.test(role);
+}
+function acceptsClientRole(roles, role) {
+  return roles.length === 0 || roles.includes(role);
 }
 function isClientAccessPolicy(policy) {
   return CLIENT_ACCESS_POLICIES.some((known) => known === policy);
@@ -181,12 +185,22 @@ function checkClientUris(uris, required) {
   }
   return ok();
 }
-function checkClientAccess(access) {
+function checkClientRoles(roles) {
+  if (roles.length > CLIENT_ROLES_MAX) return err({ reason: "too-many", role: null });
+  for (const [index, role] of roles.entries()) {
+    if (!isClientRole(role)) return err({ reason: "malformed", role });
+    if (roles.indexOf(role) !== index) return err({ reason: "repeated", role });
+  }
+  return ok();
+}
+function checkClientAccess(access, roles = []) {
   const { policy, defaultRole } = access;
   if (!isClientAccessPolicy(policy)) return err("unknown-policy");
   if (policy === "invite" && defaultRole !== void 0) return err("role-without-open");
   if (policy === "open" && defaultRole === void 0) return err("open-without-role");
-  return defaultRole === void 0 || isClientRole(defaultRole) ? ok() : err("malformed-role");
+  if (defaultRole === void 0) return ok();
+  if (!isClientRole(defaultRole)) return err("malformed-role");
+  return acceptsClientRole(roles, defaultRole) ? ok() : err("unlisted-role");
 }
 function checkClientRegistration(registration) {
   if (!isClientSlug(registration.slug)) return err({ field: "slug" });
@@ -196,7 +210,10 @@ function checkClientRegistration(registration) {
   if (!redirectUris.ok) return err({ field: "redirectUris", ...redirectUris.error });
   const postLogoutUris = checkClientUris(registration.postLogoutUris, false);
   if (!postLogoutUris.ok) return err({ field: "postLogoutUris", ...postLogoutUris.error });
-  const access = checkClientAccess(registration);
+  const { roles = [] } = registration;
+  const listed = checkClientRoles(roles);
+  if (!listed.ok) return err({ field: "roles", ...listed.error });
+  const access = checkClientAccess(registration, roles);
   if (!access.ok) return err({ field: "access", reason: access.error });
   const { id, secret } = registration;
   if (id !== void 0 && !AUTH_UUID_SHAPE.test(id)) return err({ field: "id" });
@@ -450,10 +467,10 @@ function authClientEventStatement(event, guard = sql`1`) {
 }
 
 // src/auth/issuer/stores/clients.ts
-function readUriList(value) {
+function readStringList(value) {
   const parsed = JSON.parse(value);
-  if (!Array.isArray(parsed) || !parsed.every((uri) => typeof uri === "string")) {
-    throw new TypeError("client store: expected a URI list to read back as a JSON array of strings");
+  if (!Array.isArray(parsed) || !parsed.every((entry) => typeof entry === "string")) {
+    throw new TypeError("client store: expected a list to read back as a JSON array of strings");
   }
   return parsed;
 }
@@ -470,26 +487,42 @@ function readClient(row) {
     id: convertBytesToUuid(blobBytes(row.id)),
     slug: row.slug,
     name: row.name,
-    redirectUris: readUriList(row.redirect_uris),
-    postLogoutUris: readUriList(row.post_logout_uris),
+    redirectUris: readStringList(row.redirect_uris),
+    postLogoutUris: readStringList(row.post_logout_uris),
     secretHash: blobBytes(row.secret_hash),
     previousSecretHash: row.previous_secret_hash === null || row.previous_secret_hash === void 0 ? null : blobBytes(row.previous_secret_hash),
     disabledAt: row.disabled_at,
     access: readAccess(row),
+    roles: readStringList(row.roles),
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
 }
+function clientAcceptsRole(clientKey, role) {
+  return sql`NOT EXISTS (SELECT 1 FROM auth_clients AS listing WHERE listing.id = ${clientKey} AND listing.roles <> '[]'
+             AND NOT EXISTS (SELECT 1 FROM json_each(listing.roles) WHERE value = ${role}))`;
+}
+function heldRolesOutside(clientKey, roles, at) {
+  return sql`SELECT role FROM (SELECT role FROM auth_client_grants WHERE client_id = ${clientKey}
+             UNION SELECT role FROM auth_client_invitations WHERE client_id = ${clientKey} AND expires_at > ${at}
+             UNION SELECT default_role FROM auth_clients WHERE id = ${clientKey} AND default_role IS NOT NULL)
+             WHERE role NOT IN (SELECT value FROM json_each(${roles}))`;
+}
 function changedClientEvent(clientKey, adminKey, target) {
   return authClientEventStatement({ clientKey, userKey: null, adminKey, action: target.action, at: target.stamp.at }, sql`changes() > 0`);
 }
-async function updateClient(db, operation, target, { set, differs }, sweep = () => []) {
+function clientUpdate(key, adminKey, target, { set, differs }, guard) {
+  return [
+    sql`UPDATE auth_clients SET ${set}, updated_at = ${target.stamp.at} WHERE id = ${key} AND ${differs} AND ${guard}`,
+    changedClientEvent(key, adminKey, target),
+    sql`SELECT id FROM auth_clients WHERE id = ${key}`
+  ];
+}
+async function updateClient(db, operation, target, change, sweep = () => []) {
   const key = uuidKey(target.clientId);
   if (!key) return ok(false);
   const outcome = await runClientWrite(db, operation, target.stamp, (adminKey, guard) => [
-    sql`UPDATE auth_clients SET ${set}, updated_at = ${target.stamp.at} WHERE id = ${key} AND ${differs} AND ${guard}`,
-    changedClientEvent(key, adminKey, target),
-    sql`SELECT id FROM auth_clients WHERE id = ${key}`,
+    ...clientUpdate(key, adminKey, target, change, guard),
     ...sweep(key, guard)
   ]);
   return outcome.ok ? ok((outcome.data[2]?.results.length ?? 0) > 0) : outcome;
@@ -499,7 +532,10 @@ function createAuthClientStore(db) {
     async create(input, stamp) {
       const { at } = stamp;
       const clientKey = input.id === void 0 ? generateUuidv7Bytes() : uuidKey(input.id);
-      if (clientKey === null) return err(new AuthStoreError("invalid", "clients.create"));
+      const { access, roles = [] } = input;
+      if (clientKey === null || access.policy === "open" && !acceptsClientRole(roles, access.defaultRole)) {
+        return err(new AuthStoreError("invalid", "clients.create"));
+      }
       const row = {
         id: clientKey,
         slug: input.slug,
@@ -509,14 +545,15 @@ function createAuthClientStore(db) {
         secret_hash: input.secretHash,
         previous_secret_hash: null,
         disabled_at: null,
-        ...accessColumns(input.access),
+        ...accessColumns(access),
+        roles: JSON.stringify(roles),
         created_at: at,
         updated_at: at
       };
       const outcome = await runClientWrite(db, "clients.create", stamp, (adminKey, guard) => [
-        sql`INSERT INTO auth_clients (id, slug, name, redirect_uris, post_logout_uris, secret_hash, access_policy, default_role, created_at, updated_at)
+        sql`INSERT INTO auth_clients (id, slug, name, redirect_uris, post_logout_uris, secret_hash, access_policy, default_role, roles, created_at, updated_at)
             SELECT ${clientKey}, ${row.slug}, ${row.name}, ${row.redirect_uris}, ${row.post_logout_uris}, ${row.secret_hash},
-                   ${row.access_policy}, ${row.default_role}, ${at}, ${at} WHERE ${guard}`,
+                   ${row.access_policy}, ${row.default_role}, ${row.roles}, ${at}, ${at} WHERE ${guard}`,
         authClientEventStatement({ clientKey, userKey: null, adminKey, action: "client-created", at }, guard)
       ]);
       return outcome.ok ? readRow("clients.create", () => readClient(row)) : outcome;
@@ -583,17 +620,37 @@ function createAuthClientStore(db) {
         (key, guard) => [sql`DELETE FROM auth_client_sessions WHERE client_id = ${key} AND ${guard}`]
       );
     },
-    setAccess(clientId, access, stamp) {
+    async setAccess(clientId, access, stamp) {
+      const key = uuidKey(clientId);
+      if (!key) return ok("not-found");
       const columns = accessColumns(access);
-      return updateClient(
-        db,
-        "clients.setAccess",
-        { clientId, stamp, action: "client-access-changed" },
-        {
-          set: sql`access_policy = ${columns.access_policy}, default_role = ${columns.default_role}`,
-          differs: sql`(access_policy != ${columns.access_policy} OR default_role IS NOT ${columns.default_role})`
-        }
-      );
+      const accepted = columns.default_role === null ? sql`1` : clientAcceptsRole(key, columns.default_role);
+      const change = {
+        set: sql`access_policy = ${columns.access_policy}, default_role = ${columns.default_role}`,
+        differs: sql`(access_policy != ${columns.access_policy} OR default_role IS NOT ${columns.default_role}) AND ${accepted}`
+      };
+      const outcome = await runClientWrite(db, "clients.setAccess", stamp, (adminKey, guard) => [
+        ...clientUpdate(key, adminKey, { clientId, stamp, action: "client-access-changed" }, change, guard),
+        sql`SELECT ${accepted} AS accepted`
+      ]);
+      if (!outcome.ok) return outcome;
+      if ((outcome.data[2]?.results.length ?? 0) === 0) return ok("not-found");
+      return ok(outcome.data[3]?.results[0]?.accepted === 1 ? "written" : "role-unlisted");
+    },
+    async setRoles(clientId, roles, stamp) {
+      const key = uuidKey(clientId);
+      if (!key) return ok({ status: "not-found" });
+      const listed = JSON.stringify(roles);
+      const leftOut = roles.length === 0 ? sql`SELECT NULL AS role WHERE 0` : heldRolesOutside(key, listed, stamp.at);
+      const change = { set: sql`roles = ${listed}`, differs: sql`roles != ${listed} AND NOT EXISTS (${leftOut})` };
+      const outcome = await runClientWrite(db, "clients.setRoles", stamp, (adminKey, guard) => [
+        ...clientUpdate(key, adminKey, { clientId, stamp, action: "client-roles-changed" }, change, guard),
+        leftOut
+      ]);
+      if (!outcome.ok) return outcome;
+      if ((outcome.data[2]?.results.length ?? 0) === 0) return ok({ status: "not-found" });
+      const inUse = (outcome.data[3]?.results ?? []).map((row) => row.role).sort();
+      return ok(inUse.length === 0 ? { status: "written" } : { status: "roles-in-use", inUse });
     }
   };
 }
@@ -1148,6 +1205,7 @@ function createCountingClient(db, options, tally) {
 }
 
 // src/testing/auth-client.ts
+var ROLE_RULE = `1 to ${CLIENT_ROLE_MAX} lowercase letters, digits, dashes and underscores, starting with a letter`;
 function describeUrisRefusal(field, uris, refusal) {
   const { uri } = refusal;
   const refusals = {
@@ -1160,12 +1218,22 @@ function describeUrisRefusal(field, uris, refusal) {
   };
   return refusals[refusal.reason];
 }
+function describeRolesRefusal(roles, refusal) {
+  const role = JSON.stringify(refusal.role);
+  const refusals = {
+    "too-many": `roles names ${roles.length} roles; name at most ${CLIENT_ROLES_MAX}`,
+    malformed: `roles names ${role}, which is not a role: ${ROLE_RULE}`,
+    repeated: `roles names ${role} twice`
+  };
+  return refusals[refusal.reason];
+}
 function describeAccessRefusal(access, reason) {
   const refusals = {
     "unknown-policy": `access.policy ${JSON.stringify(access.policy)} is neither open nor invite`,
     "role-without-open": "access.defaultRole is granted only by an open client",
     "open-without-role": "access.policy open needs a defaultRole",
-    "malformed-role": `access.defaultRole ${JSON.stringify(access.defaultRole)} is not a role: 1 to ${CLIENT_ROLE_MAX} lowercase letters, digits, dashes and underscores, starting with a letter`
+    "malformed-role": `access.defaultRole ${JSON.stringify(access.defaultRole)} is not a role: ${ROLE_RULE}`,
+    "unlisted-role": `access.defaultRole ${JSON.stringify(access.defaultRole)} is not one of roles`
   };
   return refusals[reason];
 }
@@ -1178,6 +1246,8 @@ function describeRegistrationRefusal(input, access, refusal) {
     case "redirectUris":
     case "postLogoutUris":
       return describeUrisRefusal(refusal.field, input[refusal.field], refusal);
+    case "roles":
+      return describeRolesRefusal(input.roles ?? [], refusal);
     case "access":
       return describeAccessRefusal(access, refusal.reason);
     case "id":

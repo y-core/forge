@@ -135,8 +135,17 @@ export interface ClientUrisRefusal {
   readonly uri: string | null;
 }
 
-/** Why a client's access policy and default role were refused: an unknown policy, a role beside `invite`, `open` without one, or a malformed role. */
-export type ClientAccessReason = "unknown-policy" | "role-without-open" | "open-without-role" | "malformed-role";
+/** Why a client's access policy and default role were refused: an unknown policy, a role beside `invite`, `open` without one, a malformed role, or one the client does not list. */
+export type ClientAccessReason = "unknown-policy" | "role-without-open" | "open-without-role" | "malformed-role" | "unlisted-role";
+
+/** Why the list of roles a client knows was refused. */
+export type ClientRolesReason = "too-many" | "malformed" | "repeated";
+
+/** A refused role list: why, and the role it is about, `null` where the list as a whole was refused. */
+export interface ClientRolesRefusal {
+  readonly reason: ClientRolesReason;
+  readonly role: string | null;
+}
 
 /** A client's access as given: the policy as typed, and the default role named beside it, if any. */
 export interface ClientAccessInput {
@@ -150,6 +159,8 @@ export interface ClientRegistrationInput extends ClientAccessInput {
   readonly name: string;
   readonly redirectUris: readonly string[];
   readonly postLogoutUris: readonly string[];
+  /** The roles the client knows; absent or empty accepts any. */
+  readonly roles?: readonly string[] | undefined;
   readonly id?: string | undefined;
   readonly secret?: string | undefined;
 }
@@ -159,4 +170,5 @@ export type ClientRegistrationRefusal =
   | { readonly field: "slug" | "id" | "secret" }
   | { readonly field: "name"; readonly reason: ClientNameReason }
   | ({ readonly field: "redirectUris" | "postLogoutUris" } & ClientUrisRefusal)
+  | ({ readonly field: "roles" } & ClientRolesRefusal)
   | { readonly field: "access"; readonly reason: ClientAccessReason };

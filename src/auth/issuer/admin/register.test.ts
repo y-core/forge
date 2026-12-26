@@ -7,6 +7,9 @@ describe("registerAuthIssuerAdmin", () => {
     const browser = issuerAdminBrowser(mountIssuerAdmin().app);
     await browser.signIn();
     const pages = [
+      adminRoutes.overview.href(),
+      adminRoutes.sessions.href(),
+      adminRoutes.activity.href(),
       adminRoutes.clients.list.href(),
       adminRoutes.clients.new.href(),
       adminRoutes.clients.show.href({ id: NOTES.id }),

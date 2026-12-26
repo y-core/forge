@@ -10,10 +10,12 @@ import { createAuthClientStore } from "./issuer/stores/clients";
 import { createAuthCodeStore } from "./issuer/stores/codes";
 import { createAuthClientEventStore } from "./issuer/stores/events";
 import { createAuthClientGrantStore } from "./issuer/stores/grants";
+import { createAuthClientInvitationStore } from "./issuer/stores/invitations";
 import { createAuthUserTombstoneStore } from "./issuer/stores/tombstones";
 import type {
   AuthClientEventStore,
   AuthClientGrantStore,
+  AuthClientInvitationStore,
   AuthClientSessionStore,
   AuthClientStore,
   AuthCodeStore,
@@ -84,12 +86,15 @@ const CASES: readonly Case[] = [
   }),
   ...casesOf<AdminUserStore>("adminUsers", createAdminUserStore, {
     findById: (store) => store.findById(USER),
+    findByIds: (store) => store.findByIds([USER]),
+    listLocks: (store) => store.listLocks(USER),
     list: (store) => store.list(),
     search: (store) => store.search("ada"),
     countAdmins: (store) => store.countAdmins(),
     claimFirstAdmin: (store) => store.claimFirstAdmin(USER, AT),
     setAdmin: (store) => store.setAdmin({ ...write, isAdmin: true }),
     setDeactivated: (store) => store.setDeactivated({ ...write, deactivated: true }),
+    revokeSessions: (store) => store.revokeSessions(write),
     remove: (store) => store.remove(write),
     resetFactors: (store) => store.resetFactors(write),
     clearLocks: (store) => store.clearLocks(write),
@@ -167,7 +172,10 @@ const CASES: readonly Case[] = [
     clear: (store) => store.clear(USER, AT, 5, origin),
     unlock: (store) => store.unlock(USER, AT, AT),
   }),
-  ...casesOf<AuthSecurityEventStore>("securityEvents", createSecurityEventStore, { listByUser: (store) => store.listByUser(USER) }),
+  ...casesOf<AuthSecurityEventStore>("securityEvents", createSecurityEventStore, {
+    list: (store) => store.list(),
+    listByUser: (store) => store.listByUser(USER),
+  }),
   ...casesOf<AuthClientStore>("clients", createAuthClientStore, {
     create: (store) =>
       store.create({ slug: "notes", name: "Notes", redirectUris: [], postLogoutUris: [], secretHash: hash, access: { policy: "invite" } }, stamp),
@@ -179,6 +187,7 @@ const CASES: readonly Case[] = [
     retirePreviousSecret: (store) => store.retirePreviousSecret(ID, stamp),
     setDisabled: (store) => store.setDisabled(ID, true, stamp),
     setAccess: (store) => store.setAccess(ID, { policy: "invite" }, stamp),
+    setRoles: (store) => store.setRoles(ID, ["member"], stamp),
   }),
   [
     "clients.rotateSecret, by no administrator,",
@@ -188,17 +197,27 @@ const CASES: readonly Case[] = [
   ...casesOf<AuthClientGrantStore>("clientGrants", createAuthClientGrantStore, {
     put: (store) => store.put(member, "member", stamp),
     find: (store) => store.find(member),
+    claimInvitation: (store) => store.claimInvitation(member, AT),
     grantOpenDefault: (store) => store.grantOpenDefault(member, AT),
     listByUser: (store) => store.listByUser(USER),
     listByClient: (store) => store.listByClient(ID),
     revoke: (store) => store.revoke(member, stamp),
   }),
-  ...casesOf<AuthClientEventStore>("clientEvents", createAuthClientEventStore, { listByClient: (store) => store.listByClient(ID) }),
+  ...casesOf<AuthClientInvitationStore>("clientInvitations", createAuthClientInvitationStore, {
+    invite: (store) => store.invite({ clientId: ID, email: "ada@example.com" }, "member", stamp),
+    listByClient: (store) => store.listByClient(ID, AT),
+    cancel: (store) => store.cancel({ clientId: ID, id: ID }, stamp),
+  }),
+  ...casesOf<AuthClientEventStore>("clientEvents", createAuthClientEventStore, {
+    list: (store) => store.list(),
+    listByClient: (store) => store.listByClient(ID),
+  }),
   ...casesOf<AuthCodeStore>("codes", createAuthCodeStore, {
     put: (store) => store.put("code", { clientId: ID, userId: USER, sessionId: ID, redirectUri: "https://a.example.test/cb", codeChallenge: "c" }),
     take: (store) => store.take("code"),
   }),
   ...casesOf<AuthUserTombstoneStore>("tombstones", createAuthUserTombstoneStore, {
+    list: (store) => store.list(),
     listAfter: (store) => store.listAfter(0),
     locate: (store) => store.locate(0),
   }),

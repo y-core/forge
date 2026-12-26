@@ -9,6 +9,7 @@ import { createFakeAuthIcon } from "../../web/web.fixture";
 import type { AuthClientGrant } from "../types";
 import { adminRoutes, NOTES } from "./admin.fixture";
 import { AuthIssuerMembersView, AuthIssuerUserGrantsView } from "./grant-views";
+import type { AuthIssuerPendingInvitation } from "./types";
 import {
   BADGE_SUCCESS,
   BUTTON_DESTRUCTIVE_OUTLINE,
@@ -34,6 +35,10 @@ function grant(userId: string, role: string): AuthClientGrant {
   return { userId, clientId: NOTES.id, role, createdAt: 1, updatedAt: 1 };
 }
 
+const MEMBER_NOTE =
+  `<p class="w-full max-w-prose text-sm text-pretty text-muted-foreground" data-ref="issuer-member-note">` +
+  `An address with an account gets access now. An address without one is invited for 30 days: the person gets access when they first sign in to Notes with that address. No email is sent, so tell them yourself.</p>`;
+
 describe("AuthIssuerMembersView", () => {
   it("lists each member's address and role, naming a deleted account, and links the next page", async () => {
     const members = [
@@ -49,7 +54,10 @@ describe("AuthIssuerMembersView", () => {
           email=''
           grantRole='member'
           fieldError={null}
+          invitations={[]}
+          invitationsCursor={null}
           csrfToken='t-add'
+          cancelToken='t-cancel'
           routes={adminRoutes}
           icon={createFakeAuthIcon()}
         />,
@@ -69,7 +77,7 @@ describe("AuthIssuerMembersView", () => {
         `<label data-slot="field-label" class="${FIELD_LABEL}" for="field-role">Role</label>` +
         `<input data-slot="input" data-size="md" class="${INPUT}" type="text" value="member" spellcheck="false" required id="field-role" name="role">` +
         `</fieldset>` +
-        `<button type="submit" data-slot="button" class="${BUTTON_MEMBER_SUBMIT}" data-ref="issuer-member-submit">Grant access</button>` +
+        `<button type="submit" data-slot="button" class="${BUTTON_MEMBER_SUBMIT}" data-ref="issuer-member-submit">Grant access</button>${MEMBER_NOTE}` +
         `</form>` +
         `<section data-slot="table-scroll" aria-label="Who has access to Notes" tabindex="0" class="${TABLE_SCROLL}">` +
         `<table data-slot="table" data-size="md" class="${TABLE}"><thead data-slot="table-header">` +
@@ -106,7 +114,10 @@ describe("AuthIssuerMembersView", () => {
           email='nobody@example.com'
           grantRole='member'
           fieldError={{ field: "email", message: "No account." }}
+          invitations={[]}
+          invitationsCursor={null}
           csrfToken='t-add'
+          cancelToken='t-cancel'
           routes={adminRoutes}
           icon={createFakeAuthIcon()}
         />,
@@ -127,16 +138,85 @@ describe("AuthIssuerMembersView", () => {
         `<label data-slot="field-label" class="${FIELD_LABEL}" for="field-role">Role</label>` +
         `<input data-slot="input" data-size="md" class="${INPUT}" type="text" value="member" spellcheck="false" required id="field-role" name="role">` +
         `</fieldset>` +
-        `<button type="submit" data-slot="button" class="${BUTTON_MEMBER_SUBMIT}" data-ref="issuer-member-submit">Grant access</button>` +
+        `<button type="submit" data-slot="button" class="${BUTTON_MEMBER_SUBMIT}" data-ref="issuer-member-submit">Grant access</button>${MEMBER_NOTE}` +
         `</form><div data-slot="empty-state" class="${EMPTY_STATE}">` +
         `<h2 data-slot="empty-state-title" class="text-base font-semibold">No one has access yet</h2>` +
-        `<p data-slot="empty-state-description" class="${EMPTY_STATE_DESCRIPTION}">Grant someone access by their address, and they can then sign in to Notes.</p>` +
+        `<p data-slot="empty-state-description" class="${EMPTY_STATE_DESCRIPTION}">Enter their address above to give them access to Notes.</p>` +
         `<div data-slot="empty-state-actions" class="mt-2 flex flex-wrap justify-center gap-2">` +
         `<a href="#field-email" class="state-busy state-disabled inline-flex items-center justify-center gap-2 rounded-field border-field font-medium whitespace-nowrap focus-ring motion-safe:transition-colors h-control-md px-4 text-sm [--tone-fg:var(--color-background)] [--tone-soft-border:var(--color-border)] [--tone-soft-fg:var(--color-foreground)] [--tone-soft:var(--color-muted)] [--tone-text:var(--color-foreground)] [--tone:var(--color-foreground)] bg-transparent [--focus-ring:var(--color-ring)] border-input text-foreground hover:bg-accent hover:text-accent-foreground" data-slot="button">Enter an address</a>` +
         `</div></div><div class="flex items-center justify-between gap-4">` +
         `<a data-slot="link" data-tone="primary" data-decoration="underline" class="${LINK}" href="/admin/clients/01920000-0000-7000-8000-000000000001">Back to Notes</a>` +
         `</div></div>`,
     );
+  });
+});
+
+describe("the pending invitations on the members page", () => {
+  const EXPIRES_AT = Date.UTC(2026, 1, 3, 9);
+
+  function invited(email: string, adminId: string | null, adminEmail: string | null) {
+    return {
+      invitation: { id: `i-${email}`, clientId: NOTES.id, email, role: "editor", adminId, createdAt: 1, expiresAt: EXPIRES_AT },
+      adminEmail,
+    };
+  }
+
+  function membersPage(invitations: readonly AuthIssuerPendingInvitation[], invitationsCursor: string | null = null) {
+    return render(
+      <AuthIssuerMembersView
+        client={NOTES}
+        members={[]}
+        nextCursor={null}
+        invitations={invitations}
+        invitationsCursor={invitationsCursor}
+        email=''
+        grantRole='member'
+        fieldError={null}
+        csrfToken='t-add'
+        cancelToken='t-cancel'
+        routes={adminRoutes}
+        icon={createFakeAuthIcon()}
+      />,
+    );
+  }
+
+  it("lists each address with its role, who invited it and when it expires, and a form canceling it under its own token", async () => {
+    const html = await membersPage([
+      invited("grace@example.com", "a1", "ada@example.com"),
+      invited("edsger@example.com", "a2", null),
+      invited("alan@example.com", null, null),
+    ]);
+    const rows = findElements(html, "tr", 'data-ref="issuer-invitation-row"');
+    const expires = '<time datetime="2026-02-03T09:00:00.000Z" class="tabular-nums">2026-02-03</time>';
+    expect(rows.map((row) => findElements(row, "td").map(readInnerMarkup).slice(0, 4))).toEqual([
+      ["grace@example.com", "editor", "ada@example.com", expires],
+      ["edsger@example.com", "editor", "a removed administrator", expires],
+      ["alan@example.com", "editor", "the system", expires],
+    ]);
+    expect(
+      rows.map((row) => [
+        readAttributeValues(row, "action", 'data-slot="form"'),
+        readAttributeValues(row, "value", 'name="_csrf"'),
+        readAttributeValues(row, "value", 'name="invitation_id"'),
+        readAttributeValues(row, "aria-label", 'data-ref="issuer-invitation-cancel"'),
+      ]),
+    ).toEqual(
+      ["grace@example.com", "edsger@example.com", "alan@example.com"].map((email) => [
+        [`/admin/clients/${NOTES.id}/invitations/cancel`],
+        ["t-cancel"],
+        [`i-${email}`],
+        [`Cancel the invitation to ${email}`],
+      ]),
+    );
+  });
+
+  it("links the older invitations by the last one's id, never its address", async () => {
+    const html = await membersPage([invited("grace@example.com", null, null)], "i9");
+    expect(readAttributeValues(html, "href", 'data-ref="issuer-invitation-next"')).toEqual([`/admin/clients/${NOTES.id}/members?invited=i9`]);
+  });
+
+  it("draws no section while none is pending", async () => {
+    expect(findElements(await membersPage([]), "section", 'data-ref="issuer-invitations"')).toEqual([]);
   });
 });
 
@@ -159,7 +239,10 @@ describe("where the members page shows a refusal", () => {
         email=''
         grantRole='member'
         fieldError={{ field, message: "Refused here." }}
+        invitations={[]}
+        invitationsCursor={null}
         csrfToken='t-add'
+        cancelToken='t-cancel'
         routes={adminRoutes}
         icon={createFakeAuthIcon()}
       />,

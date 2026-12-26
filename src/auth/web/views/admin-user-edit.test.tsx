@@ -133,7 +133,7 @@ describe("AdminUserEditView controls guarded by the last-admin rule", () => {
     const html = await account({ lastAdmin: true });
     expect(attrsOf(html, 'data-ref="admin-role-submit"')["disabled"]).toBe("");
     expect(attrsOf(html, 'data-ref="admin-status-submit"')["disabled"]).toBe("");
-    expect(attrsOf(html, 'data-ref="admin-delete-submit"')["disabled"]).toBe("");
+    expect(attrsOf(html, 'data-ref="admin-delete-open"')["disabled"]).toBe("");
   });
 
   it("states each refusal in its own words beside the control it disables", async () => {
@@ -147,7 +147,7 @@ describe("AdminUserEditView controls guarded by the last-admin rule", () => {
     const html = await account({ lastAdmin: true });
     expect(attrOf(html, 'data-ref="admin-role-submit"', "aria-describedby")).toBe("admin-role-reason");
     expect(attrOf(html, 'data-ref="admin-status-submit"', "aria-describedby")).toBe("admin-status-reason");
-    expect(attrOf(html, 'data-ref="admin-delete-submit"', "aria-describedby")).toBe("admin-delete-reason");
+    expect(attrOf(html, 'data-ref="admin-delete-open"', "aria-describedby")).toBe("admin-delete-reason");
   });
 
   it("leaves the role control live for a last admin who is not currently an admin, which the guard permits", async () => {
@@ -169,7 +169,7 @@ describe("AdminUserEditView on the administrator's own account", () => {
       (["role", "status", "delete"] as const).map((control) => [
         control,
         {
-          disabled: attrsOf(html, `data-ref="admin-${control}-submit"`)["disabled"],
+          disabled: attrsOf(html, `data-ref="admin-${control}-${control === "delete" ? "open" : "submit"}"`)["disabled"],
           reason: textOf(html, "p", `data-ref="admin-${control}-reason"`),
         },
       ]),
@@ -226,7 +226,7 @@ describe("AdminUserEditView after a write reported back", () => {
   it("disables the guarded writes after a last-admin refusal, even where the page was not told it was the last admin", async () => {
     const html = await account({ lastAdmin: false, outcome: "last-admin-demote" });
     expect(attrsOf(html, 'data-ref="admin-role-submit"')["disabled"]).toBe("");
-    expect(attrsOf(html, 'data-ref="admin-delete-submit"')["disabled"]).toBe("");
+    expect(attrsOf(html, 'data-ref="admin-delete-open"')["disabled"]).toBe("");
   });
 
   it("leaves the controls live after a not-found refusal, which the last-admin guard did not cause", async () => {
@@ -241,13 +241,13 @@ describe("AdminUserEditView after a write reported back", () => {
 describe("AdminUserEditView paths", () => {
   it("sends both updates to the account's own update path and the delete to its remove path", async () => {
     const html = await account();
-    expect(elementsOf(html, "form", 'hx-patch="/admin/users/u1"').length).toBe(2);
+    expect(elementsOf(html, "form", 'hx-post="/admin/users/u1"').length).toBe(2);
     expect(attrOf(html, 'hx-post="/admin/users/u1/remove"', "hx-post")).toBe("/admin/users/u1/remove");
   });
 
   it("follows the mount point, so no path in the markup is a literal", async () => {
     const html = await account({ paths: createAuthPaths(defineAdminRoutes("/staff")) });
-    expect(elementsOf(html, "form", 'hx-patch="/staff/users/u1"').length).toBe(2);
+    expect(elementsOf(html, "form", 'hx-post="/staff/users/u1"').length).toBe(2);
     expect(attrOf(html, 'hx-post="/staff/users/u1/remove"', "hx-post")).toBe("/staff/users/u1/remove");
   });
 
@@ -267,5 +267,43 @@ describe("AdminUserEditView paths", () => {
     expect(attrOf(html, 'data-slot="card"', "id")).toBe(AUTH_ADMIN_USER_EDIT_ID);
     const forms = elementsOf(html, "form", 'data-slot="form"').map((form) => attrsOf(form, 'data-slot="form"'));
     expect(forms.map((form) => [form["hx-target"], form["hx-swap"]])).toEqual(Array(3).fill([`#${AUTH_ADMIN_USER_EDIT_ID}`, "outerHTML"]));
+  });
+});
+
+describe("AdminUserEditView without script", () => {
+  const formOf = (html: string, action: string) => elementsOf(html, "form", `action="${action}"`);
+
+  it("names each form's own route in a POST form's action, beside the token bound to it", async () => {
+    const html = await account();
+    expect(
+      ["/admin/users/u1", "/admin/users/u1/remove"].map((action) =>
+        formOf(html, action).map((form) => [attrOf(form, 'data-slot="form"', "method"), attrOf(form, 'name="_csrf"', "value")]),
+      ),
+    ).toEqual([
+      [
+        ["post", "csrf-1"],
+        ["post", "csrf-1"],
+      ],
+      [["post", "csrf-2"]],
+    ]);
+  });
+
+  it("asks before deleting: the visible button only opens the dialog that holds the form", async () => {
+    const html = await account();
+    const dialog = elementsOf(html, "dialog", 'id="admin-delete"')[0] ?? "";
+    const opener = attrsOf(html, 'data-ref="admin-delete-open"');
+    expect({
+      opener: [opener["type"], opener["command"], opener["commandfor"]],
+      question: textOf(dialog, "p", 'data-slot="dialog-description"'),
+      forms: [formOf(html, "/admin/users/u1/remove").length, formOf(dialog, "/admin/users/u1/remove").length],
+    }).toEqual({
+      opener: ["button", "show-modal", "admin-delete"],
+      question: "Delete this account and everything held for it? This cannot be undone.",
+      forms: [1, 1],
+    });
+  });
+
+  it("draws no delete form where the delete is refused", async () => {
+    expect(formOf(await account({ lastAdmin: true }), "/admin/users/u1/remove")).toEqual([]);
   });
 });

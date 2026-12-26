@@ -3242,8 +3242,8 @@ function browser(app: Forge<MountEnv>, bindings: MountEnv) {
   async function editAccount(id: string, fields: Readonly<Record<string, string>>): Promise<Response> {
     const html = await (await send(`/admin/users/${id}/edit`)).text();
     const headers = JSON.parse(attrOf(html, 'data-slot="form"', "hx-headers").replaceAll("&quot;", '"')) as Record<string, string>;
-    return send(attrOf(html, 'data-slot="form"', "hx-patch"), {
-      method: "PATCH",
+    return send(attrOf(html, 'data-slot="form"', "hx-post"), {
+      method: "POST",
       headers: { ...headers, origin: "http://localhost", "content-type": "application/x-www-form-urlencoded", "HX-Request": "true" },
       body: new URLSearchParams(fields).toString(),
     });
@@ -4038,7 +4038,7 @@ describe("an account-console request held open across the demotion of its admini
   const writes: readonly HeldWrite[] = [
     {
       name: "grant",
-      method: "PATCH",
+      method: "POST",
       page: "edit",
       path: at,
       fields: { role: "admin", expectedRole: "member" },
@@ -4047,7 +4047,7 @@ describe("an account-console request held open across the demotion of its admini
     },
     {
       name: "deactivate",
-      method: "PATCH",
+      method: "POST",
       page: "edit",
       path: at,
       fields: { status: "deactivated", expectedStatus: "active" },
@@ -4133,14 +4133,14 @@ describe('the auth session stores one request builds, under `storage: "cookie"`'
     expect({ status: page.status, built }).toEqual({ status: 200, built: [`GET ${paths.account.factors()}`] });
   });
 
-  it("builds one for the guarded admin edit page and one for the PATCH action its form sends", async () => {
+  it("builds one for the guarded admin edit page and one for the POST action its form sends", async () => {
     const { who, built } = await signedInOverCountedStores("root@example.com");
 
     const saved = await who.editAccount(ADA_ID, { role: "member", expectedRole: "member" });
 
     expect({ status: saved.status, built }).toEqual({
       status: 200,
-      built: [`GET ${paths.admin.users.edit({ id: ADA_ID })}`, `PATCH ${paths.admin.users.update({ id: ADA_ID })}`],
+      built: [`GET ${paths.admin.users.edit({ id: ADA_ID })}`, `POST ${paths.admin.users.update({ id: ADA_ID })}`],
     });
   });
 });

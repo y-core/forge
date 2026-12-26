@@ -68,14 +68,22 @@ import { AUTH_VIEWS } from "./render";
 import { readAuthReturnCookie, rememberAuthReturn } from "./return";
 import { createAuthActivityPageSchema, createAuthAdminSearchSchema } from "./schemas";
 import type { AuthIdentity } from "./types";
-import type { AuthJourneyClient, AuthJourneyOptions, AuthPageState, AuthRequestSurface, AuthWebOptions, AuthWebPaths } from "./types";
+import type {
+  AuthConsoleOptions,
+  AuthJourneyClient,
+  AuthJourneyOptions,
+  AuthPageState,
+  AuthRequestSurface,
+  AuthWebOptions,
+  AuthWebPaths,
+} from "./types";
 import type { AuthViewName, AuthViewProps } from "./types";
 import type { AuthGuardName } from "./types";
 import type { AuthVerifyDemand, AuthViewRequest, AuthViewResolved } from "./types";
 import type { AuthOnboardingRefusal, AuthRecoveryStanding } from "./types";
 import { authBackToApp } from "./views/journey";
 import { isAuthNotice } from "./views/layout";
-import type { AuthFactorRow, AuthFactorsViewProps } from "./views/types";
+import type { AdminUserConsole, AuthFactorRow, AuthFactorsViewProps } from "./views/types";
 import type { AuthFactorChoice, AuthPasskeyContract } from "./views/types";
 import type { AuthOnboarding, AuthReturnLink, AuthTopBar, AuthTopBarLink } from "./views/types";
 import type { EmailChangeConfirmState } from "./views/types";
@@ -85,6 +93,8 @@ import type { TotpEnrollState, TotpEnrollViewProps } from "./views/types";
 const ADMIN_PAGE_SIZE = 25;
 
 const ACTIVITY_PAGE_SIZE = 25;
+
+const ADMIN_ACTIVITY_SIZE = 10;
 
 const FORBIDDEN = "Forbidden";
 
@@ -918,7 +928,7 @@ async function factorsPanel<Bindings>(
   c: AppContext<Bindings>,
   options: AuthWebOptions<Bindings>,
   userId: string,
-  extra: Pick<AuthFactorsViewProps, "manage" | "onward" | "reset" | "clearLocks" | "error">,
+  extra: Pick<AuthFactorsViewProps, "manage" | "onward" | "reset" | "clearLocks" | "error" | "bare">,
   recovered = false,
 ): Promise<Result<AuthFactorsViewProps, Response>> {
   const services = await authServices(c, options);
@@ -964,7 +974,7 @@ async function resolveAdminUserFactors<Bindings>(
   const found = await services.admin.view(id);
   if (!found.ok) return err(unavailable());
   const error = state.outcome === undefined ? undefined : authAdminRefusal(state.outcome);
-  const refusal = error === undefined ? {} : { error };
+  const refusal = { ...(error === undefined ? {} : { error }), ...(options.console === undefined ? {} : { bare: true }) };
   if (found.data === null) return error === undefined ? err(notFound()) : factorsPanel(c, options, id, refusal);
   if (viewer.userId === found.data.id) return factorsPanel(c, options, found.data.id, refusal);
 
@@ -1044,6 +1054,7 @@ async function resolveAccountHome<Bindings>(
     email: identity.email,
     paths: options.paths.account,
     offered: services.factors.offered.map((service) => service.kind),
+    ...(options.console !== undefined && identity.isAdmin ? { adminPath: options.console.homePath } : {}),
     icon: options.icon,
     ...(isPartial(c) ? { level: 2 as const } : {}),
   });
@@ -1086,26 +1097,79 @@ async function resolveAdminUsers<Bindings>(
   const asked = c.url.searchParams;
   const parsed = v.safeParse(
     createAuthAdminSearchSchema(),
-    { ...(asked.has("q") ? { q: asked.get("q") } : {}), ...(asked.has("after") ? { after: asked.get("after") } : {}) },
+    {
+      ...(asked.has("q") ? { q: asked.get("q") } : {}),
+      ...(options.console !== undefined && asked.has("filter") ? { filter: asked.get("filter") } : {}),
+      ...(asked.has("after") ? { after: asked.get("after") } : {}),
+    },
     { abortEarly: true },
   );
   if (!parsed.success) return err(createAuthRedirect(c, admin.users.list(), 302));
   const query = parsed.output.q ?? "";
   const after = parsed.output.after;
 
+  const filter = query === "" ? parsed.output.filter : undefined;
+
   const page = after === undefined ? { limit: ADMIN_PAGE_SIZE + 1 } : { limit: ADMIN_PAGE_SIZE + 1, after };
-  const listed = query === "" ? await services.admin.list(page) : await services.admin.search(query, page);
+  const listed =
+    query === "" ? await services.admin.list(filter === undefined ? page : { ...page, filter }) : await services.admin.search(query, page);
   if (!listed.ok) return err(unavailable());
 
   const users = listed.data.slice(0, ADMIN_PAGE_SIZE);
   const last = users[users.length - 1];
+  const access = await options.console?.listAccess(
+    c,
+    users.map((user) => user.id),
+  );
+  if (access !== undefined && !access.ok) return err(unavailable());
   return ok({
     users,
     query,
+    ...(access === undefined ? {} : { console: { access: access.data, filter: filter ?? null } }),
     nextCursor: listed.data.length > ADMIN_PAGE_SIZE && last !== undefined ? (query === "" ? last.id : last.emailKey) : null,
     paths: admin,
     icon: options.icon,
   });
+}
+
+async function resolveAdminUserConsole<Bindings>(
+  c: AppContext<Bindings>,
+  options: AuthWebOptions<Bindings>,
+  mounted: AuthConsoleOptions<Bindings>,
+  userId: string,
+  self: boolean,
+): Promise<AdminUserConsole | null> {
+  const services = await authServices(c, options);
+  const [access, sessions, enrollments, credentials, locks, events] = await Promise.all([
+    mounted.listAccess(c, [userId]),
+    services.sessions.listByUser(userId, authNow(options)),
+    offeredEnrollments(services, userId),
+    services.credentials.listByUser(userId),
+    services.admin.listLocks(userId),
+    services.events.listByUser(userId, { limit: ADMIN_ACTIVITY_SIZE }),
+  ]);
+  if (!access.ok || !sessions.ok || enrollments === null || !credentials.ok || !locks.ok || !events.ok) return null;
+  const apps = await mounted.listSessionApps(
+    c,
+    sessions.data.map((session) => session.id),
+  );
+  if (!apps.ok) return null;
+
+  const { users } = options.paths.admin;
+  const onePath = users.revokeSession({ id: userId });
+  const allPath = users.revokeSessions({ id: userId });
+  return {
+    access: access.data.get(userId) ?? [],
+    accessPath: mounted.accessPath(userId),
+    sessions: sessions.data.map((session) => ({ session, apps: apps.data.get(session.id) ?? [] })),
+    ownSessionsPath: options.paths.account.sessions(),
+    ownFactorsPath: options.paths.account.factors(),
+    revoke: self ? null : { onePath, oneToken: await issueCsrfToken(c, onePath), allPath, allToken: await issueCsrfToken(c, allPath) },
+    factors: factorRowsOf(services, enrollments, credentials.data),
+    factorsPath: users.factors({ id: userId }),
+    locks: locks.data,
+    events: events.data,
+  };
 }
 
 async function adminUserPage<Bindings>(
@@ -1124,12 +1188,17 @@ async function adminUserPage<Bindings>(
   if (found.data === null) return err(notFound());
   const counted = await services.admin.countAdmins();
   if (!counted.ok) return err(unavailable());
+  const self = viewer.userId === found.data.id;
+  const held = options.console === undefined ? undefined : await resolveAdminUserConsole(c, options, options.console, found.data.id, self);
+  if (held === null) return err(unavailable());
 
   return ok({
     user: found.data,
     lastAdmin: found.data.isAdmin && found.data.deactivatedAt === null && counted.data <= 1,
-    self: viewer.userId === found.data.id,
+    self,
     outcome: state.outcome ?? null,
+    ...(state.error === undefined ? {} : { error: state.error }),
+    ...(held === undefined ? {} : { console: held }),
     paths: admin,
     csrfToken: await issueCsrfToken(c, admin.users.update({ id: found.data.id })),
     removeToken: await issueCsrfToken(c, admin.users.remove({ id: found.data.id })),

@@ -26,10 +26,11 @@ It prints the client id and the `createAuthRelying` options to configure the app
 
 - **Choose who may sign in with `--policy`**, `invite` by default. `--policy open` needs `--default-role`, which every signed-in account gets
   ([`AUTH_CENTRAL.md`][ac] §2b).
+- **List the roles the app knows with `--role`**, once per role, so a grant of any other is refused. Without it the app accepts any role.
 - **Name `--env` and `--app-env` together under `--target remote`**, so the client and its secret land in the same environment.
 - **Rotate instead of re-adding** where the app already holds a secret. A remote `add` refuses to overwrite it.
 
-## Updating an app's URIs or access
+## Updating an app's URIs, access or roles
 
 ```bash
 forge auth client update task-forge \
@@ -38,7 +39,8 @@ forge auth client update task-forge \
 ```
 
 Name both URI lists whenever you name one: `--redirect-uri` alone clears the post-logout list. `--policy` and `--default-role` replace the
-access. The client keeps its id and secret.
+access. `--role`, once per role, replaces the list of roles, and `--any-role` empties it. A role still held by a grant, an invitation or the
+default role cannot be left out. The client keeps its id and secret.
 
 ## Granting a role
 

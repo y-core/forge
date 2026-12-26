@@ -122,6 +122,7 @@ describe("createAuthBackChannelService — the injected clock", () => {
       disabled_at: null,
       access_policy: "invite",
       default_role: null,
+      roles: "[]",
       created_at: AT,
       updated_at: AT,
     };
@@ -172,6 +173,7 @@ describe("createAuthBackChannelService — the parent is held to the host's sess
       disabled_at: null,
       access_policy: "invite",
       default_role: null,
+      roles: "[]",
       created_at: AT,
       updated_at: AT,
     };

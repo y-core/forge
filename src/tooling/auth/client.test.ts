@@ -175,6 +175,7 @@ describe("reportClient()", () => {
       previousSecretHash: new Uint8Array(32),
       disabledAt: null,
       access: { policy: "invite" },
+      roles: [],
       createdAt: 1,
       updatedAt: 1,
     };
@@ -190,6 +191,7 @@ describe("reportClient()", () => {
       disabled: false,
       previousSecretValid: true,
       access: { policy: "invite" },
+      roles: [],
     });
   });
 });
@@ -207,7 +209,7 @@ describe("a client write that does not land", () => {
   const SECRET = "A".repeat(43);
   const REDIRECT = "https://notes.example.test/cb";
   const MOVED = { redirectUris: ["https://notes.example.test/moved"], postLogoutUris: [] };
-  const NO_ACCESS = { policy: undefined, defaultRole: undefined };
+  const NO_ACCESS = { policy: undefined, defaultRole: undefined, roles: undefined };
 
   let d1: TestD1;
 
@@ -230,7 +232,16 @@ describe("a client write that does not land", () => {
     );
     await addTestsClient(
       run,
-      { id: undefined, slug: "notes", name: "Notes", redirectUris: [REDIRECT], postLogoutUris: [], policy: "invite", defaultRole: undefined },
+      {
+        id: undefined,
+        slug: "notes",
+        name: "Notes",
+        redirectUris: [REDIRECT],
+        postLogoutUris: [],
+        policy: "invite",
+        defaultRole: undefined,
+        roles: [],
+      },
       SECRET,
     );
     return run;
@@ -263,7 +274,7 @@ describe("a client write that does not land", () => {
     {
       write: "update of the access",
       what: "setting notes's access",
-      run: (run) => updateClient(run, { slug: "notes", uris: undefined, policy: "open", defaultRole: "member" }),
+      run: (run) => updateClient(run, { slug: "notes", uris: undefined, policy: "open", defaultRole: "member", roles: undefined }),
     },
     {
       write: "retiring of the previous secret",
@@ -312,7 +323,7 @@ describe("a client write that does not land", () => {
 
   it("fails an update whose URIs were replaced and whose access write matched no row, saying which part landed", async () => {
     const context = await registeredRun();
-    const update = () => updateClient(context, { slug: "notes", uris: MOVED, policy: "open", defaultRole: "member" });
+    const update = () => updateClient(context, { slug: "notes", uris: MOVED, policy: "open", defaultRole: "member", roles: undefined });
     expect(await failureAsClientGoes(update, 2)).toBe(
       "external: notes's URIs were replaced on app-db (local), but setting its access failed: it matched no row, so the client went while this ran. Run the same update again",
     );

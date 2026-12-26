@@ -168,11 +168,19 @@ prefix-matched, so the unique index on `email_key` answers it rather than a tabl
 never what a write is trusted against.
 
 <!-- rule:forge-auth-acting-admin-atomic --> The guards ahead of a write read the role before the request body arrives, so a body held open past a
-demotion would otherwise still land. The auth host's client and grant writes hold the rule too.
+demotion would otherwise still land. The auth host's client, grant and invitation writes hold the rule too.
 
-**Deleting a user cascades through every forge row, and an app table's reference refuses it**, so the app's records go first. Forge keeps only a
-tombstone of the user id and time, and no row names the administrator. An app that needs that record writes it before the delete, to a table with no
-reference to the user.
+**A write that cannot be undone asks first, in a native `<dialog>`**: deleting an account, resetting its factors and ending all its sessions. The
+visible button submits nothing, so where a browser cannot open the dialog the write is not made. Every form on these pages posts to its own route
+without script.
+
+**Deleting a user cascades through every forge row that names the account, and an app table's reference refuses it**, so the app's records go
+first. An invitation names an address instead, and goes as [`AUTH_CENTRAL.md`](./AUTH_CENTRAL.md#2b-a-client-admits-invitees-or-anyone-signed-in)
+§2b says. Forge keeps only a
+tombstone of the user id, the time and the administrator who deleted the account, never its address. The administrator is empty where none acted, as
+in the purge of unverified accounts, and the record lasts as long as the tombstone
+([`AUTH_CENTRAL.md`](./AUTH_CENTRAL.md#7-deletions-are-pulled-from-a-tombstone-feed) §7). An app that needs more writes it before the delete, to a
+table with no reference to the user.
 
 **Elevation claims the first administrator role**, which is why it is not admin-gated
 ([`AUTH_MOUNTING.md`](./AUTH_MOUNTING.md#2-the-route-groups-and-their-guards) §2). The no-admin count is re-read at write time, which stops two
@@ -188,6 +196,8 @@ clears it. Ending a sign-in from elsewhere ends the approval only where the rout
 **A session row is keyed by the SHA-256 of its token**, so a read of the table or a backup opens no session. Revoking a session deletes the row,
 which is how a change reaches a device the current request cannot see. The device is a coarse label from a fixed table; neither the user agent nor
 an IP address is stored.
+
+**An administrator cannot end their own sessions as an administrator**, because `/account/sessions` ends those and spares the acting one.
 
 **A token that names no live row leaves the session cookie as it is**, and every request carrying it is anonymous. A step-up moves the row onto a
 new token, so a request that overlapped it arrives with the old one. An answer that cleared that token would replace the cookie of the session just

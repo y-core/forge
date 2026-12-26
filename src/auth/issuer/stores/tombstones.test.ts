@@ -42,6 +42,43 @@ describe("createAuthUserTombstoneStore — listAfter", () => {
   });
 });
 
+describe("createAuthUserTombstoneStore — list", () => {
+  const ADMIN_ID = "01920000-0000-7000-8000-00000000000a";
+  const row = (seq: number, admin: string | null) => ({
+    seq,
+    user_id: convertUuidToBytes(USER_ID),
+    deleted_at: 1_000,
+    admin_id: admin === null ? null : convertUuidToBytes(admin),
+  });
+
+  it("reads deletions newest first, naming the administrator behind each or none", async () => {
+    const [client] = createFakeStoreClient(() => [row(9, ADMIN_ID), row(8, null)]);
+    expect(await createAuthUserTombstoneStore(client).list()).toEqual({
+      ok: true,
+      data: [
+        { seq: 9, userId: USER_ID, deletedAt: 1_000, adminId: ADMIN_ID },
+        { seq: 8, userId: USER_ID, deletedAt: 1_000, adminId: null },
+      ],
+    });
+  });
+
+  it("starts below the cursor, and keeps administrators' deletions alone where asked", async () => {
+    const [client, db] = createFakeStoreClient();
+    await createAuthUserTombstoneStore(client).list({ after: 7, limit: 25, byAdmin: true });
+    expect([statementsOf(db), db.calls[0]?.params]).toEqual([
+      ["SELECT seq, user_id, deleted_at, admin_id FROM auth_user_tombstones WHERE admin_id IS NOT NULL AND seq < ? ORDER BY seq DESC LIMIT ?"],
+      [7, 25],
+    ]);
+  });
+
+  it("reports a failed read and a row that will not decode as `unavailable`", async () => {
+    const [client] = createFakeStoreClient(() => [{ ...row(8, null), admin_id: new Uint8Array([1]) }]);
+    for (const failing of [client, createFakeFailingStoreClient()]) {
+      expect(storeFailureOf(await createAuthUserTombstoneStore(failing).list())).toEqual(["unavailable", "tombstones.list"]);
+    }
+  });
+});
+
 describe("createAuthUserTombstoneStore — locate", () => {
   it("reads the log's lowest and highest seq and when the tombstone at the given seq was written", async () => {
     const [client, db] = createFakeStoreClient(() => [{ oldest: 41, newest: 44, deleted_at: 1_000 }]);

@@ -13,7 +13,7 @@ import { renderToString } from "../../render/jsx/render-to-string";
 import type { FC, JSXNode } from "../../render/jsx/types";
 import { AUTH_COPY } from "./content";
 import { rememberThemeHint } from "./theme";
-import type { AuthPageOptions, AuthViewName, AuthViewProps } from "./types";
+import type { AuthPageFrame, AuthPageOptions, AuthViewName, AuthViewProps } from "./types";
 import { AccountHomeView } from "./views/account-home";
 import { AdminElevateView } from "./views/admin-elevate";
 import { AdminUserEditView } from "./views/admin-user-edit";
@@ -127,6 +127,7 @@ export async function renderAuthPage<Name extends AuthViewName>(
     status: options.status,
     headers: options.headers,
     returnParam: options.returnParam,
+    frame: options.frame,
   });
 }
 
@@ -142,6 +143,7 @@ export async function renderAuthDocument(
     readonly status?: number | undefined;
     readonly headers?: Record<string, string> | undefined;
     readonly returnParam?: string | undefined;
+    readonly frame?: AuthPageFrame | undefined;
   },
 ): Promise<Response> {
   const status = page.status ?? 200;
@@ -154,5 +156,5 @@ export async function renderAuthDocument(
 
   const own: PageMeta = { title: page.title, robots: "noindex" };
   const slot = { mount: "auth", page: page.page, meta: page.meta === undefined ? own : mergeMeta(own, page.meta) };
-  return renderShell(c, content, slot, { status, headers });
+  return renderShell(c, page.frame === undefined ? content : await page.frame(content), slot, { status, headers });
 }
