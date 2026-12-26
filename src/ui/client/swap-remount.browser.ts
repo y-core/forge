@@ -188,22 +188,6 @@ test.describe("a swap that replaces only an element inside a mounted control", {
     expect(await page.evaluate(() => window.swapLog)).toEqual(["render true", "remove", "render true"]);
   });
 
-  test("a passkey button that replaced its own still starts the ceremony", async ({ page }) => {
-    const button = `<button type="button" data-ref="${PASSKEY.trigger}">Add a passkey</button>`;
-    await mountLive(
-      page,
-      `<div data-scope="${PASSKEY_SCOPE}" ${PASSKEY_MODE_ATTR}="registration" ${PASSKEY_OPTIONS_PATH_ATTR}="/options" ${PASSKEY_OPTIONS_TOKEN_ATTR}="a" ${PASSKEY_VERIFY_PATH_ATTR}="/verify" ${PASSKEY_VERIFY_TOKEN_ATTR}="b">${button}</div>`,
-      { origin: SECURE_ORIGIN },
-    );
-    let asked = 0;
-    await page.route("**/options", (route) => ((asked += 1), route.fulfill({ status: 500 })));
-
-    await swapOuter(page, `[data-ref='${PASSKEY.trigger}']`, button);
-    await page.click(`[data-ref='${PASSKEY.trigger}']`);
-
-    await expect.poll(() => asked).toBe(1);
-  });
-
   test("sets a scope up once more over the signals it already held, after disposing the first controller", async ({ page }) => {
     await mount(page, `<div data-scope="counter" data-island-state='{"count":1}'><output id="out"></output></div>`, EXPOSE);
     await page.evaluate(() => {
@@ -235,6 +219,24 @@ test.describe("a swap that replaces only an element inside a mounted control", {
     });
     await expect(page.locator("#out")).toHaveText("8");
     expect(await page.evaluate(() => window.swapLog)).toEqual(["setup", "disposed", "setup"]);
+  });
+});
+
+test.describe("a swap that replaces only a passkey trigger", () => {
+  test("a passkey button that replaced its own still starts the ceremony", async ({ page }) => {
+    const button = `<button type="button" data-ref="${PASSKEY.trigger}">Add a passkey</button>`;
+    await mountLive(
+      page,
+      `<div data-scope="${PASSKEY_SCOPE}" ${PASSKEY_MODE_ATTR}="registration" ${PASSKEY_OPTIONS_PATH_ATTR}="/options" ${PASSKEY_OPTIONS_TOKEN_ATTR}="a" ${PASSKEY_VERIFY_PATH_ATTR}="/verify" ${PASSKEY_VERIFY_TOKEN_ATTR}="b">${button}</div>`,
+      { origin: SECURE_ORIGIN },
+    );
+    let asked = 0;
+    await page.route("**/options", (route) => ((asked += 1), route.fulfill({ status: 500 })));
+
+    await swapOuter(page, `[data-ref='${PASSKEY.trigger}']`, button);
+    await page.click(`[data-ref='${PASSKEY.trigger}']`);
+
+    await expect.poll(() => asked).toBe(1);
   });
 });
 
