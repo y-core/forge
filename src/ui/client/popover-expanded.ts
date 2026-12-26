@@ -1,4 +1,5 @@
 import { readOwnerDocument } from "./dom";
+import type { FollowElement } from "./types";
 
 function syncInvokers(popup: HTMLElement, open: boolean): void {
   const id = popup.id;
@@ -29,8 +30,10 @@ export function mountExpandedState(popup: HTMLElement): () => void {
 }
 
 /** Mounts {@link mountExpandedState} on every popover at or below `root`, returning one disposer. */
-export function mountExpandedStates(root: HTMLElement): () => void {
-  const disposers = [root, ...root.querySelectorAll<HTMLElement>("[popover]")].filter((el) => el.hasAttribute("popover")).map(mountExpandedState);
+export function mountExpandedStates(root: HTMLElement, follow?: FollowElement): () => void {
+  const popups = [root, ...root.querySelectorAll<HTMLElement>("[popover]")].filter((el) => el.hasAttribute("popover"));
+  for (const popup of popups) follow?.(popup);
+  const disposers = popups.map(mountExpandedState);
   return () => {
     for (const dispose of disposers) dispose();
   };

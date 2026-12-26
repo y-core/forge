@@ -118,7 +118,8 @@ count the binding cannot give.
 never carries a token, a session id, a client address or a rate-limit key. Identical `429` and `maintenance` lines collapse per guard instance
 within a window, and the next line written carries the count.
 
-**An open page that fails during maintenance answers the maintenance refusal, never a `500`**, because its store may be mid-migration.
+**An open page that fails during maintenance answers the maintenance refusal, never a `500`**, because its store may be mid-migration. An app whose
+build throws answers the same `503` on every path, from the default text, because no chain exists to hold a hook (§5b).
 
 **An attempt budget is not a rate limit.** A rate limit is the Workers binding `createRateLimiter` spends; an attempt budget is `auth`'s D1 counter
 on codes and passwords. A spent budget the visitor is told about answers `429` on the same re-rendered page, with `Retry-After` from the factor's
@@ -145,13 +146,15 @@ The router installs an error boundary at two depths, so a route needs no `try/ca
 - **An out-of-chain throw**, in router internals or env resolution, never reaches the consumer's middleware, so the answer is a self-contained `500`
   carrying the baseline set `src/app/hardened-response.ts` owns. The boundary leaves off a baseline name the chain already queued, so the baseline
   CSP never stacks under the consumer's.
-- **A failed app build** under `createWorkerModule` is an out-of-chain throw, so it carries the same baseline. The build is synchronous, because a
-  request cannot await a promise another request started.
+- **A failed app build** under `createWorkerModule` is an out-of-chain throw, so it carries the same baseline. It answers `500`, or the
+  maintenance `503` while `MAINTENANCE_MODE` is set (§3e), and logs the error either way. The build is synchronous, because a request cannot await a
+  promise another request started.
 - **The `404` and an advertised `405`** are not errors, but they carry the same baseline
   ([`ROUTING_AND_MIDDLEWARE.md`](./ROUTING_AND_MIDDLEWARE.md#1e-the-unmatched-url) §1e).
 - **A canceled request** is not an error. Once the running handler settles, the boundary answers a bodyless `499`, calls no `onError` and logs
   nothing, because no client is left to read a page. The router waits for that handler, so pass `request.signal` to work that should stop. A form
-  body that stops arriving counts as a canceled request even where the runtime leaves `request.signal` unaborted, so the CSRF check refuses nothing.
+  or webhook body that stops arriving counts as a canceled request even where the runtime leaves `request.signal` unaborted, so the CSRF check
+  refuses nothing.
 - **A body `parseFormData` refuses** is the submission's fault. Thrown past a handler that catches nothing, it answers a plain `400`, or `413` over
   the cap, calls no `onError` and writes no error record. No other error's `status` is read.
 

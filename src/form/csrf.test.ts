@@ -109,6 +109,17 @@ describe("issueCsrfToken()", () => {
     expect({ status: res.status, body: await res.json() }).toEqual({ status: 403, body: { guard: "csrf", status: 403, reason: "path-mismatch" } });
   });
 
+  it("verifies on a non-ASCII path minted as it is written, and on no other path", async () => {
+    const app = new Forge();
+    app.use("*", createCsrfMintStage({ ring: () => ring, subject: false }));
+    mapHandler(app, "GET", "/mint", async (c) => new Response(await issueCsrfToken(c, "/caf\u00e9?from=menu")));
+    app.map(new Route("ANY", "/*rest"), (() => new Response("saved")) as never);
+
+    const token = await (await app.request("/mint")).text();
+    const postTo = async (path: string) => (await app.request(path, { method: "POST", headers: { "X-CSRF-Token": token } })).status;
+    expect([await postTo("/caf\u00e9"), await postTo("/caf%C3%A9"), await postTo("/cafe")]).toEqual([200, 200, 403]);
+  });
+
   it.each(["/o/a|b", "/o/a%7Cb", "//", "//o/a", "/o/a:80"])(
     "mints for the request's own path %s, and the form posted back to it passes",
     async (path) => {

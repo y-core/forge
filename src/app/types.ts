@@ -112,6 +112,7 @@ interface PageBase<
   action?: RouteAction<Bindings, Params, ConfigData, ActionData, v.InferOutput<S>>;
   view: RouteView<Bindings, Params, ConfigData, LoaderData, ActionData>;
   headers?: Record<string, string>;
+  /** The `Cache-Control` of a response that states none: a directive covers a `2xx` that is no htmx redirect, `"no-store"` every status. */
   cache?: "no-store" | CacheDirective;
   /** Called when the `query` parse, `onQueryError`, the submission pipeline, `action`, `loader` or `view` throws, unless the client has gone; receives the error and context. */
   onError?: (error: Error, c: AppContext<Bindings, Params>) => Response | Promise<Response>;

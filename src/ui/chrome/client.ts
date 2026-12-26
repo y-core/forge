@@ -147,7 +147,7 @@ registerScope<ThemeAction>(THEME_SCOPE, {
 // Eager: an inline bar emits no `data-on-*`, and every bar's filters listener must be live before any interaction.
 registerScope<NavbarAction>(NAVBAR_SCOPE, {
   eager: true,
-  setup: ({ root, state }) => {
+  setup: ({ root, state, follow }) => {
     const filters = state.filters;
 
     createEffect(() => {
@@ -174,6 +174,7 @@ registerScope<NavbarAction>(NAVBAR_SCOPE, {
     // `~=` because `data-slot` is a token list: `slotToken` appends an inherited token when a
     // `Navbar` is composed under another compound, and an exact match would skip those bars.
     const bar = root.querySelector<HTMLDetailsElement>("[data-slot~='navbar']");
+    follow(bar);
     const disposeCollapse = bar ? mountViewportCollapse({ element: bar }) : null;
     const disposeDrawer = bar?.hasAttribute(NAVBAR_DRAWER_ATTR) ? mountNavDrawer({ element: bar }) : null;
 

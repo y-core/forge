@@ -4,6 +4,7 @@
 import type { AppContext, RequestHandler } from "../../../context/types";
 import { issueCsrfToken } from "../../../form/csrf";
 import { ok } from "../../../result/result";
+import { sessionCtx } from "../../../session/session";
 import { normalizeEmail } from "../../stores/email";
 import { MAX_PAGE_LIMIT } from "../../stores/rows";
 import type { AuthStoreResult } from "../../types";
@@ -40,6 +41,19 @@ const NO_GRANT = "That account held no access to that app, so nothing was change
 const UNLISTED_ROLE = "That app does not list that role, so nothing was changed. Choose one it lists.";
 
 const DEFAULT_ROLE = "member";
+
+const INVITED_SESSION_KEY = "auth:issuer-invited";
+
+function readInvitedTo<Bindings>(c: AppContext<Bindings>): string | null {
+  const flashed = sessionCtx.getOptional(c)?.get(INVITED_SESSION_KEY);
+  return typeof flashed === "string" ? flashed : null;
+}
+
+function redirectInvited<Bindings>(c: AppContext<Bindings>, client: AuthClient, page: string): Response {
+  // The access page reads no invitation, so without this an administrator would see the access they gave as none.
+  sessionCtx.getOptional(c)?.flash(INVITED_SESSION_KEY, client.name);
+  return createAuthRedirect(c, page);
+}
 
 const INVITATIONS_CURSOR = "invited";
 
@@ -116,6 +130,7 @@ export function createAuthIssuerGrantActions<Bindings>(
         email={state.email ?? ""}
         grantRole={state.role ?? DEFAULT_ROLE}
         fieldError={state.fieldError ?? null}
+        invitedTo={readInvitedTo(c)}
         csrfToken={await issueCsrfToken(c, routes.clients.addMember.href({ id: client.id }))}
         cancelToken={await issueCsrfToken(c, routes.clients.cancelInvitation.href({ id: client.id }))}
         {...authCsrfNames(c)}
@@ -148,6 +163,7 @@ export function createAuthIssuerGrantActions<Bindings>(
         user={user}
         rows={rows}
         error={refusal?.error ?? null}
+        invitedTo={readInvitedTo(c)}
         putToken={await issueCsrfToken(c, routes.grants.put.href({ id: user.id }))}
         revokeToken={await issueCsrfToken(c, routes.grants.revoke.href({ id: user.id }))}
         {...authCsrfNames(c)}
@@ -183,7 +199,9 @@ export function createAuthIssuerGrantActions<Bindings>(
           ? await invitations.invite({ clientId: client.id, email }, role, stamp)
           : await grants.put({ userId: found.data.id, clientId: client.id }, role, stamp);
       if (!put.ok) return refusedIssuerWrite(c, put.error);
-      if (put.data === "written") return createAuthRedirect(c, routes.clients.members.href({ id: client.id }));
+      const page = routes.clients.members.href({ id: client.id });
+      if (put.data === "invited") return redirectInvited(c, client, page);
+      if (put.data === "written") return createAuthRedirect(c, page);
       const current = await clients.findById(client.id);
       if (!current.ok) return unavailable();
       if (current.data === null) return notFound();
@@ -217,7 +235,9 @@ export function createAuthIssuerGrantActions<Bindings>(
       if (client.data === null) return renderGrants(c, user, { error: NO_CLIENT, status: 404 });
       const put = await stores.grants.put({ userId: user.id, clientId: client.data.id }, parsed.data.role, stampOf(options, admin));
       if (!put.ok) return refusedIssuerWrite(c, put.error);
-      if (put.data === "written") return createAuthRedirect(c, routes.grants.show.href({ id: user.id }));
+      const page = routes.grants.show.href({ id: user.id });
+      if (put.data === "invited") return redirectInvited(c, client.data, page);
+      if (put.data === "written") return createAuthRedirect(c, page);
       return renderGrants(c, user, { error: UNLISTED_ROLE, status: 409 });
     }),
 

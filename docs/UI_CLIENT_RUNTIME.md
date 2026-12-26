@@ -70,6 +70,11 @@ undisposable controller leaks a listener, often an observer and a timer too, on 
 its `signal` to `fetch` and `addEventListener` rather than tracking a flag. Its returned teardown covers observers, timers and handles, and runs
 after the scope's effects are disposed. An effect created in an `on` handler is its creator's to dispose.
 
+**A `setup` passes every element it holds on to `follow`**, because a swap can replace one while the scope's root stays, and nothing else would
+mount the new one. The sweep after a swap finds a followed element that left the root, disposes the controller and runs `setup` again over the
+scope's same signals. An element read at each use needs no `follow`. Read it that way where a second `setup` would lose what the reader was doing,
+as the nav drawer does for its panel.
+
 - <!-- rule:forge-client-disposer-detached-safe --> Removing a listener from a detached node is a no-op, so teardown never has to check whether its
   element is still there.
 - **A `setup` that throws leaves its root resumable**, because a root marked resumed with no disposer is unreachable by every teardown.

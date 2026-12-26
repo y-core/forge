@@ -1402,12 +1402,22 @@ async function checkInvitationClaim({ fixture, issuer }: IssuerSubject): Promise
   must(await users.markEmailVerified(grace.id, unverified, T0 + 1));
   expect(await claim(grace.id, T0 + 2)).toBe("reader");
 
+  const edsgerKey = "edsger@example.test";
+  const edsger = must(await users.create({ email: edsgerKey, emailKey: edsgerKey, isAdmin: false, emailVerifiedAt: null }, T0));
+  const member = { userId: edsger.id, clientId };
+  expect(must(await clientGrants.put(member, "writer", stamp))).toBe("invited");
+  expect([must(await clientGrants.find(member)), await claim(edsger.id), await pending()]).toEqual([null, null, [edsgerKey]]);
+  must(await users.markEmailVerified(edsger.id, edsgerKey, T0 + 1));
+  expect(await claim(edsger.id, T0 + 2)).toBe("writer");
+
   const events = must(await issuer.clientEvents.listByClient(clientId, { limit: 200 })).filter((event) => event.action.startsWith("invitation-"));
   expect(events.map((event) => [event.action, event.userId, event.adminId]).sort()).toEqual(
     [
       ["invitation-added", null, admin.id],
       ["invitation-added", null, admin.id],
+      ["invitation-added", null, admin.id],
       ["invitation-claimed", ada.id, null],
+      ["invitation-claimed", edsger.id, null],
       ["invitation-claimed", grace.id, null],
     ].sort(),
   );

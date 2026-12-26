@@ -111,20 +111,24 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
 
   const win = readOwnerWindow(el);
   const doc = readOwnerDocument(el);
-  const summary = el.querySelector<HTMLElement>("summary");
-  const panel = el.querySelector<HTMLElement>(options.panelSelector ?? DEFAULT_PANEL_SELECTOR);
-  if (!panel?.querySelector(FOCUSABLE)) {
+  // Read at each use: a swap can replace either inside an open disclosure, and remounting would close it.
+  const summaryOf = () => el.querySelector<HTMLElement>("summary");
+  const panelOf = () => el.querySelector<HTMLElement>(options.panelSelector ?? DEFAULT_PANEL_SELECTOR);
+  if (!panelOf()?.querySelector(FOCUSABLE)) {
     console.warn("[nav-drawer] no panel with a focusable item resolved; Tab will cycle on the summary alone");
   }
 
   const isActive = () => query.matches && el.open;
 
   const focusables = (): HTMLElement[] =>
-    panel === null ? [] : [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((n) => !n.hidden && n.checkVisibility());
+    [...(panelOf()?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((n) => !n.hidden && n.checkVisibility());
 
   // The summary draws the visible close glyph but is a sibling of the panel, so trapping the panel
   // alone leaves it outside the cycle — a keyboard trap under WCAG 2.1.2.
-  const trapped = (): HTMLElement[] => (summary === null ? focusables() : [summary, ...focusables()]);
+  const trapped = (): HTMLElement[] => {
+    const summary = summaryOf();
+    return summary === null ? focusables() : [summary, ...focusables()];
+  };
 
   let held = false;
 
@@ -182,6 +186,7 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
   // The items can still be hidden when `toggle` fires, so each frame re-resolves the first one
   // until the panel's transition has run.
   const focusFirstItem = () => {
+    const panel = panelOf();
     if (panel === null) return;
     const attempt = () => {
       const first = focusables()[0];
@@ -206,6 +211,8 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
 
   // The panel is fixed to the viewport, so a banner or footer beyond the bar pushes the toggle past the row its padding reserves.
   const measureClearance = () => {
+    const panel = panelOf();
+    const summary = summaryOf();
     if (panel === null || summary === null) return;
     const extent = doc.documentElement.clientHeight;
     const toggle = summary.getBoundingClientRect();
@@ -214,6 +221,7 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
   };
 
   const removeClearance = () => {
+    const panel = panelOf();
     if (panel === null) return;
     panel.style.removeProperty(CLEAR_TOP_PROPERTY);
     panel.style.removeProperty(CLEAR_BOTTOM_PROPERTY);
@@ -227,6 +235,7 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
 
   // Kept through the exit slide so the links do not jump, unless an htmx swap would copy the attribute mid-slide.
   const clearAfterExit = () => {
+    const panel = panelOf();
     if (panel === null) return;
     doc.addEventListener("htmx:before:swap", clearClearance, { once: true, capture: true, signal });
     registerAfterTransitions(panel, () => {
@@ -251,7 +260,7 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
     release();
     clearAfterExit();
     const active = readActiveElement(el);
-    if (hasDescendant(panel, active) || (focusDropped && (active === null || active === doc.body))) summary?.focus();
+    if (hasDescendant(panelOf(), active) || (focusDropped && (active === null || active === doc.body))) summaryOf()?.focus();
     focusDropped = false;
   };
 
@@ -259,7 +268,7 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
     if (!isActive()) return;
     const key = (event as KeyboardEvent).key;
     if (key === "Escape") {
-      if (event.defaultPrevented || ownsEscape(panel)) return;
+      if (event.defaultPrevented || ownsEscape(panelOf())) return;
       el.open = false;
       return;
     }
@@ -269,7 +278,7 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
     const last = items.at(-1);
     if (first === undefined || last === undefined) return;
     const active = readActiveElement(el);
-    if (!hasDescendant(panel, active) && active !== summary) return;
+    if (!hasDescendant(panelOf(), active) && active !== summaryOf()) return;
     if ((event as KeyboardEvent).shiftKey) {
       if (active !== first) return;
       event.preventDefault();
@@ -291,17 +300,19 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
     },
     { signal },
   );
-  panel?.addEventListener(
+  el.addEventListener(
     "focusout",
     (event) => {
+      if (!hasDescendant(panelOf(), readEventTarget(event) as Node | null)) return;
       focusDropped = (event as FocusEvent).relatedTarget === null;
     },
     { signal },
   );
-  panel?.addEventListener(
+  el.addEventListener(
     "click",
     (event) => {
-      if (isActive() && followsLink(event as MouseEvent, panel)) el.open = false;
+      const panel = panelOf();
+      if (panel !== null && isActive() && followsLink(event as MouseEvent, panel)) el.open = false;
     },
     { signal, capture: true },
   );
@@ -316,7 +327,9 @@ export function mountNavDrawer(options: NavDrawerOptions = {}): () => void {
   doc.addEventListener(
     "htmx:finally:swap",
     () => {
-      if (isActive()) isolate();
+      if (!isActive()) return;
+      measureClearance();
+      isolate();
     },
     { signal },
   );

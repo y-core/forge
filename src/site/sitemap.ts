@@ -32,10 +32,11 @@ export function resolveSitemapEntries(paths: readonly string[], options: Resolve
   for (const raw of paths) {
     if (isDynamicRoute(raw)) continue;
     const path = normalizePath(raw);
-    if (seen.has(path)) continue;
+    const loc = new URL(`${origin}${path}`).href;
+    if (seen.has(loc)) continue;
     if (exclude.some((pattern) => matchesExclude(path, pattern))) continue;
-    seen.add(path);
-    resolved.push({ ...entries[path], path, loc: `${origin}${path === "/" ? "/" : path}` });
+    seen.add(loc);
+    resolved.push({ ...entries[path], path, loc });
   }
 
   return resolved.sort((a, b) => a.path.localeCompare(b.path));

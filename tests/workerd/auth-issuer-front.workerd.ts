@@ -34,7 +34,7 @@ async function count(table: "auth_sessions" | "auth_client_sessions"): Promise<n
 
 test("the global sign-out deletes the parent session and every app's child of it", async () => {
   const client = createD1Client(db.binding);
-  const userId = await signedUp(db, Date.now());
+  const userId = await signedUp(db, Date.now(), { verifiedAt: Date.now() });
   const registered = await createAuthClientStore(client).create(
     {
       slug: "notes",
@@ -125,7 +125,7 @@ test.describe("a client's access policy, on real D1", () => {
   }
 
   test("an open client grants its default role on the first /authorize, recording one grant-auto, and a replay writes no second row or event", async () => {
-    const userId = await signedUp(db, Date.now());
+    const userId = await signedUp(db, Date.now(), { verifiedAt: Date.now() });
     const clientId = await registeredWith({ policy: "open", defaultRole: "member" });
     const browser = await signedInTo(userId);
     const first = await browser.get(authorizeUrl({ client_id: clientId }));
@@ -150,7 +150,10 @@ test.describe("a client's access policy, on real D1", () => {
   });
 
   test("once an open client is switched to invite, a visitor holding no grant is denied with the 403 page and granted nothing", async () => {
-    const [first, second] = [await signedUp(db, Date.now()), await signedUp(db, Date.now())];
+    const [first, second] = [
+      await signedUp(db, Date.now(), { verifiedAt: Date.now() }),
+      await signedUp(db, Date.now(), { verifiedAt: Date.now() }),
+    ];
     const clientId = await registeredWith({ policy: "open", defaultRole: "member" });
     const admitted = await (await signedInTo(first)).get(authorizeUrl({ client_id: clientId }));
     const switched = await createAuthClientStore(createD1Client(db.binding)).setAccess(
@@ -170,7 +173,7 @@ test.describe("a client's access policy, on real D1", () => {
   });
 
   test("a grant an admin raised to admin keeps its role and updated_at through another /authorize on an open client", async () => {
-    const userId = await signedUp(db, Date.now());
+    const userId = await signedUp(db, Date.now(), { verifiedAt: Date.now() });
     const clientId = await registeredWith({ policy: "open", defaultRole: "member" });
     const browser = await signedInTo(userId);
     await browser.get(authorizeUrl({ client_id: clientId }));
@@ -181,7 +184,7 @@ test.describe("a client's access policy, on real D1", () => {
   });
 
   test("an invite client denies a visitor holding no grant with the 403 page, writing no grant row", async () => {
-    const userId = await signedUp(db, Date.now());
+    const userId = await signedUp(db, Date.now(), { verifiedAt: Date.now() });
     const clientId = await registeredWith({ policy: "invite" });
     const browser = await signedInTo(userId);
     const res = await browser.get(authorizeUrl({ client_id: clientId }));

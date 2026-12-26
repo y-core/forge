@@ -145,6 +145,7 @@ export function createEffect(fn: () => void): () => void {
 export function createComputed<T>(fn: () => T): ReadonlySignal<T> {
   let value = undefined as T;
   let evaluated = false;
+  let failed = false;
   const node: DerivedNode = {
     version: 0,
     subs: new Set(),
@@ -153,8 +154,10 @@ export function createComputed<T>(fn: () => T): ReadonlySignal<T> {
     computing: false,
     refresh() {
       if (node.computing) throw new Error("signal: a computed read its own value — the graph is cyclic");
-      if (evaluated && (node.disposed || !stale(node))) return;
+      if (evaluated && !failed && (node.disposed || !stale(node))) return;
       node.computing = true;
+      // Until the evaluation lands, so one that throws is run again by the next read rather than answered with the old value.
+      failed = true;
       const prev = activeNode;
       activeNode = node;
       try {
@@ -165,6 +168,7 @@ export function createComputed<T>(fn: () => T): ReadonlySignal<T> {
           node.version += 1;
         }
         evaluated = true;
+        failed = false;
       } finally {
         activeNode = prev;
         node.computing = false;

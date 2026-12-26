@@ -314,6 +314,62 @@ describe("a grant given or revoked directly", () => {
   });
 });
 
+describe("access given to an account whose address is unverified", () => {
+  const member = async () => {
+    const userId = generateUuidv7();
+    await sqlite.signUp(userId);
+    return { userId, clientId: NOTES };
+  };
+
+  it("outlives the account: purged and signed up again, the person is admitted in the same role", async () => {
+    const first = await member();
+    const emailKey = emailOf(first.userId);
+    expect(await grants.put(first, "editor", SYSTEM)).toEqual({ ok: true, data: "invited" });
+    await purgeAuthEphemera(sqlite.client, AT + 3_600_000, { unverifiedUserTtlMs: 3_600_000 });
+    expect((await sqlite.d1.binding.prepare("SELECT id FROM auth_users").all()).results).toEqual([]);
+
+    const again = await member();
+    await write("UPDATE auth_users SET email = ?, email_key = ? WHERE id = ?", emailKey, emailKey, convertUuidToBytes(again.userId));
+    expect(await claimedRole(again.userId)).toBeNull();
+    await sqlite.verify(again.userId);
+    expect([await claimedRole(again.userId), await actionsOf()]).toEqual(["editor", ["invitation-added", "invitation-claimed"]]);
+  });
+
+  it("turns a grant already held into an invitation in the new role, ending the sessions it admitted", async () => {
+    const held = await member();
+    const key = convertUuidToBytes(held.userId);
+    await sqlite.verify(held.userId);
+    await grants.put(held, "reader", SYSTEM);
+    await write("UPDATE auth_users SET email_verified_at = NULL WHERE id = ?", key);
+    const [parent, app] = [convertUuidToBytes(NOTES), convertUuidToBytes(BOOKS)];
+    await write(
+      "INSERT INTO auth_sessions (id, token_hash, user_id, signed_in_at, last_seen_at, expires_at) VALUES (?, ?, ?, 1, 1, 9)",
+      parent,
+      new Uint8Array(32),
+      key,
+    );
+    await write(
+      "INSERT INTO auth_client_sessions (id, token_hash, client_id, parent_id, signed_in_at, last_seen_at) VALUES (?, ?, ?, ?, 1, 1)",
+      app,
+      new Uint8Array(32),
+      convertUuidToBytes(NOTES),
+      parent,
+    );
+    expect(await grants.put(held, "editor", SYSTEM)).toEqual({ ok: true, data: "invited" });
+    expect([
+      await grants.find(held),
+      await rolesAt(AT),
+      await actionsOf(),
+      (await sqlite.d1.binding.prepare("SELECT id FROM auth_client_sessions").all()).results,
+    ]).toEqual([{ ok: true, data: null }, [[emailOf(held.userId), "editor"]], ["grant-added", "invitation-added", "grant-revoked"], []]);
+  });
+
+  it("changes nothing where the app does not list the role", async () => {
+    await createAuthClientStore(sqlite.client).setRoles(NOTES, ["reader"], SYSTEM);
+    expect([await grants.put(await member(), "editor", SYSTEM), await rolesAt(AT)]).toEqual([{ ok: true, data: "role-unlisted" }, []]);
+  });
+});
+
 describe("a role an invitation holds", () => {
   it("stays in the app's list until the invitation expires", async () => {
     const clients = createAuthClientStore(sqlite.client);

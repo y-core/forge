@@ -78,7 +78,7 @@ async function registered(slug: string): Promise<Registered> {
 }
 
 async function issued(clientId: string): Promise<{ userId: string; code: string; verifier: string }> {
-  const userId = await signedUp(db, SIGNED_IN_AT);
+  const userId = await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT });
   const sessionId = generateUuidv7();
   await insertSession(db, {
     tokenHash: tokenHash(),
@@ -190,7 +190,11 @@ test.describe("sessions", () => {
 test.describe("deletions and userExists", () => {
   test("pages the tombstone feed by cursor, and a deleted account no longer exists", async () => {
     const notes = await registered("notes");
-    const users = [await signedUp(db, SIGNED_IN_AT), await signedUp(db, SIGNED_IN_AT), await signedUp(db, SIGNED_IN_AT)];
+    const users = [
+      await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }),
+      await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }),
+      await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }),
+    ];
     const before = await service.userExists({ ...as(notes), userId: users[0] }, CALL);
     for (const userId of users) {
       await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(userId)).run();
@@ -212,7 +216,11 @@ test.describe("deletions and userExists", () => {
 
   test("answers the oldest seq a purge kept, so a cursor below it reads as a gap and one at it pages on", async () => {
     const notes = await registered("notes");
-    const users = [await signedUp(db, SIGNED_IN_AT), await signedUp(db, SIGNED_IN_AT), await signedUp(db, SIGNED_IN_AT)];
+    const users = [
+      await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }),
+      await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }),
+      await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }),
+    ];
     for (const userId of users) {
       await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(userId)).run();
     }

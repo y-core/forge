@@ -14,23 +14,24 @@ const SWEEP_SQL = "DELETE FROM auth_client_sessions WHERE client_id = ? AND pare
 const ACTING = "EXISTS (SELECT 1 FROM auth_users AS acting WHERE acting.id = ? AND acting.is_admin = 1 AND acting.deactivated_at IS NULL)";
 const ACCEPTED =
   "NOT EXISTS (SELECT 1 FROM auth_clients AS listing WHERE listing.id = ? AND listing.roles <> '[]' AND NOT EXISTS (SELECT 1 FROM json_each(listing.roles) WHERE value = ?))";
+const UNVERIFIED = "EXISTS (SELECT 1 FROM auth_users AS owner WHERE owner.id = ? AND owner.email_verified_at IS NULL)";
 const INVITATION_DROP = "DELETE FROM auth_client_invitations WHERE client_id = ? AND email_key = (SELECT email_key FROM auth_users WHERE id = ?)";
 const PROBE = `SELECT ${ACTING} AS acting`;
 const admitted = () => [{ acting: 1 }];
 
 describe("createAuthClientGrantStore — put", () => {
   it("upserts, so granting a held grant changes its role rather than conflicting", async () => {
-    const [client, db] = createFakeStoreClient(() => [{ accepted: 1 }], { rowsWritten: () => 1 });
+    const [client, db] = createFakeStoreClient(() => [{ accepted: 1, unverified: 0 }], { rowsWritten: () => 1 });
     expect(await createAuthClientGrantStore(client).put(MEMBER, "admin", STAMP)).toEqual({ ok: true, data: "written" });
-    expect([statementsOf(db), db.calls[1]?.params]).toEqual([
+    expect([statementsOf(db).slice(0, 5), db.calls[1]?.params]).toEqual([
       [
-        `INSERT INTO auth_client_events (id, client_id, user_id, admin_id, action, at) SELECT ?, ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ?) THEN 'grant-role-changed' ELSE 'grant-added' END, ? WHERE NOT EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ? AND role = ?) AND ${ACCEPTED} AND 1`,
-        `INSERT INTO auth_client_grants (user_id, client_id, role, created_at, updated_at) SELECT ?, ?, ?, ?, ? WHERE ${ACCEPTED} AND 1 ON CONFLICT (user_id, client_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at WHERE auth_client_grants.role <> excluded.role`,
-        `SELECT ${ACCEPTED} AS accepted`,
-        `${INVITATION_DROP} AND ${ACCEPTED} AND 1`,
+        `INSERT INTO auth_client_events (id, client_id, user_id, admin_id, action, at) SELECT ?, ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ?) THEN 'grant-role-changed' ELSE 'grant-added' END, ? WHERE NOT EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ? AND role = ?) AND ${ACCEPTED} AND NOT ${UNVERIFIED} AND 1`,
+        `INSERT INTO auth_client_grants (user_id, client_id, role, created_at, updated_at) SELECT ?, ?, ?, ?, ? WHERE ${ACCEPTED} AND NOT ${UNVERIFIED} AND 1 ON CONFLICT (user_id, client_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at WHERE auth_client_grants.role <> excluded.role`,
+        `SELECT ${ACCEPTED} AS accepted, ${UNVERIFIED} AS unverified`,
+        `${INVITATION_DROP} AND ${ACCEPTED} AND NOT ${UNVERIFIED} AND 1`,
         `${CLIENT_EVENT} changes() > 0`,
       ],
-      [userKey, clientKey, "admin", 1_000, 1_000, clientKey, "admin"],
+      [userKey, clientKey, "admin", 1_000, 1_000, clientKey, "admin", userKey],
     ]);
   });
 
@@ -147,8 +148,23 @@ describe("createAuthClientGrantStore — client events", () => {
     const [client, db] = createFakeStoreClient(admitted, { rowsWritten: () => 1 });
     await createAuthClientGrantStore(client).put(MEMBER, "admin", byAdmin);
     expect([statementsOf(db)[0], db.calls[0]?.params]).toEqual([
-      `INSERT INTO auth_client_events (id, client_id, user_id, admin_id, action, at) SELECT ?, ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ?) THEN 'grant-role-changed' ELSE 'grant-added' END, ? WHERE NOT EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ? AND role = ?) AND ${ACCEPTED} AND ${ACTING}`,
-      [expect.any(Uint8Array), clientKey, userKey, adminKey, userKey, clientKey, 7_000, userKey, clientKey, "admin", clientKey, "admin", adminKey],
+      `INSERT INTO auth_client_events (id, client_id, user_id, admin_id, action, at) SELECT ?, ?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ?) THEN 'grant-role-changed' ELSE 'grant-added' END, ? WHERE NOT EXISTS (SELECT 1 FROM auth_client_grants WHERE user_id = ? AND client_id = ? AND role = ?) AND ${ACCEPTED} AND NOT ${UNVERIFIED} AND ${ACTING}`,
+      [
+        expect.any(Uint8Array),
+        clientKey,
+        userKey,
+        adminKey,
+        userKey,
+        clientKey,
+        7_000,
+        userKey,
+        clientKey,
+        "admin",
+        clientKey,
+        "admin",
+        userKey,
+        adminKey,
+      ],
     ]);
   });
 

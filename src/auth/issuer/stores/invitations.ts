@@ -42,6 +42,29 @@ export function buildAuthClientInvitationDrop({ clientKey, userKey, adminKey, at
   ];
 }
 
+interface InvitationWrite {
+  readonly clientKey: Uint8Array<ArrayBuffer>;
+  /** The normalized address, or the subquery reading it off an account. */
+  readonly emailKey: SqlFragment;
+  readonly role: string;
+  readonly adminKey: Uint8Array<ArrayBuffer> | null;
+  readonly at: number;
+}
+
+/** The statements inviting an address in a role and recording that, each only where `guard` holds, leaving a live invitation in that role as it was. @internal */
+export function buildAuthClientInvite({ clientKey, emailKey, role, adminKey, at }: InvitationWrite, guard: SqlFragment): SqlFragment[] {
+  return [
+    sql`INSERT INTO auth_client_invitations (id, client_id, email_key, role, admin_id, created_at, expires_at)
+        SELECT ${generateUuidv7Bytes()}, ${clientKey}, ${emailKey}, ${role}, ${adminKey}, ${at}, ${at + AUTH_CLIENT_INVITATION_TTL_MS}
+        WHERE NOT EXISTS (SELECT 1 FROM auth_client_invitations
+                          WHERE client_id = ${clientKey} AND email_key = ${emailKey} AND role = ${role} AND expires_at > ${at})
+          AND ${guard}
+        ON CONFLICT (client_id, email_key) DO UPDATE SET id = excluded.id, role = excluded.role, admin_id = excluded.admin_id,
+          created_at = excluded.created_at, expires_at = excluded.expires_at`,
+    authClientEventStatement({ clientKey, userKey: null, adminKey, action: "invitation-added", at }, sql`changes() > 0`),
+  ];
+}
+
 // An unverified account never proved it holds the address, so its deletion leaves whoever does their invitation.
 /** The statement deleting every invitation the account's verified address holds, only where `guard` holds, so a deleted person who signs up again claims nothing. @internal */
 export function buildAuthInvitationRemoval(userKey: Uint8Array<ArrayBuffer>, guard: SqlFragment): SqlFragment {
@@ -56,17 +79,10 @@ export function createAuthClientInvitationStore(db: D1Client): AuthClientInvitat
       const clientKey = uuidKey(clientId);
       if (!clientKey) return err(unknownOwner("clientInvitations.invite"));
       const { at } = stamp;
-      const emailKey = normalizeEmail(email);
+      const emailKey = sql`${normalizeEmail(email)}`;
       const accepted = clientAcceptsRole(clientKey, role);
       const outcome = await runClientWrite(db, "clientInvitations.invite", stamp, (adminKey, guard) => [
-        sql`INSERT INTO auth_client_invitations (id, client_id, email_key, role, admin_id, created_at, expires_at)
-            SELECT ${generateUuidv7Bytes()}, ${clientKey}, ${emailKey}, ${role}, ${adminKey}, ${at}, ${at + AUTH_CLIENT_INVITATION_TTL_MS}
-            WHERE NOT EXISTS (SELECT 1 FROM auth_client_invitations
-                              WHERE client_id = ${clientKey} AND email_key = ${emailKey} AND role = ${role} AND expires_at > ${at})
-              AND ${accepted} AND ${guard}
-            ON CONFLICT (client_id, email_key) DO UPDATE SET id = excluded.id, role = excluded.role, admin_id = excluded.admin_id,
-              created_at = excluded.created_at, expires_at = excluded.expires_at`,
-        authClientEventStatement({ clientKey, userKey: null, adminKey, action: "invitation-added", at }, sql`changes() > 0`),
+        ...buildAuthClientInvite({ clientKey, emailKey, role, adminKey, at }, sql`${accepted} AND ${guard}`),
         sql`SELECT ${accepted} AS accepted`,
       ]);
       if (!outcome.ok) return outcome;

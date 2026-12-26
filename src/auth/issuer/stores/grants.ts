@@ -1,6 +1,6 @@
 import { err, ok } from "../../../result/result";
 import { sql } from "../../../storage/db/sql";
-import type { D1Client } from "../../../storage/db/types";
+import type { D1Client, SqlFragment } from "../../../storage/db/types";
 import { convertBytesToUuid } from "../../../storage/db/uuid";
 import { blobBytes, pageLimit, readMaybe, readRow, storeError, unknownOwner, uuidKey } from "../../stores/rows";
 import type { ClientGrantRow } from "../../stores/types";
@@ -8,7 +8,7 @@ import type { AuthClientGrant, AuthClientGrantStore } from "../types";
 import { buildAuthClientSessionSweep } from "./client-sessions";
 import { clientAcceptsRole } from "./clients";
 import { authClientEventStatement, runClientWrite } from "./events";
-import { buildAuthClientInvitationDrop } from "./invitations";
+import { buildAuthClientInvitationDrop, buildAuthClientInvite } from "./invitations";
 
 function readClientGrant(row: ClientGrantRow): AuthClientGrant {
   return {
@@ -18,6 +18,21 @@ function readClientGrant(row: ClientGrantRow): AuthClientGrant {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+interface GrantRemoval {
+  readonly clientKey: Uint8Array<ArrayBuffer>;
+  readonly userKey: Uint8Array<ArrayBuffer>;
+  readonly adminKey: Uint8Array<ArrayBuffer> | null;
+  readonly at: number;
+}
+
+function buildGrantRemoval({ clientKey, userKey, adminKey, at }: GrantRemoval, guard: SqlFragment): SqlFragment[] {
+  return [
+    buildAuthClientSessionSweep(userKey, clientKey, guard),
+    sql`DELETE FROM auth_client_grants WHERE user_id = ${userKey} AND client_id = ${clientKey} AND ${guard}`,
+    authClientEventStatement({ clientKey, userKey, adminKey, action: "grant-revoked", at }, sql`changes() > 0`),
+  ];
 }
 
 /** Creates the `AuthClientGrantStore` over a SQL database — revoking a grant signs its user out of that client everywhere, and each write records its client event in the same batch. @public */
@@ -30,21 +45,31 @@ export function createAuthClientGrantStore(db: D1Client): AuthClientGrantStore {
       const heldBeforeUpsert = sql`SELECT 1 FROM auth_client_grants WHERE user_id = ${userKey} AND client_id = ${clientKey}`;
       const action = sql`CASE WHEN EXISTS (${heldBeforeUpsert}) THEN 'grant-role-changed' ELSE 'grant-added' END`;
       const accepted = clientAcceptsRole(clientKey, role);
-      const outcome = await runClientWrite(db, "clientGrants.put", stamp, (adminKey, guard) => [
-        authClientEventStatement(
-          { clientKey, userKey, adminKey, action, at: stamp.at },
-          sql`NOT EXISTS (${heldBeforeUpsert} AND role = ${role}) AND ${accepted} AND ${guard}`,
-        ),
-        sql`INSERT INTO auth_client_grants (user_id, client_id, role, created_at, updated_at)
-            SELECT ${userKey}, ${clientKey}, ${role}, ${stamp.at}, ${stamp.at} WHERE ${accepted} AND ${guard}
-            ON CONFLICT (user_id, client_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at
-              WHERE auth_client_grants.role <> excluded.role`,
-        sql`SELECT ${accepted} AS accepted`,
-        ...buildAuthClientInvitationDrop({ clientKey, userKey, adminKey, at: stamp.at }, sql`${accepted} AND ${guard}`),
-      ]);
-      return outcome.ok
-        ? ok((outcome.data[2]?.results[0] as { accepted?: number } | undefined)?.accepted === 1 ? "written" : "role-unlisted")
-        : outcome;
+      const unverified = sql`EXISTS (SELECT 1 FROM auth_users AS owner WHERE owner.id = ${userKey} AND owner.email_verified_at IS NULL)`;
+      const { at } = stamp;
+      const outcome = await runClientWrite(db, "clientGrants.put", stamp, (adminKey, guard) => {
+        const granting = sql`${accepted} AND NOT ${unverified} AND ${guard}`;
+        const inviting = sql`${accepted} AND ${unverified} AND ${guard}`;
+        const emailKey = sql`(SELECT email_key FROM auth_users WHERE id = ${userKey})`;
+        return [
+          authClientEventStatement(
+            { clientKey, userKey, adminKey, action, at },
+            sql`NOT EXISTS (${heldBeforeUpsert} AND role = ${role}) AND ${granting}`,
+          ),
+          sql`INSERT INTO auth_client_grants (user_id, client_id, role, created_at, updated_at)
+              SELECT ${userKey}, ${clientKey}, ${role}, ${at}, ${at} WHERE ${granting}
+              ON CONFLICT (user_id, client_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at
+                WHERE auth_client_grants.role <> excluded.role`,
+          sql`SELECT ${accepted} AS accepted, ${unverified} AS unverified`,
+          ...buildAuthClientInvitationDrop({ clientKey, userKey, adminKey, at }, granting),
+          ...buildAuthClientInvite({ clientKey, emailKey, role, adminKey, at }, inviting),
+          ...buildGrantRemoval({ clientKey, userKey, adminKey, at }, inviting),
+        ];
+      });
+      if (!outcome.ok) return outcome;
+      const decided = outcome.data[2]?.results[0] as { accepted?: number; unverified?: number } | undefined;
+      if (decided?.accepted !== 1) return ok("role-unlisted");
+      return ok(decided.unverified === 1 ? "invited" : "written");
     },
 
     async find(member) {
@@ -128,9 +153,7 @@ export function createAuthClientGrantStore(db: D1Client): AuthClientGrantStore {
       const clientKey = uuidKey(member.clientId);
       if (!userKey || !clientKey) return ok(false);
       const outcome = await runClientWrite(db, "clientGrants.revoke", stamp, (adminKey, guard) => [
-        buildAuthClientSessionSweep(userKey, clientKey, guard),
-        sql`DELETE FROM auth_client_grants WHERE user_id = ${userKey} AND client_id = ${clientKey} AND ${guard}`,
-        authClientEventStatement({ clientKey, userKey, adminKey, action: "grant-revoked", at: stamp.at }, sql`changes() > 0`),
+        ...buildGrantRemoval({ clientKey, userKey, adminKey, at: stamp.at }, guard),
         ...buildAuthClientInvitationDrop({ clientKey, userKey, adminKey, at: stamp.at }, guard),
       ]);
       return outcome.ok ? ok((outcome.data[1]?.rowsWritten ?? 0) > 0) : outcome;

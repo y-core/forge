@@ -62,7 +62,7 @@ interface SignedIn {
 }
 
 async function signedIn(lastSeenAt = SIGNED_IN_AT): Promise<SignedIn> {
-  const userId = await signedUp(db, SIGNED_IN_AT);
+  const userId = await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT });
   const parentId = generateUuidv7();
   const parentHash = tokenHash();
   await insertSession(db, { tokenHash: parentHash, userId, signedInAt: SIGNED_IN_AT, expiresAt: EXPIRES_AT, id: parentId, lastSeenAt });
@@ -171,7 +171,10 @@ test.describe("the console's pages across the deployment", () => {
 
   test("lists deletions newest first with the administrator who made each, and never in the apps' feed", async () => {
     const adminId = await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT, isAdmin: true });
-    const [ada, grace] = [await signedUp(db, SIGNED_IN_AT), await signedUp(db, SIGNED_IN_AT)];
+    const [ada, grace] = [
+      await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }),
+      await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }),
+    ];
     expect(await createAdminUserStore(client).remove({ id: ada, adminId })).toEqual({ ok: true, data: "changed" });
     await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(grace)).run();
     const tombstones = createAuthUserTombstoneStore(client);
@@ -507,7 +510,11 @@ test.describe("secret rotation", () => {
 
 test.describe("tombstones", () => {
   test("listAfter pages the deletion feed forward from a cursor, oldest first", async () => {
-    const users = [await signedUp(db, SIGNED_IN_AT), await signedUp(db, SIGNED_IN_AT), await signedUp(db, SIGNED_IN_AT)];
+    const users = [
+      await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }),
+      await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }),
+      await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }),
+    ];
     for (const userId of users) await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(userId)).run();
     const tombstones = createAuthUserTombstoneStore(client);
     const first = await tombstones.listAfter(0, 2);
@@ -629,7 +636,7 @@ test.describe("client events", () => {
   });
 
   test("put records grant-added for a new grant and grant-role-changed for a new role, naming the account and the administrator", async () => {
-    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+    const member = { userId: await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }), clientId: await registered("notes") };
     const grants = createAuthClientGrantStore(client);
     await grants.put(member, "member", byAdmin(2_000));
     await grants.put(member, "admin", byAdmin(3_000));
@@ -640,7 +647,7 @@ test.describe("client events", () => {
   });
 
   test("revoke records grant-revoked, naming the account and the administrator", async () => {
-    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+    const member = { userId: await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }), clientId: await registered("notes") };
     const grants = createAuthClientGrantStore(client);
     await grants.put(member, "member", byAdmin(2_000));
     expect([await grants.revoke(member, byAdmin(3_000)), (await eventRows()).at(-1)]).toEqual([
@@ -651,7 +658,7 @@ test.describe("client events", () => {
 
   test.describe("records nothing for a write that changed nothing", () => {
     test("put at the role already held", async () => {
-      const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+      const member = { userId: await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }), clientId: await registered("notes") };
       const grants = createAuthClientGrantStore(client);
       await grants.put(member, "member", byAdmin(2_000));
       const before = await eventRows();
@@ -659,7 +666,7 @@ test.describe("client events", () => {
     });
 
     test("revoke of a grant not held", async () => {
-      const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+      const member = { userId: await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }), clientId: await registered("notes") };
       const before = await eventRows();
       expect([await createAuthClientGrantStore(client).revoke(member, byAdmin(2_000)), await eventRows()]).toEqual([
         { ok: true, data: false },
@@ -697,7 +704,7 @@ test.describe("client events", () => {
     });
 
     test("a put for an account deleted since", async () => {
-      const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+      const member = { userId: await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }), clientId: await registered("notes") };
       await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(member.userId)).run();
       const put = await createAuthClientGrantStore(client).put(member, "member", byAdmin(2_000));
       expect([!put.ok && put.error.code, await eventRows()]).toEqual(["reference", [recorded("client-created", member.clientId, SIGNED_IN_AT)]]);
@@ -716,7 +723,7 @@ test.describe("client events", () => {
   });
 
   test("an account's deletion removes its grant with no event, and keeps the grant events naming it", async () => {
-    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await registered("notes") };
+    const member = { userId: await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }), clientId: await registered("notes") };
     await createAuthClientGrantStore(client).put(member, "member", byAdmin(2_000));
     const before = await eventRows();
     await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(member.userId)).run();
@@ -796,7 +803,7 @@ test.describe("grantOpenDefault", () => {
   }
 
   test("grants an account with no grant the open client's default role, recording one grant-auto with no administrator", async () => {
-    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await openClient() };
+    const member = { userId: await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }), clientId: await openClient() };
     expect([await createAuthClientGrantStore(client).grantOpenDefault(member, 2_000), await grantRowsOf(member), await grantAutos()]).toEqual([
       { ok: true, data: { ...member, role: "member", createdAt: 2_000, updatedAt: 2_000 } },
       [{ role: "member" }],
@@ -805,7 +812,7 @@ test.describe("grantOpenDefault", () => {
   });
 
   test("writes the default role the client holds at write time, not the one a request read before it changed", async () => {
-    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await openClient("member") };
+    const member = { userId: await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }), clientId: await openClient("member") };
     const read = await createAuthClientStore(client).findById(member.clientId);
     await createAuthClientStore(client).setAccess(member.clientId, { policy: "open", defaultRole: "editor" }, { at: 2_000, adminId: null });
     const granted = await createAuthClientGrantStore(client).grantOpenDefault(member, 3_000);
@@ -829,7 +836,7 @@ test.describe("grantOpenDefault", () => {
     },
   ]) {
     test(`writes no grant and no grant-auto for a client ${name} after a request read it open`, async () => {
-      const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await openClient() };
+      const member = { userId: await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }), clientId: await openClient() };
       const read = await createAuthClientStore(client).findById(member.clientId);
       await close(member.clientId);
       expect([
@@ -842,7 +849,7 @@ test.describe("grantOpenDefault", () => {
   }
 
   test("answers a grant already held unchanged, recording nothing", async () => {
-    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await openClient() };
+    const member = { userId: await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }), clientId: await openClient() };
     await createAuthClientGrantStore(client).put(member, "admin", { at: 1_500, adminId: null });
     const before = await eventRows();
     expect([await createAuthClientGrantStore(client).grantOpenDefault(member, 2_000), await eventRows()]).toEqual([
@@ -852,7 +859,7 @@ test.describe("grantOpenDefault", () => {
   });
 
   test("two calls racing for one account write one grant and one grant-auto, and both answer it", async () => {
-    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await openClient() };
+    const member = { userId: await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }), clientId: await openClient() };
     const grants = createAuthClientGrantStore(client);
     const raced = await Promise.all([grants.grantOpenDefault(member, 2_000), grants.grantOpenDefault(member, 2_001)]);
     const rows = await boundRows<{ created_at: number }>("SELECT created_at FROM auth_client_grants");
@@ -864,7 +871,7 @@ test.describe("grantOpenDefault", () => {
   });
 
   test("refuses an account deleted since as a reference failure, recording no grant-auto", async () => {
-    const member = { userId: await signedUp(db, SIGNED_IN_AT), clientId: await openClient() };
+    const member = { userId: await signedUp(db, SIGNED_IN_AT, { verifiedAt: SIGNED_IN_AT }), clientId: await openClient() };
     await db.binding.prepare("DELETE FROM auth_users WHERE id = ?").bind(convertUuidToBytes(member.userId)).run();
     const granted = await createAuthClientGrantStore(client).grantOpenDefault(member, 2_000);
     expect([!granted.ok && granted.error.code, await grantRowsOf(member), await grantAutos()]).toEqual(["reference", [], []]);

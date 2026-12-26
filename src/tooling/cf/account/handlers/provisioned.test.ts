@@ -32,6 +32,7 @@ interface SpecOptions {
   withLocalId?: boolean;
   withLocalName?: boolean;
   hasWritableId?: boolean;
+  remoteIdForm?: RegExp;
   destroysData?: boolean;
   remove?: Result<unknown, CfApiClientError>;
   guard?: Result<string | undefined, CfApiClientError>;
@@ -68,6 +69,7 @@ function harness(options: SpecOptions = {}): Harness {
     writeback: (entry, remote, name) => ({ ...entry, id: remote.id, name }),
     hasWritableId: options.hasWritableId ?? true,
     destroysData: options.destroysData ?? false,
+    ...(options.remoteIdForm === undefined ? {} : { remoteIdForm: options.remoteIdForm }),
     nameHead: (prefix) => `${prefix}_`,
     declared: (block) =>
       ((block.kv_namespaces ?? []) as Local[]).flatMap((e) => [e.id, e.name ?? e.binding]).filter((value): value is string => value !== undefined),
@@ -280,10 +282,31 @@ describe("createProvisionedHandler — dry run", () => {
     expect(res.results[0]?.action).toBe("in-sync");
   });
 
-  it("still names a stale id on the row it would create", async () => {
-    const { handler } = harness({ list: ok([]) });
-    const res = await handler.reconcile([{ binding: "CACHE", id: "ns-deleted" }], ctx({ dryRun: true }));
-    expect(res.results[0]?.detail).toBe("local id ns-deleted not found on this account");
+  it("still names a placeholder id on the row it would create", async () => {
+    const { handler } = harness({ list: ok([]), remoteIdForm: /^ns-/ });
+    const res = await handler.reconcile([{ binding: "CACHE", id: "cache-local" }], ctx({ dryRun: true }));
+    expect([res.results[0]?.action, res.results[0]?.detail]).toEqual(["would-create", "local id cache-local not found on this account"]);
+  });
+});
+
+describe("createProvisionedHandler — an id the account does not hold, and no resource of the name", () => {
+  it.each([
+    ["a dry run", true],
+    ["--commit", false],
+  ])("is refused under %s, creating nothing and leaving the config alone", async (_what, dryRun) => {
+    const { handler, created } = harness({ list: ok([{ id: "ns-other", name: "PROJ_OTHER" }]) });
+    const res = await handler.reconcile([{ binding: "CACHE", id: "ns-deleted" }, { binding: "NEW" }], ctx({ dryRun, prefix: "PROJ" }));
+    expect(res.results.map((row) => row.action)).toEqual(["refused", dryRun ? "would-create" : "created"]);
+    expect(res.results[0]?.detail).toBe(
+      "local id ns-deleted not found on this account, and nothing there is named PROJ_CACHE; check the account the token reaches, or remove the id from the config to create a new, empty one",
+    );
+    expect([created, res.entries[0]]).toEqual([dryRun ? [] : ["PROJ_NEW"], { binding: "CACHE", id: "ns-deleted" }]);
+  });
+
+  it("creates in place of an id that is not in the form Cloudflare gives", async () => {
+    const { handler, created } = harness({ list: ok([]), remoteIdForm: /^ns-/ });
+    const res = await handler.reconcile([{ binding: "CACHE", id: "cache-local" }], ctx());
+    expect([created, res.entries[0]?.id]).toEqual([["CACHE"], "new-CACHE"]);
   });
 });
 

@@ -15,6 +15,7 @@ export interface AuthSqlite {
   readonly d1: TestD1;
   signUp(userId: string): Promise<void>;
   signUpAdmin(userId: string): Promise<void>;
+  verify(userId: string): Promise<void>;
   dispose(): Promise<void>;
 }
 
@@ -40,6 +41,9 @@ export async function openAuthSqlite(options: { readonly issuer?: boolean } = {}
     d1,
     signUp: (userId) => signUp(userId, false),
     signUpAdmin: (userId) => signUp(userId, true),
+    async verify(userId) {
+      await d1.binding.prepare("UPDATE auth_users SET email_verified_at = 1 WHERE id = ?").bind(convertUuidToBytes(userId)).run();
+    },
     async dispose() {
       await d1.dispose();
       rmSync(root, { recursive: true, force: true });

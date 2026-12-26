@@ -3,6 +3,7 @@ import type { SecurityHeadersOptions } from "../../security/types";
 import { SITE_FILES } from "../../site/robots";
 import { SiteConfigSchema } from "../../site/types";
 import { v } from "../../validation/mod";
+import { describeBundleKeyCollisions } from "./bundle-keys";
 import { isRemoteSource } from "./remote-source";
 import { findSpriteNameCollisions } from "./sprite-names";
 
@@ -42,6 +43,14 @@ const JsBundleSchema = v.object({
   conditions: v.optional(v.array(v.pipe(v.string(), v.minLength(1)))),
   precache: v.optional(v.union([v.literal(false), v.picklist(["shell", "all"] as const)])),
 });
+
+const JsBundlesSchema = v.pipe(
+  v.array(JsBundleSchema),
+  v.check(
+    (bundles) => describeBundleKeyCollisions(bundles) === null,
+    (issue) => describeBundleKeyCollisions(issue.input) ?? "",
+  ),
+);
 
 const ServiceWorkerSchema = v.object({
   entry: v.string(),
@@ -219,7 +228,7 @@ export const siteOutputs: readonly string[] = SITE_FILES.map((file) => file.slic
 /** The schema `loadConfig` validates `assets.config.ts`'s `assetsConfig` export against. @public */
 export const AssetsConfigSchema = v.object({
   paths: v.optional(PathsConfigSchema),
-  js: v.optional(v.object({ bundles: v.optional(v.array(JsBundleSchema)), serviceWorker: v.optional(ServiceWorkerSchema) })),
+  js: v.optional(v.object({ bundles: v.optional(JsBundlesSchema), serviceWorker: v.optional(ServiceWorkerSchema) })),
   css: v.optional(v.array(CssBuildSchema)),
   copy: v.optional(v.array(CopyEntrySchema)),
   rasters: v.optional(v.array(RasterEntrySchema)),

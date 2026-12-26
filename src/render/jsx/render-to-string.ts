@@ -192,11 +192,17 @@ function renderChildren(nodes: readonly unknown[]): string | Promise<string> {
   const length = nodes.length;
   let html = "";
   let pending: (string | Promise<string>)[] | null = null;
-  for (let index = 0; index < length; index++) {
-    const part = renderNodeSync(nodes[index]);
-    if (pending !== null) pending.push(part);
-    else if (typeof part === "string") html += part;
-    else pending = [html, part];
+  try {
+    for (let index = 0; index < length; index++) {
+      const part = renderNodeSync(nodes[index]);
+      if (pending !== null) pending.push(part);
+      else if (typeof part === "string") html += part;
+      else pending = [html, part];
+    }
+  } catch (error) {
+    // Nothing awaits the siblings already rendering, so one that rejects later would surface as an unhandled rejection.
+    for (const part of pending ?? []) if (typeof part !== "string") part.catch(() => {});
+    throw error;
   }
   // eslint-disable-next-line typescript/await-thenable -- pending is a mixed string/Promise array by design; Promise.all resolves plain values through unchanged
   return pending === null ? html : Promise.all(pending).then((parts) => parts.join(""));

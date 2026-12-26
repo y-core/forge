@@ -84,6 +84,8 @@ export interface ProvisionSpec<TLocal extends { binding: string }> {
   naming(prefix: ResolvedPrefix, binding: string): string;
   /** Absent when the resource has no id. */
   localId?(entry: TLocal): string | undefined;
+  /** The form Cloudflare gives this type's ids. A configured id of another form is a placeholder, which `--commit` replaces. Absent, every id counts. */
+  remoteIdForm?: RegExp;
   /** Absent when a config name never overrides the computed one — a KV title is always recomputed. */
   localName?(entry: TLocal): string | undefined;
   writeback(entry: TLocal, remote: RemoteResource, name: string): TLocal;

@@ -17,6 +17,7 @@ import {
 import type { TurnstileAbandonReason, TurnstileAbandonedDetail } from "../contracts/types";
 import { announce } from "./announce";
 import { readActiveElement, convertToElement, hasDescendant, readEventTarget, readOwnerDocument, readOwnerWindow } from "./dom";
+import type { FollowElement } from "./types";
 
 interface TurnstileAPI {
   render(el: HTMLElement, params: Record<string, unknown>): string;
@@ -146,19 +147,22 @@ function replaySubmission(elt: HTMLElement, pressed: HTMLElement): void {
 }
 
 /** Mounts a resilient Cloudflare Turnstile controller for a `<Turnstile>` widget and returns a cleanup function. */
-export function mountTurnstile(root: HTMLElement): () => void {
+export function mountTurnstile(root: HTMLElement, follow?: FollowElement): () => void {
   const doc = readOwnerDocument(root);
   const container = findWidget(root);
+  follow?.(container);
   if (!container) {
     console.warn(`[turnstile] no [data-ref="${TURNSTILE.widget}"] under the mount root; the widget will not mount`);
     return () => {};
   }
   const form = container.closest("form");
+  follow?.(form);
   if (!form) {
     console.warn("[turnstile] the widget is not inside a <form>; the token would have nowhere to submit");
     return () => {};
   }
   const frame = ref(TURNSTILE.frame, container);
+  follow?.(frame);
   if (!frame) {
     console.warn(`[turnstile] no [data-ref="${TURNSTILE.frame}"] in the widget; the widget will not mount`);
     return () => {};

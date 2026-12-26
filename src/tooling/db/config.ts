@@ -69,7 +69,8 @@ export function sharedD1Databases(config: WranglerConfig, tests = false): string
   return [...names].map(([id, name]) => (declared.indexOf(name) === declared.lastIndexOf(name) ? name : `${name} (${id})`));
 }
 
-function listEntries(entries: readonly D1DatabaseConfig[]): string {
+/** The d1 entries by binding and database name, for a message. @internal */
+export function listEntries(entries: readonly D1DatabaseConfig[]): string {
   return entries.map((e) => `${e.binding}${e.database_name ? ` (${e.database_name})` : ""}`).join(", ");
 }
 

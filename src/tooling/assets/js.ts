@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { basename, extname, join, relative, resolve } from "node:path";
 
+import { bundleKey, describeBundleKeyCollisions } from "./bundle-keys";
 import { joinWithinBase } from "./paths";
 import { bundler } from "./peers";
 import type { EsbuildBuildOptions, EsbuildMetafile, JsBuildResult, JsBuildShape, ResolvedJsBundle } from "./types";
@@ -77,6 +78,9 @@ export async function buildJS(bundles: ResolvedJsBundle[], opts: { outDir: strin
     byOutdir.set(key, group);
   }
 
+  const collisions = describeBundleKeyCollisions(bundles);
+  if (collisions !== null) throw new Error(`buildJS: ${collisions}`);
+
   const esbuild = await bundler("js.bundles");
   const mapping: Record<string, string> = {};
   const precache: string[] = [];
@@ -127,7 +131,7 @@ export async function buildJS(bundles: ResolvedJsBundle[], opts: { outDir: strin
       for (const bundle of subGroup) {
         const absEntry = resolve(bundle.entry);
         for (const { relPath, entryPoint } of emitted) {
-          if (entryPoint === absEntry) mapping[`${bundle.outdir}/${basename(bundle.entry, extname(bundle.entry))}.js`] = relPath;
+          if (entryPoint === absEntry) mapping[bundleKey(bundle)] = relPath;
         }
       }
     }

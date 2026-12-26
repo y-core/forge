@@ -120,13 +120,14 @@ export function createFakeIssuerConsoleStore(overrides: Partial<AuthIssuerConsol
 
 type IssuerAdminFailing = "clients" | "grants" | "invitations" | "events" | null;
 
-/** In-memory admin stores over `clients`, `grants`, `events` and `invitations`, each kept where a test reads it back, recording every write's stamp in `stamps`. @internal */
+/** In-memory admin stores over `clients`, `grants`, `events` and `invitations`, inviting an account of `unverified` in place of a grant, each kept where a test reads it back, recording every write's stamp in `stamps`. @internal */
 export function createFakeIssuerAdminStores(
   clients: readonly AuthClient[] = [NOTES],
   grants: readonly AuthClientGrant[] = [],
   failing: IssuerAdminFailing = null,
   events: readonly AuthClientEvent[] = [],
   invitations: readonly AuthClientInvitation[] = [],
+  unverified: readonly AuthUser[] = [],
 ): AuthIssuerAdminStores & {
   readonly clientRows: Map<string, AuthClient>;
   readonly grantRows: Map<string, AuthClientGrant>;
@@ -208,6 +209,15 @@ export function createFakeIssuerAdminStores(
       if (failing === "grants") return down("clientGrants.put");
       if (!acceptsClientRole(clientRows.get(member.clientId)?.roles ?? [], role)) return ok("role-unlisted");
       const key = `${member.userId}/${member.clientId}`;
+      const invitee = unverified.find((user) => user.id === member.userId);
+      if (invitee !== undefined) {
+        grantRows.delete(key);
+        const id = generateUuidv7();
+        const { at, adminId } = stamp;
+        const expiresAt = at + AUTH_CLIENT_INVITATION_TTL_MS;
+        invitationRows.set(id, { id, clientId: member.clientId, email: invitee.emailKey, role, adminId, createdAt: at, expiresAt });
+        return ok("invited");
+      }
       grantRows.set(key, { ...member, role, createdAt: grantRows.get(key)?.createdAt ?? stamp.at, updatedAt: stamp.at });
       return ok("written");
     },

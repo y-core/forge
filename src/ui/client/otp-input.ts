@@ -1,5 +1,6 @@
 import { OTP_INPUT_SLOT, OTP_LENGTH_ATTR } from "../contracts/otp-input-contract";
 import { readOwnerDocument } from "./dom";
+import type { FollowElement } from "./types";
 
 const INPUT_SELECTOR = `[data-slot~='${OTP_INPUT_SLOT}']`;
 const NON_DIGITS = /\D/g;
@@ -14,12 +15,13 @@ export function normalizeOtpEntry(value: string, caret: number, length: number):
 }
 
 /** Mounts the digit filter for `<OtpInput>` and returns a disposer. */
-export function mountOtpInput(root: HTMLElement): () => void {
+export function mountOtpInput(root: HTMLElement, follow?: FollowElement): () => void {
   const existing = mountedOtpInputs.get(root);
   if (existing) return existing;
 
   const length = Number(root.getAttribute(OTP_LENGTH_ATTR));
   const input = root.querySelector<HTMLInputElement>(INPUT_SELECTOR);
+  follow?.(input);
   if (!input) {
     console.warn(`[otp-input] no ${INPUT_SELECTOR} element inside the frame`);
     return () => {};

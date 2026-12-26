@@ -150,6 +150,7 @@ describe("a request held open across the demotion of the administrator who sent 
     const sqlite = await openAuthSqlite({ issuer: true });
     await sqlite.signUpAdmin(fixedAda.id);
     await sqlite.signUp(fixedGrace.id);
+    await sqlite.verify(fixedGrace.id);
     const system = { at: 1, adminId: null };
     const [clientStore, grantStore] = [createAuthClientStore(sqlite.client), createAuthClientGrantStore(sqlite.client)];
     await clientStore.create({ ...NOTES, secretHash: new Uint8Array(32).fill(1) }, system);

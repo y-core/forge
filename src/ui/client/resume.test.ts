@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 
 import { FakeDocument, FakeElement, FakeEvent, createFakeTree } from "./dom.fixture";
 import { disposeScopesIn, findScopes, hydrateState, registerScope, resume, resumeScope, scanRoot, sweepStaleScopes } from "./resume";
@@ -223,6 +223,61 @@ describe("sweepStaleScopes", () => {
       const state = resumeScope(asRoot(root));
 
       expect({ log, from: state?.from?.value }).toEqual({ log: ["morph-first setup"], from: "first" });
+      disposeScopesIn(asRoot(root));
+    });
+
+    it("sets a scope up again when an element it follows leaves the root, for as long as each controller follows one", () => {
+      const log: string[] = [];
+      registerScope("following", {
+        setup: ({ root, state, follow }) => {
+          follow((root as unknown as FakeElement).querySelector("INPUT") as unknown as Element | null);
+          log.push(`setup ${String(state.count?.value)}`);
+          return () => log.push("disposed");
+        },
+      });
+      const { doc, el } = createFakeTree();
+      const root = el("DIV", { "data-scope": "following", "data-island-state": '{"count":1}' });
+      const [first, second] = [el("INPUT", {}), el("INPUT", {})];
+      root.append(first);
+      doc.body.append(root);
+      const state = resumeScope(asRoot(root));
+      if (state?.count) state.count.value = 2;
+
+      sweepStaleScopes();
+      first.remove();
+      root.append(second);
+      sweepStaleScopes();
+      sweepStaleScopes();
+      doc.body.append(second);
+      sweepStaleScopes();
+
+      expect(log).toEqual(["setup 1", "disposed", "setup 2", "disposed", "setup 2"]);
+      disposeScopesIn(asRoot(root));
+    });
+
+    it("leaves a scope resumable, reporting it, when its setup throws after a swap", () => {
+      const reported = spyOn(console, "error").mockImplementation(() => {});
+      let setups = 0;
+      registerScope("throws-once", {
+        setup: ({ root, follow }) => {
+          setups += 1;
+          if (setups === 2) throw new Error("second setup");
+          follow((root as unknown as FakeElement).querySelector("INPUT") as unknown as Element | null);
+        },
+      });
+      const { doc, el } = createFakeTree();
+      const root = el("DIV", { "data-scope": "throws-once" });
+      const input = el("INPUT", {});
+      root.append(input);
+      doc.body.append(root);
+      resumeScope(asRoot(root));
+      input.remove();
+
+      sweepStaleScopes();
+      resumeScope(asRoot(root));
+
+      expect([setups, reported.mock.calls.length]).toEqual([3, 1]);
+      reported.mockRestore();
       disposeScopesIn(asRoot(root));
     });
 

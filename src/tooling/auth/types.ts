@@ -81,6 +81,12 @@ export interface ClientGrant {
   readonly role: string;
 }
 
+/** What `forge auth client grant` did: granted the role, or invited the address because its account has not verified it. @internal */
+export interface ClientGrantReport {
+  readonly status: "granted" | "invited";
+  readonly grant: ClientGrant;
+}
+
 /** The streams `forge auth` reads a piped secret from and prompts on, the process's own when absent. @internal */
 export interface AuthCommandDeps {
   readonly input?: SecretInputStream;

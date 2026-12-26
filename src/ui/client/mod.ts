@@ -28,7 +28,7 @@ export type { LazyImportOptions } from "./types";
 export { openPopoverAt } from "./popover-anchor";
 export type { OpenPopoverAtOptions } from "./types";
 export { disposeScopesIn, registerScope, resume, resumeScope } from "./resume";
-export type { ResumeContext, ScopeDefinition } from "./types";
+export type { FollowElement, ResumeContext, ScopeDefinition } from "./types";
 export { mountScrollSpy } from "./scroll-spy";
 export type { ScrollSpyOptions } from "./types";
 export { createComputed, createSignal, createEffect } from "./signal";

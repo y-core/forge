@@ -7,6 +7,9 @@ export const ACCOUNTS_PATH = "/accounts";
 /** The user's account memberships — GET lists each with the account it grants; an account-scoped token is refused it. @internal */
 export const MEMBERSHIPS_PATH = "/memberships";
 
+/** What a D1 database id may be: the UUID wrangler and the REST API address a database by. @internal */
+export const D1_DATABASE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const DOT_SEGMENT = new Set(["", ".", ".."]);
 
 function encodePathSegment(value: string, what = "a path segment"): string {

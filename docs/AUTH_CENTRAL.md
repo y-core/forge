@@ -96,6 +96,10 @@ open client's default role is tried. It is never claimed at sign-up, when the ad
 **The claim's own statement checks the verified address, the expiry and that the client is enabled**, so none of them can change between a check
 and the write. Expiry is judged at each read, never left to the purge, and two claims at once leave one grant.
 
+**Giving a role to an account with an unverified address invites the address instead.** The purge deletes such an account, and a grant would go with
+it unrecorded. `AuthClientGrantStore.put` decides this in its own batch, removes a grant the account already held with its sessions at the client,
+and answers `invited`. Each caller says so. The person is admitted at the first sign-in that proves the address, even on a new account.
+
 **Giving or removing a grant directly deletes that account's invitation to the client in the same batch.** Otherwise a person invited, granted
 access and then removed would be let back in by the invitation left behind.
 

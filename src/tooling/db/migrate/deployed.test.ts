@@ -1,11 +1,16 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { INVENTORY_SELECT } from "../../../storage/db/schema";
+import { createSyncAccountCommand } from "../../cf/account/commands";
+import { DEPLOY_VERB_FLAGS } from "../../cf/dev/deploy";
+import { createSyncZoneCommand } from "../../cf/zone/commands";
 import type { CliContext } from "../../cli/types";
 import { stylePlain } from "../../term/color";
+import { resolveDbConfig } from "../config";
+import { SHARED_DB_FLAGS } from "../context";
 import { bufferedIO, cfEnvelope, composed, createFakeDbIo, minimalWranglerConfig, REMOTE_AUTH } from "../db.fixture";
 import type { FakeDbIo } from "../db.fixture";
 import { formatComposeHeader } from "../schema/header";
@@ -116,10 +121,66 @@ describe("createDeployedMigrate", () => {
     expect(outcome).toEqual({ kind: "applied", database: "app-db", target: "remote", applied: ["0001_init"] });
   });
 
-  it("refuses a config declaring two D1 databases with the verb's own --db refusal", async () => {
-    const second = { binding: "AUDIT", database_name: "audit-db", database_id: "1f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a" };
-    const root = appRoot({ d1_databases: [...(JSON.parse(minimalWranglerConfig("/").text) as { d1_databases: unknown[] }).d1_databases, second] });
+  const REAL_ID = "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
+  const AUDIT = { binding: "AUDIT", database_name: "audit-db", database_id: "1f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a" };
+  const APP = { binding: "DB", database_name: "app-db", database_id: REAL_ID };
+
+  async function refusalOf(root: string, file = "wrangler.jsonc"): Promise<string> {
     const migrate = createDeployedMigrate({ io: remoteIo(root), host: HOST });
-    await expect(migrate({ commit: false, root, config: join(root, "wrangler.jsonc"), ctx: undefined })).rejects.toThrow("name one with --db");
+    return migrate({ commit: false, root, config: join(root, file), ctx: undefined }).then(
+      () => "",
+      (error: Error) => error.message,
+    );
+  }
+
+  const targetsIn = (refusal: string) => [...refusal.matchAll(/forge db migrate --target (\S+)/g)].map((match) => match[1] ?? "");
+
+  it("refuses a config declaring two D1 databases, naming the steps to run by hand", async () => {
+    const refusal = await refusalOf(appRoot({ d1_databases: [APP, AUDIT] }));
+    expect(refusal).toContain("declares 2 d1_databases, and `forge cf apply` migrates one: DB (app-db), AUDIT (audit-db)");
+    expect(targetsIn(refusal)).toEqual(["remote:app-db", "remote:audit-db"]);
+    expect(refusal).toEndWith("then `forge cf deploy`");
+  });
+
+  it("prints one migrate command per database, whose target resolves to one entry when two bindings share it", async () => {
+    const root = appRoot({ d1_databases: [APP, { ...APP, binding: "READER" }, AUDIT] });
+    const resolved = targetsIn(await refusalOf(root)).map((target) => resolveDbConfig({ root, config: "wrangler.jsonc", target }).entry.databaseId);
+    expect(resolved).toEqual([REAL_ID, AUDIT.database_id]);
+  });
+
+  it.each(["TBD", ""])("prints a migrate command for each of two databases that share the placeholder id %p", async (database_id) => {
+    const root = appRoot({
+      d1_databases: [
+        { ...APP, database_id },
+        { ...AUDIT, database_id },
+      ],
+    });
+    expect(targetsIn(await refusalOf(root))).toEqual(["remote:app-db", "remote:audit-db"]);
+  });
+
+  it.each([
+    ["other.jsonc", "wrangler.jsonc"],
+    ["wrangler.jsonc", "wrangler.json"],
+  ])("names %s on each command that takes a config, beside a %s, and prints no flag a command lacks", async (file, beside) => {
+    const root = appRoot({ d1_databases: [APP, AUDIT] });
+    const text = readFileSync(join(root, "wrangler.jsonc"), "utf-8");
+    for (const name of [file, beside]) writeFileSync(join(root, name), text);
+    const refusal = await refusalOf(root, file);
+
+    const declared: [string, object][] = [
+      ["forge cf sync zone", createSyncZoneCommand().flags],
+      ["forge cf sync", createSyncAccountCommand().flags],
+      ["forge db migrate", SHARED_DB_FLAGS],
+      ["forge cf deploy", DEPLOY_VERB_FLAGS.deploy],
+    ];
+    const steps = refusal.slice(refusal.indexOf("by hand instead"));
+    const commands = [...steps.matchAll(/`(forge [^`]+)`/g)].map((match) => match[1] ?? "");
+    const undeclared = commands.flatMap((command) => {
+      const flags = declared.find(([name]) => command.startsWith(name))?.[1] ?? {};
+      return [...command.matchAll(/--([a-z-]+)/g)].map((match) => match[1] ?? "").filter((flag) => !(flag in flags));
+    });
+    expect([commands.length, undeclared]).toEqual([5, []]);
+    expect(commands.filter((command) => command.includes(file))).toHaveLength(4);
+    expect(refusal).toEndWith(`\`forge cf deploy\`, once ${file} is the config it finds, since it takes no other`);
   });
 });

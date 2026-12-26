@@ -361,10 +361,14 @@ function assertCsrfInstant(operation, at) {
 var csrfArmedCtx = createContextVar("csrfArmed");
 var csrfVerifyAheadCtx = createContextVar("csrfVerifyAhead");
 var csrfPolicyRequiredCtx = createContextVar("csrfPolicyRequired");
+function targetUrl(path, base) {
+  return path.startsWith("/") ? new URL(`${base.origin}${path}`) : new URL(path, base);
+}
 
 // src/testing/csrf.ts
+var ANY_ORIGIN = "http://localhost";
 async function issueTestCsrfToken(hexSecret, path, options) {
-  return createCsrfToken(await importKeyRing([hexSecret]), path, options ?? {});
+  return createCsrfToken(await importKeyRing([hexSecret]), targetUrl(path, new URL(ANY_ORIGIN)).pathname, options ?? {});
 }
 function readCsrfSubject(token) {
   const parsed = parseCsrfToken(token);

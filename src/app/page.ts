@@ -21,6 +21,8 @@ import type { CacheDirective, PageDefinition, RouteHandler } from "./types";
 
 const fallbackLogger = createLogger("page");
 
+const HX_NAVIGATION_HEADERS = ["hx-redirect", "hx-refresh", "hx-location"];
+
 const PAGE_SERVED_METHODS = "GET, HEAD, POST, PUT, PATCH, DELETE";
 
 function pageAllowHeader(method: RequestMethod | "ANY"): string {
@@ -29,8 +31,10 @@ function pageAllowHeader(method: RequestMethod | "ANY"): string {
   return method;
 }
 
+const noStoreHeader = new CacheControl({ noStore: true }).toString();
+
 function buildCacheHeader(cache: "no-store" | CacheDirective | undefined): string | undefined {
-  if (cache === "no-store") return new CacheControl({ noStore: true }).toString();
+  if (cache === "no-store") return noStoreHeader;
   if (cache && typeof cache === "object") {
     // `private` by default: the field spans personalized and shared pages alike, and marking a
     // dashboard shared-cacheable lets an edge serve one reader's HTML to another.
@@ -49,13 +53,20 @@ function varyOnHtmx(headers: Headers): void {
   headers.set("vary", vary.toString());
 }
 
+function isPageContent(res: Response): boolean {
+  // Under htmx a redirect is a `204` that names where to go in a header.
+  return res.ok && !HX_NAVIGATION_HEADERS.some((name) => res.headers.has(name));
+}
+
 function applyResponseHeaders(res: Response, cacheHeader: string | undefined, extra: Record<string, string> | undefined): Response {
-  if (!cacheHeader && !extra) return res;
+  // A redirect or a refusal may be right only until the visitor signs in, so none is stored; `no-store` holds on any response.
+  const pageCache = isPageContent(res) || cacheHeader === noStoreHeader ? cacheHeader : undefined;
+  if (!pageCache && !extra) return res;
   const headers = new Headers(res.headers);
   // A response that states its own caching keeps it: `def.cache` is the page's default, not an
   // override, so this blanket htmx Vary rides only with that default.
-  if (cacheHeader && !headers.has("cache-control")) {
-    headers.set("cache-control", cacheHeader);
+  if (pageCache && !headers.has("cache-control")) {
+    headers.set("cache-control", pageCache);
     varyOnHtmx(headers);
   }
   if (extra) {

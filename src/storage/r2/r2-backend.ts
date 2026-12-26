@@ -10,6 +10,8 @@ import type {
   StorePutOptions,
 } from "./types";
 
+const R2_DELETE_KEYS_MAX = 1000;
+
 function toStoredObject(obj: R2ObjectLike): StoredObject {
   return {
     key: obj.key,
@@ -78,7 +80,11 @@ export function createR2Backend(bucket: R2BucketLike): ObjectStorageBackend {
     },
 
     async delete(key): Promise<void> {
-      await bucket.delete(key);
+      if (!Array.isArray(key) || key.length <= R2_DELETE_KEYS_MAX) return bucket.delete(key);
+      // One batch at a time, so a failure leaves only whole batches deleted and the same call can be made again.
+      for (let start = 0; start < key.length; start += R2_DELETE_KEYS_MAX) {
+        await bucket.delete(key.slice(start, start + R2_DELETE_KEYS_MAX));
+      }
     },
 
     async list(options?): Promise<ListObjectsResult> {

@@ -38,7 +38,7 @@ import { describeDbLocation } from "../db/context";
 import type { DbRunContext } from "../db/types";
 import { openAuthClientStore, openAuthHostDb } from "./d1";
 import { assertAppSecretUnset, assertDeliverable, deliverClientSecret } from "./deliver";
-import type { ClientGrant, ClientRegistration, ClientReport, ClientSecretDelivery, ClientUpdate } from "./types";
+import type { ClientGrant, ClientGrantReport, ClientRegistration, ClientReport, ClientSecretDelivery, ClientUpdate } from "./types";
 
 /** The provided secret an app reads its client secret from, as `src/auth/relying/README.md` names it. @internal */
 export const DEFAULT_CLIENT_SECRET_NAME = "AUTH_CLIENT_SECRET";
@@ -241,7 +241,7 @@ export async function addTestsClient(run: DbRunContext, registration: ClientRegi
 }
 
 /** Admits an account, by email, to a client, by slug, in a role, or changes the role it holds. @internal */
-export async function grantClientRole(run: DbRunContext, grant: ClientGrant): Promise<ClientGrant> {
+export async function grantClientRole(run: DbRunContext, grant: ClientGrant): Promise<ClientGrantReport> {
   const { slug, email, role } = grant;
   assertClientSlug(slug);
   if (!isClientRole(role)) {
@@ -260,7 +260,7 @@ export async function grantClientRole(run: DbRunContext, grant: ClientGrant): Pr
   if (put.data === "role-unlisted") {
     refuse(`${slug} does not list the role ${role}${client.roles.length === 0 ? "" : `; it lists ${client.roles.join(", ")}`}`);
   }
-  return { slug, email, role };
+  return { status: put.data === "invited" ? "invited" : "granted", grant: { slug, email, role } };
 }
 
 function assertUpdatable(update: ClientUpdate): void {

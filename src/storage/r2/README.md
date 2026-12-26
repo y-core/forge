@@ -69,6 +69,9 @@ const page = await assets.list({ prefix: "avatars/", limit: 100 }); // { objects
 if (page.ok) await assets.delete(page.data.objects.map((object) => object.key));
 ```
 
+`delete` takes any number of keys and sends them to R2 1,000 at a time. If it answers an error, some keys may be gone already; call it again with
+the same keys.
+
 ## Handing out a temporary download link
 
 A signed URL grants GET access to one object for a fixed window. It signs under the `APP_KEY` ring; list `MAX_SIGNED_URL_LIFETIME * 1000` in the

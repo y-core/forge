@@ -45,6 +45,7 @@ default role cannot be left out. The client keeps its id and secret.
 ## Granting a role
 
 Run `forge auth client grant task-forge ada@example.com --role editor` to grant a role, or change the one an existing account holds.
+An account whose address is unverified is invited instead, and the command says so.
 
 ## Provisioning an integration run
 
@@ -59,7 +60,7 @@ forge auth client grant notes ada@example.com --role editor --tests
 ```
 
 - **Pipe the client secret on stdin** as the unpadded base64url of 32 bytes. `--tests` sets it nowhere, so put it in the app's test config.
-- **Use `--id` and `user add` only with `--tests`**, since a fixed id and an unverified account are fixtures.
+- **Use `--id` and `user add` only with `--tests`**, since a fixed id and an account created verified, with no code sent, are fixtures.
 - **Pipe the base32 authenticator secret to `user add --totp`.** It also writes recovery codes; derive them in a spec with
   `deriveRecoveryCodes` ([`src/testing/README.md`][testing-recovery-codes]).
 - **Keep exactly one `auth`-domain root in the secrets declaration.** `user add --totp` seals under it, from the committed fixtures. `--secrets`

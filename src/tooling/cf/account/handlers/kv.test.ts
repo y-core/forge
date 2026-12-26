@@ -152,7 +152,13 @@ describe("kvHandler.reconcile() — the id is the identity", () => {
     expect(res.entries[0]?.id).toBe("ns-current");
   });
 
-  it("names the stale id on the row that creates a replacement", async () => {
+  it("refuses a namespace id the account does not hold, sending no create", async () => {
+    const id = "0f8c2a5e1b2c4d3e8f9a0b1c2d3e4f5a";
+    const res = await kvHandler.reconcile([{ binding: "MY_KV", id }], makeCtx({ fetch: makeFetch([], { id: "ns-new", title: "MY_KV" }) }));
+    expect([res.results[0]?.action, res.entries]).toEqual(["refused", [{ binding: "MY_KV", id }]]);
+  });
+
+  it("names a placeholder id on the row that creates its namespace", async () => {
     const fetchFn = makeFetch([], { id: "ns-new", title: "MY_KV" });
     const res = await kvHandler.reconcile([{ binding: "MY_KV", id: "ns-deleted" }], makeCtx({ fetch: fetchFn }));
     expect(res.results[0]?.action).toBe("created");

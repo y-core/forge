@@ -109,6 +109,19 @@ describe("AssetsConfigSchema — js bundles", () => {
     }
   });
 
+  it("refuses two bundles that build one manifest key, naming both, and accepts them in two outdirs", () => {
+    const bundles = (outdir: string) => ({
+      js: {
+        bundles: [
+          { entry: "a/main.ts", outdir: "js" },
+          { entry: "b/main.ts", outdir },
+        ],
+      },
+    });
+    expect(parse(bundles("js")).issues?.[0]?.message).toContain('"a/main.ts" and "b/main.ts" both build "js/main.js"');
+    expect(parse(bundles("admin")).success).toBe(true);
+  });
+
   it("accepts a nested outdir", () => {
     expect(parse({ js: { bundles: [{ entry: "a.ts", outdir: "js/islands" }] } }).success).toBe(true);
   });

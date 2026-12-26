@@ -1,7 +1,7 @@
 import type { RequestContext } from "@remix-run/fetch-router";
 
 import { createContextVar } from "../context/accessor";
-import { createBodyMeter, isDeclaredOverCap } from "../http/request-body";
+import { createBodyLostError, createBodyMeter, isDeclaredOverCap } from "../http/request-body";
 import { FORM_MAX_BYTES_DEFAULT } from "./config";
 import type { ParseFormDataOptions, ReadonlyFormData } from "./types";
 
@@ -19,7 +19,6 @@ const parseCtx = createContextVar<CachedParse | null>("formParse");
 
 const CAP_CONFLICT_CODE = "form/body-cap-conflict";
 const REFUSED_CODE = "form/body-refused";
-const LOST_CODE = "form/body-lost";
 
 /** Throws unless `maxBytes` is a whole number of at least one byte, naming `operation` as the function the consumer called. @internal */
 export function assertFormMaxBytes(operation: string, maxBytes: number | undefined): void {
@@ -38,10 +37,6 @@ function malformed(cause: unknown): Error & { status: number } {
   return Object.assign(new Error(message, { cause }), { status: 400, code: REFUSED_CODE });
 }
 
-function bodyLost(cause: unknown): Error & { code: string } {
-  return Object.assign(new Error("Form body stopped arriving before its end, because the client left.", { cause }), { code: LOST_CODE });
-}
-
 function codeOf(error: unknown): unknown {
   return (error as { code?: unknown } | null | undefined)?.code;
 }
@@ -58,11 +53,6 @@ function capConflict(meteredAt: number, maxBytes: number): Error & { code: strin
 /** Whether `error` is the misconfiguration a later, larger `maxBytes` hits against an already-refused body, rather than an oversize submission. @public */
 export function isFormCapConflict(error: unknown): boolean {
   return codeOf(error) === CAP_CONFLICT_CODE;
-}
-
-/** Whether `error` is `parseFormData`'s for a body whose client left before it had all arrived. @internal */
-export function isFormBodyLost(error: unknown): boolean {
-  return codeOf(error) === LOST_CODE;
 }
 
 /** The status `parseFormData` refused a submission's body with, or `null` for any other error. @internal */
@@ -89,7 +79,7 @@ async function parseWithByteLimit(req: Request, maxBytes: number): Promise<Parse
       const step = await meter.read();
       if (step.ok) return step.data === null ? controller.close() : controller.enqueue(step.data);
       if (step.error.reason === "lost") {
-        failure = bodyLost(step.error.cause);
+        failure = createBodyLostError(step.error.cause);
         throw failure;
       }
       failure = tooLarge(maxBytes);

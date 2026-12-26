@@ -217,6 +217,8 @@ export interface AuthIssuerMembersViewProps {
   /** The role the add-a-member form offers, as typed. */
   readonly grantRole: string;
   readonly fieldError: AuthIssuerFieldError | null;
+  /** The app the last write invited an account with an unverified address to, or `null` when it invited none. */
+  readonly invitedTo: string | null;
   readonly csrfToken: string;
   readonly cancelToken: string;
   readonly csrfHeader?: string | undefined;
@@ -236,6 +238,8 @@ export interface AuthIssuerUserGrantsViewProps {
   readonly user: { readonly id: string; readonly email: string };
   readonly rows: readonly AuthIssuerUserGrantRow[];
   readonly error: string | null;
+  /** The app the last write invited the account to because its address is unverified, or `null` when it invited it to none. */
+  readonly invitedTo: string | null;
   readonly putToken: string;
   readonly revokeToken: string;
   readonly csrfHeader?: string | undefined;

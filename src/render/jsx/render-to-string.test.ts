@@ -1014,3 +1014,27 @@ describe("renderToString — attribute fast path", () => {
     expect(String(await rendered)).toBe("sq");
   });
 });
+
+describe("renderToString — a sync throw beside an async sibling", () => {
+  it("rejects with the sync error and leaves the sibling's rejection handled", async () => {
+    const unhandled: unknown[] = [];
+    let recording = true;
+    process.on("unhandledRejection", (reason) => {
+      if (recording) unhandled.push(reason);
+    });
+    try {
+      const Rejects: ComponentFn = async () => {
+        await Promise.resolve();
+        throw new Error("late");
+      };
+      const Throws: ComponentFn = () => {
+        throw new Error("now");
+      };
+      await expect(renderToString([createElement(Rejects, null), "b", createElement(Throws, null)])).rejects.toThrow("now");
+      await new Promise((done) => setTimeout(done, 5));
+      expect(unhandled).toEqual([]);
+    } finally {
+      recording = false;
+    }
+  });
+});

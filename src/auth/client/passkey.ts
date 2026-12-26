@@ -2,6 +2,7 @@ import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/base64
 import { sanitizeRedirectPath } from "../../http/redirect-path";
 import { announce } from "../../ui/client/announce";
 import { readOwnerWindow } from "../../ui/client/dom";
+import type { FollowElement } from "../../ui/client/types";
 import {
   PASSKEY,
   PASSKEY_CSRF_HEADER_ATTR,
@@ -282,30 +283,32 @@ export function readPasskeyRealm(win: Window): PasskeyRealm {
 }
 
 /** Mounts the passkey ceremony a scope root declares and returns a cleanup function. */
-export function mountPasskey(root: HTMLElement): () => void {
+export function mountPasskey(root: HTMLElement, follow?: FollowElement): () => void {
   const ceremony = readPasskeyContract(root);
   if (!ceremony) return () => {};
 
   const trigger = findRef(root, PASSKEY.trigger);
+  follow?.(trigger);
   if (!trigger) {
     console.warn(`[passkey] no [data-ref="${PASSKEY.trigger}"] under the scope root; there is nothing to start the ceremony`);
     return () => {};
   }
 
-  const status = findRef(root, PASSKEY.status);
-  const unsupported = findRef(root, PASSKEY.unsupported);
-  const nickname = findRef(root, PASSKEY.nickname) as HTMLInputElement | null;
   const realm = readPasskeyRealm(readOwnerWindow(root));
 
   const report = (outcome: PasskeyOutcomeDetail) => {
     const failed = outcome.reason !== undefined;
     const message = outcome.reason ? FAILURE_MESSAGES[outcome.reason] : SUCCESS_MESSAGES[outcome.mode];
+    // Read as each outcome lands: a swap may replace the line while the ceremony runs, which must not end it.
+    const status = findRef(root, PASSKEY.status);
     if (status && failed) status.textContent = message;
     announce(message, { channel: PASSKEY_ANNOUNCE_CHANNEL, politeness: failed ? "assertive" : "polite", repeat: true, within: root });
     root.dispatchEvent(new CustomEvent<PasskeyOutcomeDetail>(PASSKEY_OUTCOME_EVENT, { detail: outcome, bubbles: true }));
   };
 
   if (!realm.supported) {
+    const unsupported = findRef(root, PASSKEY.unsupported);
+    follow?.(unsupported);
     if (unsupported) unsupported.hidden = false;
     trigger.setAttribute("disabled", "");
     report({ mode: ceremony.mode, reason: "unsupported" });
@@ -324,6 +327,7 @@ export function mountPasskey(root: HTMLElement): () => void {
     if (running) return;
     running = true;
     trigger.setAttribute("aria-busy", "true");
+    const nickname = findRef(root, PASSKEY.nickname) as HTMLInputElement | null;
     void runPasskeyCeremony(ceremony, realm, nickname?.value || undefined, lifetime.signal)
       .catch(() => (lifetime.signal.aborted ? null : ({ mode: ceremony.mode, reason: "ceremony-failed" } as PasskeyOutcomeDetail)))
       .then((outcome) => {

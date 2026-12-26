@@ -2,6 +2,18 @@ import { err, ok } from "../result/result";
 import type { Result } from "../result/types";
 import type { BodyMeter, RequestBodyFailure, RequestBodyOptions } from "./types";
 
+const LOST_CODE = "http/body-lost";
+
+/** The error to throw for a body whose client left before it had all arrived, which the app's error boundary answers `499` without a record. @internal */
+export function createBodyLostError(cause: unknown): Error & { code: string } {
+  return Object.assign(new Error("The request body stopped arriving before its end, because the client left.", { cause }), { code: LOST_CODE });
+}
+
+/** Whether `error` is `createBodyLostError`'s. @internal */
+export function isBodyLost(error: unknown): boolean {
+  return (error as { code?: unknown } | null | undefined)?.code === LOST_CODE;
+}
+
 const TOO_LARGE: RequestBodyFailure = { reason: "too-large", status: 413 };
 
 /** Whether the request's `Content-Length` declares more than `maxBytes`. @internal */

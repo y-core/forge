@@ -326,6 +326,30 @@ describe("an account's access page", () => {
   });
 });
 
+describe("giving access to an account whose address is unverified", () => {
+  const unverified = { ...fixedGrace, emailVerifiedAt: null };
+  const invitedOf = (html: string) =>
+    findElements(html, "div", 'data-ref="issuer-invited"').map((alert) => readInnerMarkup(findElement(alert, "div", 'data-slot="alert-title"')));
+
+  it.each([
+    { name: "an app's members page", page: fixedMembers, action: clients.addMember.href({ id }), fields: { email: fixedGrace.email } },
+    { name: "the access page", page: graceGrants, action: grants.put.href({ id: fixedGrace.id }), fields: { client_id: id } },
+  ])("says on $name, once, that the person was invited", async ({ page, action, fields }) => {
+    const stores = createFakeIssuerAdminStores([NOTES], [grant(fixedGrace.id)], null, [], [], [unverified]);
+    const { browser } = await signedIn(stores);
+    const res = await browser.submit(page, action, { ...fields, role: "editor" });
+    const [landed, reloaded] = [await (await browser.get(page)).text(), await (await browser.get(page)).text()];
+    expect([
+      res.status,
+      res.headers.get("location"),
+      invitedOf(landed),
+      invitedOf(reloaded),
+      stores.grantRows.size,
+      [...stores.invitationRows.values()].map((held) => [held.email, held.role]),
+    ]).toEqual([303, page, ["Invited to Notes"], [], 0, [[fixedGrace.email, "editor"]]]);
+  });
+});
+
 describe("the access page's writes", () => {
   it("grants access in the role typed and returns to the page", async () => {
     const { browser, stores } = await signedIn();
@@ -466,6 +490,7 @@ describe("a body over the auth form cap sent with a header CSRF token", () => {
           email: "",
           grantRole: "member",
           fieldError: { field: "", message: TOO_LARGE },
+          invitedTo: null,
           csrfToken: expect.any(String),
           cancelToken: expect.any(String),
           routes: adminRoutes,
@@ -532,6 +557,7 @@ describe("options.views on the grant pages", () => {
           "icon",
           "invitations",
           "invitationsCursor",
+          "invitedTo",
           "members",
           "nextCursor",
           "routes",
@@ -546,6 +572,7 @@ describe("options.views on the grant pages", () => {
             email,
             grantRole,
             fieldError,
+            invitedTo: null,
             csrfToken: expect.any(String),
             cancelToken: expect.any(String),
             routes: adminRoutes,
@@ -595,12 +622,13 @@ describe("options.views on the grant pages", () => {
     }).toStrictEqual({
       head: { ...served.fallback.head, status },
       body: issuerDocument("Access", OWN_PAGE),
-      keys: ["error", "icon", "paths", "putToken", "revokeToken", "routes", "rows", "user"],
+      keys: ["error", "icon", "invitedTo", "paths", "putToken", "revokeToken", "routes", "rows", "user"],
       seen: [
         {
           user: { id: fixedGrace.id, email: "grace@example.com" },
           rows: [{ client: RETIRING_SUMMARY, grant: null }],
           error,
+          invitedTo: null,
           putToken: token,
           revokeToken: token,
           paths: served.web.paths.admin,

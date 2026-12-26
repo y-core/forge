@@ -1363,6 +1363,23 @@ describe("forge auth client grant", () => {
     ]);
   });
 
+  it("invites an account whose address is unverified, and says so", async () => {
+    const { io, host } = await provisioned();
+    await d1.binding.prepare("UPDATE auth_users SET email_verified_at = NULL").run();
+
+    const cli = await grant(io, host, "notes", "ada@example.test", "--role", "member");
+    const json = await grant(io, host, "notes", "ada@example.test", "--role", "member", "--json");
+
+    expect([cli.code, cli.out, JSON.parse(json.out[0] ?? ""), await d1.rows(GRANTS)]).toEqual([
+      null,
+      [
+        "invited ada@example.test to the role member on notes on app-db (tests): the account has not verified its address, so it gets access at its first sign-in there. A new invitation lasts 30 days, and one already pending in the same role keeps its end date",
+      ],
+      { target: "local", database: "app-db", invited: { slug: "notes", email: "ada@example.test", role: "member" } },
+      [],
+    ]);
+  });
+
   it("prints one JSON document under --json", async () => {
     const { io, host } = await provisioned();
 

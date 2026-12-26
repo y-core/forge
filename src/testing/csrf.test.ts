@@ -1,9 +1,12 @@
 import { describe, expect, it } from "bun:test";
 
+import { Route } from "@remix-run/fetch-router/routes";
+
+import { Forge } from "../app/forge-app";
 import { importKeyRing } from "../crypto/keyring/ring";
 import { base64urlDecode } from "../crypto/primitives/base64";
 import { utf8Decode } from "../crypto/primitives/bytes";
-import { verifyCsrfToken } from "../form/csrf";
+import { createCsrfMintStage, verifyCsrfToken } from "../form/csrf";
 import { issueTestCsrfToken, readCsrfSubject } from "./csrf";
 
 const SECRET = "9c55dd3f0812c671dc6d905ab7941deebb36feefbbfe4ba28bd37ae08287a9cf";
@@ -21,6 +24,17 @@ describe("issueTestCsrfToken", () => {
     const ring = await importKeyRing([SECRET]);
     const result = await verifyCsrfToken(ring, token, "/api/other");
     expect(result).toEqual({ ok: false, error: "path-mismatch" });
+  });
+
+  it("mints for a path written unencoded, which the app's policy accepts there and nowhere else", async () => {
+    const app = new Forge();
+    app.use("*", createCsrfMintStage({ ring: () => importKeyRing([SECRET]), subject: false }));
+    app.map(new Route("ANY", "/*rest"), (() => new Response("saved")) as never);
+    const postWith = async (path: string) => {
+      const headers = { "X-CSRF-Token": await issueTestCsrfToken(SECRET, path) };
+      return (await app.request("/caf\u00e9", { method: "POST", headers })).status;
+    };
+    expect([await postWith("/caf\u00e9"), await postWith("/cafe")]).toEqual([200, 403]);
   });
 
   it("supports subject binding — wrong subject fails with subject-mismatch", async () => {

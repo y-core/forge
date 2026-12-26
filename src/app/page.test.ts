@@ -128,14 +128,35 @@ describe("definePage", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
-  it("applies the page cache to a response that states none", async () => {
+  it.each([
+    [200, "private, max-age=300", "HX-Request, HX-Request-Type"],
+    [302, null, null],
+    [403, null, null],
+    [404, null, null],
+  ])("applies the page cache to a 2xx that states none, so a loader's %i carries %p", async (status, cacheControl, vary) => {
     const app = makeApp(
-      definePage(pageRoute, { cache: { maxAge: 300 }, loader: () => new Response("moved", { status: 302 }), view: () => new Response("ok") }),
+      definePage(pageRoute, { cache: { maxAge: 300 }, loader: () => new Response("x", { status }), view: () => new Response("ok") }),
     );
-
     const res = await app.request("/test");
-    expect(res.status).toBe(302);
-    expect(res.headers.get("cache-control")).toBe("private, max-age=300");
+    expect([res.status, res.headers.get("cache-control"), res.headers.get("vary")]).toEqual([status, cacheControl, vary]);
+  });
+
+  it.each(["HX-Redirect", "HX-Refresh", "HX-Location"])("gives an htmx 204 carrying %s no maxAge", async (name) => {
+    const loader = () => new Response(null, { status: 204, headers: { [name]: "/auth/signin" } });
+    const app = makeApp(definePage(pageRoute, { cache: { maxAge: 300 }, loader, view: () => new Response("ok") }));
+    expect((await app.request("/test")).headers.get("cache-control")).toBeNull();
+  });
+
+  it.each([200, 302, 403])("applies no-store to a %i, which it keeps out of every cache", async (status) => {
+    const app = makeApp(definePage(pageRoute, { cache: "no-store", loader: () => new Response("x", { status }), view: () => new Response("ok") }));
+    expect((await app.request("/test")).headers.get("cache-control")).toBe("no-store");
+  });
+
+  it.each([200, 302, 403])("lets a cache-control in `headers` win on a %i", async (status) => {
+    const headers = { "cache-control": "public, max-age=10" };
+    const loader = () => new Response("x", { status });
+    const app = makeApp(definePage(pageRoute, { cache: { maxAge: 300 }, headers, loader, view: () => new Response("ok") }));
+    expect((await app.request("/test")).headers.get("cache-control")).toBe("public, max-age=10");
   });
 
   it("lets `headers` override a response's own cache-control", async () => {
@@ -1362,7 +1383,7 @@ describe("definePage — the query schema", () => {
     expect(onQueryError).not.toHaveBeenCalled();
   });
 
-  it("keeps onQueryError's own status and applies the page's cache and headers to it", async () => {
+  it("keeps onQueryError's own status and applies the page's headers to it, but not its maxAge", async () => {
     let search: string | undefined;
     const app = makeApp(
       definePage(pageRoute, {
@@ -1380,7 +1401,7 @@ describe("definePage — the query schema", () => {
     const res = await app.request("/test?page=two");
     expect(res.status).toBe(404);
     expect(await res.text()).toBe("not here");
-    expect(res.headers.get("cache-control")).toBe("private, max-age=30");
+    expect(res.headers.get("cache-control")).toBeNull();
     expect(res.headers.get("x-page")).toBe("1");
     expect(search).toBe("?page=two");
   });

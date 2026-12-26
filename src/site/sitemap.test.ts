@@ -37,6 +37,18 @@ describe("resolveSitemapEntries", () => {
     expect(resolveSitemapEntries(["privacy/", "/"], { origin }).map((e) => e.loc)).toEqual(["https://example.com/", "https://example.com/privacy"]);
   });
 
+  it("percent-encodes a location, and leaves one already encoded as it was", () => {
+    expect(resolveSitemapEntries(["/caf\u00e9", "/men%C3%BA", "/a b"], { origin }).map((e) => e.loc)).toEqual([
+      "https://example.com/a%20b",
+      "https://example.com/caf%C3%A9",
+      "https://example.com/men%C3%BA",
+    ]);
+  });
+
+  it("collapses one path listed both encoded and as written", () => {
+    expect(resolveSitemapEntries(["/caf\u00e9", "/caf%C3%A9"], { origin }).map((e) => e.loc)).toEqual(["https://example.com/caf%C3%A9"]);
+  });
+
   it("decorates an entry with the metadata configured for its path", () => {
     const entries = resolveSitemapEntries(["/fica"], {
       origin,

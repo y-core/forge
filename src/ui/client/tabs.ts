@@ -45,6 +45,7 @@ function alignPanels(list: HTMLElement): void {
 export function mountTabs(root: HTMLElement, options: TabsOptions = {}): () => void {
   const list =
     [...root.querySelectorAll<HTMLElement>(TABLIST_SELECTOR)].find((l) => (findClosestAcross(l, TABS_ROOT_SELECTOR) ?? root) === root) ?? root;
+  options.follow?.(list);
   const vertical = list.getAttribute("aria-orientation") === "vertical";
   const activation = options.activation ?? (root.getAttribute(TABS_ACTIVATION_ATTR) === "manual" ? "manual" : "automatic");
 
@@ -100,10 +101,14 @@ export function mountTabs(root: HTMLElement, options: TabsOptions = {}): () => v
   else list.addEventListener("focusin", onActivate, { signal });
   list.addEventListener("focusout", onFocusOut, { signal });
   for (const tab of tabsIn(list)) {
-    panelFor(tab)?.addEventListener(
+    const panel = panelFor(tab);
+    options.follow?.(panel);
+    panel?.addEventListener(
       "beforematch",
       () => {
-        if (!isDisabled(tab)) selectAsStop(tab);
+        // Found again, because a swap can replace the tab alone.
+        const current = tabsIn(list).find((candidate) => panelFor(candidate) === panel);
+        if (current && !isDisabled(current)) selectAsStop(current);
       },
       { signal },
     );

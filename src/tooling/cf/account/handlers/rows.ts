@@ -10,6 +10,11 @@ export function describeStaleId(localId: string | undefined): string | undefined
   return localId ? `local id ${localId} not found on this account` : undefined;
 }
 
+/** Why a configured id that the account lacks is refused rather than replaced: the resource may hold data on another account. @internal */
+export function describeMissingId(localId: string, remoteName: string): string {
+  return `${describeStaleId(localId)}, and nothing there is named ${remoteName}; check the account the token reaches, or remove the id from the config to create a new, empty one`;
+}
+
 /** The rows for a lookup that failed before any per-binding work could happen. @internal */
 export function createFailureRows(
   resourceType: ResourceType,

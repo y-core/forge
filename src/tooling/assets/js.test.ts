@@ -314,6 +314,28 @@ describe("buildJS() never cleans the asset root", () => {
     }
   });
 
+  it("refuses two bundles that build one manifest key, naming both, before it removes anything", async () => {
+    const root = mkdtempSync(join(tmpdir(), "forge-js-same-key-"));
+    const publicDir = join(root, "public");
+    try {
+      mkdirSync(join(publicDir, "js"), { recursive: true });
+      writeFileSync(join(publicDir, "js", "main.js"), "built before");
+      const entries = ["a", "b"].map((dir) => {
+        mkdirSync(join(root, dir));
+        writeFileSync(join(root, dir, "main.ts"), `export const from = "${dir}";`);
+        return join(root, dir, "main.ts");
+      });
+      const built = buildJS(
+        entries.map((entry) => ({ entry, outdir: "js" })),
+        { outDir: publicDir },
+      );
+      await expect(built).rejects.toThrow(`"${entries[0]}" and "${entries[1]}" both build "js/main.js"`);
+      expect(readFileSync(join(publicDir, "js", "main.js"), "utf-8")).toBe("built before");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("refuses an empty outdir for the same reason", async () => {
     const tmpDir = join(tmpdir(), "forge-js-empty-outdir");
     const srcDir = join(tmpDir, "src");

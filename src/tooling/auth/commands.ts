@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 
+import { AUTH_CLIENT_INVITATION_TTL_MS } from "../../auth/issuer/stores/invitations";
 import { SECRETS_MODULE_DEFAULT } from "../cf/secrets/fixtures";
 import { addCommand, createCommand } from "../cli/command";
 import { confirm } from "../cli/confirm";
@@ -21,6 +22,8 @@ import {
 } from "./client";
 import type { AuthCommandDeps, ClientRegistration, ClientReport, ClientSecretDelivery } from "./types";
 import { addTestsUser } from "./user";
+
+const INVITATION_DAYS = AUTH_CLIENT_INVITATION_TTL_MS / (24 * 60 * 60 * 1000);
 
 const DELIVERY_FLAGS = {
   app: {
@@ -308,9 +311,14 @@ function createGrantCommand(overrides: DbContextOverrides): CommandBase {
     },
     run: (args, flags, ctx?: CliContext) =>
       withDbRun(flags as SharedDbFlags, ctx, overrides, async (run) => {
-        const granted = await grantClientRole(run, { slug: args[0] ?? "", email: args[1] ?? "", role: flags.role });
-        printOutcome(run, { granted }, [
-          escapeControls(`granted ${granted.email} the role ${granted.role} on ${granted.slug} on ${describeDbLocation(run)}`),
+        const { status, grant } = await grantClientRole(run, { slug: args[0] ?? "", email: args[1] ?? "", role: flags.role });
+        const where = `${grant.slug} on ${describeDbLocation(run)}`;
+        printOutcome(run, { [status]: grant }, [
+          escapeControls(
+            status === "granted"
+              ? `granted ${grant.email} the role ${grant.role} on ${where}`
+              : `invited ${grant.email} to the role ${grant.role} on ${where}: the account has not verified its address, so it gets access at its first sign-in there. A new invitation lasts ${INVITATION_DAYS} days, and one already pending in the same role keeps its end date`,
+          ),
         ]);
       }),
   });

@@ -3236,9 +3236,27 @@ describe("createTotpManageActions", () => {
     }),
   };
 
+  it("sends a confirmation whose step-up has gone stale to step up again, checking no code", async () => {
+    const checked: string[] = [];
+    const service = { ...totpService, completeEnrollment: async (userId: string) => (checked.push(userId), err("unrecognized" as const)) };
+    const factors = createFactorRegistry(createFakeFactorStore([]), {
+      primary: createFakeFactorService("email-otp"),
+      second: createFakeSecondFactorOffering([service as AuthSecondFactorService]),
+    });
+    const { totpBegin, totpEnroll } = createTotpManageActions(optionsWith({ ...totpServices, factors }));
+    const answers = [];
+    for (const handler of [totpBegin, totpEnroll]) {
+      const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", handler);
+      const res = await app.request("/account/totp", formBody({ code: "123456" }));
+      answers.push([res.status, res.headers.get("location")]);
+    }
+    expect({ answers, checked }).toEqual({ answers: [answers[0], answers[0]], checked: [] });
+    expect(answers[0]).toEqual([303, "/auth/verify?next=%2Faccount%2Ftotp"]);
+  });
+
   it("re-renders at 422 when the confirmation code is refused", async () => {
     const options = optionsWith(totpServices);
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
+    const app = mounted(actionApp({ fresh: true, userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
 
     const res = await app.request("/account/totp", formBody({ code: "123456" }));
     expect(res.status).toBe(422);
@@ -3247,7 +3265,7 @@ describe("createTotpManageActions", () => {
 
   it("says a well-formed code that enrollment refused did not match, never that it was the wrong shape", async () => {
     const options = optionsWith(totpServices);
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
+    const app = mounted(actionApp({ fresh: true, userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
 
     const html = await (await app.request("/account/totp", formBody({ code: "123456" }))).text();
     expect(elementsOf(html, "p", 'data-slot="field-error"')).toEqual([
@@ -3257,7 +3275,7 @@ describe("createTotpManageActions", () => {
 
   it("says a malformed code was the wrong shape, never that it did not match", async () => {
     const options = optionsWith(totpServices);
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
+    const app = mounted(actionApp({ fresh: true, userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
 
     const html = await (await app.request("/account/totp", formBody({ code: "12ab" }))).text();
     expect(elementsOf(html, "p", 'data-slot="field-error"')).toEqual([
@@ -3274,7 +3292,7 @@ describe("createTotpManageActions", () => {
         second: createFakeSecondFactorOffering([wide]),
       }),
     });
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
+    const app = mounted(actionApp({ fresh: true, userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
     const refusalOf = async (code: string) =>
       textOf(await (await app.request("/account/totp", formBody({ code }))).text(), "p", 'data-slot="field-error"');
     expect({ eight: await refusalOf("12345678"), six: await refusalOf("123456") }).toEqual({
@@ -3285,7 +3303,7 @@ describe("createTotpManageActions", () => {
 
   it("re-renders a refused code beside the pending secret it was read from", async () => {
     const options = optionsWith(totpServices);
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
+    const app = mounted(actionApp({ fresh: true, userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
 
     const html = await (await app.request("/account/totp", formBody({ code: "123456" }))).text();
     expect(totpSecretOf(html)).toBe("JBSWY3DP");
@@ -3299,7 +3317,7 @@ describe("createTotpManageActions", () => {
         second: createFakeSecondFactorOffering(["totp-app"]),
       }),
     });
-    const app = mounted(actionApp({ userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
+    const app = mounted(actionApp({ fresh: true, userId: "u9" }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
 
     const res = await app.request("/account/totp", formBody({ code: "123456" }));
     const html = await res.text();
@@ -7064,7 +7082,12 @@ describe("the security notice each account-changing action sends", () => {
             })
           : offering(totp);
       const options = optionsWith({ users: createFakeAuthUserStore([signedIn]), factors, notices });
-      const app = mounted(actionApp({ userId: "u9", signedInAt: 1_000 }), "POST", "/totp", actions(options).totpEnroll);
+      const app = mounted(
+        actionApp({ fresh: actions === createTotpManageActions, userId: "u9", signedInAt: 1_000 }),
+        "POST",
+        "/totp",
+        actions(options).totpEnroll,
+      );
       await app.request("/totp", formBody({ code: "123456" }));
       return notices.sent;
     };
@@ -7291,7 +7314,10 @@ describe("every onward redirect a confirmed factor earns answers 503 when the fa
 
   for (const { label, route, action, init, expected } of callers) {
     it(`answers ${label} with 503 and no redirect`, async () => {
-      const res = await mounted(actionApp({ userId: "u9", signedInAt: 1_000 }), "POST", route, action()).request(route, init);
+      const res = await mounted(actionApp({ fresh: route === "/account/totp", userId: "u9", signedInAt: 1_000 }), "POST", route, action()).request(
+        route,
+        init,
+      );
       expect({ answer: { status: res.status, body: await res.text() }, location: res.headers.get("location") }).toEqual({
         answer: expected,
         location: null,
@@ -7531,7 +7557,7 @@ describe("every auth action that reads a form holds it to 100 KiB, whatever an e
       read: fieldError,
       build: (calls, ahead) => {
         const options = optionsWith({ users: createFakeAuthUserStore([signedIn]), ...totpOffering(calls, false) });
-        return mounted(ahead(actionApp({ userId: "u9" })), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
+        return mounted(ahead(actionApp({ fresh: true, userId: "u9" })), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
       },
     },
     {
@@ -8291,7 +8317,7 @@ describe("each store call an action makes answers 503 when it fails, telling nob
     const options = optionsWith(overrides);
     const answers = [];
     for (const handler of [createTotpEnrollActions(options).totpEnroll, createTotpManageActions(options).totpEnroll]) {
-      const app = mounted(actionApp({ userId: "u9" }), "POST", "/totp", handler);
+      const app = mounted(actionApp({ fresh: true, userId: "u9" }), "POST", "/totp", handler);
       answers.push(await answerOf(app, "/totp", formBody({ code: "123456" })));
     }
     const absent = { status: 404, body: "Not Found" };
@@ -8644,7 +8670,7 @@ describe("the parent each settled account write lands on, and the notice it flas
       enrollments: store,
       factors: createFactorRegistry(store, { primary: createFakeFactorService("email-otp"), second: createFakeSecondFactorOffering([totp]) }),
     });
-    return mounted(actionApp({ userId: "u9", flashed }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
+    return mounted(actionApp({ fresh: true, userId: "u9", flashed }), "POST", "/account/totp", createTotpManageActions(options).totpEnroll);
   }
 
   it("lands an authenticator app added from the account pages on the account home, confirming it there", async () => {

@@ -31,6 +31,9 @@ writes its id back ([`CLOUDFLARE_TOOLING.md`][ct-1c] §1c). Bind a name the proj
 `--commit --prune-resource NAME --prune-data`, or by hand where that is refused ([`CLOUDFLARE_TOOLING.md`][ct-1f] §1f). A `jurisdiction` you declare
 on an R2 bucket or a D1 database is honored ([`CLOUDFLARE_TOOLING.md`][ct-1c] §1c).
 
+A row reads `refused` when the config names an id the account does not hold and no resource has the name. Check which account the token reaches, or
+remove the id to create a new, empty resource.
+
 ## Setting up a D1 database
 
 D1 takes a jurisdiction or a location hint only at creation, and both are optional. For a jurisdiction, set `jurisdiction` on the entry first. For a

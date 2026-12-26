@@ -176,6 +176,24 @@ describe("computed", () => {
     expect(() => self.value).toThrow("the graph is cyclic");
   });
 
+  it("evaluates again on the read after one that threw, never answering with the value it held before", () => {
+    const divisor = createSignal(1);
+    let down = false;
+    const quotient = createComputed(() => {
+      const by = divisor.value;
+      if (down) throw new Error("down");
+      return 10 / by;
+    });
+    expect(quotient.value).toBe(10);
+
+    down = true;
+    divisor.value = 2;
+    expect(() => quotient.value).toThrow("down");
+    expect(() => quotient.value).toThrow("down");
+    down = false;
+    expect(quotient.value).toBe(5);
+  });
+
   it("settles a two-level computed chain through to its reader", () => {
     const a = createSignal(1);
     const doubled = createComputed(() => a.value * 2);

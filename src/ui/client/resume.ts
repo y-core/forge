@@ -8,7 +8,14 @@ import type { ScopeDefinition } from "./types";
 
 const scopes = new Map<string, ScopeDefinition>();
 const resumed = new WeakMap<HTMLElement, Record<string, Signal<unknown>>>();
-const active = new Map<HTMLElement, { name: string; dispose: () => void }>();
+
+interface ActiveScope {
+  name: string;
+  followed: Map<Element, boolean>;
+  dispose: () => void;
+}
+
+const active = new Map<HTMLElement, ActiveScope>();
 
 /** Registers a scope's setup and action handlers, keyed to a `data-scope` name, and returns a remover that unregisters this definition unless a later one replaced it. @public */
 export function registerScope<A extends string = string>(name: string, def: ScopeDefinition<A>): () => void {
@@ -162,14 +169,38 @@ export function findScopes(root: ParentNode, trees: readonly ScopeTree[] = findS
   return [...self, ...queryTrees<HTMLElement>(trees, "[data-scope]")];
 }
 
-function disposeScope(root: HTMLElement): void {
+function stopController(root: HTMLElement): void {
   try {
     active.get(root)?.dispose();
   } catch (error) {
     console.error("[resume] scope disposer threw", error);
   }
   active.delete(root);
+}
+
+function disposeScope(root: HTMLElement): void {
+  stopController(root);
   resumed.delete(root);
+}
+
+function lostFollowed(root: HTMLElement, { followed }: ActiveScope): boolean {
+  for (const [el, wasInside] of followed) if (!el.isConnected || (wasInside && !hasDescendant(root, el))) return true;
+  return false;
+}
+
+function restartController(root: HTMLElement, name: string): void {
+  const def = scopes.get(name);
+  const state = resumed.get(root);
+  if (!def || !state) {
+    disposeScope(root);
+    return;
+  }
+  stopController(root);
+  try {
+    startController(root, def, state);
+  } catch (error) {
+    console.error(`[resume] scope "${name}" failed to set up again after a swap; the rest of the page continues`, error);
+  }
 }
 
 function isRenamed(root: HTMLElement): boolean {
@@ -178,10 +209,11 @@ function isRenamed(root: HTMLElement): boolean {
   return held !== undefined && held.name !== root.dataset.scope;
 }
 
-/** Disposes every scope whose root has left its document or no longer names the scope it was resumed under. @internal */
+/** Disposes every scope whose root has left its document or no longer names the scope it was resumed under, and sets up again, over its signals, each one that lost an element it follows. @internal */
 export function sweepStaleScopes(): void {
-  for (const root of [...active.keys()]) {
+  for (const [root, held] of [...active]) {
     if (!root.isConnected || isRenamed(root)) disposeScope(root);
+    else if (lostFollowed(root, held)) restartController(root, held.name);
   }
 }
 
@@ -193,32 +225,38 @@ export function disposeScopesIn(el: HTMLElement): void {
   }
 }
 
+function startController(root: HTMLElement, def: ScopeDefinition, state: Record<string, Signal<unknown>>): void {
+  const lifetime = new AbortController();
+  const followed = new Map<Element, boolean>();
+  const follow = (el: Element | null) => {
+    if (el) followed.set(el, hasDescendant(root, el));
+  };
+  try {
+    const owned = withOwner(() => def.setup?.({ root, state, signal: lifetime.signal, follow }));
+    const setupDispose = typeof owned.result === "function" ? owned.result : null;
+    active.set(root, {
+      name: root.dataset.scope ?? "",
+      followed,
+      dispose: () => {
+        owned.dispose();
+        lifetime.abort();
+        setupDispose?.();
+      },
+    });
+  } catch (error) {
+    lifetime.abort();
+    resumed.delete(root);
+    throw error;
+  }
+}
+
 function ensureResumed(root: HTMLElement, def: ScopeDefinition): Record<string, Signal<unknown>> {
   if (isRenamed(root)) disposeScope(root);
-  let state = resumed.get(root);
-  if (!state) {
-    const name = root.dataset.scope ?? "";
-    const signals = hydrateState(root.dataset[islandStateKey]);
-    state = signals;
-    resumed.set(root, signals);
-    const lifetime = new AbortController();
-    try {
-      const owned = withOwner(() => def.setup?.({ root, state: signals, signal: lifetime.signal }));
-      const setupDispose = typeof owned.result === "function" ? owned.result : null;
-      active.set(root, {
-        name,
-        dispose: () => {
-          owned.dispose();
-          lifetime.abort();
-          setupDispose?.();
-        },
-      });
-    } catch (error) {
-      lifetime.abort();
-      resumed.delete(root);
-      throw error;
-    }
-  }
+  const held = resumed.get(root);
+  if (held) return held;
+  const state = hydrateState(root.dataset[islandStateKey]);
+  resumed.set(root, state);
+  startController(root, def, state);
   return state;
 }
 

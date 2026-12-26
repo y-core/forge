@@ -1,12 +1,10 @@
+import { D1_DATABASE_ID } from "../cf/api/endpoints";
 import type { DbTarget, Place } from "./types";
 
 const PLACES: readonly Place[] = ["local", "standby", "remote", "preview"];
 
 /** What a D1 database name may be, here and in the wrangler config alike. @internal */
 export const DATABASE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
-
-/** What a D1 database id may be: the UUID wrangler and the REST API address a database by. @internal */
-export const DATABASE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Parses `place[:database]`, or null when the spec is not one. @internal */
 export function parseTarget(spec: string): DbTarget | null {
@@ -47,6 +45,6 @@ export function refuseRemote(place: Place, databaseId: string | null): string | 
       ? `create it with \`wrangler d1 create\` and set its id as ${field}, then retry`
       : "run `forge cf sync --commit` to provision it, then retry";
   if (databaseId === null || databaseId === "") return `${place} is refused while wrangler.jsonc has no ${field} — ${fix}`;
-  if (!DATABASE_ID.test(databaseId)) return `${place} is refused while wrangler.jsonc's ${field} is the placeholder ${databaseId} — ${fix}`;
+  if (!D1_DATABASE_ID.test(databaseId)) return `${place} is refused while wrangler.jsonc's ${field} is the placeholder ${databaseId} — ${fix}`;
   return null;
 }

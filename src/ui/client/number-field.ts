@@ -1,5 +1,6 @@
 import { NUMBER_FIELD_INPUT_SLOT, NUMBER_FIELD_STEPPER_SLOTS } from "../contracts/number-field-contract";
 import { findClosestAcross, readEventTarget, readOwnerWindow } from "./dom";
+import type { FollowElement } from "./types";
 
 const INCREMENT_SELECTOR = `[data-slot~='${NUMBER_FIELD_STEPPER_SLOTS.increment}']`;
 const STEPPER_SELECTOR = `[data-slot~='${NUMBER_FIELD_STEPPER_SLOTS.decrement}'],${INCREMENT_SELECTOR}`;
@@ -24,8 +25,9 @@ function stepWithoutGranularity(input: HTMLInputElement, direction: 1 | -1): voi
 }
 
 /** Mounts the stepper buttons for `<NumberField>` and returns a disposer. */
-export function mountNumberField(root: HTMLElement): () => void {
+export function mountNumberField(root: HTMLElement, follow?: FollowElement): () => void {
   const input = root.querySelector<HTMLInputElement>(`[data-slot~='${NUMBER_FIELD_INPUT_SLOT}']`);
+  follow?.(input);
 
   // Only a stepper this controller disabled is enabled again, so one the app disabled stays that way.
   const disabledHere = new Set<HTMLButtonElement>();

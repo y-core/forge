@@ -62,6 +62,10 @@ Cloudflare holds each jurisdiction's buckets apart and two may share a name.
 **A dry run reads `drift` wherever `--commit` would write the config**, a missing or stale id matched by name included, so `--check` never passes a
 config the next `--commit` changes.
 
+**A configured id the account lacks is `refused`, never replaced**, unless the resource's name finds it.
+The token may reach the wrong account, and an empty database in place of the real one would then take the deploy. An id that is not in Cloudflare's
+form is a placeholder, and `--commit` still creates its resource.
+
 **`forge cf sync` provisions one remote environment: production, the top-level bindings of `wrangler.jsonc`.** No KV, D1, R2 or queue entry of an
 `env.<name>` block is provisioned, and forge provisions no second remote environment.
 

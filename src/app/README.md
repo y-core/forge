@@ -174,7 +174,8 @@ export const taskPage = definePage(routes.task, {
 
 - The loader or the view may return a `Response`, such as a redirect.
 - `query: schema` validates the query string, and the loader receives its output as a third argument; `onQueryError` replaces the `400`.
-- `cache` applies only to a response that states none; `scope` defaults to `"private"`; `headers` overrides both.
+- `cache` applies only to a response that states none. A `maxAge` covers a `2xx` that is no htmx redirect, so set `cache-control` on a redirect
+  you want cached; `"no-store"` covers every status; `scope` defaults to `"private"`; `headers` overrides both.
 - With a `schema` and an `action`, the view receives the action's result as `state.actionData` (`undefined` on a `GET`).
 
 ## Handling a form submission
@@ -333,6 +334,7 @@ applyMiddlewareChain<Bindings>(app, {
 - An open page that throws or answers `500`, as when its table is mid-migration, becomes the maintenance `503`, and the error is logged.
 - An app config that does not resolve, as when a new variable is missing, closes the open pages too: each answers the default `503` text, as does an
   `onRefuse` that throws.
+- A `build` that throws under `createWorkerModule` answers that `503` on every path, and the error is logged.
 - `Retry-After` counts down to the end you give `--until`, else it is `retryAfterSeconds`, 600 by default.
 
 To try it locally, `wrangler.jsonc` needs an `env.dev` block. Run `forge cf secret set MAINTENANCE_MODE`, enter `on` and

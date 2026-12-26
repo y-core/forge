@@ -1,17 +1,18 @@
+import { D1_DATABASE_ID } from "../../cf/api/endpoints";
 import { decodeWranglerSource, validateWranglerConfig } from "../../cf/config/parse";
 import type { WranglerConfig } from "../../cf/types";
 import { CliError } from "../../cli/errors";
 import { applyJsoncEdits } from "../../cli/jsonc-edit";
 import { shellQuote } from "../../cli/proc";
 import { d1Entries } from "../config";
-import { DATABASE_ID, DATABASE_NAME } from "../target";
+import { DATABASE_NAME } from "../target";
 import type { DbRunContext } from "../types";
 import { openDumpBucket, resolveDumpSource } from "./dumps";
 import { readRestoreReport, restoreReportKey } from "./report";
 import type { PromotionPlan, PromotionTarget } from "./types";
 
 function checkedTarget(target: PromotionTarget, from: string): PromotionTarget {
-  if (!DATABASE_ID.test(target.databaseId))
+  if (!D1_DATABASE_ID.test(target.databaseId))
     throw new CliError("invalid-args", `${from} names database id ${JSON.stringify(target.databaseId)}, which is not a D1 id`);
   if (!DATABASE_NAME.test(target.name))
     throw new CliError("invalid-args", `${from} names database ${JSON.stringify(target.name)}, which is not a D1 database name`);
@@ -27,7 +28,7 @@ async function reportedTarget(
   restored: string,
   flags: { readonly bucket?: string | undefined; readonly prefix?: string | undefined },
 ): Promise<PromotionTarget & { readonly source: string | null }> {
-  if (!DATABASE_ID.test(restored)) throw new CliError("invalid-args", `--restored ${JSON.stringify(restored)} is not a D1 id`);
+  if (!D1_DATABASE_ID.test(restored)) throw new CliError("invalid-args", `--restored ${JSON.stringify(restored)} is not a D1 id`);
   const dumps = resolveDumpSource(run, flags);
   const key = restoreReportKey({ prefix: dumps.prefix, databaseId: dumps.databaseId, restoredId: restored });
   const report = await readRestoreReport(await openDumpBucket(run, dumps), key);

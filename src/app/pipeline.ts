@@ -1,10 +1,11 @@
 import type { AppContext } from "../context/types";
 import { TURNSTILE_FIELD_DEFAULT } from "../form/constants";
 import { csrfFieldCtx } from "../form/csrf-context";
-import { assertFormMaxBytes, isFormBodyLost, isFormCapConflict, parseFormData } from "../form/parse-form-data";
+import { assertFormMaxBytes, isFormCapConflict, parseFormData } from "../form/parse-form-data";
 import { convertFormToObject } from "../form/to-object";
 import { verifyTurnstile } from "../form/turnstile";
 import type { ParseFormDataOptions, ReadonlyFormData, TurnstileResult, TurnstileVerifyOptions } from "../form/types";
+import { isBodyLost } from "../http/request-body";
 import { createFragmentResponse } from "../http/response";
 import { createLogger } from "../logging/logger";
 import { loggerFor } from "../logging/request-logger";
@@ -85,7 +86,7 @@ export function createSubmissionPipeline<
       formData = await parseFormData(c, parseOptions);
     } catch (thrown) {
       // Rethrown to the error boundary: a 400 fragment would hide a misconfiguration, or answer a client that has left.
-      if (isFormCapConflict(thrown) || isFormBodyLost(thrown)) throw thrown;
+      if (isFormCapConflict(thrown) || isBodyLost(thrown)) throw thrown;
       if ((thrown as { status?: number }).status === 413) {
         return err(createFragmentResponse(renderError("The submitted form is too large. Please reduce its size and try again."), 413));
       }

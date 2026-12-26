@@ -31,8 +31,9 @@ Set your gate preset's `ssrBoundary` to keep it out of server code
 import { createEffect, registerScope } from "@y-core/forge/ui/client";
 
 registerScope("counter", {
-  setup: ({ root, state }) => {
+  setup: ({ root, state, follow }) => {
     const out = root.querySelector("[data-ref='out']");
+    follow(out); // runs setup again if a swap replaces it
     createEffect(() => {
       if (out) out.textContent = String(state.count.value);
     });

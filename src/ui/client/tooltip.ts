@@ -35,6 +35,8 @@ function openTips(state: Warmth): Set<HTMLElement> {
 export function mountTooltip(root: HTMLElement, options: TooltipOptions = {}): () => void {
   const trigger = root.querySelector<HTMLElement>(`[data-slot~='${TOOLTIP_SLOTS.trigger}']`);
   const content = root.querySelector<HTMLElement>(`[data-slot~='${TOOLTIP_SLOTS.content}']`);
+  options.follow?.(trigger);
+  options.follow?.(content);
   if (!trigger || !content) return () => {};
 
   const win = readOwnerWindow(root);

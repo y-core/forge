@@ -12,6 +12,7 @@ export type {
   AuthClientInvitation,
   AuthClientInvitationStore,
   AuthClientMember,
+  AuthClientGrantWrite,
   AuthClientRoleWrite,
   AuthClientRolesWrite,
   AuthClientSecretRotation,

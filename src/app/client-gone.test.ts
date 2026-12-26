@@ -4,6 +4,7 @@ import { post } from "@remix-run/fetch-router/routes";
 
 import { lostFormRequest } from "../form/lost-body.fixture";
 import { parseFormData } from "../form/parse-form-data";
+import { createWebhookSigning } from "../security/webhook";
 import { createFakeExecutionContext, createTestContext } from "../testing/context";
 import { captureLogs } from "../testing/logs";
 import { mapHandler } from "../testing/route";
@@ -35,6 +36,21 @@ describe("isClientGone", () => {
       false,
       false,
     ]);
+  });
+});
+
+describe("a webhook sender that leaves while its body is read", () => {
+  it("is answered 499 with no record, though the signal is not aborted", async () => {
+    const { logger, records } = captureLogs();
+    const signing = createWebhookSigning({ secrets: [`whsec_${btoa("0123456789abcdef0123456789abcdef")}`] });
+    const app = new Forge(logger);
+    mapHandler(app, "POST", "/test", async (c) => Response.json(await signing.verify(c.request)));
+    const lost = lostFormRequest(URL_TEST, false);
+    for (const [name, value] of Object.entries(await signing.sign({ id: "msg_1", body: "" }))) lost.headers.set(name, value);
+
+    const res = await app.fetch(lost, {}, createFakeExecutionContext());
+
+    expect([res.status, records]).toEqual([499, []]);
   });
 });
 

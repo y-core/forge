@@ -7,11 +7,12 @@ import { signWithKeyRing, verifyWithKeyRing } from "../crypto/keyring/sign";
 import type { KeyRing } from "../crypto/keyring/types";
 import { base64urlDecodeCanonicalOrNull, base64urlEncode } from "../crypto/primitives/base64";
 import { bytesToHex, randomBytes, utf8Decode, utf8Encode } from "../crypto/primitives/bytes";
+import { isBodyLost } from "../http/request-body";
 import { err, ok } from "../result/result";
 import { CSRF_MAX_AGE_MS_DEFAULT } from "./config";
 import { CSRF_FIELD_DEFAULT, CSRF_HEADER_DEFAULT } from "./constants";
 import { csrfFieldCtx, csrfHeaderCtx } from "./csrf-context";
-import { assertFormMaxBytes, isFormBodyLost, isFormCapConflict, parseFormData } from "./parse-form-data";
+import { assertFormMaxBytes, isFormCapConflict, parseFormData } from "./parse-form-data";
 import type {
   CsrfMintStageOptions,
   CsrfPolicyOptions,
@@ -98,7 +99,7 @@ export async function verifyCsrfToken(ring: KeyRing, token: string, path: string
   return ok();
 }
 
-/** Mints a CSRF token bound to `path` using the minter the app's CSRF policy set; an empty `path` throws. @public */
+/** Mints a CSRF token bound to the pathname `path` resolves to, using the minter the app's CSRF policy set; an empty `path` throws. @public */
 // eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant for csrf minting
 export async function issueCsrfToken(context: RequestContext<any, any>, path: string): Promise<string> {
   if (!path) {
@@ -166,7 +167,8 @@ const isCsrfExempt = (method: string, headers: Headers): boolean => {
   return CSRF_EXEMPT_METHODS.has(upper) || isCorsPreflight(upper, headers);
 };
 
-function targetUrl(path: string, base: URL): URL {
+/** The URL an action `path` names on `base`, whose pathname is what a CSRF token for it is bound to. @internal */
+export function targetUrl(path: string, base: URL): URL {
   // Resolved as a reference, "//a" would name a host rather than the path a request to "//a" carries.
   return path.startsWith("/") ? new URL(`${base.origin}${path}`) : new URL(path, base);
 }
@@ -211,8 +213,10 @@ function csrfRequests<Bindings>(
       publish() {
         csrfMinterCtx.set(context, async (path: string) => {
           const ring = await resolveRing(context);
-          const subject = isUnbound(targetUrl(path, context.url)) ? undefined : subjectOf();
-          return createCsrfToken(ring, path, { ...(subject !== undefined ? { subject } : {}), at: now() });
+          const target = targetUrl(path, context.url);
+          const subject = isUnbound(target) ? undefined : subjectOf();
+          // The pathname the post back carries, so a path written unencoded or with a query still matches it.
+          return createCsrfToken(ring, target.pathname, { ...(subject !== undefined ? { subject } : {}), at: now() });
         });
         csrfFieldCtx.set(context, tokenField);
         csrfHeaderCtx.set(context, headerName);
@@ -232,7 +236,7 @@ function csrfRequests<Bindings>(
             const formData = await parseFormData(context, parseOptions);
             token = formData.get(tokenField)?.toString() ?? undefined;
           } catch (error) {
-            if (isFormCapConflict(error) || isFormBodyLost(error)) throw error;
+            if (isFormCapConflict(error) || isBodyLost(error)) throw error;
             if ((error as { status?: number }).status === 413) return { guard: "csrf", status: 413, reason: "too-large" };
             return { guard: "csrf", status: 400, reason: "unreadable-body" };
           }
@@ -302,7 +306,7 @@ export function csrfVerifyStage(
       refusal = await armed.verify();
     } catch (error) {
       // Thrown past a request logger that sees no aborted signal, a departed client would be recorded as a failure.
-      if (!isFormBodyLost(error) || context.request.signal.aborted) throw error;
+      if (!isBodyLost(error) || context.request.signal.aborted) throw error;
       return new Response(null, { status: 499 });
     }
     return refusal === null ? next() : answer(context, refusal);

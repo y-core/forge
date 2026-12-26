@@ -147,13 +147,16 @@ export interface ResumeContext {
   state: Record<string, Signal<unknown>>;
 }
 
-/** A registered scope: one-time setup plus a map of named action handlers. @public */
+/** Names an element a `setup` holds on to, `null` counting as none: once a swap takes it out of the root, the runtime disposes the controller and runs `setup` again over the same `state`. @public */
+export type FollowElement = (el: Element | null) => void;
+
+/** A registered scope: its setup plus a map of named action handlers. @public */
 export interface ScopeDefinition<A extends string = string> {
   /** Resume at `resume()` time instead of waiting for the first interaction. */
   eager?: boolean;
-  /** Binds DOM-mutating effects once on first resume, optionally returning a disposer. */
+  /** Binds DOM-mutating effects on first resume, optionally returning a disposer; it runs again only after an element it passed to `follow` left the root. */
   // eslint-disable-next-line typescript/no-invalid-void-type -- void in union is intentional — allows implicit-return setups
-  setup?: (ctx: Omit<ResumeContext, "el"> & { signal: AbortSignal }) => void | (() => void);
+  setup?: (ctx: Omit<ResumeContext, "el"> & { signal: AbortSignal; follow: FollowElement }) => void | (() => void);
   /** Action handlers keyed by the `data-on-<event>` value. */
   on?: Record<A, (ctx: ResumeContext, event: Event) => void>;
 }
@@ -191,6 +194,8 @@ export interface OwnedRun<T> {
 export interface TabsOptions {
   /** Whether a tab is selected when focus reaches it or only when it is activated; defaults to the root's `data-activation`. */
   activation?: "automatic" | "manual";
+  /** Told each element the controller holds; the `follow` a scope's `setup` is handed. */
+  follow?: FollowElement;
 }
 
 export interface TooltipOptions {
@@ -198,6 +203,8 @@ export interface TooltipOptions {
   showDelayMs?: number;
   /** Defaults to `100`. */
   hideDelayMs?: number;
+  /** Told each element the controller holds; the `follow` a scope's `setup` is handed. */
+  follow?: FollowElement;
 }
 
 /** @public */

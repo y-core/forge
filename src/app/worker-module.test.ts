@@ -8,6 +8,7 @@ import { Forge } from "./forge-app";
 import { createWorkerModule } from "./worker-module";
 
 interface Env {
+  MAINTENANCE_MODE?: string;
   ORIGIN?: string;
 }
 
@@ -75,6 +76,24 @@ describe("createWorkerModule — a build that throws", () => {
     );
     expect((await worker.fetch(requestTo("/"), GOOD, executionCtx())).status).toBe(500);
     expect(records[0]).toMatchObject({ data: { thrown: { detail: "no config" } } });
+  });
+});
+
+describe("createWorkerModule — a build that throws under maintenance", () => {
+  it("answers the maintenance 503 with Retry-After, and still logs the cause", async () => {
+    const { logger, records } = captureLogs();
+    const res = await createWorkerModule(buildApp, { logger }).fetch(requestTo("/"), { MAINTENANCE_MODE: "on" }, executionCtx());
+    expect([res.status, res.headers.get("retry-after"), res.headers.get("cache-control")]).toEqual([503, "600", "no-store"]);
+    expect(await res.text()).toBe("Down for maintenance. Please try again later.");
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ level: "error", message: "Unhandled error", data: { thrown: { detail: "ORIGIN is missing" } } });
+  });
+
+  it("counts Retry-After down to the instant the switch names", async () => {
+    const env: Env = { MAINTENANCE_MODE: new Date(Date.now() + 90_000).toISOString() };
+    const res = await createWorkerModule(buildApp, { logger: captureLogs().logger }).fetch(requestTo("/"), env, executionCtx());
+    const seconds = Number(res.headers.get("retry-after"));
+    expect([res.status, seconds > 60 && seconds <= 90]).toEqual([503, true]);
   });
 });
 

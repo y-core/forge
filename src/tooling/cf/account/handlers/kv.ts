@@ -29,5 +29,6 @@ export const kvHandler = createProvisionedHandler<KvNamespaceConfig>({
       .filter((value): value is string => value !== undefined),
   remove: (client, accountId, remote) => client.delete(kvNamespacePath(accountId, remote.id as string), CF_OPERATIONS.deleteKvNamespace),
   localId: (entry) => entry.id,
+  remoteIdForm: /^[0-9a-f]{32}$/i,
   writeback: (entry, remote) => ({ ...entry, id: remote.id as string }),
 });

@@ -267,6 +267,15 @@ describe("createFakeR2", () => {
     expect(await bucket.head("c")).toBeNull();
   });
 
+  it("refuses a delete naming more than 1,000 keys, and deletes none of them", async () => {
+    const bucket = createFakeR2({ k0: "1" });
+    const keys = (count: number) => Array.from({ length: count }, (_, i) => `k${i}`);
+    await expect(bucket.delete(keys(1001))).rejects.toThrow("1001 keys");
+    expect(await bucket.head("k0")).not.toBeNull();
+    await bucket.delete(keys(1000));
+    expect(await bucket.head("k0")).toBeNull();
+  });
+
   it("lists with prefix, limit and cursor pagination", async () => {
     const bucket = createFakeR2({ "img/a": "1", "img/b": "2", "doc/c": "3" });
     const prefixed = await bucket.list({ prefix: "img/" });

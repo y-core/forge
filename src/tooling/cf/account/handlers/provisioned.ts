@@ -9,7 +9,7 @@ import { listDeployments } from "../../config/environment";
 import type { SyncResult } from "../../types";
 import type { WranglerConfig } from "../../types";
 import { deriveProjectPrefix } from "./naming";
-import { createFailureRows, describeStaleId } from "./rows";
+import { createFailureRows, describeMissingId, describeStaleId } from "./rows";
 import { listWorkerScripts } from "./scripts";
 import type { HandlerContext, ReconcileResult } from "./types";
 import type { OrphanContext, ProvisionedHandler, RemoteResource } from "./types";
@@ -97,6 +97,12 @@ export function createProvisionedHandler<TLocal extends { binding: string }>(spe
           }
           results.push({ ...row, remoteName, action: "adopted", remote: true, remoteId, detail: stale });
           updated.push(spec.writeback(entry, byName, remoteName));
+          continue;
+        }
+
+        if (localId && (spec.remoteIdForm?.test(localId) ?? true)) {
+          results.push({ ...row, remoteName, action: "refused", remote: false, detail: describeMissingId(localId, remoteName) });
+          updated.push(entry);
           continue;
         }
 

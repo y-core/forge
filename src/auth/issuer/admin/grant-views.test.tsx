@@ -41,7 +41,7 @@ function grant(userId: string, role: string): AuthClientGrant {
 
 const MEMBER_NOTE =
   `<p class="max-w-prose text-sm text-pretty text-muted-foreground" data-ref="issuer-member-note">` +
-  `An address with an account gets access now. An address without one is invited for 30 days: the person gets access when they first sign in to Notes with that address. No email is sent, so tell them yourself.</p>`;
+  `A verified address gets access now. An address with no account, or not verified yet, is invited for 30 days: the person gets access when they first sign in to Notes with that address. No email is sent, so tell them yourself.</p>`;
 
 const MEMBER_SUBMIT =
   `<div class="flex flex-col items-start gap-3"><div data-slot="field-title" class="${FIELD_LABEL.replace("flex ", "")} hidden sm:flex" aria-hidden="true">\u00a0</div>` +
@@ -64,6 +64,7 @@ describe("AuthIssuerMembersView", () => {
           email=''
           grantRole='member'
           fieldError={null}
+          invitedTo={null}
           invitations={[]}
           invitationsCursor={null}
           csrfToken='t-add'
@@ -124,6 +125,7 @@ describe("AuthIssuerMembersView", () => {
           email='nobody@example.com'
           grantRole='member'
           fieldError={{ field: "email", message: "No account." }}
+          invitedTo={null}
           invitations={[]}
           invitationsCursor={null}
           csrfToken='t-add'
@@ -182,6 +184,7 @@ describe("the pending invitations on the members page", () => {
         email=''
         grantRole='member'
         fieldError={null}
+        invitedTo={null}
         csrfToken='t-add'
         cancelToken='t-cancel'
         routes={adminRoutes}
@@ -249,6 +252,7 @@ describe("where the members page shows a refusal", () => {
         email=''
         grantRole='member'
         fieldError={{ field, message: "Refused here." }}
+        invitedTo={null}
         invitations={[]}
         invitationsCursor={null}
         csrfToken='t-add'
@@ -283,6 +287,7 @@ describe("AuthIssuerUserGrantsView", () => {
           user={GRACE}
           rows={rows}
           error='Bad role.'
+          invitedTo={null}
           putToken='t-put'
           revokeToken='t-revoke'
           paths={adminPaths}
@@ -345,6 +350,7 @@ describe("AuthIssuerUserGrantsView", () => {
           user={GRACE}
           rows={[]}
           error={null}
+          invitedTo={null}
           putToken='t-put'
           revokeToken='t-revoke'
           paths={adminPaths}

@@ -281,7 +281,7 @@ class FakeDocument {
 }
 
 class FakeDetails extends FakeNode {
-  private readonly listeners = new Map<string, Set<() => void>>();
+  private readonly listeners = new Map<string, Set<(event: unknown) => void>>();
   private isOpen: boolean;
 
   readonly summary = new FakeNode();
@@ -310,7 +310,11 @@ class FakeDetails extends FakeNode {
   set open(value: boolean) {
     if (this.isOpen === value) return;
     this.isOpen = value;
-    for (const listener of this.listeners.get("toggle") ?? []) listener();
+    this.fire("toggle", {});
+  }
+
+  fire(type: string, event: unknown): void {
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
   }
 
   userToggle(): void {
@@ -322,16 +326,16 @@ class FakeDetails extends FakeNode {
     return selector === "summary" ? this.summary : this.panel;
   }
 
-  addEventListener(type: string, listener: () => void, options?: { signal?: AbortSignal }): void {
+  addEventListener(type: string, listener: (event: unknown) => void, options?: { signal?: AbortSignal }): void {
     const signal = options?.signal;
     if (signal?.aborted) return;
-    const set = this.listeners.get(type) ?? new Set<() => void>();
+    const set = this.listeners.get(type) ?? new Set<(event: unknown) => void>();
     set.add(listener);
     this.listeners.set(type, set);
     signal?.addEventListener("abort", () => this.removeEventListener(type, listener), { once: true });
   }
 
-  removeEventListener(type: string, listener: () => void): void {
+  removeEventListener(type: string, listener: (event: unknown) => void): void {
     this.listeners.get(type)?.delete(listener);
   }
 
@@ -655,7 +659,7 @@ describe("mountNavDrawer", () => {
     f.el.userToggle();
     (f.el.panel.items[1] as FakeNode).focus();
 
-    f.el.panel.fire("focusout", { relatedTarget: null });
+    f.el.fire("focusout", { composedPath: () => [f.el.panel], relatedTarget: null });
     f.doc.activeElement = f.doc.body;
     f.el.userToggle();
 
@@ -669,7 +673,7 @@ describe("mountNavDrawer", () => {
     mountNavDrawer({ element: f.element });
     f.el.userToggle();
 
-    f.el.panel.fire("focusout", { relatedTarget: elsewhere });
+    f.el.fire("focusout", { composedPath: () => [f.el.panel], relatedTarget: elsewhere });
     elsewhere.focus();
     f.el.userToggle();
 
@@ -681,7 +685,7 @@ describe("mountNavDrawer", () => {
     mountNavDrawer({ element: f.element });
     f.el.userToggle();
 
-    f.el.panel.fire("focusout", { relatedTarget: null });
+    f.el.fire("focusout", { composedPath: () => [f.el.panel], relatedTarget: null });
     f.doc.fire("focusin", {});
     f.doc.activeElement = f.doc.body;
     f.el.userToggle();
@@ -1046,7 +1050,7 @@ interface ClickInit {
 }
 
 function clickIn(f: Fixture, target: FakeNode, init: ClickInit = {}): void {
-  f.el.panel.fire("click", {
+  f.el.fire("click", {
     button: 0,
     ctrlKey: false,
     metaKey: false,

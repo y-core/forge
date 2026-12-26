@@ -51,6 +51,9 @@ export type AuthClientSecretRotation = "changed" | "not-found" | "previous-secre
 /** What a write naming one role did: stored it, found no such client, or refused a role the client does not list. @public */
 export type AuthClientRoleWrite = "written" | "not-found" | "role-unlisted";
 
+/** What giving an account a role did: admitted it, invited its address because it has not verified it yet, or refused a role the client does not list. @public */
+export type AuthClientGrantWrite = "written" | "invited" | "role-unlisted";
+
 /** What replacing a client's role list did; `inUse` names each role left out that a grant, a live invitation or the default role still holds, and nothing was changed. @public */
 export type AuthClientRolesWrite =
   | { readonly status: "written" | "not-found" }
@@ -102,8 +105,8 @@ export interface AuthClientGrant extends AuthClientMember {
 
 /** Which users may use which clients, and in what role; every write records a client event in its own batch where it changed a row. @public */
 export interface AuthClientGrantStore {
-  /** Admits `member` to the client in `role`, or changes the role of a grant already held, leaving one already in `role` as it was, deciding in the one statement that the client lists `role`, and deletes the invitation the account's address holds to it; an unknown user or client fails as `reference`. */
-  put(member: AuthClientMember, role: string, stamp: AuthClientWriteStamp): Promise<AuthStoreResult<Exclude<AuthClientRoleWrite, "not-found">>>;
+  /** Admits `member` to the client in `role`, or changes the role of a grant already held, leaving one already in `role` as it was, deciding in the one statement that the client lists `role`, and deletes the invitation the account's address holds to it. An account whose address is unverified at write time is invited in `role` instead, as the purge would delete it with its grant, and loses any grant it held; an unknown user or client fails as `reference`. */
+  put(member: AuthClientMember, role: string, stamp: AuthClientWriteStamp): Promise<AuthStoreResult<AuthClientGrantWrite>>;
   find(member: AuthClientMember): Promise<AuthStoreResult<AuthClientGrant | null>>;
   /** Admits `member` in the client's default role only while the client is open and enabled, reading both at write time, and answers the grant held afterwards or `null`. */
   grantOpenDefault(member: AuthClientMember, at: number): Promise<AuthStoreResult<AuthClientGrant | null>>;

@@ -65,6 +65,16 @@ function assertRetryAfter(seconds: number): void {
   throw new Error(`applyMiddlewareChain: maintenance.retryAfterSeconds is ${seconds} — pass a positive whole number of seconds.`);
 }
 
+/** Makes `app` answer an unhandled error with the maintenance `503` while `MAINTENANCE_MODE` is set, after the error is logged. @internal */
+export function answerFailuresAsMaintenance<Bindings extends object>(app: Forge<Bindings>, retryAfterSeconds = DEFAULT_RETRY_AFTER_SECONDS): void {
+  app.replaceFailures((context) => {
+    const env: MaintenanceEnv = context.env ?? {};
+    if (!isUnderMaintenance(env)) return null;
+    const retryAfter = String(secondsUntilEnd(env.MAINTENANCE_MODE) ?? retryAfterSeconds);
+    return hardenedText(context, MAINTENANCE_BODY, 503, { "cache-control": "no-store", "retry-after": retryAfter });
+  });
+}
+
 /** Refuses every request but an open one while `MAINTENANCE_MODE` is set, and an open one that throws or answers `500`. @internal */
 export function createMaintenanceGate<Bindings extends object>(app: Forge<Bindings>, options: MiddlewareMaintenance<Bindings>): Middleware {
   const { open, retryAfterSeconds = DEFAULT_RETRY_AFTER_SECONDS, onRefuse } = options;
@@ -74,11 +84,7 @@ export function createMaintenanceGate<Bindings extends object>(app: Forge<Bindin
   const fallbackLogger = createLogger("app");
   const retryAfterFor = (env: MaintenanceEnv): number => secondsUntilEnd(env.MAINTENANCE_MODE) ?? retryAfterSeconds;
 
-  app.replaceFailures((context) => {
-    const env: MaintenanceEnv = context.env ?? {};
-    if (!isUnderMaintenance(env)) return null;
-    return hardenedText(context, MAINTENANCE_BODY, 503, { "cache-control": "no-store", "retry-after": String(retryAfterFor(env)) });
-  });
+  answerFailuresAsMaintenance(app, retryAfterSeconds);
 
   const runOpen: Middleware = async (context, next) => {
     try {

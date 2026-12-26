@@ -5,10 +5,10 @@ import { utf8Decode } from "../../crypto/primitives/bytes";
 import { FORM_MAX_BYTES_DEFAULT } from "../../form/config";
 import { TURNSTILE_FIELD_DEFAULT } from "../../form/constants";
 import { csrfFieldCtx } from "../../form/csrf-context";
-import { isFormBodyLost, isFormCapConflict, parseFormData } from "../../form/parse-form-data";
+import { isFormCapConflict, parseFormData } from "../../form/parse-form-data";
 import { convertFormToObject } from "../../form/to-object";
 import type { ReadonlyFormData } from "../../form/types";
-import { readRequestBody } from "../../http/request-body";
+import { isBodyLost, readRequestBody } from "../../http/request-body";
 import { createJsonResponse } from "../../http/response";
 import { requestLog } from "../../logging/request-logger";
 import { err, ok } from "../../result/result";
@@ -212,7 +212,7 @@ export async function readAuthSubmission<schema extends v.GenericSchema, Binding
   try {
     form = await parseFormData(c, { maxBytes: AUTH_FORM_MAX_BYTES });
   } catch (error) {
-    if (isFormCapConflict(error) || isFormBodyLost(error)) throw error;
+    if (isFormCapConflict(error) || isBodyLost(error)) throw error;
     if (isTooLarge(error)) return err({ cause: "too-large", status: 413, field: "", message: TOO_LARGE_REFUSAL, values: {} });
     return err({ cause: "submission", status: 422, field: "", message: FIELD_REFUSAL_DEFAULT, values: {} });
   }
@@ -333,7 +333,7 @@ async function resendRefusal<Bindings>(c: AppContext<Bindings>, options: AuthWeb
   try {
     form = await parseFormData(c, { maxBytes: AUTH_FORM_MAX_BYTES });
   } catch (error) {
-    if (isFormCapConflict(error) || isFormBodyLost(error)) throw error;
+    if (isFormCapConflict(error) || isBodyLost(error)) throw error;
     if (isTooLarge(error)) return { error: TOO_LARGE_REFUSAL, status: 413 };
     requestLog.getOptional(c)?.warn("auth.resend.unreadable");
     return { error: FIELD_REFUSAL_DEFAULT, status: 422 };
@@ -853,6 +853,10 @@ export function createTotpManageActions<Bindings>(options: AuthWebOptions<Bindin
 
     totpEnroll: async (context) => {
       const c = getAppContext<Bindings>(context);
+      const viewer = resolveAdmittedViewer(c);
+      if (viewer === null) return createAuthRedirect(c, options.paths.auth.signin());
+      const detour = authStaleStepUpDetour(c, options, viewer, options.paths.account.totp());
+      if (detour !== null) return detour;
       const confirmed = await confirmTotp(c, options, loadTotpEnroll);
       if (!confirmed.ok) return confirmed.error;
       const settled = options.paths.account.home();

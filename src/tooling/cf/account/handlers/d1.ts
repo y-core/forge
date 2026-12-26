@@ -1,7 +1,7 @@
 import { ok } from "../../../../result/result";
 import type { Result } from "../../../../result/types";
 import { createCfClient } from "../../api/client";
-import { D1_PERMISSION, D1_WRITE_PERMISSION, d1DatabasePath, d1Path } from "../../api/endpoints";
+import { D1_DATABASE_ID, D1_PERMISSION, D1_WRITE_PERMISSION, d1DatabasePath, d1Path } from "../../api/endpoints";
 import { CF_OPERATIONS } from "../../api/operations";
 import type { CfApiClientError, CfD1Database } from "../../api/types";
 import type { D1DatabaseConfig } from "../../types";
@@ -66,6 +66,7 @@ export function createD1Handler(): ResourceHandler<D1DatabaseConfig> {
         .filter((value): value is string => value !== undefined),
     remove: (client, accountId, remote) => client.delete(d1DatabasePath(accountId, remote.id as string), CF_OPERATIONS.deleteD1Database),
     localId: (entry) => entry.database_id,
+    remoteIdForm: D1_DATABASE_ID,
     localName: (entry) => entry.database_name,
     writeback: (entry, remote, name) => ({ ...entry, database_id: remote.id as string, database_name: name }),
   });

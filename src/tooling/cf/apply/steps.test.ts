@@ -245,6 +245,34 @@ describe("the deploy step — under --commit in Workers Builds", () => {
   });
 });
 
+describe("the sync step — a D1 id the account does not hold", () => {
+  const MISSING = "0f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a";
+
+  it("fails under --commit creating no database, so neither migrate nor deploy runs", async () => {
+    const d1 = [{ binding: "DB", database_name: "T_DB", database_id: MISSING }];
+    const root = appRoot({ ...WORKER, "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", d1_databases: d1 }) });
+    const creates: string[] = [];
+    const fetchEmpty = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { pathname } = new URL(String(input));
+      if ((init?.method ?? "GET") !== "GET" && pathname.endsWith("/d1/database")) creates.push(pathname);
+      return Response.json({ success: true, errors: [], messages: [], result: [] });
+    }) as unknown as typeof globalThis.fetch;
+    const migrated: ApplyMigrateInput[] = [];
+    const migrate = async (input: ApplyMigrateInput): Promise<ApplyMigrateOutcome> => {
+      migrated.push(input);
+      return { kind: "applied", database: "T_DB", target: "remote", applied: [] };
+    };
+    const env = { CLOUDFLARE_API_TOKEN: "token", CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef", WORKERS_CI: "1" };
+    const steps = createApplySteps({ spawn, migrate, remote: { fetch: fetchEmpty, env } });
+
+    const report = await runApply(inputFor(root, { commit: true, processEnv: env, ctx: context({ out: [], err: [] }) }), steps);
+
+    expect([report.stoppedAt, report.steps.map((step) => step.status)]).toEqual(["sync", ["skipped", "failed", "not-run", "not-run", "not-run"]]);
+    expect([creates, migrated, spawned().filter((args) => !args.includes("--dry-run"))]).toEqual([[], [], []]);
+    expect(readFileSync(join(root, "wrangler.jsonc"), "utf-8")).toContain(MISSING);
+  });
+});
+
 const SITE_BASE = `origin: "https://example.com", pages: ["/"], robots: { rules: [{ userAgent: "*" }] }`;
 
 describe("the zone step — skipped without a zone", () => {

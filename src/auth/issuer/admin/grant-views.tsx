@@ -2,6 +2,7 @@
 /** @jsxImportSource @y-core/forge/render/jsx */
 
 import type { FC } from "../../../render/jsx/types";
+import { Alert } from "../../../ui/core/alert";
 import { Badge } from "../../../ui/core/badge";
 import { Button } from "../../../ui/core/button";
 import { EmptyState } from "../../../ui/core/empty-state";
@@ -64,6 +65,16 @@ function describeInviter({ invitation, adminEmail }: AuthIssuerPendingInvitation
   if (adminEmail !== null) return adminEmail;
   return invitation.adminId === null ? "the system" : "a removed administrator";
 }
+
+const InvitedAlert: FC<{ readonly invitedTo: string }> = ({ invitedTo }) => (
+  <Alert tone='info' data-ref='issuer-invited'>
+    <Alert.Title>Invited to {invitedTo}</Alert.Title>
+    <Alert.Description>
+      That account has not verified its email address yet. It gets access when the person signs in to {invitedTo} with that address. A new
+      invitation lasts {INVITATION_DAYS} days, and one already pending in the same role keeps its end date.
+    </Alert.Description>
+  </Alert>
+);
 
 type PendingInvitationsProps = Pick<
   AuthIssuerMembersViewProps,
@@ -145,6 +156,7 @@ export const AuthIssuerMembersView: FC<AuthIssuerMembersViewProps> = ({
   email,
   grantRole,
   fieldError,
+  invitedTo,
   csrfToken,
   cancelToken,
   csrfHeader,
@@ -160,6 +172,7 @@ export const AuthIssuerMembersView: FC<AuthIssuerMembersViewProps> = ({
         <h1 class='text-xl font-semibold text-foreground'>Who has access to {client.name}</h1>
         <ClientStatusBadge client={client} />
       </div>
+      {invitedTo === null ? null : <InvitedAlert invitedTo={invitedTo} />}
       <FormRefusal fieldError={fieldError} fields={MEMBER_FIELDS} icon={icon} />
       <Form
         action={routes.clients.addMember.href({ id })}
@@ -181,8 +194,8 @@ export const AuthIssuerMembersView: FC<AuthIssuerMembersViewProps> = ({
           </div>
         </div>
         <p class='max-w-prose text-sm text-pretty text-muted-foreground' data-ref='issuer-member-note'>
-          An address with an account gets access now. An address without one is invited for {INVITATION_DAYS} days: the person gets access when they
-          first sign in to {client.name} with that address. No email is sent, so tell them yourself.
+          A verified address gets access now. An address with no account, or not verified yet, is invited for {INVITATION_DAYS} days: the person
+          gets access when they first sign in to {client.name} with that address. No email is sent, so tell them yourself.
         </p>
       </Form>
       {members.length === 0 ? (
@@ -250,6 +263,7 @@ export const AuthIssuerUserGrantsView: FC<AuthIssuerUserGrantsViewProps> = ({
   user,
   rows,
   error,
+  invitedTo,
   putToken,
   revokeToken,
   csrfHeader,
@@ -263,6 +277,7 @@ export const AuthIssuerUserGrantsView: FC<AuthIssuerUserGrantsViewProps> = ({
   return (
     <div class='mx-auto flex w-full max-w-4xl flex-col gap-6'>
       <h1 class='text-xl font-semibold text-foreground'>Access for {user.email}</h1>
+      {invitedTo === null ? null : <InvitedAlert invitedTo={invitedTo} />}
       {error === null ? null : <RefusalAlert message={error} dataRef='issuer-grant-refusal' icon={AppIcon} />}
       {rows.length === 0 ? (
         <EmptyState>

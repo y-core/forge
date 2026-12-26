@@ -18,6 +18,7 @@ const KV_METADATA_BYTES_MAX = 1024;
 const KV_VALUE_BYTES_MAX = 26_214_400;
 const KV_LIST_LIMIT_MAX = 1000;
 const R2_LIST_LIMIT_MAX = 1000;
+const R2_DELETE_KEYS_MAX = 1000;
 const R2_KEY_BYTES_MAX = 1024;
 const R2_METADATA_BYTES_MAX = 8192;
 const ASSET_METHODS: readonly string[] = ["GET", "HEAD"];
@@ -457,6 +458,7 @@ export function createFakeR2(seed?: Record<string, string>, { streamsHaveKnownLe
     },
     delete: async (keys: string | string[]): Promise<void> => {
       const named = Array.isArray(keys) ? keys : [keys];
+      if (named.length > R2_DELETE_KEYS_MAX) throw new Error(`delete: ${named.length} keys is over the ${R2_DELETE_KEYS_MAX} one call may name.`);
       for (const k of named) assertR2Key("delete", k);
       for (const k of named) data.delete(k);
     },

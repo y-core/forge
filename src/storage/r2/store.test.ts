@@ -482,3 +482,35 @@ describe("createObjectStore — sha256 upload verification over createR2Backend(
     });
   }
 });
+
+describe("createObjectStore — a delete past R2's 1,000 keys", () => {
+  const keys = Array.from({ length: 2500 }, (_, i) => `k${i}`);
+
+  function countingBucket(failAt?: number) {
+    const inner = createFakeR2(Object.fromEntries(keys.map((key) => [key, ""])));
+    const sizes: number[] = [];
+    const bucket = {
+      ...inner,
+      delete: async (named: string | string[]) => {
+        sizes.push(named.length);
+        if (sizes.length === failAt) throw new Error("R2 is unavailable");
+        await inner.delete(named);
+      },
+    } as ReturnType<typeof createFakeR2>;
+    return { bucket, sizes, store: createObjectStore(createR2Backend(bucket)) };
+  }
+
+  it("sends batches of at most 1,000 and leaves no key", async () => {
+    const { bucket, sizes, store } = countingBucket();
+    expect((await store.delete(keys)).ok).toBe(true);
+    expect([sizes, (await bucket.list()).objects]).toEqual([[1000, 1000, 500], []]);
+  });
+
+  it("answers a later batch's failure as the error, and the same call then finishes", async () => {
+    const { bucket, sizes, store } = countingBucket(2);
+    const failed = await store.delete(keys);
+    expect([failed.ok, failed.ok ? "" : failed.error.message, sizes]).toEqual([false, "R2 is unavailable", [1000, 1000]]);
+    expect((await store.delete(keys)).ok).toBe(true);
+    expect((await bucket.list()).objects).toEqual([]);
+  });
+});

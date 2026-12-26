@@ -6,7 +6,7 @@ import { concatBytes, utf8Encode } from "../crypto/primitives/bytes";
 import { hmacSign, importHmacKey } from "../crypto/primitives/hmac";
 import { assertSecretStrength } from "../crypto/primitives/strength";
 import { timingSafeEqualBytes } from "../crypto/primitives/timing";
-import { readRequestBody } from "../http/request-body";
+import { createBodyLostError, readRequestBody } from "../http/request-body";
 import { err, ok } from "../result/result";
 import type { Result } from "../result/types";
 import { WEBHOOK_SECRET_PREFIX } from "./config";
@@ -111,7 +111,7 @@ async function readVerifiedWebhook(
   const body = await readRequestBody(request, { maxBytes: limits.maxBytes });
   if (!body.ok) {
     if (body.error.reason === "too-large") return err("body-too-large");
-    throw body.error.cause;
+    throw createBodyLostError(body.error.cause);
   }
 
   const content = { id, timestamp, body: body.data };

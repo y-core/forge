@@ -8,6 +8,7 @@ import { base64DecodeOrNull, base64Encode } from "../crypto/primitives/base64";
 import { randomBytes, utf8Encode } from "../crypto/primitives/bytes";
 import { importHmacKey } from "../crypto/primitives/hmac";
 import * as timing from "../crypto/primitives/timing";
+import { isBodyLost } from "../http/request-body";
 import { v } from "../validation/validation";
 import { parseWebhookSecrets, WebhookSecretSchema } from "./config";
 import type { WebhookSigningOptions } from "./types";
@@ -307,7 +308,7 @@ describe("createWebhookSigning verify", () => {
     expect((await signing({ secrets: [SECRET_OLD] }).verify(signedBoth)).ok).toBe(true);
   });
 
-  it("rejects with the stream's own error when the body breaks off, rather than answering body-too-large", async () => {
+  it("rejects with a lost-body error over the stream's own when the body breaks off, rather than answering body-too-large", async () => {
     const signed = await signing().sign({ id: "msg_1", body: "{}" });
     const stream = new ReadableStream<Uint8Array>({
       pull(controller) {
@@ -315,7 +316,10 @@ describe("createWebhookSigning verify", () => {
       },
     });
     const request = new Request(ENDPOINT, { method: "POST", body: stream, headers: signed });
-    await expect(signing().verify(request)).rejects.toThrow("connection lost");
+    const error: unknown = await signing()
+      .verify(request)
+      .catch((thrown: unknown) => thrown);
+    expect([isBodyLost(error), ((error as Error).cause as Error).message]).toEqual([true, "connection lost"]);
   });
 
   it("refuses a declared Content-Length over the cap without reading the body", async () => {

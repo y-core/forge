@@ -25,6 +25,16 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`AuthRelyingFailure` gains `{ status: 403, reason: "access-denied" }`**, and `AuthRelyingFailureReason` its reason. Add it to a `switch` or
   record of yours that covers them all.
 
+- **`AuthClientGrantStore.put` answers `"invited"` for an account whose address is unverified**, as an `AuthClientGrantWrite`. It writes an
+  invitation and removes any grant held, so the admin console lists the person as invited until they sign in. Handle it in a store or caller of
+  yours; the conformance suite checks it. `forge auth client grant` prints "invited", and its `--json` holds `invited` in place of `granted`.
+- **`AuthIssuerMembersViewProps` and `AuthIssuerUserGrantsViewProps` gain `invitedTo`**, the app a write invited an unverified account to. Show it in
+  a view of yours, because nothing else on the access page does.
+- **A page's `cache: { maxAge }` applies to `2xx` responses only, and not to an htmx redirect**, so a redirect or a refusal is no longer cached and a sign-in redirect cannot loop. Set
+  `cache-control` on the response, or in `headers`, where you want one cached. `cache: "no-store"` still covers every status.
+- **`forge cf sync --commit` refuses a D1 or KV id the account does not hold** where nothing there has the name, and `forge cf apply` stops before it
+  migrates or deploys. A placeholder id still creates one.
+
 ### Added
 
 - **An app can answer a visitor without access itself.** `returnDenials` on `createAuthRelying` and `registerAuthRelying` brings the denial back
@@ -33,6 +43,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `interaction_required` or `access_denied`. `AuthorizeRequest` gains `prompt`, an `AuthorizePrompt`, and `returnsDenial`.
 - **An account's access page in the admin console links back to the account.** `AuthIssuerUserGrantsViewProps` gains `paths`, so a view of yours
   passed as `AuthIssuerAdminOptions.views.userGrants` can draw the same link.
+- **A scope's `setup` receives `follow(el)`**, a `FollowElement`. Call it on an inner element the controller holds, and the scope starts again over
+  the same signals when a swap replaces that element. `mountTabs` and `mountTooltip` take it as an option.
 
 ### Changed
 
@@ -48,6 +60,22 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 - **The form granting access to an app gives the email address the spare width.** Its note sits on a line of its own, and the button lines up with
   the inputs, with or without a field error.
+- **Access given to an account with an unverified address no longer vanishes when the purge deletes the account.** The address is invited instead.
+- **Confirming an authenticator app from the account pages asks for a fresh step-up**, as the other authenticator-app actions do. Only a guard table
+  of your own that omits `require-fresh-step-up` there sees a difference.
+- **A tooltip, number field, OTP field, tab list, toolbar popover, Turnstile widget or passkey button keeps working when htmx replaces an element
+  inside it.**
+- **Replacing part of an open `Navbar` drawer no longer leaves the page unable to scroll.**
+- **A `computed` that throws evaluates again on the next read**, where it returned its old value.
+- **`createR2Backend` deletes more than 1,000 keys in batches**, because R2 refuses more in one call. `createFakeR2` now refuses them too.
+- **An app whose build throws answers `503` with `Retry-After` while `MAINTENANCE_MODE` is set**, where it answered `500`.
+- **A CSRF token verifies on a path with non-ASCII characters**, such as `/café`. `issueCsrfToken` binds the token to the encoded pathname, so pass
+  `c.url.pathname` to a `verifyCsrfToken` call of your own.
+- **A webhook sender that disconnects mid-body is no longer logged as an app error.**
+- **Two JS bundles that build the same manifest key are refused**, where one overwrote the other.
+- **Sitemap URLs are percent-encoded.**
+- **A component that throws beside an async sibling no longer leaves that sibling's rejection unhandled.**
+- **`forge cf apply` no longer suggests `--db`, a flag it lacks**, when the config declares two D1 databases. It names the steps to run by hand.
 
 ---
 

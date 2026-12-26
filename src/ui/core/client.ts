@@ -75,12 +75,12 @@ registerScope<"print">(PRINT_BUTTON_SCOPE, { on: { print: ({ root }) => readOwne
 
 registerScope(TOOLBAR_SCOPE, {
   eager: true,
-  setup: ({ root }) => {
+  setup: ({ root, follow }) => {
     const disposeFocus = mountRovingFocus(root, {
       items: TOOLBAR_ITEM_SELECTOR,
       orientation: root.getAttribute("data-orientation") === "vertical" ? "vertical" : "horizontal",
     });
-    const disposeExpanded = mountExpandedStates(root);
+    const disposeExpanded = mountExpandedStates(root, follow);
     return () => {
       disposeExpanded();
       disposeFocus();
@@ -103,9 +103,9 @@ registerScope<MenuAction>(MENU_SCOPE, {
 
 registerScope(POPOVER_SCOPE, { eager: true, setup: ({ root }) => mountExpandedState(root) });
 
-registerScope(TABS_SCOPE, { eager: true, setup: ({ root }) => mountTabs(root) });
+registerScope(TABS_SCOPE, { eager: true, setup: ({ root, follow }) => mountTabs(root, { follow }) });
 
-registerScope(TOOLTIP_SCOPE, { eager: true, setup: ({ root }) => mountTooltip(root) });
+registerScope(TOOLTIP_SCOPE, { eager: true, setup: ({ root, follow }) => mountTooltip(root, { follow }) });
 
 // Only the `multiple` shape needs this: a radio group is already one tab stop with native arrow-key
 // navigation, and mounting roving focus over it would replace the platform's behavior with a copy.
@@ -122,11 +122,11 @@ registerScope(TOGGLE_GROUP_SCOPE, {
 
 registerScope(FILTER_SCOPE, { eager: true, setup: ({ root }) => mountFilter(root) });
 
-registerScope(NUMBER_FIELD_SCOPE, { eager: true, setup: ({ root }) => mountNumberField(root) });
+registerScope(NUMBER_FIELD_SCOPE, { eager: true, setup: ({ root, follow }) => mountNumberField(root, follow) });
 
 registerScope(INPUT_FORMAT_SCOPE, { eager: true, setup: ({ root }) => mountInputFormat(root) });
 
-registerScope(OTP_INPUT_SCOPE, { eager: true, setup: ({ root }) => mountOtpInput(root) });
+registerScope(OTP_INPUT_SCOPE, { eager: true, setup: ({ root, follow }) => mountOtpInput(root, follow) });
 
 registerScope<SliderAction>(SLIDER_SCOPE, {
   on: {
@@ -147,4 +147,4 @@ registerScope(DIALOG_SCOPE, {
   },
 });
 
-registerScope(TURNSTILE_SCOPE, { eager: true, setup: ({ root }) => mountTurnstile(root) });
+registerScope(TURNSTILE_SCOPE, { eager: true, setup: ({ root, follow }) => mountTurnstile(root, follow) });
