@@ -79,6 +79,14 @@ ordinary case. `TESTING.md` §2 owns placement and §4 owns fakes.
 <!-- rule:code-rules-fake-capture --> A call count says the fake was reached, not what it was handed, so it passes on the wrong argument. The fake
 assigns its argument to a variable declared at the top of the test block, reset in a lifecycle hook when cases share the fake.
 
+### 4c. A fix starts from a failing test
+
+**A test never seen to fail has not shown that it can.** To fix a defect, reproduce it in a test and see that test fail for the reported reason.
+Then fix the cause and see it pass. A test that fails for another reason, such as a missing import, proves nothing yet.
+
+A new guard is proved the same way: its test fails with the guard removed. Remove it in a scratch copy outside the checkout, so no reader of the
+checkout meets the tree without its guard.
+
 ## 5. Comment budget rule
 
 **Code is the documentation and the tests are the use cases**, so a comment is what neither could say, which is usually nothing. Prose is not

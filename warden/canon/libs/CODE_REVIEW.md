@@ -108,6 +108,7 @@ No command decides these. Read the named code and answer the question.
 | Guard placement | the chain declaration and the controller | Is each guard declared in a covering chain group or the route's middleware list, not inline in the handler? A route guarded by neither is the finding. |
 | Async lifetime | each function whose promise reaches `waitUntil` or a flush | Does the promise cover every piece of work the function started? (`LIBRARY_ARCHITECTURE.md` §6) |
 | Test sufficiency | each new test | If the mechanism it names were deleted, would it still pass? (`TESTING.md` §3d) |
+| Weakened bar | each skipped or deleted test, removed assertion, `warden-allow` or other suppression, raised baseline, detector exclusion | Is the reason stated, in the change or the task's resolution? |
 | Name reachability | each new export | Could a domain reader name it from the question it answers, and does every word earn its place? (`CODE_RULES.md` §7) |
 | Prose that earns nothing | every comment and README paragraph in the diff | Does it say what no name, type or test says? A behavioral claim needs a pinning test (`CODE_RULES.md` §5b, §5e). |
 | Net entropy | the change as a whole | Is the repository more ordered for it, within the change's footprint? (`AGENT_WORKFLOW.md` §1b) |
@@ -119,8 +120,8 @@ A finding on document prose cites the `doc-standard` rule it breaks by `DOC-` id
 - **Critical — blocks merge.** Any §2 invariant; a missing guard on a reachable state-changing endpoint; an unchecked error on a security-critical
   path.
 - **Major — fix before merge.** A new export missing from its barrel; a security test missing its fail case; an undeclared cross-namespace edge;
-  wrong entity encoding in an assertion. Also a route registered outside the declarative pattern, any failing gate step, or a comment outside
-  the `CODE_RULES.md` §5a budget.
+  wrong entity encoding in an assertion; a weakened bar with no stated reason (§3c). Also a route registered outside the declarative pattern,
+  any failing gate step, or a comment outside the `CODE_RULES.md` §5a budget.
 - **Minor — a nit, fixed before the commit.** An export with no TSDoc line; an imperative loop where an array method reads better; a name
   breaking the `NAMESPACE_DESIGN.md` §4b suffix convention.
 - **Informational — a nit, fixed before the commit.** An edge-case test beside a covered path; a performance cost with no security impact that a

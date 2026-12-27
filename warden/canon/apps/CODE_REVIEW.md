@@ -140,6 +140,9 @@ one?_ ([`WORKERS_PLATFORM.md` §2c](./WORKERS_PLATFORM.md#2c-cover-every-started
 **Test derivation.** For each new test: _would one rename applied to the test and its source together turn anything red?_ If not, it pins
 agreement between two files, not behavior ([`TESTING.md` §3e](./TESTING.md#3e-assert-the-contract-not-the-implementation-restated)).
 
+**Weakened bar.** For each skipped or deleted test, removed assertion, new suppression or `warden-allow`, raised baseline and new detector
+exclusion: _does the change or the task's resolution say why the check may be weaker?_
+
 **Name reachability.** For each new export: _could a reader who knows the domain but not this code name it from the question it answers, and
 does any word in it earn nothing?_ (`CODE_RULES.md` §7)
 
@@ -156,7 +159,7 @@ clear entropy (`AGENT_WORKFLOW.md` §1b).
   service accepting raw form data.
 - **Major, fixed before merge.** A handler calling an external API directly, or a view holding business logic or a service call. A route
   outside the route map, or a re-implemented library capability. A guarded route missing its fail-case test, or wrong guard order. A raw
-  environment read for a configured value, a failing gate step, or a comment outside the budget.
+  environment read for a configured value, a failing gate step, or a comment outside the budget. A weakened bar with no stated reason (§3c).
 - **Minor, a nit fixed before the commit.** An export with no TSDoc line; a substring assertion where an exact one fits; an unused import; an
   imperative loop where an array method reads better.
 - **Informational, a nit fixed before the commit.** An edge-case test beside a covered path; a performance cost with no security impact that a

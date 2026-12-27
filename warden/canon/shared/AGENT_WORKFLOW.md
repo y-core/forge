@@ -42,6 +42,18 @@ The reduction applies inside the task's footprint: a touched file is left more o
 task (§5), because the reviewer approved the stated subject and not a refactor beside it. A review judges the change against this directive
 (`CODE_REVIEW.md` §3c).
 
+### 1c. Acceptance is agreed before the code
+
+**A change that is costly to reverse waits for the user's agreement on what done means.** It waits when it adds a public surface, a route, a guard,
+a schema or a destructive operation, or changes an existing one incompatibly. Any other change, such as a bug fix, a document or an internal
+change, does not wait. Nor does one whose criteria and assumptions the user already approved, as in a plan they asked to have implemented.
+
+Before `cc-dev` starts, the session shows the user the plan's acceptance criteria and its assumptions, and its brief to `cc-dev` says they were
+agreed. A wrong criterion found here costs a sentence, and found at review it costs the change.
+
+**Before it dispatches `cc-dev`, the session writes the plan's criteria into the task's `doneWhen`**, as the user corrected them where the change
+waited, because the reviewer judges against that field. So each criterion names a check this repository can run (§5).
+
 ## 2. Choosing the tool for a job
 
 **`rg` for content, `find` for files, and the language server inside a file.** A text match also returns same-named symbols, comments and tests,
@@ -171,6 +183,10 @@ one complete pass: the whole scope, every finding, and each finding's class sear
 **A finding's severity (`CODE_REVIEW.md` §4) sets the ledger action.** A blocking finding is a bug that returns only its own task to in progress;
 a nit is a bug that leaves every task in review. The set commits together once every task is recorded `reviewed` on the final tree, and a nit
 lands fixed. After the first round a re-review reads the delta since the last verdict's tree, unless `cc-reviewer` calls for a full read.
+
+**From the third round of a set, a blocking finding of a class an earlier round also filed stops the patching.** The repeat says the approach is
+wrong, not the last patch. The session returns the task to `cc-plan` to reconsider the approach, and tells the user. The count of rounds and the
+classes filed start again at the new plan's first handoff.
 
 **A `cc-prereview` pass is advice to the author**, never a verdict: it writes nothing to the ledger, and the reviewer judges as though it never
 ran.

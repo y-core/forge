@@ -204,6 +204,38 @@ export const rules = defineRules([
     ],
   },
   {
+    id: "libs-testing-no-dropped-case",
+    statement: "A unit test shall not be committed skipped, left as a todo, held behind a condition that never lets it run, or focused.",
+    detectors: [
+      {
+        kind: "rg",
+        pattern: String.raw`^\s*(?:(?:it|test|describe)(?:\.\w+)*\.(?:(?:skip|todo|only)\b|(?:skipIf|todoIf)\(true\)|if\(false\))|x(?:it|test|describe)\()`,
+        paths: ["."],
+        include: ["*.test.ts", "*.test.tsx"],
+        level: "warn",
+        triage: "A skip or a todo whose title names the ledger task that removes it is fine; any other, and every `.only`, is the defect.",
+        examples: {
+          hits: [
+            ["src/a.test.ts", '  it.skip("x", () => {});'],
+            ["src/a.test.ts", '  it.todo("x");'],
+            ["src/a.test.ts", '  it.skipIf(true)("x", () => {});'],
+            ["src/a.test.ts", '  it.todoIf(true)("x", () => {});'],
+            ["src/a.test.ts", '  it.if(false)("x", () => {});'],
+            ["src/a.test.ts", 'xit("x", () => {});'],
+            ["src/a.test.ts", 'describe.only("x", () => {'],
+            ["src/a.test.tsx", '  test.only.each([1])("x", () => {});'],
+          ],
+          passes: [
+            ["src/a.test.ts", '  it("x", () => {});'],
+            ["src/a.test.ts", "  const source = 'it.skip(\"x\", () => {});';"],
+            ["src/a.test.ts", '  it.skipIf(!hasTailwind())("x", () => {});'],
+            ["src/a.browser.ts", '    test.skip(browserName === "webkit", "no forced palette");'],
+          ],
+        },
+      },
+    ],
+  },
+  {
     id: "libs-testing-declares-gate-scripts",
     statement:
       "A repository's `package.json` shall declare `verify:edit`, `verify:review`, `verify:commit` and `verify:push`, running the gate with `--tier static`, `unit`, `runtime` and `scheduled`.",

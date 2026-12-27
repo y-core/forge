@@ -31,20 +31,25 @@ export const rules = defineRules([
   },
   {
     id: "apps-testing-split-not-dropped",
-    statement: "A heavy test inside `unit` shall be split out into a scheduled row of its own, not deleted, skipped or ignored.",
+    statement:
+      "A heavy test inside `unit` shall be split out into a scheduled row of its own, not deleted, skipped, left as a todo, dropped by a focused case or ignored.",
     detectors: [
       {
         kind: "rg",
-        pattern: String.raw`\b(?:it|test|describe)(?:\.\w+)*\.(?:skip|skipIf|fixme)\(|\bx(?:it|test|describe)\(|#\[ignore\]`,
+        pattern: String.raw`\b(?:it|test|describe)(?:\.\w+)*\.(?:skip|skipIf|fixme|todo|todoIf|if|only)\b|\bx(?:it|test|describe)\(|#\[ignore\]`,
         paths: ["."],
         include: ["*.test.ts", "*.test.tsx", "*.browser.ts", "*.browser.tsx", "*.spec.ts", "*.rs"],
         level: "warn",
         triage:
-          "A skip on one browser engine, written as the case's first line and naming its task, is the sanctioned form; an unconditional skip drops the test from every run.",
+          "A skip on one browser engine, written as the case's first line and naming its task, is the sanctioned form; an unconditional skip or a todo drops the test from every run, and an `.only` can drop every other.",
         examples: {
           hits: [
             ["tests/a.test.ts", 'it.skip("x", () => {});'],
             ["tests/a.test.ts", 'it.skipIf(true)("x", () => {});'],
+            ["tests/a.test.ts", 'it.todo("x");'],
+            ["tests/a.test.ts", 'it.todoIf(true)("x", () => {});'],
+            ["tests/a.test.ts", 'it.if(false)("x", () => {});'],
+            ["tests/a.test.ts", 'describe.only("x", () => {});'],
             ["tests/a.test.ts", 'xit("x", () => {});'],
             ["tests/browser/a.browser.ts", 'test.skip("x", async () => {});'],
             ["tests/browser/a.browser.ts", 'test.describe.skip("x", () => {});'],

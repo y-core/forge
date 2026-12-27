@@ -30,6 +30,8 @@ have not read**; if nothing governs, follow the neighboring tests. The gate hold
 - **The deletion check** (`TESTING.md` §3): would the test still pass with the mechanism it names removed? Then it is not a test yet. **The
   copied-literal check**: would one rename applied to the test and its source together turn anything red? If not, it pins agreement, not
   behavior.
+- **See each guard's test and each fix's test fail first** (`CODE_RULES.md` §4c). Where the code is already written, remove the mechanism in a
+  scratch copy outside the checkout.
 - **A test is the home of behavior** (`AGENT_GUIDE.md` §8). Where a doc, README or comment in scope states behavior no test asserts, add the
   test and flag the prose for deletion. Pin a claim the diff deletes from prose unless a test already does (`CODE_RULES.md` §5e).
 - **The test name is the documentation** (`CODE_RULES.md` §5d): no Arrange/Act/Assert narration, no suite banner; a malformed fixture may carry one
@@ -38,6 +40,8 @@ have not read**; if nothing governs, follow the neighboring tests. The gate hold
 ## Coverage
 
 {{slot:coverage}}
+- **Each abuse case in the plan becomes a negative test**: send the input it names, and assert the defense's
+  outcome (refused, neutralized or bounded) and that the harm did not happen.
 - Do not skip a test unless a ledger task records when the skip is removed.
 
 ## Running tests
@@ -67,6 +71,9 @@ Update the ledger once the task check is green. Your evidence is the check and t
 
 ## Cases
 <n> new cases covering <branches>
+
+## Red proof
+- <test name> — <what was absent: the fix or the guard> — <the failure line>, or "none: no fix and no new guard"
 
 ## Verification
 <"task check: verify --tier unit green" — or cc-tester's verdict, verbatim>

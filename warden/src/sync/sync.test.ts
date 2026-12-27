@@ -308,6 +308,31 @@ describe("the shipped agent definitions, merged per kind", () => {
       expect(text).toContain("casing and prefixes §7e");
     }
   });
+
+  it("hold a plan to acceptance criteria and abuse cases, cc-dev to the user's agreement, and cc-test to each abuse case", () => {
+    const flat = (file: string) => agents.filter(({ name }) => name.endsWith(file)).map(({ text }) => text.replace(/\s+/g, " "));
+    const section = (text: string, from: string, to: string) => {
+      const format = text.slice(text.indexOf("## Return format"));
+      return format.slice(format.indexOf(from), format.indexOf(to));
+    };
+    const plans = flat("/cc-plan.md");
+    expect(plans.length).toBe(2);
+    for (const text of plans) {
+      const acceptance = section(text, "## Acceptance", "## Placement");
+      const abuse = section(text, "## Abuse cases", "## Test plan");
+      expect(
+        ["- Waits for the user's agreement:", "- Criteria:", "- Assumptions:", "- Out of scope:"].filter((part) => !acceptance.includes(part)),
+      ).toEqual([]);
+      expect(
+        ["Actor", "Input", "Harm", "Defense", "Test", "why the approach is complete", '"none"'].filter((part) => !abuse.includes(part)),
+      ).toEqual([]);
+      expect(text).toContain("name the check in this repository that reports it");
+      expect(text).toContain("state why the approach is complete");
+    }
+    const waits = "The plan waits for the user's agreement, and your brief does not say it was given";
+    expect(flat("/cc-dev.md").map((text) => text.includes(waits))).toEqual([true, true]);
+    expect(flat("/cc-test.md").map((text) => text.includes("Each abuse case in the plan becomes a negative test"))).toEqual([true, true]);
+  });
 });
 
 describe("the shipped agents and skills, merged per kind", () => {
@@ -372,6 +397,31 @@ describe("the shipped reviewers", () => {
 
 describe("the shipped session skills", () => {
   const SKILLS = join(wardenRoot, "claude/skills/shared");
+  const flatten = (path: string) => readFileSync(join(wardenRoot, "claude", path), "utf-8").replace(/\s+/g, " ");
+
+  it("take red proof from cc-dev and cc-test, and require it in the resolution at handoff", () => {
+    for (const agent of ["cc-dev", "cc-test"]) {
+      const text = flatten(`agents/shared/${agent}.md`);
+      const format = text.slice(text.indexOf("## Return format"));
+      expect([
+        agent,
+        text.includes("(`CODE_RULES.md` §4c)"),
+        /## Red proof - <test name> — <what was absent[^>]*> — <the failure line>/.test(format),
+      ]).toEqual([agent, true, true]);
+    }
+    const handoff = flatten("skills/shared/handoff/SKILL.md");
+    const checklist = handoff.slice(handoff.indexOf("Run the pre-handoff checklist"), handoff.indexOf("On a set's first handoff"));
+    expect(checklist).toContain("has its red proof (`CODE_RULES.md` §4c), and the task's resolution carries it");
+  });
+
+  it("return a task to cc-plan when a third round repeats a class the reviewer names", () => {
+    const handoff = flatten("skills/shared/handoff/SKILL.md");
+    const finding = handoff.slice(handoff.indexOf("## On a filed finding"), handoff.indexOf("## On a nit verdict"));
+    expect(finding).toContain("From the third round, stop patching when the `note:` line names a repeated class.");
+    expect(finding).toContain("from the current plan's first handoff. Return the task to `cc-plan` to reconsider the approach");
+    const reviewer = flatten("agents/shared/cc-reviewer.md");
+    expect(reviewer.slice(reviewer.indexOf("Add one `note:` line"))).toContain("name the class and the earlier bug's id");
+  });
 
   it("name each skill for its directory, so the name a session invokes is the one sync writes", () => {
     for (const skill of readdirSync(SKILLS)) {

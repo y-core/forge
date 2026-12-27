@@ -231,6 +231,9 @@ A step is heavy when any of these holds:
 A heavy test inside `unit` is split into its own `scheduled` set, never deleted or skipped. The price is that a heavy step's break surfaces at
 the next push to `main`, tag or cron run, not at approval.
 
+<!-- rule:libs-testing-no-dropped-case --> A skip or a todo drops its own case, and a focus can drop every other one, while the step still reports
+green. A condition on a prerequisite the machine may lack is not a drop: the case runs wherever the prerequisite is installed.
+
 <!-- rule:libs-testing-declares-gate-scripts --> Each name says the moment it guards, so a command learned in one repository works in the next.
 The push hook and the cron look for `verify:push` by name, so a repository without it is unguarded and outside the cron.
 

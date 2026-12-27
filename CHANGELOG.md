@@ -46,6 +46,13 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   not pass, the release puts the files back, and names any you changed meanwhile. A gate that refuses uncommitted changes now fails under a release.
 - **`forge release` says when it did not clear its commit for a push**, as under `--allow-unverified`. A release left open by an older forge runs its
   gate again.
+- **A plan now states its acceptance criteria and its abuse cases.** A change that is costly to reverse waits for your
+  agreement on them ([which changes wait](warden/canon/shared/AGENT_WORKFLOW.md#1c-acceptance-is-agreed-before-the-code)). Run `warden sync`.
+- **A fix starts from a test seen to fail. From a set's third review round, a blocking finding of a class already filed goes back to planning**
+  ([the test](warden/canon/shared/CODE_RULES.md#4c-a-fix-starts-from-a-failing-test),
+  [the cap](warden/canon/shared/AGENT_WORKFLOW.md#5a-the-review-handoff)). A review now reports a check weakened with no stated reason.
+- **`warden check` warns on a skipped, todo or focused unit test.** A library gains `libs-testing-no-dropped-case`, and
+  `apps-testing-split-not-dropped` now also reports `.todo`, `.todoIf`, `.if` and `.only`.
 
 ---
 
