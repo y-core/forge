@@ -18,6 +18,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
+_Nothing yet._
+
+---
+
+## [0.8.14] — 2026-12-26
+
 ### Breaking Changes
 
 - **`/authorize` refuses a `prompt` other than `create` or `none`, and a `response_type` other than `code`**, with the auth host's malformed page.
@@ -5652,6 +5658,7 @@ symptom of each, and lists which items each consuming app takes.
 - **`forge release` refuses to cut a version over an untagged one** already written or committed, as `version-mismatch`, and names the version
   to finish first.
 
+[0.8.14]: https://github.com/y-core/forge/compare/v0.8.13...v0.8.14
 [0.8.13]: https://github.com/y-core/forge/compare/v0.8.12...v0.8.13
 [0.8.12]: https://github.com/y-core/forge/compare/v0.8.11...v0.8.12
 [0.8.11]: https://github.com/y-core/forge/compare/v0.8.10...v0.8.11
