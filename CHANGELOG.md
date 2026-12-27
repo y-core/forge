@@ -31,12 +31,8 @@ _Nothing yet._
 
 ### Added
 
-- **A push to `production` can be refused until `bun run verify:scheduled` has passed on that exact commit.** The gate, or a `forge release` gated by
-  it, records the commit as a `VerifiedCommit`, and a `pre-push` hook reads it. Install the hook once on your host:
-  [Installing the hook on the host](src/tooling/gate/README.md#installing-the-hook-on-the-host).
-
-- **`hooks/install.sh` installs the `production` push hook in the app you run it from**, and changes no other repository. Run it on your host in
-  each clone of each app that deploys from `production`:
+- **A push to `production` can be refused until `bun run verify:scheduled` has passed on that commit**, recorded as a `VerifiedCommit`. The hook is
+  installed per repository: run `hooks/install.sh` on your host in each clone of each app that deploys from `production`, as in
   [Installing the hook on the host](src/tooling/gate/README.md#installing-the-hook-on-the-host).
 
 ### Changed
