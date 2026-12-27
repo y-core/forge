@@ -20,13 +20,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Added
 
-- **`hooks/install.sh` installs the `production` push hook in the app you run it from**, and changes no other repository. Run it on your host:
+- **`hooks/install.sh` installs the `production` push hook in the app you run it from**, and changes no other repository. Run it on your host in
+  each clone of each app that deploys from `production`:
   [Installing the hook on the host](src/tooling/gate/README.md#installing-the-hook-on-the-host).
-
-### Changed
-
-- **The `production` push hook is a per-repository install.** If you followed the 0.8.15 steps, undo them with
-  `git config --global --remove-section hook.forge-production` and delete `~/.config/git/forge-pre-push.sh`.
 
 ---
 
