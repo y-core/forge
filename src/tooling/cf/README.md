@@ -91,9 +91,26 @@ Expected result: `forge cf secret status` prints `ready` and exits `0`. Use a le
    ```
 
 3. Run `forge cf sync --env staging --commit`, which writes each missing slot and fixes `wrangler.jsonc` ([`CLOUDFLARE_TOOLING.md`][ct-1d] §1d).
-4. Push the commit, and let Workers Builds deploy it.
+4. Push the commit to the branch that Worker's build deploys: `production` for the top-level Worker ([Going live](#going-live)).
 
 Expected result: `forge cf secret status --env staging` prints `ready` and exits `0`.
+
+### Going live
+
+An app deploys from its `production` branch, never from `main` ([`CLOUDFLARE_TOOLING.md`][ct-2] §2). Install the
+[hook][gate-production] on the host first, then for each deploy:
+
+1. Run `bun run verify:scheduled` in the container, on a clean checkout of the commit.
+2. Run `git push origin main` on the host, which deploys nothing.
+3. Run `git push origin main:production` on the host. For an earlier commit on `main`, run
+   `git push origin <commit>:refs/heads/production`.
+
+Expected result: Workers Builds builds the commit and deploys it.
+
+**To undo a deploy**, revert the commit on `main`, keep the file of any migration already applied ([`DATABASE_MANAGEMENT.md`][dm-1] §1), and follow
+the same steps. Never force the branch back.
+
+`git push --no-verify` skips the hook. Keep it for an emergency, because nothing then proves the full gate passed.
 
 ### Carrying an existing key into a slot
 
@@ -146,7 +163,7 @@ forge cf maintenance off --env staging
 Rotate a deployed Worker on the host or in its pipeline, with Account → Workers Scripts → Edit ([`CRYPTOGRAPHY.md`][c-7c] §7c):
 
 1. Run `forge cf secret rotate APP_KEY --env staging`, or `--remote` for the top-level Worker.
-2. Commit the selector flip in `wrangler.jsonc`, and push it to the branch Workers Builds deploys.
+2. Commit the selector flip in `wrangler.jsonc`, and push it to the branch that Worker's build deploys: `production` for the top-level Worker ([Going live](#going-live)).
 
 Run one rotation of a Worker at a time, with no deploy of it in flight. With no target, `forge cf secret rotate APP_KEY` rotates the local values
 and flips `env.dev`'s selector.
@@ -168,7 +185,9 @@ Set an exact `"packageManager": "bun@1.3.1"` in the `package.json` beside `wrang
 
 ## Checking the Workers builds deploy commands
 
-`cf sync --check` fails while a Workers Builds command is `drift`. Set each in the dashboard under Settings > Build:
+`cf sync --check` fails while the production branch or a Workers Builds command is `drift`. Create `production` first, with your first push to it,
+then set the branch to `production` in the dashboard under Settings > Build > Branch control. Clear **Enable Preview Builds** there unless you use
+Previews, or each push to `main` builds one. Set each command under Settings > Build:
 
 | Scope | Accepted |
 | --- | --- |
@@ -416,6 +435,8 @@ The engine beneath them is `@internal` ([`CLOUDFLARE_TOOLING.md`][ct-1h] §1h).
 [ct-1j]: ../../../docs/CLOUDFLARE_TOOLING.md#1j-forge-calls-the-cloudflare-api-itself
 [ct-1k]: ../../../docs/CLOUDFLARE_TOOLING.md#1k-the-wrangler-dev-block-holds-the-dev-address
 [ct-2]: ../../../docs/CLOUDFLARE_TOOLING.md#2-an-armed-build-is-never-deployed
+[dm-1]: ../../../docs/DATABASE_MANAGEMENT.md#1-migrations-only-move-forward
+[gate-production]: ../gate/README.md#clearing-a-commit-for-production
 [db-scripts]: ../db/README.md#wiring-it-into-scripts-and-ci
 [gate-secrets]: ../gate/README.md#holding-secrets-to-the-declaration
 [keyring-rotate]: ../../crypto/keyring/README.md#rotating-the-roots-keys

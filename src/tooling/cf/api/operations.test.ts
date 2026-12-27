@@ -57,6 +57,7 @@ const SAMPLES: Record<OperationKey, { good: unknown; bad?: unknown }> = {
   listWorkerScripts: { good: [{ id: "w", tag: "t1" }], bad: [{ id: "w" }] },
   getWorkerBuildSettings: {
     good: {
+      git_repository: { branch: "production" },
       production_settings: { environment_variables: { BUN_VERSION: { value: "1.3.1", is_secret: false } } },
       previews_base_config: { environment_variables: null },
       previews_enabled: true,

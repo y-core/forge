@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { v } from "../../validation/validation";
 import { resolveAppRoot } from "../cli/app-root";
@@ -8,10 +8,14 @@ import { createCommand } from "../cli/command";
 import { configExportName, loadConfigModule } from "../cli/config-module";
 import { CliError } from "../cli/errors";
 import type { Command } from "../cli/types";
-import { worktreeChanges, worktreeHash } from "../cli/worktree";
+import { isWorktreeRoot, worktreeCommonGitPath, worktreeChanges, worktreeHash } from "../cli/worktree";
 import { deriveChangelogSectionDigest, formatReleaseDate, parseChangelog, promoteUnreleased, reopenRelease } from "../gate/changelog";
+import { installedForgeDigest, readReceipt } from "../gate/receipt";
+import { formatCommitCleared, formatCommitUnrecorded } from "../gate/report";
 import { isGreaterThan, parseSemVer } from "../gate/semver";
-import type { ChangelogParse } from "../gate/types";
+import { GATE_TIERS } from "../gate/types";
+import type { ChangelogParse, GateTier } from "../gate/types";
+import { recordVerifiedCommit } from "../gate/verified-commit";
 import { escapeControls, stripAnsi } from "../term/ansi";
 import { renderDefinitionList } from "../term/grid";
 import { DEFAULT_GATE_COMMAND, runGate } from "./gate";
@@ -22,7 +26,6 @@ import {
   currentBranch,
   defaultBranch,
   getLastCommitMessage,
-  gitCommonDir,
   readFileAtRef,
   remoteTags,
   resolveCommit,
@@ -154,11 +157,12 @@ function gateRecordCovers(
 
 function isGateRecord(value: unknown): value is GateRecord {
   if (typeof value !== "object" || value === null) return false;
-  const { version, baseTree, files, gateCommand, passedAt } = value as Record<string, unknown>;
+  const { version, baseTree, files, gateCommand, passedAt, tier } = value as Record<string, unknown>;
   return (
     typeof version === "string" &&
     typeof baseTree === "string" &&
     typeof passedAt === "string" &&
+    (tier === undefined || GATE_TIERS.some((known) => known === tier)) &&
     Array.isArray(gateCommand) &&
     gateCommand.every((word) => typeof word === "string") &&
     typeof files === "object" &&
@@ -169,7 +173,9 @@ function isGateRecord(value: unknown): value is GateRecord {
 }
 
 function gateRecordPath(cwd: string, tag: string): string {
-  return join(gitCommonDir(cwd), GATE_RECORD_DIR, `${tag}.json`);
+  const path = worktreeCommonGitPath(cwd, join(GATE_RECORD_DIR, `${tag}.json`));
+  if (path === undefined) throw new ReleaseError("git-error", `Cannot find the git directory of ${cwd}.`);
+  return path;
 }
 
 function readGateRecord(cwd: string, tag: string): GateRecord | null {
@@ -185,6 +191,11 @@ function writeGateRecord(cwd: string, tag: string, record: GateRecord): void {
   const path = gateRecordPath(cwd, tag);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, `${JSON.stringify(record, null, 2)}\n`, "utf-8");
+}
+
+function gatedTier(cwd: string, tree: string): GateTier | undefined {
+  const receipt = readReceipt(cwd);
+  return receipt !== undefined && receipt.tree === tree && receipt.root === resolve(cwd) && isWorktreeRoot(cwd) ? receipt.tier : undefined;
 }
 
 /** Creates the CLI command that bumps the version, promotes the changelog, and creates a git tag. */
@@ -216,6 +227,8 @@ export function createReleaseCommand(
     readWorkingFile: readChangelog,
     readGateRecord,
     writeGateRecord,
+    gatedTier,
+    recordVerifiedCommit,
   },
 ): Command<typeof RELEASE_FLAGS> {
   const {
@@ -435,7 +448,8 @@ export function createReleaseCommand(
       const committedTarget = committedRelease(version, message, head, base, working);
 
       const releaseOwned = new Set([...releaseFiles, ...(stageFiles ?? [])]);
-      const uncarried = working.filter((path) => !releaseOwned.has(path));
+      // A release already committed takes in nothing more, so even a file it owns stays behind in the working tree.
+      const uncarried = committedTarget === null ? working.filter((path) => !releaseOwned.has(path)) : working;
       if (!dry && !allowDirty && uncarried.length > 0) {
         throw new ReleaseError(
           "working-tree-dirty",
@@ -453,6 +467,8 @@ export function createReleaseCommand(
           ? []
           : staged.filter((path) => (target.targets.has(path) ? contentOf(path) !== headContent(path) : working.includes(path)));
       const toWrite = [...target.targets.keys()].filter((path) => target.targets.get(path) !== target.current.get(path));
+
+      const carried = uncarried.length === 0 && [...working, ...toWrite].every((path) => staged.includes(path));
 
       let changelogNote = `(no ${changelogFile} — skipped)`;
       if (target.promotes) {
@@ -539,11 +555,13 @@ export function createReleaseCommand(
       if (state === "open") write();
 
       let gated: ReturnType<typeof snapshot> | null = null;
+      let passed: Pick<GateRecord, "passedAt" | "tier"> | null = null;
       if (!allowUnverified) {
         const spelled = gateCommand.join(" ");
         const before = snapshot();
         const record = state === "fresh" ? null : deps.readGateRecord(cwd, tag);
         if (record !== null && gateRecordCovers(record, { version, gateCommand, ...before })) {
+          passed = record;
           console.log(`\n\`${spelled}\` already passed on these ${tag} files — not running it again.`);
         } else {
           const nothingWritten = state === "fresh" ? " and nothing was written" : "";
@@ -577,6 +595,8 @@ export function createReleaseCommand(
             );
           }
           gated = before;
+          const tier = carried ? deps.gatedTier(cwd, hash) : undefined;
+          passed = { passedAt: deps.now().toISOString(), ...(tier === undefined ? {} : { tier }) };
         }
       }
 
@@ -584,9 +604,9 @@ export function createReleaseCommand(
 
       if (gated !== null && uncarried.length > 0) {
         console.log(`  (the gate ran with ${uncarried.join(", ")} changed, which the release does not carry, so it is not recorded)`);
-      } else if (gated !== null) {
+      } else if (gated !== null && passed !== null) {
         try {
-          deps.writeGateRecord(cwd, tag, { version, ...gated, gateCommand: [...gateCommand], passedAt: deps.now().toISOString() });
+          deps.writeGateRecord(cwd, tag, { version, ...gated, gateCommand: [...gateCommand], ...passed });
         } catch (err) {
           console.log(`  (could not record the gate run, so a resumed release runs it again: ${err instanceof Error ? err.message : String(err)})`);
         }
@@ -621,6 +641,13 @@ export function createReleaseCommand(
       } catch (err) {
         const untagged = landed !== null ? `Commit "${message}" landed unpushed and untagged; ` : "";
         throw new ReleaseError("git-error", `${untagged}creating tag ${tag} failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+
+      if (passed?.tier === "scheduled" && carried) {
+        const released = landed ?? base;
+        const record = { tree: deps.resolveTree(cwd, released), forge: installedForgeDigest(), passedAt: passed.passedAt };
+        const written = deps.recordVerifiedCommit(cwd, released, record);
+        console.log(`\n${written ? formatCommitCleared(released) : formatCommitUnrecorded(released)}`);
       }
 
       console.log(`\nTagged ${tag}. Push from the host:`);

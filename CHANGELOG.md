@@ -18,7 +18,21 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Breaking Changes
+
+- **`forge cf sync --check` fails while the Workers Builds production branch is not `production`.** Apps now deploy from that branch and never from
+  `main`. Create it with `git push origin main:production`, then set it in the dashboard under Settings > Build > Branch control.
+
+### Added
+
+- **A push to `production` can be refused until `bun run verify:scheduled` has passed on that exact commit.** The gate, or a `forge release` gated by
+  it, records the commit as a `VerifiedCommit`, and a `pre-push` hook reads it. Install the hook once on your host:
+  [Installing the hook on the host](src/tooling/gate/README.md#installing-the-hook-on-the-host).
+
+### Changed
+
+- **The apps canon lets an agent run `verify:scheduled` for a deploy you asked for**, not only for a release. Run `warden sync` for the release
+  skill, and copy the new wording into your `CLAUDE.md`.
 
 ---
 

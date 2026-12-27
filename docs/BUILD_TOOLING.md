@@ -95,7 +95,8 @@ reference.
 **The formatters in `src/tooling/gate/report.ts` stay unpublished**, so gate lines are not frozen fleet-wide. **The `--reuse` receipt lives in the
 git directory**, because in the working tree it would need every consumer's `.gitignore` and would change the tree hash it records. A reviewer's
 baseline rests on that receipt, never on an author's report
-([`CODE_REVIEW.md`](../warden/canon/libs/CODE_REVIEW.md#1a-preparing-before-the-review-starts) §1a).
+([`CODE_REVIEW.md`](../warden/canon/libs/CODE_REVIEW.md#1a-preparing-before-the-review-starts) §1a). **A commit cleared for production has
+its own record** ([`CLOUDFLARE_TOOLING.md`](CLOUDFLARE_TOOLING.md) §2), because the next run replaces the one receipt.
 
 ### 2g. createCloudflareWorkerSteps — the fleet preset
 

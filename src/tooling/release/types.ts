@@ -1,4 +1,5 @@
 import { v } from "../../validation/validation";
+import type { GateTier, VerifiedCommit } from "../gate/types";
 
 /** What asking the gate answered: it passed, it ran and failed, or it never ran at all. */
 export type GateOutcome = "passed" | "failed" | "unrunnable";
@@ -95,6 +96,8 @@ export interface GateRecord {
   files: Record<string, string>;
   gateCommand: string[];
   passedAt: string;
+  /** The tier the gate's receipt named for that tree; absent when it left none, or when the release commit does not carry everything the gate judged. */
+  tier?: GateTier;
 }
 
 /** Injectable dependencies of {@link createReleaseCommand}, faked in tests. */
@@ -136,6 +139,10 @@ export interface ReleaseDeps {
   /** The gate record kept for `tag`, or `null` when there is no valid one. */
   readGateRecord: (cwd: string, tag: string) => GateRecord | null;
   writeGateRecord: (cwd: string, tag: string, record: GateRecord) => void;
+  /** The tier the gate has on record for the whole repository at `tree`, or `undefined` when it has none. */
+  gatedTier: (cwd: string, tree: string) => GateTier | undefined;
+  /** Records `commit` as one that may be pushed to `production`; `false` when nothing was written. */
+  recordVerifiedCommit: (cwd: string, commit: string, record: VerifiedCommit) => boolean;
 }
 
 /** What {@link resolveVersion} reads: an explicit version, or the tags under `tagPrefix` and the commits since the latest in `cwd`. */

@@ -228,6 +228,23 @@ ships a tree no one pushed, built by a toolchain no build log records. Workers B
 is how a deploy verb tells where it runs. The variable stops an accident, not a determined person: a token holding Workers Scripts Edit can deploy
 through wrangler itself, so the boundary that holds is the token.
 
+**Workers Builds deploys an app from the `production` branch and never from `main`**, so going live is a chosen step and not a side effect of
+sharing work. No version or tag is involved. The branch only moves forward: nobody commits to it, forces it back or deletes it, and an undo is a
+revert on `main`, pushed on. `forge cf sync` reports any other production branch as drift, and no app opts out.
+
+**An app turns preview builds off unless it uses them**, because with them on every push to `main` builds a Preview.
+
+**Only a commit the whole `scheduled` gate passed on goes to `production`.** The gate runs in the container and the push happens on the host, so the
+gate leaves a record in the shared git directory and a `pre-push` hook reads it. **It is a hook, not a GitHub ruleset**, because a private
+repository on GitHub Free has no rulesets. It needs only `sh` and git, because the host has neither bun nor forge.
+
+**A release commit is cleared by the pass on the tree it was cut from.** `forge release` gates first and then writes the version, the changelog and
+its sections file, so the gate never ran on those last edits.
+
+**The hook stops a mistake, not a determined person.** `git push --no-verify`, a merge in GitHub's web UI and a machine without the hook all pass it
+by, and any process in the container can write a record. A push that gets past it still meets the `runtime` tier, which the Workers Builds build
+command runs. Where the GitHub plan allows a ruleset, also block force pushes and restrict updates on `production`.
+
 **`warden/claude/settings.json` denies no deploy command.** `validate-deploy-unarmed` and `forge cf sync --check`
 ([`src/tooling/cf/README.md`](../src/tooling/cf/README.md#checking-the-workers-builds-deploy-commands)) judge committed deploys only, and the fleet
 settings assume an agent's workspace holds no Cloudflare credential; a consumer whose does may add a deny in `settings.local.json`.

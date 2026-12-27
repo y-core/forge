@@ -123,11 +123,6 @@ export function resolveTree(cwd: string, ref: string, spawn?: SpawnSync): string
   return gitExec(cwd, ["rev-parse", "--verify", `${ref}^{tree}`], spawn);
 }
 
-/** The absolute git directory every worktree of the repository at `cwd` shares. */
-export function gitCommonDir(cwd: string, spawn?: SpawnSync): string {
-  return gitExec(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"], spawn);
-}
-
 /** Returns the subject line of the most recent commit. */
 export function getLastCommitMessage(cwd: string, spawn?: SpawnSync): string {
   return gitExec(cwd, ["log", "-1", "--format=%s"], spawn);

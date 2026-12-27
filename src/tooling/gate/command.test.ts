@@ -1,11 +1,12 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
 
 import { parseArgs } from "../cli/parse";
 import type { CliContext } from "../cli/types";
-import { worktreeHash, worktreeHead } from "../cli/worktree";
+import { worktreeGitEnv, worktreeHash, worktreeHead } from "../cli/worktree";
 import { cloneWorktree, worktreeFixture } from "../cli/worktree.fixture";
 import { stylePlain } from "../term/color";
 import { createBrowserRequirement, COMPAT_SERVER, createStraySecretFilesStep, PRIMARY_SERVER } from "./builders";
@@ -815,6 +816,143 @@ describe("createGateCommand() — the receipt a passing run records", () => {
       expect(logs).toEqual([`--reuse stands in for a whole gate run, so it takes no --${name}.`]);
       expect(code).toBe(1);
     }
+  });
+});
+
+describe("createGateCommand() — the commit a scheduled pass clears for production", () => {
+  const TEMPLATE = worktreeRoot({ ".gitignore": "ignored.log\n", "a.txt": "alpha\n", "app/b.txt": "beta\n" });
+  const SCHEDULED = { tier: "scheduled" };
+  const DIRTY = "○ uncommitted changes, so no commit was cleared for production";
+
+  function repo(): { root: string; head: string; cleared: () => string[] } {
+    const root = cloneWorktree(TEMPLATE);
+    roots.push(root);
+    const dir = join(root, ".git/forge-verified");
+    return { root, head: worktreeHead(root) ?? "", cleared: () => (existsSync(dir) ? readdirSync(dir) : []) };
+  }
+
+  function commitAll(root: string): void {
+    const identity = ["-c", "user.name=gate", "-c", "user.email=gate@fixture.invalid", "-c", "commit.gpgsign=false"];
+    const ran = spawnSync("git", [...identity, "commit", "-q", "-am", "next"], { cwd: root, env: worktreeGitEnv() });
+    if (ran.status !== 0) throw new Error(String(ran.stderr));
+  }
+
+  it("records HEAD with its tree, the forge that judged it and when, and says it may be pushed", async () => {
+    const { root, head, cleared } = repo();
+    writeFileSync(join(root, "ignored.log"), "noise\n");
+    const { logs, code } = await run([passing("alpha")], SCHEDULED, { cwd: root });
+
+    expect([code, cleared(), logs.at(-1)]).toEqual([undefined, [head], `✓ ${head} may be pushed to production`]);
+    const record = JSON.parse(readFileSync(join(root, ".git/forge-verified", head), "utf-8"));
+    expect(record).toEqual({ tree: worktreeHash(root), forge: forgeDigest, passedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) });
+  });
+
+  it("records nothing over uncommitted changes, tracked or untracked, and says why", async () => {
+    for (const file of ["a.txt", "new.txt"]) {
+      const { root, cleared } = repo();
+      writeFileSync(join(root, file), "edited\n");
+      const { logs, code } = await run([passing("alpha")], SCHEDULED, { cwd: root });
+
+      expect([code, cleared(), logs.at(-1)]).toEqual([undefined, [], DIRTY]);
+    }
+  });
+
+  it("records nothing, and says nothing of production, below scheduled, scoped, over another table or under a subdirectory", async () => {
+    const runs: [Record<string, unknown>, { receipt?: boolean; below?: string }][] = [
+      [{ tier: "static" }, {}],
+      [{ tier: "unit" }, {}],
+      [{ tier: "runtime" }, {}],
+      [{ ...SCHEDULED, only: ["alpha"] }, {}],
+      [{ ...SCHEDULED, affected: true }, {}],
+      [SCHEDULED, { receipt: false }],
+      [SCHEDULED, { below: "app" }],
+    ];
+    for (const [flags, { receipt, below = "" }] of runs) {
+      const { root, cleared } = repo();
+      const { logs } = await run([passing("alpha")], flags, { cwd: join(root, below), ...(receipt === undefined ? {} : { receipt }) });
+
+      expect([cleared(), logs.filter((line) => line.includes("production"))]).toEqual([[], []]);
+    }
+  });
+
+  it("records nothing when the tree changed while the gate ran", async () => {
+    const { root, cleared } = repo();
+    const writing: Step = {
+      label: "writes",
+      run: () => {
+        writeFileSync(join(root, "a.txt"), "moved\n");
+        return createCheckResult([], "");
+      },
+    };
+    await run([writing], SCHEDULED, { cwd: root });
+
+    expect(cleared()).toEqual([]);
+  });
+
+  it("records nothing when a step was red or never ran", async () => {
+    for (const step of [failing("alpha"), passing("alpha", ABSENT)]) {
+      const { root, cleared } = repo();
+      const { code } = await run([step], SCHEDULED, { cwd: root });
+
+      expect([code, cleared()]).toEqual([1, []]);
+    }
+  });
+
+  it("clears the commit on a --reuse hit once the tree the gate passed is committed", async () => {
+    const { root, cleared } = repo();
+    const steps = [passing("alpha")];
+    writeFileSync(join(root, "a.txt"), "edited\n");
+    await run(steps, SCHEDULED, { cwd: root });
+    const dirty = await run(steps, { ...SCHEDULED, reuse: true }, { cwd: root });
+    expect([cleared(), dirty.logs.at(-1)]).toEqual([[], DIRTY]);
+
+    commitAll(root);
+    const head = worktreeHead(root) ?? "";
+    const lower = await run(steps, { reuse: true }, { cwd: root });
+    expect([cleared(), lower.logs.length]).toEqual([[], 1]);
+    const { logs } = await run(steps, { ...SCHEDULED, reuse: true }, { cwd: root });
+
+    expect(logs).toEqual([
+      `✓ verify --tier scheduled — reused the passing scheduled run of tree ${worktreeHash(root) ?? ""}; no step ran`,
+      `✓ ${head} may be pushed to production`,
+    ]);
+    expect(cleared()).toEqual([head]);
+  });
+
+  it("withdraws HEAD's record on a red unscoped run at any tier, keeping an earlier commit's", async () => {
+    for (const tier of ["static", "scheduled"]) {
+      const { root, head, cleared } = repo();
+      await run([passing("alpha")], SCHEDULED, { cwd: root });
+      writeFileSync(join(root, "a.txt"), "next\n");
+      commitAll(root);
+      await run([passing("alpha")], SCHEDULED, { cwd: root });
+      expect(cleared()).toHaveLength(2);
+
+      await run([failing("alpha")], { tier }, { cwd: root });
+      expect(cleared()).toEqual([head]);
+    }
+  });
+
+  it("keeps HEAD's record when a red run was scoped, judged uncommitted changes or only skipped a step", async () => {
+    const { root, head, cleared } = repo();
+    await run([passing("alpha")], SCHEDULED, { cwd: root });
+
+    await run([failing("alpha")], { only: ["alpha"] }, { cwd: root });
+    await run([passing("alpha"), passing("beta", ABSENT)], { tier: "static" }, { cwd: root });
+    writeFileSync(join(root, "a.txt"), "edited\n");
+    await run([failing("alpha")], SCHEDULED, { cwd: root });
+
+    expect(cleared()).toEqual([head]);
+  });
+
+  it("says so when the record can be neither written nor withdrawn", async () => {
+    const { root, head } = repo();
+    mkdirSync(join(root, ".git/forge-verified", head, "held"), { recursive: true });
+    const green = await run([passing("alpha")], SCHEDULED, { cwd: root });
+    const red = await run([failing("alpha")], SCHEDULED, { cwd: root });
+
+    expect(green.logs.at(-1)).toBe(`✗ ${head} passed, but its record could not be written, so a push of it to production is refused`);
+    expect(red.logs).toContain(`✗ ${head} failed, but its record could not be removed — do not push it to production`);
   });
 });
 

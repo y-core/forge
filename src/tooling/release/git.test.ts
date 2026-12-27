@@ -1,5 +1,5 @@
 import { describe, expect, it, mock } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -759,62 +759,5 @@ describe("defaultBranch()", () => {
 
     mockSpawnSync.mockReturnValue(answered(""));
     expect(defaultBranch("/cwd")).toBe(null);
-  });
-});
-
-function linkedFixture(): { root: string; linked: string; scratch: string } {
-  const root = worktreeFixture({ "src/a.txt": "a\n" });
-  const scratch = mkdtempSync(join(tmpdir(), "forge-linked-"));
-  const linked = join(scratch, "linked");
-  git.gitExec(root, ["worktree", "add", "-q", "--detach", linked, "HEAD"], undefined, worktreeGitEnv());
-  return { root, linked, scratch };
-}
-
-function removeLinked(fixture: { root: string; scratch: string }): void {
-  rmSync(fixture.root, { recursive: true, force: true });
-  rmSync(fixture.scratch, { recursive: true, force: true });
-}
-
-describe("gitCommonDir()", () => {
-  it("answers the main work tree's .git from the work tree and from a subdirectory of it", () => {
-    const root = worktreeFixture({ "src/a.txt": "a\n" });
-    try {
-      const shared = join(realpathSync(root), ".git");
-
-      expect({ top: git.gitCommonDir(root), sub: git.gitCommonDir(join(root, "src")) }).toEqual({ top: shared, sub: shared });
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  it("answers the main work tree's .git from a linked worktree and a subdirectory of it, not the worktree's own git dir", () => {
-    const fixture = linkedFixture();
-    try {
-      const shared = join(realpathSync(fixture.root), ".git");
-
-      expect({ top: git.gitCommonDir(fixture.linked), sub: git.gitCommonDir(join(fixture.linked, "src")) }).toEqual({ top: shared, sub: shared });
-    } finally {
-      removeLinked(fixture);
-    }
-  });
-
-  it("refuses as a git error outside a work tree", () => {
-    const dir = mkdtempSync(join(tmpdir(), "forge-not-a-repo-"));
-    try {
-      const err = caught(() => git.gitCommonDir(dir));
-
-      expect({ kind: err.kind, prefix: err.message.startsWith("git rev-parse failed: ") }).toEqual({ kind: "git-error", prefix: true });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("asks git for the common dir as an absolute path, returning what it prints", () => {
-    const spawn = mock<SpawnSync>(() => answered("/repo/.git\n"));
-
-    expect({ dir: git.gitCommonDir("/cwd", spawn), args: spawn.mock.calls[0]?.[1] }).toEqual({
-      dir: "/repo/.git",
-      args: ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    });
   });
 });

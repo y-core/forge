@@ -25,7 +25,12 @@ function configBeside(packageJson: string | undefined): string {
 const withScripts = (scripts: Record<string, string>) => configBeside(JSON.stringify({ name: "app", scripts }));
 
 type BuildScope = { deploy_command?: string | null } | null;
-type BuildSettings = { production_settings?: BuildScope; previews_base_config?: BuildScope; previews_enabled?: boolean };
+type BuildSettings = {
+  git_repository?: { branch?: string | null } | null;
+  production_settings?: BuildScope;
+  previews_base_config?: BuildScope;
+  previews_enabled?: boolean;
+};
 type Failure = { status: number; codes?: number[]; message?: string };
 
 type Preview = { preview_id: string; branch: string; auto_build?: boolean; settings?: BuildScope };
@@ -72,7 +77,7 @@ function createFakeCloudflare(account: FakeAccount) {
     if (url.pathname.endsWith("/previews")) return account.failPreviews ? refusal(account.failPreviews) : listing(account.previews ?? []);
     const previewId = url.pathname.match(/\/previews\/([^/]+)$/)?.[1];
     if (previewId !== undefined) return answerPreview(account, decodeURIComponent(previewId));
-    return account.failSettings ? refusal(account.failSettings) : envelope(account.settings ?? {});
+    return account.failSettings ? refusal(account.failSettings) : envelope({ git_repository: { branch: "production" }, ...account.settings });
   };
   return { fetch, sent };
 }
@@ -88,11 +93,13 @@ function ctx(fetch: typeof globalThis.fetch): HandlerContext {
   return { auth: { apiToken: "tok", accountId: "acc" }, scriptName: "worker", prefix: "", dryRun: true, fetch };
 }
 
+const isBranchRow = (result: SyncResult) => result.binding === "production_branch";
+
 async function reconcile(configPath: string, account: FakeAccount) {
   const cloudflare = createFakeCloudflare(account);
   const handler = createBuildCommandsHandler(configPath);
   const { results, notes } = await handler.reconcile(handler.extract({ name: "worker" }), ctx(cloudflare.fetch));
-  return { results, notes, sent: cloudflare.sent };
+  return { results: results.filter((r) => !isBranchRow(r)), branch: results.filter(isBranchRow), notes, sent: cloudflare.sent };
 }
 
 const production = (deploy_command: string | null | undefined): BuildSettings => ({
@@ -110,6 +117,37 @@ const row = (action: SyncResult["action"], detail: string): SyncResult => ({
 
 const PRODUCTION_FIX = "set it to `forge cf apply --commit`, or the package.json script that runs `forge cf deploy`";
 const PREVIEWS_FIX = "set it to `forge cf preview`";
+
+describe("createBuildCommandsHandler — the production branch", () => {
+  const branchOf = async (git_repository: NonNullable<BuildSettings["git_repository"]> | null) =>
+    (await reconcile(withScripts({}), { settings: { ...production("forge cf deploy"), git_repository } })).branch;
+
+  it("reports `production` as in sync", async () => {
+    const branch = await branchOf({ branch: "production" });
+    expect(branch).toEqual([{ ...row("in-sync", '"production"'), binding: "production_branch" }]);
+    expect(filterPendingRows(branch)).toEqual([]);
+  });
+
+  it("reports any other branch as drift, so --check fails while a push to main deploys", async () => {
+    const branch = await branchOf({ branch: "main" });
+    expect(branch).toEqual([
+      {
+        ...row("drift", 'a push to "main" deploys production — set the production branch to "production" under Settings > Build > Branch control'),
+        binding: "production_branch",
+      },
+    ]);
+    expect(filterPendingRows(branch)).toEqual(branch);
+  });
+
+  it.each([null, {}, { branch: null }, { branch: " " }])(
+    "leaves a branch Cloudflare does not name (%j) pending, never in sync",
+    async (repository) => {
+      const branch = await branchOf(repository);
+      expect(branch.map((r) => r.action)).toEqual(["unavailable"]);
+      expect(filterPendingRows(branch)).toEqual(branch);
+    },
+  );
+});
 
 describe("createBuildCommandsHandler — a command that bypasses forge", () => {
   it("reports a production wrangler deploy as drift, so it is pending", async () => {

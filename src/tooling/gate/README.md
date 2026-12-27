@@ -154,6 +154,34 @@ export const stepsConfig = defineStepsConfig({
 });
 ```
 
+## Clearing a commit for production
+
+A green `bun run verify:scheduled` on a clean checkout clears that commit, and a `pre-push` hook on your host refuses a push of any other to
+`production` ([`CLOUDFLARE_TOOLING.md`][ct-2] §2). The deploy steps are the [`tooling/cf` README][cf-live]'s.
+
+The gate prints `✓ <sha> may be pushed to production` when it clears the commit. It clears none when you have uncommitted changes, or under
+`--only`, `--affected` or a `--config` of your own. If you ran it just before committing, `bun run verify:scheduled --reuse` clears the new
+commit at once.
+
+### Installing the hook on the host
+
+One install covers every repository. Run this in an app with forge installed:
+
+```bash
+mkdir -p ~/.config/git
+cp node_modules/@y-core/forge/src/tooling/gate/hooks/pre-push.sh ~/.config/git/forge-pre-push.sh
+git config --global hook.forge-production.command 'sh ~/.config/git/forge-pre-push.sh'
+git config --global hook.forge-production.event pre-push
+git hook list pre-push      # prints forge-production
+```
+
+- **Keep it a copy.** A hook run from the checkout would let code written in the container run on your host. Copy it again when the changelog says
+  the hook changed.
+- **If `git hook list` is unknown or prints no `forge-production`, upgrade git.** Only where you cannot, copy the script to each repository's
+  `.git/hooks/pre-push` and make it executable.
+- It runs beside a repository's own hooks, and lets through a repository with no `verify:scheduled` script in the pushed commit, your
+  `HEAD` or what `production` holds.
+
 ## Requiring a tool that may be missing
 
 A row declares `requires` for a tool the machine may not have; `StepBase.requires` and `StepRequirement` say what each field does and how
@@ -276,6 +304,8 @@ const result = promoteUnreleased(source, {
 [bt-2n]: ../../../docs/BUILD_TOOLING.md#2n-a-node-reached-export-is-declared-under-forgenode
 [cb-6]: ../../../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules-under-config
 [cb-4]: ../../../warden/canon/apps/CONFIG_BASELINE.md#4-the-script-set
+[ct-2]: ../../../docs/CLOUDFLARE_TOOLING.md#2-an-armed-build-is-never-deployed
+[cf-live]: ../cf/README.md#going-live
 [cf-secrets]: ../cf/README.md#keeping-secretsrequired-in-step-with-the-declaration
 [cli-readme]: ../cli/README.md
 [config-secrets]: ../../config/README.md

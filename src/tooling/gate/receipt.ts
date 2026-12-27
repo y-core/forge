@@ -36,7 +36,8 @@ function isReceipt(value: unknown): value is GateReceipt {
   );
 }
 
-function removeQuietly(path: string): boolean {
+/** Removes the file at `path`, answering `false` when it could not be; an absent one counts as removed. @internal */
+export function removeQuietly(path: string): boolean {
   try {
     rmSync(path, { force: true });
     return true;
@@ -92,7 +93,8 @@ export function readStamps(cwd: string, root: string): Readonly<Record<string, s
   return recorded?.root === root ? recorded.stamps : undefined;
 }
 
-function writeRecord(path: string, record: object): boolean {
+/** Writes `record` to `path` as one JSON line through a rename, so a reader never sees half of it; `false` when it could not. @internal */
+export function writeRecord(path: string, record: object): boolean {
   const tmp = `${path}.${process.pid}.tmp`;
   try {
     writeFileSync(tmp, `${JSON.stringify(record)}\n`, "utf-8");

@@ -210,6 +210,7 @@ export const CF_OPERATIONS = {
     idempotent: true,
     result: jsonTable(
       v.object({
+        git_repository: v.nullish(jsonTable(v.object({ branch: v.nullish(v.string()) }))),
         production_settings: v.nullish(buildScope),
         previews_base_config: v.nullish(buildScope),
         previews_enabled: v.optional(v.boolean(), false),

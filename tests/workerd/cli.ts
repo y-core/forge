@@ -13,6 +13,13 @@ export interface CliRun {
   readonly stderr: string;
 }
 
+const MEMORY_WARNING = /^.*\bcgroup working set is at least \d+% of the memory limit \(.*(?:\n|$)/gm;
+
+/** `stderr` without the lines workerd writes when its container nears the memory limit, which say nothing of the command that ran. */
+export function dropMemoryWarnings(stderr: string): string {
+  return stderr.replace(MEMORY_WARNING, "");
+}
+
 interface CollectOptions {
   readonly env?: Record<string, string | undefined>;
   /** Kills the command once this long has passed, so the run answers a failing code instead of hanging the spec. */
@@ -43,7 +50,8 @@ export function runWrangler(args: readonly string[], cwd: string): Promise<CliRu
   return collectCommandOutput("node", [cli, ...args], cwd, { env: { ...process.env, WRANGLER_SEND_METRICS: "false" } });
 }
 
-/** Runs `forge db` against the app at `root`, from forge's own checkout. */
-export function runForgeDb(root: string, args: readonly string[]): Promise<CliRun> {
-  return collectCommandOutput("bun", ["run", forgeBin, "db", ...args, "--root", root], forgeRoot);
+/** Runs `forge db` against the app at `root`, from forge's own checkout, leaving workerd's memory warnings out of its stderr. */
+export async function runForgeDb(root: string, args: readonly string[]): Promise<CliRun> {
+  const ran = await collectCommandOutput("bun", ["run", forgeBin, "db", ...args, "--root", root], forgeRoot);
+  return { ...ran, stderr: dropMemoryWarnings(ran.stderr) };
 }

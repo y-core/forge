@@ -265,10 +265,14 @@ reports it as current. A repository that cannot meet this records the exception 
 | Task close, before review | `bun run verify:unit` |
 | Approval, before the user approves a commit | `bun run verify`, by the verification runner |
 | Tag | `bun run verify:scheduled`, run by `forge release`; the remote CI then runs `verify:unit` on the tag |
+| Production push, before the user pushes a commit to `production` | `bun run verify:scheduled` on a clean checkout of that commit |
 | Daily cron | `bun run verify:scheduled` on the default branch as committed, run by the ledger host |
 
-**`verify:scheduled` belongs to the tag and the cron, never to an agent**, who neither runs it, plans it into a task nor reports it as owed. A
-break either run finds reaches the ledger as a task.
+**`verify:scheduled` belongs to the tag, the production push and the cron.** An agent runs it only for a release or a deploy the user asked for, and
+never plans it into a task or reports it as owed. A break any of these runs finds reaches the ledger as a task.
+
+**An app deploys from `production`, and the host's `pre-push` hook, where installed, refuses a commit that run has not passed on.** Forge's
+`docs/CLOUDFLARE_TOOLING.md` §2 owns the ruling, and the `@y-core/forge/tooling/cf` README teaches the steps.
 
 **The browser set starts at `scheduled`**, because a browser makes a step heavy (§6a). Between tags, a browser spec is the developing agent's call:
 one spec on one engine, `bun run test:browser -- <spec>`, where a UI change needs confirming. That run is scoped, never a task check.

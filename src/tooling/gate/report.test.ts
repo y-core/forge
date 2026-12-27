@@ -3,6 +3,10 @@ import { describe, expect, it } from "bun:test";
 import { createColorize } from "../term/color";
 import { createCheckResult, createFailure, createWarning } from "./finding";
 import {
+  formatCommitCleared,
+  formatCommitStuck,
+  formatCommitUncleared,
+  formatCommitUnrecorded,
   parseCommandFailures,
   mapFindingFailures,
   formatDuration,
@@ -335,6 +339,17 @@ describe("formatReceiptStuck()", () => {
 describe("formatReceiptWithheld()", () => {
   it("says the tree moved under the run, so nothing was recorded", () => {
     expect(formatReceiptWithheld()).toBe("○ the tree changed during the run — no receipt written");
+  });
+});
+
+describe("the lines about a commit bound for production", () => {
+  it("name the commit and what a push of it will do", () => {
+    expect([formatCommitCleared("abc"), formatCommitUncleared(), formatCommitUnrecorded("abc"), formatCommitStuck("abc")]).toEqual([
+      "✓ abc may be pushed to production",
+      "○ uncommitted changes, so no commit was cleared for production",
+      "✗ abc passed, but its record could not be written, so a push of it to production is refused",
+      "✗ abc failed, but its record could not be removed — do not push it to production",
+    ]);
   });
 });
 

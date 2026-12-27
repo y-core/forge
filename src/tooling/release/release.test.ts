@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { worktreeGitEnv } from "../cli/worktree";
 import { worktreeFixture } from "../cli/worktree.fixture";
 import { createGateBinCommand, DEFAULT_STEPS_CONFIG } from "../gate/command";
+import type { GateTier, VerifiedCommit } from "../gate/types";
 import { changelogSectionsSource, packageWithVersion } from "./pkg-json";
 import { createReleaseBinCommand, createReleaseCommand, DEFAULT_RELEASE_CONFIG, defineReleaseConfig } from "./release";
 import { ReleaseError, StaleIndexError } from "./types";
@@ -47,6 +48,8 @@ interface MockDeps {
   readWorkingFile: Mock<(cwd: string, path: string) => string | null>;
   readGateRecord: Mock<(cwd: string, tag: string) => GateRecord | null>;
   writeGateRecord: Mock<(cwd: string, tag: string, record: GateRecord) => void>;
+  gatedTier: Mock<(cwd: string, tree: string) => GateTier | undefined>;
+  recordVerifiedCommit: Mock<(cwd: string, commit: string, record: VerifiedCommit) => boolean>;
 }
 
 const BASE = "b".repeat(40);
@@ -81,6 +84,8 @@ function makeDeps(overrides: Partial<MockDeps> = {}): MockDeps {
     readWorkingFile: mock((_cwd: string, path: string): string | null => (path === "package.json" ? '{ "version": "1.0.0" }\n' : null)),
     readGateRecord: mock((_cwd: string, _tag: string): GateRecord | null => null),
     writeGateRecord: mock((_cwd: string, _tag: string, _record: GateRecord): void => {}),
+    gatedTier: mock((_cwd: string, _tree: string): GateTier | undefined => undefined),
+    recordVerifiedCommit: mock((_cwd: string, _commit: string, _record: VerifiedCommit): boolean => true),
     ...overrides,
   };
 }
@@ -1119,7 +1124,7 @@ function createFakeRepo(seed: Partial<Repo> = {}) {
     lastCommitSubject: mock((_cwd: string): string => repo.subject),
     resolveCommit: mock((_cwd: string, _ref: string): string => repo.headSha),
     resolveTree: mock((_cwd: string, ref: string): string => {
-      if (ref === "HEAD") return treeOf(repo.head);
+      if (ref === "HEAD" || ref === repo.headSha) return treeOf(repo.head);
       if (ref === "HEAD^") return treeOf(repo.parentHead);
       throw new Error(`the fake resolves HEAD and HEAD^ only, not ${ref}`);
     }),
@@ -1132,6 +1137,8 @@ function createFakeRepo(seed: Partial<Repo> = {}) {
     writeGateRecord: mock((_cwd: string, tag: string, record: GateRecord): void => {
       repo.records.set(tag, record);
     }),
+    gatedTier: mock((_cwd: string, _tree: string): GateTier | undefined => undefined),
+    recordVerifiedCommit: mock((_cwd: string, _commit: string, _record: VerifiedCommit): boolean => true),
   };
 
   const run = (args: string[] = [], flags = RESUME_FLAGS, config: Omit<Parameters<typeof createReleaseCommand>[0], "cwd"> = {}): string[] =>
@@ -1881,6 +1888,138 @@ describe("createReleaseCommand() — the gate record", () => {
   });
 });
 
+describe("createReleaseCommand() — clearing the release commit for production", () => {
+  type Fake = ReturnType<typeof createFakeRepo>;
+  const at = (fake: Fake, tier: GateTier | undefined): Fake => {
+    fake.deps.gatedTier.mockImplementation(() => tier);
+    return fake;
+  };
+  const cleared = (fake: Fake) => fake.deps.recordVerifiedCommit.mock.calls.map(([, commit, record]) => [commit, record.tree, record.passedAt]);
+  const interrupted = (tier: GateTier | undefined): Fake => {
+    const fake = at(createFakeRepo(), tier);
+    fake.deps.commit.mockImplementation((): string | null => {
+      throw new ReleaseError("git-error", "interrupted");
+    });
+    outcomeOf(() => fake.run());
+    fake.deps.commit.mockImplementation((_cwd: string, message: string, files: string[]): string | null => fake.land(message, files));
+    fake.clear();
+    return at(fake, undefined);
+  };
+
+  it("asks for the tier of the tree the gate judged, then records the commit it tagged and says so", () => {
+    const fake = at(createFakeRepo(), "scheduled");
+    const judged = treeOf(fake.repo.work);
+
+    const logs = fake.run();
+
+    expect(fake.deps.gatedTier.mock.calls).toEqual([["/project", judged]]);
+    expect(cleared(fake)).toEqual([["2".repeat(40), treeOf(fake.repo.head), new Date(2026, 1, 3).toISOString()]]);
+    expect(logs).toContain(`\n✓ ${"2".repeat(40)} may be pushed to production`);
+  });
+
+  it("keeps the tier on the gate record, so a resumed release that skips the gate records its commit too", () => {
+    const fake = interrupted("scheduled");
+    fake.repo.today = new Date(2026, 1, 4);
+
+    fake.run();
+
+    expect(fake.deps.runGate.mock.calls).toEqual([]);
+    expect(cleared(fake)).toEqual([["2".repeat(40), treeOf(fake.repo.head), new Date(2026, 1, 3).toISOString()]]);
+  });
+
+  it.each([undefined, "static", "unit", "runtime"] as const)("records nothing, fresh or resumed, when the gate's receipt names %p", (tier) => {
+    const fresh = at(createFakeRepo(), tier);
+    fresh.run();
+    const resumed = interrupted(tier);
+    resumed.run();
+
+    expect([fresh.repo.tags.includes("v1.1.0"), resumed.repo.tags.includes("v1.1.0")]).toEqual([true, true]);
+    expect([cleared(fresh), cleared(resumed)]).toEqual([[], []]);
+  });
+
+  it("records nothing under --allow-unverified, even with a scheduled receipt on record", () => {
+    const fake = at(createFakeRepo(), "scheduled");
+
+    fake.run([], { ...RESUME_FLAGS, "allow-unverified": true });
+
+    expect([fake.repo.tags.includes("v1.1.0"), cleared(fake)]).toEqual([true, []]);
+  });
+
+  it("records nothing when the gate judged a change the release does not carry", () => {
+    const fake = at(createFakeRepo({ untracked: ["src/new.ts"] }), "scheduled");
+
+    fake.run([], { ...RESUME_FLAGS, "allow-dirty": true });
+
+    expect([fake.repo.tags.includes("v1.1.0"), cleared(fake)]).toEqual([true, []]);
+  });
+
+  describe("with a stageFiles path the commit does not hold", () => {
+    const CONFIG = { stageFiles: ["package.json", "CHANGELOG.md", "bun.lock"] };
+    const committedWithLock = (): Fake => {
+      const fake = at(committedRepo(), "scheduled");
+      fake.repo.head["bun.lock"] = "broken\n";
+      fake.repo.work["bun.lock"] = "fixed\n";
+      fake.repo.records.clear();
+      return fake;
+    };
+
+    it("refuses to resume a committed release over it, before the gate runs", () => {
+      const fake = committedWithLock();
+
+      expect(outcomeOf(() => fake.run([], RESUME_FLAGS, CONFIG))).toBe("working-tree-dirty");
+      expect([fake.deps.runGate.mock.calls, fake.deps.writeGateRecord.mock.calls, cleared(fake)]).toEqual([[], [], []]);
+    });
+
+    it("records neither the gate nor the commit when --allow-dirty resumes a committed release over it", () => {
+      const fake = committedWithLock();
+
+      fake.run([], { ...RESUME_FLAGS, "allow-dirty": true }, CONFIG);
+
+      expect(fake.deps.runGate.mock.calls).toHaveLength(1);
+      expect([fake.repo.tags.includes("v1.1.0"), fake.deps.writeGateRecord.mock.calls, cleared(fake)]).toEqual([true, [], []]);
+    });
+
+    it("leaves the tier off the gate record when the gate judged a changelog edit stageFiles leaves out", () => {
+      const fake = at(createFakeRepo(), "scheduled");
+      fake.repo.work["CHANGELOG.md"] = (fake.repo.work["CHANGELOG.md"] ?? "").replace("- a thing", "- a thing\n- another");
+
+      fake.run([], RESUME_FLAGS, { stageFiles: ["package.json"] });
+
+      expect(fake.repo.records.get("v1.1.0")?.tier).toBeUndefined();
+      expect([fake.repo.records.has("v1.1.0"), cleared(fake)]).toEqual([true, []]);
+    });
+  });
+
+  it("clears a clean committed release its own gate run judged", () => {
+    const fake = at(committedRepo(), "scheduled");
+    fake.repo.records.clear();
+    const head = fake.repo.headSha;
+
+    fake.run();
+
+    expect([fake.deps.runGate.mock.calls.length, cleared(fake).map(([commit]) => commit)]).toEqual([1, [head]]);
+  });
+
+  it("records nothing when the tag could not be cut", () => {
+    const fake = at(createFakeRepo(), "scheduled");
+    fake.deps.createTag.mockImplementation((): void => {
+      throw new Error("no tag");
+    });
+
+    expect([outcomeOf(() => fake.run()), cleared(fake)]).toEqual(["git-error", []]);
+  });
+
+  it("still tags, and says a push will be refused, when the record cannot be written", () => {
+    const fake = at(createFakeRepo(), "scheduled");
+    fake.deps.recordVerifiedCommit.mockImplementation(() => false);
+
+    const logs = fake.run();
+
+    expect(fake.repo.tags).toContain("v1.1.0");
+    expect(logs.some((line) => line.includes("its record could not be written"))).toBe(true);
+  });
+});
+
 describe("forge release end to end in a real repository", () => {
   const CHANGELOG = "# Changelog\n\n## [Unreleased]\n\n- a thing\n\n---\n\n## [1.0.0] — 2026-01-01\n\nbody\n";
 
@@ -1959,6 +2098,33 @@ describe("forge release end to end in a real repository", () => {
         record: true,
         forgeDir: false,
       });
+    } finally {
+      cleanup(fixture);
+    }
+  });
+
+  it.each([
+    ["scheduled", true],
+    ["runtime", false],
+  ] as const)("clears the release commit from the receipt a real %s gate leaves: %p", async (tier, clears) => {
+    const fixture = releaseRepo();
+    const { root } = fixture;
+    try {
+      const bin = join(import.meta.dir, "../root/bin.ts");
+      const gate = ["bun", bin, "verify", "--root", root, "--tier", tier];
+      writeFileSync(join(root, "config/release.config.ts"), `export const releaseConfig = { gateCommand: ${JSON.stringify(gate)} };\n`);
+      const rows = `[{ label: "ok", run: () => ({ ok: true, findings: [], summary: "" }) }]`;
+      writeFileSync(
+        join(root, DEFAULT_STEPS_CONFIG),
+        `export const stepsConfig = { tiers: { static: ${rows}, unit: ${rows}, runtime: ${rows}, scheduled: ${rows} } };\n`,
+      );
+      git(root, ["add", "-A"]);
+      git(root, ["commit", "-q", "-m", "chore: gate"]);
+
+      await release(root);
+
+      const commit = git(root, ["rev-parse", "v1.0.1^{commit}"]).trim();
+      expect(existsSync(join(root, ".git", "forge-verified", commit))).toBe(clears);
     } finally {
       cleanup(fixture);
     }

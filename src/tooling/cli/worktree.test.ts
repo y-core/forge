@@ -6,6 +6,8 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { gateFixtureRoot } from "../gate/checks/gate.fixture";
 import {
   worktreeChanges,
+  isWorktreeRoot,
+  worktreeCommonGitPath,
   worktreeFiles,
   worktreeGitEnv,
   worktreeGitPath,
@@ -267,6 +269,31 @@ describe("worktreeGitPath()", () => {
 
   it("is undefined outside a git work tree", () => {
     expect(worktreeGitPath(fixtureRoot(), "index")).toBeUndefined();
+  });
+});
+
+describe("worktreeCommonGitPath()", () => {
+  it("resolves one path from the main work tree, a subdirectory and a linked work tree", () => {
+    const root = worktreeClone();
+    mkdirSync(join(root, "src/deep"), { recursive: true });
+    const linked = join(fixtureRoot(), "linked");
+    gitIn(root, ["worktree", "add", "-q", "--detach", linked, "HEAD"]);
+    const shared = join(realpathSync(root), ".git", "forge-verified");
+
+    expect([root, join(root, "src/deep"), linked].map((cwd) => worktreeCommonGitPath(cwd, "forge-verified"))).toEqual([shared, shared, shared]);
+  });
+
+  it("is undefined outside a git work tree", () => {
+    expect(worktreeCommonGitPath(fixtureRoot(), "forge-verified")).toBeUndefined();
+  });
+});
+
+describe("isWorktreeRoot()", () => {
+  it("holds at the top directory alone", () => {
+    const root = worktreeClone();
+    mkdirSync(join(root, "src/deep"), { recursive: true });
+
+    expect([isWorktreeRoot(root), isWorktreeRoot(join(root, "src/deep")), isWorktreeRoot(fixtureRoot())]).toEqual([true, false, false]);
   });
 });
 

@@ -85,6 +85,10 @@ export const releaseConfig = defineReleaseConfig({
 });
 ```
 
+To let the release commit go to `production`, name `gateCommand: ["bun", "run", "verify:scheduled"]`. The release then clears its own commit
+([`@y-core/forge/tooling/gate`][gate-production]). It clears none under `--allow-unverified` or a lower tier, or when the tree held a change the
+release does not carry.
+
 `stageFiles` replaces the derived list, so name the changelog yourself. A release that promotes the changelog also commits its sections file,
 `config/changelog-sections.json` unless `sectionsFile` names another, and `stageFiles` cannot leave it out. The config takes no `cwd`: pass
 `--root` instead ([`BUILD_TOOLING.md`][bt-2h] §2h).
@@ -119,4 +123,5 @@ try {
 [bt-2d]: ../../../docs/BUILD_TOOLING.md#2d-changelog-promotion--the-unreleased-contract
 [bt-2h]: ../../../docs/BUILD_TOOLING.md#2h-roots-are-stated-or-derived-never-discovered
 [bt-2j]: ../../../docs/BUILD_TOOLING.md#2j-the-checkout-and-the-amend-floor
+[gate-production]: ../gate/README.md#clearing-a-commit-for-production
 [gate-readme]: ../gate/README.md

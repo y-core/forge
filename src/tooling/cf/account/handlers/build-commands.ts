@@ -12,6 +12,10 @@ import type { BuildScope, HandlerContext, ReconcileResult, ResourceHandler } fro
 
 const BINDING = "deploy_command";
 
+const BRANCH_BINDING = "production_branch";
+
+const PRODUCTION_BRANCH = "production";
+
 const DEFAULT_COMMAND = { production_settings: "npx wrangler deploy", previews_base_config: "npx wrangler preview" } as const;
 
 const FIX = {
@@ -34,6 +38,22 @@ const UNCHECKED_REMEDY = "the deploy commands are unchecked, so --check fails un
 
 function uncheckedRow(detail: string): SyncResult {
   return { resourceType: "build_commands", binding: BINDING, action: "unavailable", remote: false, detail };
+}
+
+function branchRow(raw: string | null | undefined): SyncResult {
+  const row = { resourceType: "build_commands" as const, binding: BRANCH_BINDING };
+  const branch = raw?.trim() || undefined;
+  if (branch === undefined) {
+    const detail = "Workers Builds names no production branch, so what deploys is unchecked and --check fails until it does";
+    return { ...row, action: "unavailable", remote: false, detail };
+  }
+  if (branch === PRODUCTION_BRANCH) return { ...row, action: "in-sync", remote: true, detail: JSON.stringify(branch) };
+  return {
+    ...row,
+    action: "drift",
+    remote: true,
+    detail: `a push to ${JSON.stringify(branch)} deploys production — set the production branch to "${PRODUCTION_BRANCH}" under Settings > Build > Branch control`,
+  };
 }
 
 type LocalScripts = { kind: "scripts"; scripts: PackageScripts } | { kind: "refused"; detail: string };
@@ -90,7 +110,10 @@ async function reconcileBuildCommands(scripts: PackageScripts, ctx: HandlerConte
       return { results: [{ resourceType: "build_commands", binding: BINDING, action: "error", detail: failure }] };
     }
     case "read": {
-      const results = read.scopes.map((scope) => commandRow(scope.label, scope.key, read.settings[scope.key]?.deploy_command, scripts));
+      const results = [
+        branchRow(read.settings.git_repository?.branch),
+        ...read.scopes.map((scope) => commandRow(scope.label, scope.key, read.settings[scope.key]?.deploy_command, scripts)),
+      ];
       if (!read.scopes.some((scope) => scope.key === "previews_base_config")) return { results };
       return previewCommands(results, read.tag, scripts, ctx);
     }
@@ -136,7 +159,7 @@ async function previewCommands(
   };
 }
 
-/** Creates the handler that reports Workers Builds deploy commands that bypass their scope's forge verb. @internal */
+/** Creates the handler that reports a Workers Builds production branch other than `production`, and deploy commands that bypass their scope's forge verb. @internal */
 export function createBuildCommandsHandler(configPath: string): ResourceHandler<LocalScripts> {
   const path = join(dirname(resolve(configPath)), "package.json");
 

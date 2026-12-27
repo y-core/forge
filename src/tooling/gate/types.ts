@@ -253,6 +253,15 @@ export interface SummaryInput {
   ms: number;
 }
 
+/** The record that clears a commit for `production`: the whole `scheduled` gate passed on it, or on the tree `forge release` cut it from. */
+export interface VerifiedCommit {
+  tree: string;
+  /** The digest of the forge package that cleared it. */
+  forge: string;
+  /** When the gate passed, or `--reuse` answered for it, as an ISO 8601 instant. */
+  passedAt: string;
+}
+
 /** A passing unscoped run, recorded against the tree it judged. @internal */
 export interface GateReceipt {
   /** `git write-tree` over the working tree, untracked files in and ignored ones out. */

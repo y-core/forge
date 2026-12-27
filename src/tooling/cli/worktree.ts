@@ -36,6 +36,18 @@ export function worktreeGitPath(cwd: string, name: string): string | undefined {
   return result.ok ? resolve(cwd, result.out.trim()) : undefined;
 }
 
+/** Resolves `name` inside the git directory every work tree of the repository at `cwd` shares, or `undefined` outside one. */
+export function worktreeCommonGitPath(cwd: string, name: string): string | undefined {
+  const result = git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  return result.ok ? join(result.out.replace(/\n$/, ""), name) : undefined;
+}
+
+/** Whether `cwd` is the top directory of its git work tree. */
+export function isWorktreeRoot(cwd: string): boolean {
+  const prefix = git(cwd, ["rev-parse", "--show-prefix"]);
+  return prefix.ok && prefix.out.trim() === "";
+}
+
 // Set, it marks each entry git writes assume-unchanged, and `git add -A` then skips the file.
 const READ_EVERY_FILE = ["-c", "core.ignoreStat=false"];
 

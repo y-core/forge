@@ -814,13 +814,15 @@ describe("Workers Builds deploy commands under --check", () => {
     flags: Record<string, unknown>,
     previewCommand?: string,
     refuse?: "settings" | "previews",
+    branch = "production",
   ): Promise<number> {
     const saved = { log: console.log, exitCode: process.exitCode };
     process.exitCode = 0;
     const settings =
       previewCommand === undefined
-        ? { production_settings: { deploy_command: deployCommand }, previews_enabled: false }
+        ? { git_repository: { branch }, production_settings: { deploy_command: deployCommand }, previews_enabled: false }
         : {
+            git_repository: { branch },
             production_settings: { deploy_command: deployCommand },
             previews_base_config: { deploy_command: "forge cf preview" },
             previews_enabled: true,
@@ -846,6 +848,13 @@ describe("Workers Builds deploy commands under --check", () => {
 
   it("exits 1 under --check while the deploy command runs wrangler directly", async () => {
     expect(await exitCodeOf("npx wrangler deploy", {}, { check: true })).toBe(1);
+  });
+
+  it("exits 1 under --check, and 0 on a status run, while a push to main deploys", async () => {
+    expect([
+      await exitCodeOf("forge cf deploy", {}, { check: true }, undefined, undefined, "main"),
+      await exitCodeOf("forge cf deploy", {}, {}, undefined, undefined, "main"),
+    ]).toEqual([1, 0]);
   });
 
   it("exits 0 on a status run with the same command", async () => {

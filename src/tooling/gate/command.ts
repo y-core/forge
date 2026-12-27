@@ -11,7 +11,7 @@ import { createCommand } from "../cli/command";
 import { configExportName, loadConfigModule } from "../cli/config-module";
 import { capture, hasTool, insertPath } from "../cli/proc";
 import type { CaptureResult, Command } from "../cli/types";
-import { worktreeChanges, worktreeFiles, worktreeHash, worktreeHead } from "../cli/worktree";
+import { isWorktreeRoot, worktreeChanges, worktreeFiles, worktreeHash, worktreeHead } from "../cli/worktree";
 import { stylePlain } from "../term/color";
 import type { Colorize } from "../term/types";
 import {
@@ -27,6 +27,10 @@ import {
 import {
   parseCommandFailures,
   mapFindingFailures,
+  formatCommitCleared,
+  formatCommitStuck,
+  formatCommitUncleared,
+  formatCommitUnrecorded,
   formatFailureExcerpt,
   formatFindingBlock,
   formatFixSummary,
@@ -62,6 +66,7 @@ import type {
   TestFailure,
 } from "./types";
 import type { GateCommandOptions } from "./types";
+import { recordVerifiedCommit, withdrawVerifiedCommit } from "./verified-commit";
 
 /** Where `forge verify` looks for a step table when `--config` names none. @public */
 export const DEFAULT_STEPS_CONFIG = "config/steps.config.ts";
@@ -452,6 +457,19 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
       const root = resolve(cwd);
       const digest = stepTableDigest(table.data);
       const forge = tree === undefined || !keepsReceipt ? undefined : installedForgeDigest();
+      const judged =
+        base !== undefined && tree !== undefined && forge !== undefined && isWorktreeRoot(cwd)
+          ? { commit: base, changes: worktreeChanges(cwd), record: { tree, forge } }
+          : undefined;
+      const clearCommit = (): void => {
+        if (tier !== "scheduled" || judged?.changes === undefined) return;
+        if (judged.changes.length > 0) {
+          log(formatCommitUncleared(style));
+          return;
+        }
+        const written = recordVerifiedCommit(cwd, judged.commit, { ...judged.record, passedAt: new Date().toISOString() });
+        log(written ? formatCommitCleared(judged.commit, style) : formatCommitUnrecorded(judged.commit, style));
+      };
       if (flags.reuse === true) {
         const required = steps.filter((step) => selection.data.reach[step.label] !== "untouched").map((step) => step.label);
         const receipt = tree === undefined || !keepsReceipt ? undefined : readReceipt(cwd);
@@ -463,6 +481,7 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
           receiptCovers(receipt, { tree, tier, root, table: digest, forge, base, labels: required })
         ) {
           log(formatReused(banner, receipt, style));
+          clearCommit();
           if (flags.json === true) console.log("[]");
           return;
         }
@@ -574,7 +593,9 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
         if (!green) {
           const stuck = resolveReceiptPath(cwd);
           if (!withdrawReceipt(cwd) && stuck !== undefined) log(formatReceiptStuck(stuck, style));
-        } else if (worktreeHash(cwd) === tree)
+          if (failedAt !== undefined && judged?.changes?.length === 0 && !withdrawVerifiedCommit(cwd, judged.commit))
+            log(formatCommitStuck(judged.commit, style));
+        } else if (worktreeHash(cwd) === tree) {
           recordReceipt(cwd, {
             tree,
             tier,
@@ -585,7 +606,8 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
             labels,
             ...(Object.keys(stamped.recorded).length === 0 ? {} : { stamps: stamped.recorded }),
           });
-        else log(formatReceiptWithheld(style));
+          clearCommit();
+        } else log(formatReceiptWithheld(style));
       }
 
       if (flags.json === true) console.log(JSON.stringify(failures, null, 2));
