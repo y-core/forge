@@ -165,22 +165,20 @@ commit at once.
 
 ### Installing the hook on the host
 
-One install covers every repository. Run this in an app with forge installed:
+**Read `install.sh` and `pre-push.sh` before each run**, because the container can write both.
+
+Run this on the host in the checkout of each app that deploys from `production`. It is safe to run again:
 
 ```bash
-mkdir -p ~/.config/git
-cp node_modules/@y-core/forge/src/tooling/gate/hooks/pre-push.sh ~/.config/git/forge-pre-push.sh
-git config --global hook.forge-production.command 'sh ~/.config/git/forge-pre-push.sh'
-git config --global hook.forge-production.event pre-push
-git hook list pre-push      # prints forge-production
+sh node_modules/@y-core/forge/src/tooling/gate/hooks/install.sh
 ```
 
-- **Keep it a copy.** A hook run from the checkout would let code written in the container run on your host. Copy it again when the changelog says
-  the hook changed.
-- **If `git hook list` is unknown or prints no `forge-production`, upgrade git.** Only where you cannot, copy the script to each repository's
-  `.git/hooks/pre-push` and make it executable.
-- It runs beside a repository's own hooks, and lets through a repository with no `verify:scheduled` script in the pushed commit, your
-  `HEAD` or what `production` holds.
+It writes only inside that repository's `.git`, so no other repository changes.
+
+- **Run it again in each new clone.** Git clones neither the hook nor its config, and an unguarded clone gives no warning.
+- **Run it again when the changelog says the hook changed.**
+- **If it says to upgrade git and you cannot**, copy `pre-push.sh` to the repository's `.git/hooks/pre-push` and make it executable.
+- The hook runs beside the repository's own hooks.
 
 ## Requiring a tool that may be missing
 

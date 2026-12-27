@@ -194,7 +194,7 @@ describe("pre-push.sh — what it leaves alone", () => {
     expect([push("--force", "HEAD:refs/heads/main").ok, remoteAt("main")]).toEqual([true, head]);
   });
 
-  it("takes any push in a repository with no verify:scheduled script, so one global install is safe", () => {
+  it("takes any push in a repository with no verify:scheduled script", () => {
     const { head, commit, push, remoteAt } = repo("ungated");
     const next = commit("next");
 

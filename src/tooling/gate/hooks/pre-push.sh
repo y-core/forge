@@ -1,6 +1,6 @@
 #!/bin/sh
 # Refuses a push to `production` unless `bun run verify:scheduled` passed on that exact commit.
-# Installed on the host as a copy: see "Clearing a commit for production" in src/tooling/gate/README.md.
+# install.sh copies it into one repository's git directory: see "Clearing a commit for production" in src/tooling/gate/README.md.
 # Needs only POSIX sh and git, and reads the record the gate leaves in the repository's shared git directory.
 
 status=0

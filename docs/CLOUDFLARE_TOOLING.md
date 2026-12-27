@@ -238,6 +238,10 @@ revert on `main`, pushed on. `forge cf sync` reports any other production branch
 gate leaves a record in the shared git directory and a `pre-push` hook reads it. **It is a hook, not a GitHub ruleset**, because a private
 repository on GitHub Free has no rulesets. It needs only `sh` and git, because the host has neither bun nor forge.
 
+**The hook is installed per repository, and forge offers no global install**, because it is a concern of the forge app that deploys and no other
+repository on the host agreed to it. Its copy and its setting live in that repository's `.git`. The cost is that a new clone is unguarded until
+`install.sh` runs there. The container can write `.git`, so it can change what the hook runs on the host.
+
 **A release commit is cleared by the pass on the tree it was cut from.** `forge release` gates first and then writes the version, the changelog and
 its sections file, so the gate never ran on those last edits.
 
