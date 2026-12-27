@@ -204,8 +204,9 @@ export const rules = defineRules([
     ],
   },
   {
-    id: "libs-testing-declares-scheduled",
-    statement: "A repository's `package.json` shall declare a `verify:scheduled` script that runs the gate with `--tier scheduled`.",
+    id: "libs-testing-declares-gate-scripts",
+    statement:
+      "A repository's `package.json` shall declare `verify:edit`, `verify:review`, `verify:commit` and `verify:push`, running the gate with `--tier static`, `unit`, `runtime` and `scheduled`.",
     detectors: [{ kind: "step", label: "validate-config-files" }],
   },
 ]);

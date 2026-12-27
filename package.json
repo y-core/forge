@@ -73,10 +73,11 @@
     "test:browser": "playwright test --project=chromium",
     "test:workerd": "playwright test --project=workerd",
     "verify": "bun run src/tooling/root/bin.ts verify --root .",
-    "verify:static": "bun run src/tooling/root/bin.ts verify --root . --tier static",
-    "verify:unit": "bun run src/tooling/root/bin.ts verify --root . --tier unit",
-    "verify:scheduled": "bun run src/tooling/root/bin.ts verify --root . --tier scheduled",
-    "prepublishOnly": "bun run verify:scheduled"
+    "verify:edit": "bun run src/tooling/root/bin.ts verify --root . --tier static",
+    "verify:review": "bun run src/tooling/root/bin.ts verify --root . --tier unit",
+    "verify:commit": "bun run src/tooling/root/bin.ts verify --root . --tier runtime",
+    "verify:push": "bun run src/tooling/root/bin.ts verify --root . --tier scheduled",
+    "prepublishOnly": "bun run verify:push"
   },
   "sideEffects": [
     "./src/auth/client/mod.ts",

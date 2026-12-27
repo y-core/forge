@@ -1313,7 +1313,13 @@ describe("checkConfigFiles() — the build-time program", () => {
 });
 
 describe("checkConfigFiles() — the manifest", () => {
-  const SCHEDULED = { scripts: { "verify:scheduled": "forge verify --tier scheduled" } };
+  const SCRIPTS = {
+    "verify:edit": "forge verify --tier static",
+    "verify:review": "forge verify --tier unit",
+    "verify:commit": "forge verify --tier runtime",
+    "verify:push": "forge verify --tier=scheduled",
+  };
+  const GATED = { scripts: SCRIPTS };
 
   function manifestFindings(manifest: unknown, files: Record<string, string> = {}, baseline = false): [string | undefined, string][] {
     const root = gateFixtureRoot({ "config/x.config.ts": PASSING, "package.json": JSON.stringify(manifest), ...files }, "forge-config-manifest-");
@@ -1321,16 +1327,44 @@ describe("checkConfigFiles() — the manifest", () => {
     return checkConfigFiles({ root, baseline }).findings.map((finding) => [finding.file, finding.message]);
   }
 
-  it("passes a `verify:scheduled` script that runs the scheduled tier", () => {
-    expect(manifestFindings(SCHEDULED)).toEqual([]);
+  it("passes a manifest whose four gate scripts each run their tier", () => {
+    expect(manifestFindings(GATED)).toEqual([]);
   });
 
-  it("fails a manifest with no `verify:scheduled`, and one whose script runs another tier", () => {
-    expect(manifestFindings({ scripts: { verify: "forge verify" } })).toEqual([
-      ["package.json", "`scripts` has no `verify:scheduled` — the release and the daily cron run it"],
+  it.each([
+    ["verify:edit", "it is the check run while writing"],
+    ["verify:review", "it is the check run before review"],
+    ["verify:commit", "it is the gate run before a commit is approved"],
+    ["verify:push", "the release and the daily cron run it"],
+  ])("fails a manifest with no `%s`, which bare `verify` does not stand in for", (name, runs) => {
+    const { [name as keyof typeof SCRIPTS]: _, ...rest } = SCRIPTS;
+    expect(manifestFindings({ scripts: { ...rest, verify: "forge verify" } })).toEqual([
+      ["package.json", `\`scripts\` has no \`${name}\` — ${runs}`],
     ]);
-    expect(manifestFindings({ scripts: { "verify:scheduled": "forge verify --tier unit" } })).toEqual([
-      ["package.json", "`verify:scheduled` does not run the gate with `--tier scheduled`"],
+  });
+
+  it.each([
+    ["verify:edit", "static", "unit"],
+    ["verify:review", "unit", "static"],
+    ["verify:commit", "runtime", "unit"],
+    ["verify:push", "scheduled", "runtime"],
+  ])("fails a `%s` that does not run `--tier %s`", (name, tier, other) => {
+    const wrong: [string, string][] = [["package.json", `\`${name}\` does not run the gate with \`--tier ${tier}\``]];
+    expect(manifestFindings({ scripts: { ...SCRIPTS, [name]: `forge verify --tier ${other}` } })).toEqual(wrong);
+    expect(manifestFindings({ scripts: { ...SCRIPTS, [name]: "forge verify" } })).toEqual(wrong);
+  });
+
+  it.each([
+    ["verify:static", "verify:edit"],
+    ["verify:unit", "verify:review"],
+    ["verify:scheduled", "verify:push"],
+  ])("fails a leftover `%s`, naming `%s` as its replacement", (was, name) => {
+    const { [name as keyof typeof SCRIPTS]: command, ...rest } = SCRIPTS;
+    expect(manifestFindings({ scripts: { ...rest, [was]: command } })).toEqual([
+      ["package.json", `\`scripts\` still has \`${was}\` — rename it to \`${name}\``],
+    ]);
+    expect(manifestFindings({ scripts: { ...SCRIPTS, [was]: command } })).toEqual([
+      ["package.json", `\`scripts\` still has \`${was}\` — remove it, because \`${name}\` replaces it`],
     ]);
   });
 
@@ -1355,7 +1389,7 @@ describe("checkConfigFiles() — the manifest", () => {
       devDependencies: Record<string, string>;
     };
     const TOOLCHAIN = { "@playwright/test": FORGE.devDependencies["@playwright/test"] };
-    const APP = { ...SCHEDULED, packageManager: FORGE.packageManager, devDependencies: TOOLCHAIN };
+    const APP = { ...GATED, packageManager: FORGE.packageManager, devDependencies: TOOLCHAIN };
 
     it("passes an app pinning forge's toolchain with neither oxlint nor oxlint-tsgolint", () => {
       expect(manifestFindings(APP, CONFIGS, true)).toEqual([]);

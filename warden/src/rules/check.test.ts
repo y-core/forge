@@ -633,7 +633,7 @@ describe("parity with rg", () => {
   });
 
   // One rg spawn per registered detector, several hundred of them. Measured at 2.9-3.0 s alone, 7.0-8.1 s in each of two
-  // concurrent `verify:unit` runs and 9.5-14.5 s in each of two concurrent `bun test --parallel` runs, so 60 s is 4x the worst.
+  // concurrent `verify:review` runs and 9.5-14.5 s in each of two concurrent `bun test --parallel` runs, so 60 s is 4x the worst.
   const RG_PARITY_TIMEOUT_MS = 60_000;
 
   it(

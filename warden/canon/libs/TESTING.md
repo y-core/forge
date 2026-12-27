@@ -193,15 +193,15 @@ There is one gate command, with tiers `static ⊆ unit ⊆ runtime ⊆ scheduled
 
 | Moment | Runs |
 | --- | --- |
-| Interim, while writing | `verify:static`, as often as it helps; it closes nothing (`AGENT_WORKFLOW.md` §4) |
-| Task close, before review | `verify:unit` |
-| Approval, before the user approves a commit | `verify`, by the verification runner |
-| Tag | `verify:scheduled`, by the release command; remote CI then runs `verify:unit` on the tag |
-| Daily cron | `verify:scheduled` on a fresh checkout of the default branch, by the ledger host |
+| Interim, while writing | `verify:edit`, as often as it helps; it closes nothing (`AGENT_WORKFLOW.md` §4) |
+| Task close, before review | `verify:review` |
+| Approval, before the user approves a commit | `verify:commit`, by the verification runner |
+| Tag | `verify:push`, by the release command; remote CI then runs `verify:review` on the tag |
+| Daily cron | `verify:push` on a fresh checkout of the default branch, by the ledger host |
 
 A browser spec is the developing agent's call: one spec on one engine where a UI change needs confirming, never the whole set.
 
-**An agent never runs `verify:scheduled` on its own, plans it into a task or reports it as owed.** The tag and the cron own it, and the cron
+**An agent never runs `verify:push` on its own, plans it into a task or reports it as owed.** The tag and the cron own it, and the cron
 files a break in the ledger as one open task.
 
 ### 6c. The lines between the tiers
@@ -226,7 +226,8 @@ A step is heavy when any of these holds:
 A heavy test inside `unit` is split into its own `scheduled` set, never deleted or skipped. The price is that a heavy step's break surfaces at the
 next cron or tag, not at approval.
 
-<!-- rule:libs-testing-declares-scheduled --> The cron runs that script, so a repository without it is outside the cron.
+<!-- rule:libs-testing-declares-gate-scripts --> Each name says the moment it guards, so a command learned in one
+repository works in the next. The cron runs `verify:push` by name, so a repository without it is outside the cron.
 
 Below `scheduled`, a step runs only when the pending changes reach it. Derive its reach from a graph a check already holds, never a hand-kept path
 list; `scheduled` runs every step whole as the backstop. `selectStepRuns` and `resolveTiers` document selection and table expansion.

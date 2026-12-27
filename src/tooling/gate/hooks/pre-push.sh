@@ -1,5 +1,5 @@
 #!/bin/sh
-# Refuses a push to `production` unless `bun run verify:scheduled` passed on that exact commit.
+# Refuses a push to `production` unless `bun run verify:push` passed on that exact commit.
 # install.sh copies it into one repository's git directory: see "Clearing a commit for production" in src/tooling/gate/README.md.
 # Needs only POSIX sh and git, and reads the record the gate leaves in the repository's shared git directory.
 
@@ -17,8 +17,18 @@ is_absent() {
   esac
 }
 
+declares() {
+  git show "$1:package.json" 2>/dev/null </dev/null | grep -q "\"$2\"[[:space:]]*:"
+}
+
+# `verify:scheduled` is the script's former name, kept so a commit from before the rename stays guarded.
 declares_gate() {
-  git show "$1:package.json" 2>/dev/null </dev/null | grep -q '"verify:scheduled"[[:space:]]*:'
+  declares "$1" verify:push || declares "$1" verify:scheduled
+}
+
+# The script to run on commit $1, by the name that commit gives it.
+gate_script() {
+  if ! declares "$1" verify:push && declares "$1" verify:scheduled; then echo verify:scheduled; else echo verify:push; fi
 }
 
 # Any one of them, so a commit from before the script existed, or one that drops it, cannot get past the checks.
@@ -52,7 +62,7 @@ while IFS= read -r line; do
   if ! common=$(git rev-parse --git-common-dir </dev/null) || [ ! -f "$common/forge-verified/$local_sha" ]; then
     refuse "the full gate has not passed on $local_sha.
   In the container, on a clean checkout of that commit, run:
-    bun run verify:scheduled"
+    bun run $(gate_script "$local_sha")"
   fi
 done
 

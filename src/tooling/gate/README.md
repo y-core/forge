@@ -156,11 +156,11 @@ export const stepsConfig = defineStepsConfig({
 
 ## Clearing a commit for production
 
-A green `bun run verify:scheduled` on a clean checkout clears that commit, and a `pre-push` hook on your host refuses a push of any other to
+A green `bun run verify:push` on a clean checkout clears that commit, and a `pre-push` hook on your host refuses a push of any other to
 `production` ([`CLOUDFLARE_TOOLING.md`][ct-2] §2). The deploy steps are the [`tooling/cf` README][cf-live]'s.
 
 The gate prints `✓ <sha> may be pushed to production` when it clears the commit. It clears none when you have uncommitted changes, or under
-`--only`, `--affected` or a `--config` of your own. If you ran it just before committing, `bun run verify:scheduled --reuse` clears the new
+`--only`, `--affected` or a `--config` of your own. If you ran it just before committing, `bun run verify:push --reuse` clears the new
 commit at once.
 
 ### Installing the hook on the host

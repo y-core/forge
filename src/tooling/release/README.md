@@ -85,7 +85,7 @@ export const releaseConfig = defineReleaseConfig({
 });
 ```
 
-To let the release commit go to `production`, name `gateCommand: ["bun", "run", "verify:scheduled"]`. The release then clears its own commit
+To let the release commit go to `production`, name `gateCommand: ["bun", "run", "verify:push"]`. The release then clears its own commit
 ([`@y-core/forge/tooling/gate`][gate-production]). It clears none under `--allow-unverified` or a lower tier, or when the tree held a change the
 release does not carry.
 

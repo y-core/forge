@@ -42,8 +42,8 @@ have not read**; if nothing governs, follow the neighboring tests. The gate hold
 
 ## Running tests
 
-Run each test file you touched on its own, then run `bun run verify:unit` with its output streamed to a file. Report `task check: verify --tier unit
-green` (`AGENT_WORKFLOW.md` §4). The full gate is `cc-tester`'s. **Never edit a test to turn a gate green**: decide whether the test or the
+Run each test file you touched on its own, then run `bun run verify:review` with its output streamed to a file. Report `task check: verify --tier
+unit green` (`AGENT_WORKFLOW.md` §4). The full gate is `cc-tester`'s. **Never edit a test to turn a gate green**: decide whether the test or the
 implementation is wrong, and route an implementation defect to `cc-dev`. Your own bad fake, wrong derived value or missing `await` is yours — fix
 the cause, not the assertion.
 {{slot:running-tests}}

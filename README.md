@@ -50,7 +50,7 @@ Each subpath's `README.md` teaches its use.
 ## Running the commands
 
 The package installs two binaries, `forge` and `warden`. `forge <command> --help` lists a command's verbs and flags. Wire them into the script set
-every application shares ([`CONFIG_BASELINE.md`](warden/canon/apps/CONFIG_BASELINE.md#4-the-script-set) §4), and run `bun run verify:static`
+every application shares ([`CONFIG_BASELINE.md`](warden/canon/apps/CONFIG_BASELINE.md#4-the-script-set) §4), and run `bun run verify:edit`
 while you write.
 
 The rulings behind each subpath live in [`docs/`](docs/), and the canon every repository shares lives under `warden/canon/`.

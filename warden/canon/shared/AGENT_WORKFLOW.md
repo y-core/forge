@@ -130,7 +130,7 @@ ledger and git already hold them.
 through an interpreter, a script or an alias. A session never switches branch, rebases, resets, stashes or makes a worktree, since each moves the
 tree under the user's edits. A refusal is information, never something to force past.
 
-**A release is cut only when the user asks, and the request is its approval.** The release command gates a clean `main` with `verify:scheduled`,
+**A release is cut only when the user asks, and the request is its approval.** The release command gates a clean `main` with `verify:push`,
 commits the release and tags it. The commit is reviewed as `HEAD~1..HEAD`, and a clean verdict closes the task. Never spell a tag, push, or
 offer to publish.
 

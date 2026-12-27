@@ -9,11 +9,16 @@ import { cloneWorktree, worktreeFixture } from "../../cli/worktree.fixture";
 import { recordVerifiedCommit } from "../verified-commit";
 
 const hookPath = join(import.meta.dir, "pre-push.sh");
-const GATED = `${JSON.stringify({ name: "app", scripts: { "verify:scheduled": "forge verify --tier scheduled" } })}\n`;
+const GATED = `${JSON.stringify({ name: "app", scripts: { "verify:push": "forge verify --tier scheduled" } })}\n`;
+const FORMERLY_GATED = `${JSON.stringify({ name: "app", scripts: { "verify:scheduled": "forge verify --tier scheduled" } })}\n`;
 const UNGATED = `${JSON.stringify({ name: "lib", scripts: { test: "bun test" } })}\n`;
 
 const scratch = mkdtempSync(join(tmpdir(), "forge-pre-push-"));
-const templates = { gated: worktreeFixture({ "package.json": GATED }), ungated: worktreeFixture({ "package.json": UNGATED }) };
+const templates = {
+  gated: worktreeFixture({ "package.json": GATED }),
+  formerlyGated: worktreeFixture({ "package.json": FORMERLY_GATED }),
+  ungated: worktreeFixture({ "package.json": UNGATED }),
+};
 const roots = [scratch, ...Object.values(templates)];
 
 afterAll(() => {
@@ -92,12 +97,22 @@ describe("pre-push.sh — the record", () => {
       const refused = push(TO_PRODUCTION);
       expect([refused.ok, remoteAt("production")]).toEqual([false, null]);
       expect(refused.stderr).toContain(`push to production refused: the full gate has not passed on ${head}.`);
-      expect(refused.stderr).toContain("bun run verify:scheduled");
+      expect(refused.stderr).toContain("bun run verify:push");
 
       clear(head);
       expect([push(TO_PRODUCTION).ok, remoteAt("production")]).toEqual([true, head]);
     },
   );
+
+  it("guards a commit that declares the script under its former name, `verify:scheduled`, and names that script", () => {
+    const { head, push, clear, remoteAt } = repo("formerlyGated");
+    const refused = push(TO_PRODUCTION);
+    expect([refused.ok, remoteAt("production")]).toEqual([false, null]);
+    expect(refused.stderr).toContain("bun run verify:scheduled");
+
+    clear(head);
+    expect([push(TO_PRODUCTION).ok, remoteAt("production")]).toEqual([true, head]);
+  });
 
   it("refuses a commit whose parent alone is recorded, and still takes the parent", () => {
     const { head, commit, clear, push, remoteAt } = repo();
@@ -194,7 +209,7 @@ describe("pre-push.sh — what it leaves alone", () => {
     expect([push("--force", "HEAD:refs/heads/main").ok, remoteAt("main")]).toEqual([true, head]);
   });
 
-  it("takes any push in a repository with no verify:scheduled script", () => {
+  it("takes any push in a repository with neither script", () => {
     const { head, commit, push, remoteAt } = repo("ungated");
     const next = commit("next");
 

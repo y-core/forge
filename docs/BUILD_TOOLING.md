@@ -178,7 +178,7 @@ word such as `push` in a commit message; run such a command from inside the dire
 is a new handoff, and a tagged commit is never amended. At or below it, history is published.
 
 **`forge release` refuses a previous tag that HEAD does not descend from or that a reachable remote lacks**, because the release would build on a
-tag no consumer has. Neither refusal is a gate step, so an offline `verify:scheduled` never fails for the network. **Make one commit per approval on
+tag no consumer has. Neither refusal is a gate step, so an offline `verify:push` never fails for the network. **Make one commit per approval on
 `main`**, a review fix included, and **write the `[Unreleased]` entry in the commit that earns it**, or the release refuses far from the cause.
 
 ### 2k. `dev:forge` is asked for, never automatic
@@ -189,8 +189,8 @@ disagrees with the lockfile on purpose; a plain `bun i` restores the pinned tag.
 
 ### 2l. A forge release never waits on consumers
 
-**The release gate is `verify:scheduled`, which reads nothing outside this checkout**, so no consumer can block a forge release. Component coverage
-is the demonstrator's check; run it after `dev:forge` (§2k) to see it ahead of a release. `verify:scheduled` holds the cross-engine row, so a
+**The release gate is `verify:push`, which reads nothing outside this checkout**, so no consumer can block a forge release. Component coverage
+is the demonstrator's check; run it after `dev:forge` (§2k) to see it ahead of a release. `verify:push` holds the cross-engine row, so a
 machine without both Playwright servers cannot cut a release ([`TEST_RUNNERS.md`](TEST_RUNNERS.md#1g-the-cross-engine-subset) §1g).
 
 **`engines.bun`'s floor is `packageManager`'s version**, and the release workflow installs that version, so the release gate runs on exactly the

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { configExportName } from "../../cli/config-module";
 import { stripJsonc } from "../../cli/jsonc";
 import { createCheckResult, createFailure, createEmptyScanResult } from "../finding";
-import type { CheckResult, Finding } from "../types";
+import type { CheckResult, Finding, GateTier } from "../types";
 import { findClosingBracket, maskSourceComments, blankSourceLiterals, endOfString, isTestSource, findLineAtIndex, listFiles } from "./source-scan";
 import { extendedConfigs } from "./tsconfig-extends";
 import { expandConfigDir } from "./tsconfig-paths";
@@ -489,7 +489,12 @@ function checkBuildTimeTreesOutside(root: string): Finding[] {
 
 const MANIFEST = "package.json";
 
-const SCHEDULED_SCRIPT = "verify:scheduled";
+const GATE_SCRIPTS: readonly { name: string; was?: string; tier: GateTier; runs: string }[] = [
+  { name: "verify:edit", was: "verify:static", tier: "static", runs: "it is the check run while writing" },
+  { name: "verify:review", was: "verify:unit", tier: "unit", runs: "it is the check run before review" },
+  { name: "verify:commit", tier: "runtime", runs: "it is the gate run before a commit is approved" },
+  { name: "verify:push", was: "verify:scheduled", tier: "scheduled", runs: "the release and the daily cron run it" },
+];
 
 const TOOLCHAIN_PINS = ["@playwright/test"];
 
@@ -506,12 +511,19 @@ function entriesOf(value: Json | undefined): JsonObject {
   return isObject(value) ? value : {};
 }
 
-function checkScheduledScript(manifest: JsonObject): Finding[] {
-  const command = entriesOf(manifest["scripts"])[SCHEDULED_SCRIPT];
-  if (command === undefined)
-    return [createFailure(`\`scripts\` has no \`${SCHEDULED_SCRIPT}\` — the release and the daily cron run it`, { file: MANIFEST })];
-  if (typeof command === "string" && /--tier[\s=]+scheduled\b/.test(command)) return [];
-  return [createFailure(`\`${SCHEDULED_SCRIPT}\` does not run the gate with \`--tier scheduled\``, { file: MANIFEST })];
+function checkGateScripts(manifest: JsonObject): Finding[] {
+  const scripts = entriesOf(manifest["scripts"]);
+  return GATE_SCRIPTS.flatMap(({ name, was, tier, runs }) => {
+    const fail = (message: string): Finding => createFailure(message, { file: MANIFEST });
+    const command = scripts[name];
+    if (was !== undefined && scripts[was] !== undefined) {
+      const fix = command === undefined ? `rename it to \`${name}\`` : `remove it, because \`${name}\` replaces it`;
+      return [fail(`\`scripts\` still has \`${was}\` — ${fix}`)];
+    }
+    if (command === undefined) return [fail(`\`scripts\` has no \`${name}\` — ${runs}`)];
+    if (typeof command === "string" && new RegExp(`--tier[\\s=]+${tier}\\b`).test(command)) return [];
+    return [fail(`\`${name}\` does not run the gate with \`--tier ${tier}\``)];
+  });
 }
 
 function devPins(manifest: JsonObject): JsonObject {
@@ -562,7 +574,7 @@ function checkManifest(root: string, baseline: boolean): Finding[] {
   const manifest = readManifest(root);
   if (manifest === undefined) return [];
   if (typeof manifest === "string") return [createFailure(manifest, { file: MANIFEST })];
-  return [...checkScheduledScript(manifest), ...(baseline ? [...checkFleetPins(manifest, forgeManifestDir), ...checkReleaseAge(root)] : [])];
+  return [...checkGateScripts(manifest), ...(baseline ? [...checkFleetPins(manifest, forgeManifestDir), ...checkReleaseAge(root)] : [])];
 }
 
 function declaredTypes(path: string, seen: Set<string> = new Set()): Json | undefined {

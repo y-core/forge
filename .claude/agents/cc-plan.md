@@ -54,7 +54,7 @@ A probe that grows into the feature is the uncertainty, and belongs in the plan.
 Placement → check existing exports → types → implement (Web APIs only, factories for stateful behavior) → named barrel exports from concrete
 files → co-located tests (`cc-test`) → the `unit` task check.
 
-Do not reorder it: the first steps exist to prevent work that would otherwise be undone. Each task closes on the task check, `verify:unit`, which
+Do not reorder it: the first steps exist to prevent work that would otherwise be undone. Each task closes on the task check, `verify:review`, which
 `cc-dev` and `cc-test` run; the full gate goes to `cc-tester` before the user approves a commit (`AGENT_WORKFLOW.md` §4). **A wave groups changes
 for review**: put the changes that belong together in one wave, small enough to review whole. One handoff is in the checkout at a time
 (`AGENT_WORKFLOW.md` §4b).

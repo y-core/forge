@@ -28,13 +28,13 @@ yet.
    6. On a re-handoff, each fixed finding's class has been searched for across the scope, and every instance fixed.
 3. **On a set's first handoff, dispatch `cc-prereview`** with the brief `pre-review: <scope>` alone, wait for its notification, and fix what it
    returns that holds up. Its findings are advice and never a verdict (`AGENT_WORKFLOW.md` §5a); a re-handoff skips it.
-4. **Run the task check.** `bun run verify:unit` is green on the tree as it stands. If it is red, fix the cause and run it again: a red check is
+4. **Run the task check.** `bun run verify:review` is green on the tree as it stands. If it is red, fix the cause and run it again: a red check is
    not a handoff.
 5. **State the scope** (`AGENT_WORKFLOW.md` §5a). It is `uncommitted` for work not yet committed, the usual case, or `HEAD~<n>..HEAD`, on a clean
    checkout (`git status --short` prints nothing), for commits already on `main` that no review has read, such as a release commit (`HEAD~1..HEAD`).
    After the first round the brief's scope line is `uncommitted since <hash>`, `<hash>` the `tree:` the reviewer's last verdict block named, copied
    unchanged. **Hold that hash in this session and never write it to the ledger** (`AGENT_WORKFLOW.md` §5a).
-6. **Move each task to `review`** with a resolution that holds `scope: <scope>; check: verify:unit green;`, the scope `uncommitted` or
+6. **Move each task to `review`** with a resolution that holds `scope: <scope>; check: verify:review green;`, the scope `uncommitted` or
    `HEAD~<n>..HEAD`, and then says what was done. For a task already in `review`, write it with `edit_task`, and keep the reviewer's verdict
    line, `<verdict> <scope>;`, first.
 7. **Dispatch** one background `Agent`, `subagent_type: cc-reviewer`, whose prompt is the brief and nothing else: no summary, no hint where to
@@ -78,18 +78,18 @@ A verdict whose `nits:` line lists bugs and whose `filed:` line lists none.
 
 A clean verdict leaves every task of the set recorded `reviewed`, and its block names the tree it read.
 
-1. Dispatch `cc-tester` to run the full gate, `bun run verify`, on the checkout (`AGENT_WORKFLOW.md` §5b). Its report names the tree it gated,
-   which must be the `tree:` the verdict block named.
+1. Dispatch `cc-tester` to run the full gate, `bun run verify:commit`, on the checkout (`AGENT_WORKFLOW.md` §5b). Its report names the tree it
+   gated, which must be the `tree:` the verdict block named.
 2. If the gate is red, move the task back to `doing`. Fix the cause and hand the task off again from step 1; `cc-tester` runs again only on
    that handoff's clean verdict (`AGENT_WORKFLOW.md` §4).
-3. If the scope is `HEAD~<n>..HEAD`, there is nothing to commit. Run `bun run verify:unit --reuse`, and move the task to `done` only when it
+3. If the scope is `HEAD~<n>..HEAD`, there is nothing to commit. Run `bun run verify:review --reuse`, and move the task to `done` only when it
    prints `reused the passing runtime run of tree <hash>` for the `tree:` the reviewer's verdict block named.
 4. Otherwise, ask the user to approve the commit, naming the task, the files it changes and the subject, which is the task's summary. One
    handoff is one commit (`AGENT_WORKFLOW.md` §4b).
 
 ## On the user's approval
 
-1. Run `bun run verify:unit --reuse`. Commit only when it prints `reused the passing runtime run of tree <hash>` for the `tree:` the reviewer's
+1. Run `bun run verify:review --reuse`. Commit only when it prints `reused the passing runtime run of tree <hash>` for the `tree:` the reviewer's
    last verdict block named, and every task of the set is recorded `reviewed`. If it prints anything else, send the gate to `cc-tester` again
    (`AGENT_WORKFLOW.md` §5b).
 2. Commit with exactly the approved subject.

@@ -9,7 +9,7 @@ import { cloneWorktree, worktreeFixture } from "../../cli/worktree.fixture";
 
 const script = join(import.meta.dir, "install.sh");
 const shipped = readFileSync(join(import.meta.dir, "pre-push.sh"), "utf-8");
-const template = worktreeFixture({ "package.json": `${JSON.stringify({ name: "app", scripts: { "verify:scheduled": "forge verify" } })}\n` });
+const template = worktreeFixture({ "package.json": `${JSON.stringify({ name: "app", scripts: { "verify:push": "forge verify" } })}\n` });
 const roots = [template];
 
 afterAll(() => {

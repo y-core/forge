@@ -100,7 +100,7 @@ Expected result: `forge cf secret status --env staging` prints `ready` and exits
 An app deploys from its `production` branch, never from `main` ([`CLOUDFLARE_TOOLING.md`][ct-2] §2). Install the
 [hook][gate-production] on the host first, then for each deploy:
 
-1. Run `bun run verify:scheduled` in the container, on a clean checkout of the commit.
+1. Run `bun run verify:push` in the container, on a clean checkout of the commit.
 2. Run `git push origin main` on the host, which deploys nothing.
 3. Run `git push origin main:production` on the host. For an earlier commit on `main`, run
    `git push origin <commit>:refs/heads/production`.

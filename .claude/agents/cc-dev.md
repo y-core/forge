@@ -37,7 +37,7 @@ The canon owns every convention: naming is `CODE_RULES.md` §1d and §7, casing 
 §1 and §5, placement `CLAUDE.md`'s "Where new code goes". Before a rule decides your change, read its section and cite it
 (`AGENT_GUIDE.md` §1). The gate and the register hold the rest while you write:
 
-- Run `bun run verify:static` after each step. `bun run verify --json` prints only the failures, each with its rule id.
+- Run `bun run verify:edit` after each step. `bun run verify --json` prints only the failures, each with its rule id.
 - `warden check --diff main` runs the register's patterns over your change. Read a `warn` hit against its triage.
 - If you do not understand a finding, read the rationale section it names. The comment budget (`CODE_RULES.md` §5) is gated:
   the first fix for an unclear line is a better name or a smaller function, never a comment.
@@ -61,7 +61,7 @@ What your change teaches lands where `AGENT_GUIDE.md` §8 places it, and nowhere
 
 ## Verification
 
-Before the task goes to review, run `bun run verify:unit` and stream its output to a file. Then report `task check: verify --tier unit green`
+Before the task goes to review, run `bun run verify:review` and stream its output to a file. Then report `task check: verify --tier unit green`
 (`AGENT_WORKFLOW.md` §4). The full gate is `cc-tester`'s. A browser spec is one spec on one engine, only where a UI change needs confirming —
 `TESTING.md` §6a.
 

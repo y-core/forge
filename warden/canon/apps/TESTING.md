@@ -230,7 +230,8 @@ fail-fast run then stops on the fastest check. A row changes tier by moving, nev
 and any skip are part of the verdict: a green that skipped a step is not the green that ran it. A scoped run, narrowed by `--only` or
 `--affected`, is never a gate green.
 
-<!-- rule:apps-testing-declares-scheduled --> The tag and the cron both run that script by name, so an app lacking it sits outside the cron
+<!-- rule:apps-testing-declares-gate-scripts --> Each name says the moment it guards. The tag and the cron run `verify:push` by
+name, so an app lacking it sits outside the cron
 ([`CONFIG_BASELINE.md` §4](./CONFIG_BASELINE.md#4-the-script-set)).
 
 ### 6d. Port slots declare a port and address
@@ -261,14 +262,14 @@ reports it as current. A repository that cannot meet this records the exception 
 
 | Moment | Command |
 | --- | --- |
-| Interim, while writing | `bun run verify:static`, as often as it helps; it closes nothing |
-| Task close, before review | `bun run verify:unit` |
-| Approval, before the user approves a commit | `bun run verify`, by the verification runner |
-| Tag | `bun run verify:scheduled`, run by `forge release`; the remote CI then runs `verify:unit` on the tag |
-| Production push, before the user pushes a commit to `production` | `bun run verify:scheduled` on a clean checkout of that commit |
-| Daily cron | `bun run verify:scheduled` on the default branch as committed, run by the ledger host |
+| Interim, while writing | `bun run verify:edit`, as often as it helps; it closes nothing |
+| Task close, before review | `bun run verify:review` |
+| Approval, before the user approves a commit | `bun run verify:commit`, by the verification runner |
+| Tag | `bun run verify:push`, run by `forge release`; the remote CI then runs `verify:review` on the tag |
+| Production push, before the user pushes a commit to `production` | `bun run verify:push` on a clean checkout of that commit |
+| Daily cron | `bun run verify:push` on the default branch as committed, run by the ledger host |
 
-**`verify:scheduled` belongs to the tag, the production push and the cron.** An agent runs it only for a release or a deploy the user asked for, and
+**`verify:push` belongs to the tag, the production push and the cron.** An agent runs it only for a release or a deploy the user asked for, and
 never plans it into a task or reports it as owed. A break any of these runs finds reaches the ledger as a task.
 
 **An app deploys from `production`, and the host's `pre-push` hook, where installed, refuses a commit that run has not passed on.** Forge's

@@ -18,7 +18,21 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Breaking Changes
+
+- **The four gate scripts are named after the moment each guards, and `validate-config-files` fails a `package.json` that lacks one or keeps an old
+  name.** The tiers they run are unchanged. Rename them in `package.json`, in `config/release.config.ts` and in your CI, and run `warden sync`.
+  It leaves an existing `CLAUDE.md` alone, so rename them in its Checks section by hand:
+
+  | Was | Now | Runs |
+  | --- | --- | --- |
+  | `verify:static` | `verify:edit` | `forge verify --tier static` |
+  | `verify:unit` | `verify:review` | `forge verify --tier unit` |
+  | `verify`, as the approval gate | `verify:commit` | `forge verify --tier runtime` |
+  | `verify:scheduled` | `verify:push` | `forge verify --tier scheduled` |
+
+  Keep `verify` for its flags, such as `bun run verify --only lint`. Re-run `hooks/install.sh` on the host wherever the hook is installed, because
+  the copy from 0.8.15 does not recognise `verify:push` and stops guarding `production`.
 
 ---
 

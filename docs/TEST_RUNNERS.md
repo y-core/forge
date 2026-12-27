@@ -42,7 +42,7 @@ set runs the installed `playwright` binary under node ([`NAMESPACES.md`](NAMESPA
 loudly rather than falling back. Every app builds its projects through `@y-core/forge/tooling/playwright`
 ([`src/tooling/playwright/README.md`](../src/tooling/playwright/README.md)), so project names match the gate's rows.
 
-**`validate-co-location` counts a `.browser.ts` as a module's test**, so `verify:unit` can certify a module whose only test it did not run. Forge
+**`validate-co-location` counts a `.browser.ts` as a module's test**, so `verify:review` can certify a module whose only test it did not run. Forge
 accepts this, because demanding a second unit file would buy a fake one.
 
 <!-- rule:forge-no-dom-shim --> The reasons are [`TESTING.md`](../warden/canon/libs/TESTING.md#1c-the-browser-set) §1c's. forge adds one: only the
@@ -179,7 +179,7 @@ app under test as production does and drives it through `app.request`
 
 <!-- rule:forge-gate-no-build-step --> A consumer runs forge as written, so a built artifact is one no consumer receives.
 
-**forge's tag runs `unit` on the remote**, because `forge release` runs `verify:scheduled` locally and refuses to tag a tree it has not passed. A
+**forge's tag runs `unit` on the remote**, because `forge release` runs `verify:push` locally and refuses to tag a tree it has not passed. A
 tag pushed by hand or past `--allow-unverified` reaches no runtime suite.
 
 **A test that writes into the tree costs every later `--reuse` run a whole `unit`**, because a receipt answers only for the bytes it records

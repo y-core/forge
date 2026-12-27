@@ -68,8 +68,11 @@ holds twice.
 
 | Script | Runs |
 | --- | --- |
-| `verify` | `forge verify`, the approval gate |
-| `verify:static`, `verify:unit`, `verify:scheduled` | `forge verify --tier <tier>` |
+| `verify` | `forge verify`, for its flags, such as `--only <step>` |
+| `verify:edit` | `forge verify --tier static` |
+| `verify:review` | `forge verify --tier unit` |
+| `verify:commit` | `forge verify --tier runtime` |
+| `verify:push` | `forge verify --tier scheduled` |
 | `fix` | `forge verify --fix`, which writes and reports nothing |
 | `lint` | `forge verify --only lint`, which reports and writes nothing |
 | `test` | `bun test` |

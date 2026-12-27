@@ -62,9 +62,9 @@ jobs:
       - name: install ripgrep
         run: sudo apt-get update && sudo apt-get install -y ripgrep
 
-      # `unit`, not `scheduled`: `forge release` refuses to tag a tree `verify:scheduled` has not passed (TEST_RUNNERS.md §6)
+      # `unit`, not `scheduled`: `forge release` refuses to tag a tree `verify:push` has not passed (TEST_RUNNERS.md §6)
       - name: verify
-        run: bun run verify:unit
+        run: bun run verify:review
 
       - name: pack
         run: bun pm pack --filename "y-core-forge-${VERSION}.tgz"

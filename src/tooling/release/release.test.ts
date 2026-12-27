@@ -921,7 +921,7 @@ describe("createReleaseCommand() — an unanswerable branch question and a gate 
 
 describe("defineReleaseConfig()", () => {
   it("returns its argument unchanged", () => {
-    const config = { gateCommand: ["bun", "run", "verify:scheduled"] };
+    const config = { gateCommand: ["bun", "run", "verify:push"] };
 
     expect(defineReleaseConfig(config)).toBe(config);
   });
@@ -1639,9 +1639,9 @@ describe("createReleaseCommand() — the gate record", () => {
   it("runs the gate again when the record names another gate command", () => {
     const fake = writtenRepo();
 
-    fake.run([], RESUME_FLAGS, { gateCommand: ["bun", "run", "verify:unit"] });
+    fake.run([], RESUME_FLAGS, { gateCommand: ["bun", "run", "verify:review"] });
 
-    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify:unit"]]]);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify:review"]]]);
   });
 
   it("runs the gate again when the record covers another file set", () => {
