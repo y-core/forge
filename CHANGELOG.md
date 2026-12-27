@@ -18,11 +18,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-### Added
-
-- **`hooks/install.sh` installs the `production` push hook in the app you run it from**, and changes no other repository. Run it on your host in
-  each clone of each app that deploys from `production`:
-  [Installing the hook on the host](src/tooling/gate/README.md#installing-the-hook-on-the-host).
+_Nothing yet._
 
 ---
 
@@ -37,6 +33,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 - **A push to `production` can be refused until `bun run verify:scheduled` has passed on that exact commit.** The gate, or a `forge release` gated by
   it, records the commit as a `VerifiedCommit`, and a `pre-push` hook reads it. Install the hook once on your host:
+  [Installing the hook on the host](src/tooling/gate/README.md#installing-the-hook-on-the-host).
+
+- **`hooks/install.sh` installs the `production` push hook in the app you run it from**, and changes no other repository. Run it on your host in
+  each clone of each app that deploys from `production`:
   [Installing the hook on the host](src/tooling/gate/README.md#installing-the-hook-on-the-host).
 
 ### Changed
