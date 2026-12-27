@@ -83,8 +83,8 @@ structurally.
 
 ### 1g. The cross-engine subset
 
-**This subset runs on Firefox and WebKit as `test:browser:cross-engine`, a `scheduled` row**, so a tag waits on it: forge ships the UI an
-application signs off against there. For an application those engines run every spec
+**This subset runs on Firefox and WebKit as `test:browser:cross-engine`, a `scheduled` row**, so a push to `main` and a tag wait on it: forge
+ships the UI an application signs off against there. For an application those engines run every spec
 ([`TESTING.md`](../warden/canon/apps/TESTING.md#6e-one-tier-per-moment) §6e).
 
 **A spec joins the subset when its assertion reads what the engine computes.** That covers layout and anchor placement, top-layer and popover
@@ -179,8 +179,8 @@ app under test as production does and drives it through `app.request`
 
 <!-- rule:forge-gate-no-build-step --> A consumer runs forge as written, so a built artifact is one no consumer receives.
 
-**forge's tag runs `unit` on the remote**, because `forge release` runs `verify:push` locally and refuses to tag a tree it has not passed. A
-tag pushed by hand or past `--allow-unverified` reaches no runtime suite.
+**forge's tag runs `unit` on the remote**, because `forge release` runs `verify:push` locally and refuses to tag a tree it has not passed. A tag
+that gets past the push hook ([`BUILD_TOOLING.md`](BUILD_TOOLING.md#2j-the-checkout-and-the-amend-floor) §2j) may have met no runtime suite.
 
 **A test that writes into the tree costs every later `--reuse` run a whole `unit`**, because a receipt answers only for the bytes it records
 ([`TESTING.md`](../warden/canon/libs/TESTING.md#6d-a-scoped-run-is-not-a-gate-run) §6d).

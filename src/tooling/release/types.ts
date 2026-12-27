@@ -145,7 +145,7 @@ export interface ReleaseDeps {
   writeGateRecord: (cwd: string, tag: string, record: GateRecord) => void;
   /** The tier the gate has on record for the whole repository at `tree`, or `undefined` when it has none. */
   gatedTier: (cwd: string, tree: string) => GateTier | undefined;
-  /** Records `commit` as one that may be pushed to `production`; `false` when nothing was written. */
+  /** Records `commit` as one that may be pushed; `false` when nothing was written. */
   recordVerifiedCommit: (cwd: string, commit: string, record: VerifiedCommit) => boolean;
 }
 

@@ -98,7 +98,7 @@ reference.
 **The formatters in `src/tooling/gate/report.ts` stay unpublished**, so gate lines are not frozen fleet-wide. **The `--reuse` receipt lives in the
 git directory**, because in the working tree it would need every consumer's `.gitignore` and would change the tree hash it records. A reviewer's
 baseline rests on that receipt, never on an author's report
-([`CODE_REVIEW.md`](../warden/canon/libs/CODE_REVIEW.md#1a-preparing-before-the-review-starts) §1a). **A commit cleared for production has
+([`CODE_REVIEW.md`](../warden/canon/libs/CODE_REVIEW.md#1a-preparing-before-the-review-starts) §1a). **A commit cleared for a push has
 its own record** ([`CLOUDFLARE_TOOLING.md`](CLOUDFLARE_TOOLING.md) §2), because the next run replaces the one receipt.
 
 ### 2g. createCloudflareWorkerSteps — the fleet preset
@@ -176,6 +176,13 @@ the check is the full gate `cc-tester` runs before approval. One checkout holds 
 <!-- rule:forge-fleet-settings-deny-push-options --> A deny list cannot enumerate every spelling of a push, so it also denies `git -c`,
 `--config-env` and `git config`, through which a push alias could be set. Its `*` spans spaces, so a rule behind `git -C <dir>` also matches a later
 word such as `push` in a commit message; run such a command from inside the directory.
+
+**A commit goes to `main` only once `verify:push` passed on it**, in forge, in every library and in every app, because `main` is what the next
+clone, the cron and `production` start from. Only the pushed tip needs the pass: nobody is handed the commits under it. `main` only moves
+forward, so an undo is a revert. A version tag needs the same pass and a commit already on `main`, because the tag is what a library ships.
+
+**A `pre-push` hook on the host holds the rule**. [`CLOUDFLARE_TOOLING.md`](CLOUDFLARE_TOOLING.md#2-an-armed-build-is-never-deployed) §2 says why
+it is a hook and what gets past it.
 
 **The amend floor is `origin/main`.** Above it, a commit the user approved and has not pushed may be reworded with a new approval. A content change
 is a new handoff, and a tagged commit is never amended. At or below it, history is published.

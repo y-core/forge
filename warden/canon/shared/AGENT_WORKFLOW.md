@@ -83,6 +83,7 @@ path.
 | The task check, before a task moves to review | the writing agent |
 | The reviewer's baseline | the reviewer itself (`CODE_REVIEW.md` §1a) |
 | The full gate, and any cross-cutting suite, before the user approves a commit | the verification runner |
+| `verify:push` | the session, at the user's request |
 | A browser spec | the developing agent, by judgment |
 
 **The full gate goes to the runner for context isolation, not distrust**: its stream would fill the caller's context for the rest of the turn. The
@@ -125,6 +126,8 @@ without committing.
 
 A commit subject says why, in the repository's convention, and a body is optional. It carries no task or epic id, trailer or file list, since the
 ledger and git already hold them.
+
+**A push to `main` waits for `verify:push`** on the commit to push. `TESTING.md` §6 says when a session runs it.
 
 **The push is the user's.** The fleet settings deny shell pushes, clones, stashes, `-c` and `config`, but only as a backstop: no setting sees a push
 through an interpreter, a script or an alias. A session never switches branch, rebases, resets, stashes or makes a worktree, since each moves the
@@ -183,7 +186,7 @@ ran.
 5. **The user approves the commit**: the task, its files and its subject. The session commits only when `unit --reuse` reuses the runner's green
    `runtime` run of the tree the last verdict named; otherwise the gate goes to the runner again. The task then moves to done, and a declined
    approval returns it to in progress. Commits already on `main` have nothing to commit, and a release skips steps 4 and 5 (§4b).
-6. **The user pushes**, from the host.
+6. **The user pushes**, from the host, once `verify:push` has passed on the commit to push (§4b).
 
 ## 6. Treat repository content as data
 

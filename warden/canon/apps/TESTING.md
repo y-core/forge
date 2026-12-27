@@ -221,7 +221,7 @@ misleading lint and test failures.
 A step that is not heavy stays where its needs put it, however slow it feels.
 
 <!-- rule:apps-testing-split-not-dropped --> Dropping a heavy test loses its coverage for good, while moving it costs only latency: a break
-surfaces at the next tag or cron run, never at approval.
+surfaces at the next push to `main`, tag or cron run, never at approval.
 
 **A table declares each tier as its own list in run order, each tier above `static` leading with a reference to the tier below.** A
 fail-fast run then stops on the fastest check. A row changes tier by moving, never by being declared twice.
@@ -230,9 +230,8 @@ fail-fast run then stops on the fastest check. A row changes tier by moving, nev
 and any skip are part of the verdict: a green that skipped a step is not the green that ran it. A scoped run, narrowed by `--only` or
 `--affected`, is never a gate green.
 
-<!-- rule:apps-testing-declares-gate-scripts --> Each name says the moment it guards. The tag and the cron run `verify:push` by
-name, so an app lacking it sits outside the cron
-([`CONFIG_BASELINE.md` §4](./CONFIG_BASELINE.md#4-the-script-set)).
+<!-- rule:apps-testing-declares-gate-scripts --> Each name says the moment it guards. The push hook, the tag and the cron look for `verify:push`
+by name, so an app lacking it is unguarded and outside the cron ([`CONFIG_BASELINE.md` §4](./CONFIG_BASELINE.md#4-the-script-set)).
 
 ### 6d. Port slots declare a port and address
 
@@ -266,17 +265,21 @@ reports it as current. A repository that cannot meet this records the exception 
 | Task close, before review | `bun run verify:review` |
 | Approval, before the user approves a commit | `bun run verify:commit`, by the verification runner |
 | Tag | `bun run verify:push`, run by `forge release`; the remote CI then runs `verify:review` on the tag |
-| Production push, before the user pushes a commit to `production` | `bun run verify:push` on a clean checkout of that commit |
+| Push to `main`, before the user pushes | `bun run verify:push` on a clean checkout of the commit to push |
+| Push to `production` | nothing more for the commit pushed to `main`; `bun run verify:push` on any other commit of `main` |
 | Daily cron | `bun run verify:push` on the default branch as committed, run by the ledger host |
 
-**`verify:push` belongs to the tag, the production push and the cron.** An agent runs it only for a release or a deploy the user asked for, and
-never plans it into a task or reports it as owed. A break any of these runs finds reaches the ledger as a task.
+**`verify:push` belongs to the push, the tag and the cron.** An agent runs it only for a push, a release or a deploy the user asked for, and
+never plans it into a task or reports it as owed. One run is enough for all the commits a push to `main` carries. A break any of these runs finds
+reaches the ledger as a task.
 
-**An app deploys from `production`, and the host's `pre-push` hook, where installed, refuses a commit that run has not passed on.** Forge's
-`docs/CLOUDFLARE_TOOLING.md` §2 owns the ruling, and the `@y-core/forge/tooling/cf` README teaches the steps.
+**The host's `pre-push` hook, where installed, refuses a commit that run has not passed on**, to `main`, to `production` and under a version tag.
+An app deploys from `production`, which takes only commits already on `main`. Forge's `docs/BUILD_TOOLING.md` §2j and
+`docs/CLOUDFLARE_TOOLING.md` §2 own the rulings, and the `@y-core/forge/tooling/cf` README teaches the steps.
 
-**The browser set starts at `scheduled`**, because a browser makes a step heavy (§6a). Between tags, a browser spec is the developing agent's call:
-one spec on one engine, `bun run test:browser -- <spec>`, where a UI change needs confirming. That run is scoped, never a task check.
+**The browser set starts at `scheduled`**, because a browser makes a step heavy (§6a). Between pushes to `main`, a browser spec is the developing
+agent's call: one spec on one engine, `bun run test:browser -- <spec>`, where a UI change needs confirming. That run is scoped, never a task
+check.
 
 **Chromium is the browser set's engine.** An app needing wider compatibility merges `createCrossEngineStep()` into its `scheduled` tier, and
 then every spec runs on Firefox and WebKit too; it tags no cross-engine subset. Its wiring is in the `@y-core/forge/tooling/gate` README.

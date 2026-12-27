@@ -196,13 +196,18 @@ There is one gate command, with tiers `static ⊆ unit ⊆ runtime ⊆ scheduled
 | Interim, while writing | `verify:edit`, as often as it helps; it closes nothing (`AGENT_WORKFLOW.md` §4) |
 | Task close, before review | `verify:review` |
 | Approval, before the user approves a commit | `verify:commit`, by the verification runner |
+| Push to `main`, before the user pushes | `verify:push` on a clean checkout of the commit to push |
 | Tag | `verify:push`, by the release command; remote CI then runs `verify:review` on the tag |
 | Daily cron | `verify:push` on a fresh checkout of the default branch, by the ledger host |
 
 A browser spec is the developing agent's call: one spec on one engine where a UI change needs confirming, never the whole set.
 
-**An agent never runs `verify:push` on its own, plans it into a task or reports it as owed.** The tag and the cron own it, and the cron
-files a break in the ledger as one open task.
+**An agent runs `verify:push` only for a push or a release the user asked for**, and never plans it into a task or reports it as owed. The push,
+the tag and the cron own it, and the cron files a break in the ledger as one open task. One run is enough for all the commits a push to `main`
+carries.
+
+**The host's `pre-push` hook, where installed, refuses a commit that run has not passed on**, to `main` and under a version tag. Forge's
+`docs/BUILD_TOOLING.md` §2j owns the ruling.
 
 ### 6c. The lines between the tiers
 
@@ -223,11 +228,11 @@ A step is heavy when any of these holds:
 - it is a soak, a live-network or a deep property run;
 - its test set takes more than 60 seconds, or one test in it more than 10.
 
-A heavy test inside `unit` is split into its own `scheduled` set, never deleted or skipped. The price is that a heavy step's break surfaces at the
-next cron or tag, not at approval.
+A heavy test inside `unit` is split into its own `scheduled` set, never deleted or skipped. The price is that a heavy step's break surfaces at
+the next push to `main`, tag or cron run, not at approval.
 
-<!-- rule:libs-testing-declares-gate-scripts --> Each name says the moment it guards, so a command learned in one
-repository works in the next. The cron runs `verify:push` by name, so a repository without it is outside the cron.
+<!-- rule:libs-testing-declares-gate-scripts --> Each name says the moment it guards, so a command learned in one repository works in the next.
+The push hook and the cron look for `verify:push` by name, so a repository without it is unguarded and outside the cron.
 
 Below `scheduled`, a step runs only when the pending changes reach it. Derive its reach from a graph a check already holds, never a hand-kept path
 list; `scheduled` runs every step whole as the backstop. `selectStepRuns` and `resolveTiers` document selection and table expansion.

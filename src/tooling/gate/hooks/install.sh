@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs the production push hook in the current repository, or in each one named: `sh install.sh [<repository>...]`.
+# Installs the push hook in the current repository, or in each one named: `sh install.sh [<repository>...]`.
 # Writes only inside each repository's git directory: see "Installing the hook on the host" in src/tooling/gate/README.md.
 # Needs only POSIX sh and git.
 
@@ -39,5 +39,5 @@ for repo in "$@"; do
   cmp -s "$hook" "$copy" || { cp "$hook" "$copy.new" && mv -f "$copy.new" "$copy"; } || fail "could not write $copy."
   set_local "$repo" hook.forge-production.command "$command" && set_local "$repo" hook.forge-production.event pre-push ||
     fail "could not write the git config of $root."
-  printf '✓ %s refuses an unproven push to production\n' "$root"
+  printf '✓ %s refuses an unproven push to main, to production or of a version tag\n' "$root"
 done

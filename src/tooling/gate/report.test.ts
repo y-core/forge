@@ -343,13 +343,13 @@ describe("formatReceiptWithheld()", () => {
   });
 });
 
-describe("the lines about a commit bound for production", () => {
+describe("the lines about a commit bound for a push", () => {
   it("name the commit and what a push of it will do", () => {
     expect([formatCommitCleared("abc"), formatCommitUncleared(), formatCommitUnrecorded("abc"), formatCommitStuck("abc")]).toEqual([
-      "✓ abc may be pushed to production",
-      "○ this run judged uncommitted changes, so it cleared no commit for production",
-      "✗ abc passed, but its record could not be written, so a push of it to production is refused",
-      "✗ abc failed, but its record could not be removed — do not push it to production",
+      "✓ abc may be pushed",
+      "○ this run judged uncommitted changes, so it cleared no commit for a push",
+      "✗ abc passed, but its record could not be written, so a push of it is refused",
+      "✗ abc failed, but its record could not be removed — do not push it",
     ]);
   });
 

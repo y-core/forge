@@ -170,19 +170,19 @@ export function formatReceiptStuck(path: string, style: Colorize = stylePlain): 
   return `${style.red("✗")} the receipt could not be withdrawn — \`--reuse\` may answer from an earlier green run until \`${path}\` is removed`;
 }
 
-/** Formats the line naming the commit a `scheduled` pass cleared for the `production` branch. */
+/** Formats the line naming the commit a `scheduled` pass cleared for a push. */
 export function formatCommitCleared(commit: string, style: Colorize = stylePlain): string {
-  return `${style.green("✓")} ${commit} may be pushed to production`;
+  return `${style.green("✓")} ${commit} may be pushed`;
 }
 
 /** Formats the line a `scheduled` pass over uncommitted changes prints, since no commit holds what it judged. */
 export function formatCommitUncleared(style: Colorize = stylePlain): string {
-  return `${style.yellow("○")} this run judged uncommitted changes, so it cleared no commit for production`;
+  return `${style.yellow("○")} this run judged uncommitted changes, so it cleared no commit for a push`;
 }
 
 /** Formats the line shown when a commit passed and its record could not be written. */
 export function formatCommitUnrecorded(commit: string, style: Colorize = stylePlain): string {
-  return `${style.red("✗")} ${commit} passed, but its record could not be written, so a push of it to production is refused`;
+  return `${style.red("✗")} ${commit} passed, but its record could not be written, so a push of it is refused`;
 }
 
 /** Formats the line `forge release` prints when its own gate did not judge exactly the commit it tagged, whole, at `scheduled`. */
@@ -190,9 +190,9 @@ export function formatReleaseUncleared(commit: string, style: Colorize = stylePl
   return `${style.yellow("○")} this release did not clear ${commit}, because its gate did not pass at \`--tier scheduled\` on exactly what that commit holds — run \`bun run verify:push\` on a clean checkout of it before you push`;
 }
 
-/** Formats the line a red run prints when its commit stays cleared for production because the record could not be removed. */
+/** Formats the line a red run prints when its commit stays cleared for a push because the record could not be removed. */
 export function formatCommitStuck(commit: string, style: Colorize = stylePlain): string {
-  return `${style.red("✗")} ${commit} failed, but its record could not be removed — do not push it to production`;
+  return `${style.red("✗")} ${commit} failed, but its record could not be removed — do not push it`;
 }
 
 /** Formats the line an `--affected` run prints when its changes touch no step, which is neither green nor the gate. */

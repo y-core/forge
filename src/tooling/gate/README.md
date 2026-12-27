@@ -154,26 +154,47 @@ export const stepsConfig = defineStepsConfig({
 });
 ```
 
-## Clearing a commit for production
+## Clearing a commit for a push
 
-A green `bun run verify:push` on a clean checkout clears that commit, and a `pre-push` hook on your host refuses a push of any other to
-`production` ([`CLOUDFLARE_TOOLING.md`][ct-2] §2). The deploy steps are the [`tooling/cf` README][cf-live]'s.
+A green `bun run verify:push` on a clean checkout clears that commit, and a `pre-push` hook on your host refuses a guarded push of any other
+([`BUILD_TOOLING.md`][bt-2j] §2j):
 
-The gate prints `✓ <sha> may be pushed to production` when it clears the commit. It clears none when you have uncommitted changes, or under
-`--only`, `--affected` or a `--config` of your own. If you ran it just before committing, `bun run verify:push --reuse` clears the new
-commit at once.
+| Push to | Refused when |
+| --- | --- |
+| `main` | the commit is not cleared, the push is not a fast-forward, or it deletes the branch |
+| `production` | the same, or the commit is not on `main` yet |
+| a version tag, `v` and a digit | the commit is not cleared, or not on `main` yet |
+| anything else | never |
+
+Run the gate once per push, not per commit, then push each ref on its own, `main` first:
+
+```bash
+bun run verify:push                  # in the container
+git push origin main                 # on the host, as is each push below
+git push origin refs/tags/v1.2.0     # a release
+git push origin main:production      # an app going live
+```
+
+Push by the name of a remote. The hook reads `main` from the remote's tracking ref, so it refuses `production` and a version tag pushed to a URL.
+An app's deploy steps are the [`tooling/cf` README][cf-live]'s.
+
+The gate prints `✓ <sha> may be pushed` when it clears the commit. It clears none when you have uncommitted changes, or under `--only`,
+`--affected` or a `--config` of your own. If you ran it just before committing, `bun run verify:push --reuse` clears the new commit at once.
+
+`git push --no-verify` skips the hook. Keep it for an emergency, because nothing then proves the gate passed.
 
 ### Installing the hook on the host
 
 **Read `install.sh` and `pre-push.sh` before each run**, because the container can write both.
 
-Run this on the host in the checkout of each app that deploys from `production`. It is safe to run again:
+Run this on the host in the checkout of each app and library, once its `package.json` declares `verify:push`. It is safe to run again:
 
 ```bash
 sh node_modules/@y-core/forge/src/tooling/gate/hooks/install.sh
 ```
 
-It writes only inside that repository's `.git`, so no other repository changes.
+In forge's own checkout, run `sh src/tooling/gate/hooks/install.sh`. The script writes only inside that repository's `.git`, so no other repository
+changes.
 
 - **Run it again in each new clone.** Git clones neither the hook nor its config, and an unguarded clone gives no warning.
 - **Run it again when the changelog says the hook changed.**
@@ -299,10 +320,10 @@ const result = promoteUnreleased(source, {
 [bt-2]: ../../../docs/BUILD_TOOLING.md#2-toolinggate-and-toolingrelease--project-tooling
 [bt-2d]: ../../../docs/BUILD_TOOLING.md#2d-changelog-promotion--the-unreleased-contract
 [bt-2i]: ../../../docs/BUILD_TOOLING.md#2i-checks-are-functions-not-scripts
+[bt-2j]: ../../../docs/BUILD_TOOLING.md#2j-the-checkout-and-the-amend-floor
 [bt-2n]: ../../../docs/BUILD_TOOLING.md#2n-a-node-reached-export-is-declared-under-forgenode
 [cb-6]: ../../../warden/canon/apps/CONFIG_BASELINE.md#6-config-modules-under-config
 [cb-4]: ../../../warden/canon/apps/CONFIG_BASELINE.md#4-the-script-set
-[ct-2]: ../../../docs/CLOUDFLARE_TOOLING.md#2-an-armed-build-is-never-deployed
 [cf-live]: ../cf/README.md#going-live
 [cf-secrets]: ../cf/README.md#keeping-secretsrequired-in-step-with-the-declaration
 [cli-readme]: ../cli/README.md

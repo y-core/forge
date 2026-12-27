@@ -25,11 +25,13 @@ handoff's last verdict block named, the reviewed but uncommitted task awaiting a
 | Interim | `bun run verify:edit` | While writing — every step that judges the source without running it |
 | Task | `bun run verify:review` | Before a task moves to review; yours to run |
 | Approval | `bun run verify:commit` on the reviewed tree | Before the user approves a commit — sent to `cc-tester`; a release is gated by `verify:push` in the release command instead |
+| Push | `bun run verify:push` on a clean checkout | Before the user pushes to `main` — run it only when the user asks for the push |
 | Browser spec | one spec, one engine | Only where a UI change needs confirming (`TESTING.md` §6a) |
 
 `package.json` does not show two options: `bun run verify --only <step>` runs one step, and `bun run verify --list` prints a tier's steps. The
 step list lives in `config/steps.config.ts`, and `SOURCE_OF_TRUTH.md` §2f names the owner of each other part of the gate. `verify:push`
-belongs to the release command and the daily cron. Agents run it only through a release the user asked for (`TESTING.md` §6a).
+belongs to the push to `main`, the release command and the daily cron. Agents run it only for a push or a release the user asked for
+(`TESTING.md` §6a).
 
 `bun run verify --json` prints only the failures, each as `{ step, rule, file, line, message }`. `warden check --diff HEAD` runs
 the register's review patterns over the uncommitted change and reports each hit with its triage.

@@ -125,5 +125,5 @@ try {
 [bt-2d]: ../../../docs/BUILD_TOOLING.md#2d-changelog-promotion--the-unreleased-contract
 [bt-2h]: ../../../docs/BUILD_TOOLING.md#2h-roots-are-stated-or-derived-never-discovered
 [bt-2j]: ../../../docs/BUILD_TOOLING.md#2j-the-checkout-and-the-amend-floor
-[gate-production]: ../gate/README.md#clearing-a-commit-for-production
+[gate-production]: ../gate/README.md#clearing-a-commit-for-a-push
 [gate-readme]: ../gate/README.md

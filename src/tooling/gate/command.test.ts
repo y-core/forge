@@ -819,10 +819,10 @@ describe("createGateCommand() — the receipt a passing run records", () => {
   });
 });
 
-describe("createGateCommand() — the commit a scheduled pass clears for production", () => {
+describe("createGateCommand() — the commit a scheduled pass clears for a push", () => {
   const TEMPLATE = worktreeRoot({ ".gitignore": "ignored.log\n", "a.txt": "alpha\n", "app/b.txt": "beta\n" });
   const SCHEDULED = { tier: "scheduled" };
-  const DIRTY = "○ this run judged uncommitted changes, so it cleared no commit for production";
+  const DIRTY = "○ this run judged uncommitted changes, so it cleared no commit for a push";
 
   function repo(): { root: string; head: string; cleared: () => string[] } {
     const root = cloneWorktree(TEMPLATE);
@@ -842,7 +842,7 @@ describe("createGateCommand() — the commit a scheduled pass clears for product
     writeFileSync(join(root, "ignored.log"), "noise\n");
     const { logs, code } = await run([passing("alpha")], SCHEDULED, { cwd: root });
 
-    expect([code, cleared(), logs.at(-1)]).toEqual([undefined, [head], `✓ ${head} may be pushed to production`]);
+    expect([code, cleared(), logs.at(-1)]).toEqual([undefined, [head], `✓ ${head} may be pushed`]);
     const record = JSON.parse(readFileSync(join(root, ".git/forge-verified", head), "utf-8"));
     expect(record).toEqual({ tree: worktreeHash(root), forge: forgeDigest, passedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) });
   });
@@ -857,7 +857,7 @@ describe("createGateCommand() — the commit a scheduled pass clears for product
     }
   });
 
-  it("records nothing, and says nothing of production, below scheduled, scoped, over another table or under a subdirectory", async () => {
+  it("records nothing, and says nothing of a push, below scheduled, scoped, over another table or under a subdirectory", async () => {
     const runs: [Record<string, unknown>, { receipt?: boolean; below?: string }][] = [
       [{ tier: "static" }, {}],
       [{ tier: "unit" }, {}],
@@ -871,7 +871,7 @@ describe("createGateCommand() — the commit a scheduled pass clears for product
       const { root, cleared } = repo();
       const { logs } = await run([passing("alpha")], flags, { cwd: join(root, below), ...(receipt === undefined ? {} : { receipt }) });
 
-      expect([cleared(), logs.filter((line) => line.includes("production"))]).toEqual([[], []]);
+      expect([cleared(), logs.filter((line) => line.includes("push"))]).toEqual([[], []]);
     }
   });
 
@@ -914,7 +914,7 @@ describe("createGateCommand() — the commit a scheduled pass clears for product
 
     expect(logs).toEqual([
       `✓ verify --tier scheduled — reused the passing scheduled run of tree ${worktreeHash(root) ?? ""}; no step ran`,
-      `✓ ${head} may be pushed to production`,
+      `✓ ${head} may be pushed`,
     ]);
     expect(cleared()).toEqual([head]);
   });
@@ -951,8 +951,8 @@ describe("createGateCommand() — the commit a scheduled pass clears for product
     const green = await run([passing("alpha")], SCHEDULED, { cwd: root });
     const red = await run([failing("alpha")], SCHEDULED, { cwd: root });
 
-    expect(green.logs.at(-1)).toBe(`✗ ${head} passed, but its record could not be written, so a push of it to production is refused`);
-    expect(red.logs).toContain(`✗ ${head} failed, but its record could not be removed — do not push it to production`);
+    expect(green.logs.at(-1)).toBe(`✗ ${head} passed, but its record could not be written, so a push of it is refused`);
+    expect(red.logs).toContain(`✗ ${head} failed, but its record could not be removed — do not push it`);
   });
 });
 

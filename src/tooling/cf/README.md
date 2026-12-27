@@ -101,16 +101,14 @@ An app deploys from its `production` branch, never from `main` ([`CLOUDFLARE_TOO
 [hook][gate-production] on the host first, then for each deploy:
 
 1. Run `bun run verify:push` in the container, on a clean checkout of the commit.
-2. Run `git push origin main` on the host, which deploys nothing.
-3. Run `git push origin main:production` on the host. For an earlier commit on `main`, run
-   `git push origin <commit>:refs/heads/production`.
+2. Run `git push origin main` on the host, which deploys nothing. `production` takes only a commit `main` already holds.
+3. Run `git push origin main:production` on the host. For an earlier commit on `main`, which needs step 1 of its
+   own, run `git push origin <commit>:refs/heads/production`.
 
 Expected result: Workers Builds builds the commit and deploys it.
 
 **To undo a deploy**, revert the commit on `main`, keep the file of any migration already applied ([`DATABASE_MANAGEMENT.md`][dm-1] §1), and follow
 the same steps. Never force the branch back.
-
-`git push --no-verify` skips the hook. Keep it for an emergency, because nothing then proves the full gate passed.
 
 ### Carrying an existing key into a slot
 
@@ -436,7 +434,7 @@ The engine beneath them is `@internal` ([`CLOUDFLARE_TOOLING.md`][ct-1h] §1h).
 [ct-1k]: ../../../docs/CLOUDFLARE_TOOLING.md#1k-the-wrangler-dev-block-holds-the-dev-address
 [ct-2]: ../../../docs/CLOUDFLARE_TOOLING.md#2-an-armed-build-is-never-deployed
 [dm-1]: ../../../docs/DATABASE_MANAGEMENT.md#1-migrations-only-move-forward
-[gate-production]: ../gate/README.md#clearing-a-commit-for-production
+[gate-production]: ../gate/README.md#clearing-a-commit-for-a-push
 [db-scripts]: ../db/README.md#wiring-it-into-scripts-and-ci
 [gate-secrets]: ../gate/README.md#holding-secrets-to-the-declaration
 [keyring-rotate]: ../../crypto/keyring/README.md#rotating-the-roots-keys

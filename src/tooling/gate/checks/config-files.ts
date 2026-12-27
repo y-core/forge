@@ -493,7 +493,12 @@ const GATE_SCRIPTS: readonly { name: string; was?: string; tier: GateTier; runs:
   { name: "verify:edit", was: "verify:static", tier: "static", runs: "it is the check run while writing" },
   { name: "verify:review", was: "verify:unit", tier: "unit", runs: "it is the check run before review" },
   { name: "verify:commit", tier: "runtime", runs: "it is the gate run before a commit is approved" },
-  { name: "verify:push", was: "verify:scheduled", tier: "scheduled", runs: "the release and the daily cron run it" },
+  {
+    name: "verify:push",
+    was: "verify:scheduled",
+    tier: "scheduled",
+    runs: "the push hook looks for it, and the release and the daily cron run it",
+  },
 ];
 
 const TOOLCHAIN_PINS = ["@playwright/test"];

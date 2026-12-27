@@ -1968,7 +1968,7 @@ describe("createReleaseCommand() — the gate record", () => {
   });
 });
 
-describe("createReleaseCommand() — clearing the release commit for production", () => {
+describe("createReleaseCommand() — clearing the release commit for a push", () => {
   type Fake = ReturnType<typeof createFakeRepo>;
   const at = (fake: Fake, tier: GateTier | undefined): Fake => {
     fake.deps.gatedTier.mockImplementation(() => tier);
@@ -1994,7 +1994,7 @@ describe("createReleaseCommand() — clearing the release commit for production"
 
     expect(fake.deps.gatedTier.mock.calls).toEqual([["/project", treeOf(fake.repo.head)]]);
     expect(cleared(fake)).toEqual([["2".repeat(40), treeOf(fake.repo.head), new Date(2026, 1, 3).toISOString()]]);
-    expect(logs).toContain(`\n✓ ${"2".repeat(40)} may be pushed to production`);
+    expect(logs).toContain(`\n✓ ${"2".repeat(40)} may be pushed`);
   });
 
   it("keeps the tier on the gate record, so a resumed release that skips the gate records its commit too", () => {
@@ -2236,6 +2236,39 @@ describe("forge release end to end in a real repository", () => {
 
       const commit = git(root, ["rev-parse", "v1.0.1^{commit}"]).trim();
       expect(existsSync(join(root, ".git", "forge-verified", commit))).toBe(clears);
+    } finally {
+      cleanup(fixture);
+    }
+  });
+
+  it("cuts a release whose commit the push hook takes to main, then as a tag, then to production, in that order alone", async () => {
+    const fixture = releaseRepo();
+    const { root, scratch } = fixture;
+    try {
+      const remote = join(scratch, "remote.git");
+      git(root, ["init", "-q", "--bare", remote]);
+      git(root, ["remote", "add", "origin", remote]);
+      const gate = ["bun", join(import.meta.dir, "../root/bin.ts"), "verify", "--root", root, "--tier", "scheduled"];
+      writeFileSync(join(root, "config/release.config.ts"), `export const releaseConfig = { gateCommand: ${JSON.stringify(gate)} };\n`);
+      const rows = `[{ label: "ok", run: () => ({ ok: true, findings: [], summary: "" }) }]`;
+      writeFileSync(
+        join(root, DEFAULT_STEPS_CONFIG),
+        `export const stepsConfig = { tiers: { static: ${rows}, unit: ${rows}, runtime: ${rows}, scheduled: ${rows} } };\n`,
+      );
+      const manifest = JSON.parse(MANIFEST_1_0_0);
+      writeFileSync(join(root, "package.json"), `${JSON.stringify({ ...manifest, scripts: { "verify:push": gate.join(" ") } }, null, 2)}\n`);
+      git(root, ["add", "-A"]);
+      git(root, ["commit", "-q", "-m", "chore: gate"]);
+      git(root, ["push", "-q", "origin", "HEAD:refs/heads/main", "v1.0.0"]);
+      git(root, ["config", "hook.forge-production.command", `sh '${join(import.meta.dir, "../gate/hooks/pre-push.sh")}'`]);
+      git(root, ["config", "hook.forge-production.event", "pre-push"]);
+
+      await release(root, { "allow-branch": true });
+
+      const takes = (ref: string): boolean => spawnSync("git", ["push", "-q", "origin", ref], { cwd: root, env: worktreeGitEnv() }).status === 0;
+      const [main, tag, production] = ["HEAD:refs/heads/main", "refs/tags/v1.0.1", "HEAD:refs/heads/production"] as const;
+      expect([takes(tag), takes(production)]).toEqual([false, false]);
+      expect([takes(main), takes(tag), takes(production)]).toEqual([true, true, true]);
     } finally {
       cleanup(fixture);
     }

@@ -1335,7 +1335,7 @@ describe("checkConfigFiles() — the manifest", () => {
     ["verify:edit", "it is the check run while writing"],
     ["verify:review", "it is the check run before review"],
     ["verify:commit", "it is the gate run before a commit is approved"],
-    ["verify:push", "the release and the daily cron run it"],
+    ["verify:push", "the push hook looks for it, and the release and the daily cron run it"],
   ])("fails a manifest with no `%s`, which bare `verify` does not stand in for", (name, runs) => {
     const { [name as keyof typeof SCRIPTS]: _, ...rest } = SCRIPTS;
     expect(manifestFindings({ scripts: { ...rest, verify: "forge verify" } })).toEqual([

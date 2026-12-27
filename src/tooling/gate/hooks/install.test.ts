@@ -47,19 +47,21 @@ const copyIn = (root: string): string => join(root, ".git", "forge-pre-push.sh")
 const configOf = (root: string): string => readFileSync(join(root, ".git", "config"), "utf-8");
 
 describe("install.sh", () => {
-  it("installs the hook in the current repository, which then refuses an unproven push to production alone", () => {
+  it("installs the hook in the current repository, which then refuses an unproven push to main and leaves another branch alone", () => {
     const { git, install } = host();
     const root = repo();
     const remote = scratch();
     git(remote, "init", "-q", "--bare");
 
-    expect(install(root).code).toBe(0);
+    const installed = install(root);
+    expect(installed.code).toBe(0);
+    expect(installed.stdout).toContain("refuses an unproven push to main, to production or of a version tag");
     expect(readFileSync(copyIn(root), "utf-8")).toBe(shipped);
 
-    const refused = git(root, "push", remote, "HEAD:refs/heads/production");
+    const refused = git(root, "push", remote, "HEAD:refs/heads/main");
     expect(refused.code).not.toBe(0);
-    expect(refused.stderr).toContain("push to production refused");
-    expect(git(root, "push", remote, "HEAD:refs/heads/main").code).toBe(0);
+    expect(refused.stderr).toContain("push of main refused");
+    expect(git(root, "push", remote, "HEAD:refs/heads/topic").code).toBe(0);
   });
 
   it("changes no file on a second run", () => {
@@ -109,7 +111,7 @@ describe("install.sh", () => {
 
     expect(install(linked).code).toBe(0);
     expect(readFileSync(copyIn(root), "utf-8")).toBe(shipped);
-    expect(git(linked, "push", remote, "HEAD:refs/heads/production").stderr).toContain("push to production refused");
+    expect(git(linked, "push", remote, "HEAD:refs/heads/production").stderr).toContain("push of production refused");
   });
 
   it("installs in each repository named, one with a space in its path", () => {

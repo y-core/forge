@@ -234,20 +234,19 @@ revert on `main`, pushed on. `forge cf sync` reports any other production branch
 
 **An app turns preview builds off unless it uses them**, because with them on every push to `main` builds a Preview.
 
-**Only a commit the whole `scheduled` gate passed on goes to `production`.** The gate runs in the container and the push happens on the host, so the
-gate leaves a record in the shared git directory and a `pre-push` hook reads it. **It is a hook, not a GitHub ruleset**, because a private
-repository on GitHub Free has no rulesets. It needs only `sh` and git, because the host has neither bun nor forge.
+**`production` takes only a commit that is already on `main` and has its own pass of `verify:push`**, so nothing deploys that the team has not
+been handed. [`BUILD_TOOLING.md`](BUILD_TOOLING.md#2j-the-checkout-and-the-amend-floor) §2j holds the rule for `main` and for version tags. The
+gate runs in the container and the push happens on the host, so the gate leaves a record in the shared git directory and a `pre-push` hook reads
+it. **It is a hook, not a GitHub ruleset**, because a private repository on GitHub Free has no rulesets. It needs only `sh` and git, because the
+host has neither bun nor forge.
 
-**The hook is installed per repository, and forge offers no global install**, because it is a concern of the forge app that deploys and no other
-repository on the host agreed to it. Its copy and its setting live in that repository's `.git`. The cost is that a new clone is unguarded until
-`install.sh` runs there. The container can write `.git`, so it can change what the hook runs on the host.
-
-**A release commit is cleared by its own gate run** ([`BUILD_TOOLING.md`](BUILD_TOOLING.md#2a-createreleasecommand--automated-release-workflow)
-§2a).
+**The hook is installed per repository, and forge offers no global install**, because the other repositories on the host never agreed to it. Its
+copy and its setting live in that repository's `.git`. The cost is that a new clone is unguarded until `install.sh` runs there. The container can
+write `.git`, so it can change what the hook runs on the host.
 
 **The hook stops a mistake, not a determined person.** `git push --no-verify`, a merge in GitHub's web UI and a machine without the hook all pass it
 by, and any process in the container can write a record. A push that gets past it still meets the `runtime` tier, which the Workers Builds build
-command runs. Where the GitHub plan allows a ruleset, also block force pushes and restrict updates on `production`.
+command runs. Where the GitHub plan allows a ruleset, also block force pushes and restrict updates on `main` and `production`.
 
 **`warden/claude/settings.json` denies no deploy command.** `validate-deploy-unarmed` and `forge cf sync --check`
 ([`src/tooling/cf/README.md`](../src/tooling/cf/README.md#checking-the-workers-builds-deploy-commands)) judge committed deploys only, and the fleet
