@@ -18,6 +18,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
+_Nothing yet._
+
+---
+
+## [0.8.16] — 2026-12-27
+
 ### Breaking Changes
 
 - **The four gate scripts are named after the moment each guards, and `validate-config-files` fails a `package.json` that lacks one or keeps an old
@@ -5712,6 +5718,7 @@ symptom of each, and lists which items each consuming app takes.
 - **`forge release` refuses to cut a version over an untagged one** already written or committed, as `version-mismatch`, and names the version
   to finish first.
 
+[0.8.16]: https://github.com/y-core/forge/compare/v0.8.15...v0.8.16
 [0.8.15]: https://github.com/y-core/forge/compare/v0.8.14...v0.8.15
 [0.8.14]: https://github.com/y-core/forge/compare/v0.8.13...v0.8.14
 [0.8.13]: https://github.com/y-core/forge/compare/v0.8.12...v0.8.13
