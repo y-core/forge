@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 import { parseJsoncTree } from "../cli/jsonc";
@@ -82,6 +82,13 @@ export function writeChangelog(cwd: string, file: string, source: string): void 
     const msg = err instanceof Error ? err.message : String(err);
     throw new ReleaseError("pkg-update", `Failed to write ${file}: ${msg}`);
   }
+}
+
+/** Puts `file` back to `source`, or removes it when `source` is `null`, the content of a file that did not exist. */
+export function restoreFile(cwd: string, file: string, source: string | null): void {
+  const path = resolve(cwd, file);
+  if (source === null) rmSync(path, { force: true });
+  else writeFileSync(path, source, "utf-8");
 }
 
 /** The digest manifest {@link writeChangelogSections} would write for the changelog `source`. */

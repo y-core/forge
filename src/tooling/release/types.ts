@@ -83,20 +83,22 @@ export interface ReleaseCommandConfig {
   changelogFile?: string;
   /** Where the released sections' digests are recorded. Defaults to `config/changelog-sections.json`. */
   sectionsFile?: string;
-  /** The gate run before the tag is cut, as argv. Defaults to `["bun", "run", "verify"]`. */
+  /** The gate run before the tag is cut, as argv. Defaults to `["bun", "run", "verify:push"]`. */
   gateCommand?: string[];
 }
 
-/** A green gate on `baseTree`, with the release files forge derived from it. */
+/** A green gate on the written release: the tree it judged, and the base and files a resumed run matches it by. */
 export interface GateRecord {
   version: string;
-  /** The tree the gate passed on: HEAD's, or the release commit's parent's for _committed_. */
+  /** The tree the release is written on: HEAD's, or the release commit's parent's for _committed_. */
   baseTree: string;
+  /** The tree of the whole working tree the gate passed on; only a commit with this tree is cleared for a push. */
+  tree: string;
   /** Each staged path's sha256, as it is committed. */
   files: Record<string, string>;
   gateCommand: string[];
   passedAt: string;
-  /** The tier the gate's receipt named for that tree; absent when it left none, or when the release commit does not carry everything the gate judged. */
+  /** The tier the gate's receipt named for that tree; absent when it left none. */
   tier?: GateTier;
 }
 
@@ -136,6 +138,8 @@ export interface ReleaseDeps {
   worktreeChanges: (cwd: string) => readonly string[] | undefined;
   /** `null` when the file does not exist. */
   readWorkingFile: (cwd: string, path: string) => string | null;
+  /** Puts a file back to `source`, removing it when `source` is `null`. */
+  restoreFile: (cwd: string, path: string, source: string | null) => void;
   /** The gate record kept for `tag`, or `null` when there is no valid one. */
   readGateRecord: (cwd: string, tag: string) => GateRecord | null;
   writeGateRecord: (cwd: string, tag: string, record: GateRecord) => void;

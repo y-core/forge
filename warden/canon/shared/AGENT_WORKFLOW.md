@@ -130,9 +130,9 @@ ledger and git already hold them.
 through an interpreter, a script or an alias. A session never switches branch, rebases, resets, stashes or makes a worktree, since each moves the
 tree under the user's edits. A refusal is information, never something to force past.
 
-**A release is cut only when the user asks, and the request is its approval.** The release command gates a clean `main` with `verify:push`,
-commits the release and tags it. The commit is reviewed as `HEAD~1..HEAD`, and a clean verdict closes the task. Never spell a tag, push, or
-offer to publish.
+**A release is cut only when the user asks, and the request is its approval.** The release command writes the release on a clean `main`, gates it
+with `verify:push`, then commits and tags it. The commit is reviewed as `HEAD~1..HEAD`, and a clean verdict closes the task. Never spell a tag,
+push, or offer to publish.
 
 On a finding, the user deletes the unpushed tag, the fix goes through §5b, and the command runs again. The re-run folds any new `[Unreleased]`
 entry in, commits again only when a release file changed, and tags `HEAD`. A re-run commit is reviewed before the task is done.

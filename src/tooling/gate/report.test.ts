@@ -19,6 +19,7 @@ import {
   formatMissingRequirement,
   formatNothingAffected,
   formatReceiptStuck,
+  formatReleaseUncleared,
   formatReceiptWithheld,
   formatReused,
   formatReuseMiss,
@@ -346,10 +347,16 @@ describe("the lines about a commit bound for production", () => {
   it("name the commit and what a push of it will do", () => {
     expect([formatCommitCleared("abc"), formatCommitUncleared(), formatCommitUnrecorded("abc"), formatCommitStuck("abc")]).toEqual([
       "✓ abc may be pushed to production",
-      "○ uncommitted changes, so no commit was cleared for production",
+      "○ this run judged uncommitted changes, so it cleared no commit for production",
       "✗ abc passed, but its record could not be written, so a push of it to production is refused",
       "✗ abc failed, but its record could not be removed — do not push it to production",
     ]);
+  });
+
+  it("say what a release that cleared nothing leaves to do", () => {
+    expect(formatReleaseUncleared("abc")).toBe(
+      "○ this release did not clear abc, because its gate did not pass at `--tier scheduled` on exactly what that commit holds — run `bun run verify:push` on a clean checkout of it before you push",
+    );
   });
 });
 

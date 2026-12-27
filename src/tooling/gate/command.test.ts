@@ -822,7 +822,7 @@ describe("createGateCommand() — the receipt a passing run records", () => {
 describe("createGateCommand() — the commit a scheduled pass clears for production", () => {
   const TEMPLATE = worktreeRoot({ ".gitignore": "ignored.log\n", "a.txt": "alpha\n", "app/b.txt": "beta\n" });
   const SCHEDULED = { tier: "scheduled" };
-  const DIRTY = "○ uncommitted changes, so no commit was cleared for production";
+  const DIRTY = "○ this run judged uncommitted changes, so it cleared no commit for production";
 
   function repo(): { root: string; head: string; cleared: () => string[] } {
     const root = cloneWorktree(TEMPLATE);

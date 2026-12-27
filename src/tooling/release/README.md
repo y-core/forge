@@ -24,7 +24,7 @@ import { createReleaseCommand } from "@y-core/forge/tooling/release";
 
 ```bash
 bun run release --dry     # resolve the version and print what would happen; write nothing
-bun run release           # gate, bump, promote, commit, tag
+bun run release           # bump, promote, gate, commit, tag
 bun run release 2.1.0     # force a version greater than the latest tag
 ```
 
@@ -43,7 +43,8 @@ above it, and commits it with the bump. A project with no changelog releases unc
 
 A release stays open until its tag exists, and each run brings it up to date with the working tree:
 
-1. Run `bun run release`. If it stops before the commit, because commit signing failed for example, the release stays open.
+1. Run `bun run release`. It writes the release, then gates it. If the gate does not pass, it puts the files back and nothing is open. If it stops
+   after the gate, because commit signing failed for example, or you interrupt it, the files stay written and the release stays open.
 2. Commit more work, and add changelog entries under `[Unreleased]` or straight into `[<version>]`.
 3. Run `bun run release` again. It folds every new entry into the one `[<version>]` section, runs the gate, then commits and tags.
 4. Run `bun run release` once more. It prints `Already at <version> — nothing to release.`
@@ -64,6 +65,7 @@ flag and some have none:
 | A reachable remote does not carry the previous tag | Push it from the host with `git push origin refs/tags/<previous-tag>` |
 | HEAD is detached, or not on the publishing branch | Check out the branch; `--allow-branch` for a deliberate release branch |
 | The gate failed or could not run | Fix it, or name the gate with `gateCommand`; `--allow-unverified` tags an ungated tree |
+| The refusal names a file it did not put back | Undo the release's change in that file by hand, keep your own edit and commit it, then release again |
 | `gate-outdated`: HEAD or the working tree changed while the gate ran | Run the release again once nothing writes to the checkout, and ignore the files the gate leaves; `--allow-unverified` tags an ungated tree |
 | `release-partial`: `package.json` changes more than its version, or a shipped section changed | Commit your own change first, or restore the file from HEAD; no flag reaches this |
 | `version-mismatch`: another version is written, or committed and untagged | Release that version to finish it, then the next one |
@@ -73,7 +75,7 @@ The branch check only reports when `refs/remotes/origin/HEAD` is missing; `git r
 ## Staging files and choosing the gate
 
 A release that touches more than `package.json` and the changelog, such as `bun.lock`, names its files in `config/release.config.ts`. A project
-whose gate is not `bun run verify` names it there too:
+whose gate is not `bun run verify:push` names it there too:
 
 ```ts
 // config/release.config.ts — optional
@@ -85,9 +87,9 @@ export const releaseConfig = defineReleaseConfig({
 });
 ```
 
-To let the release commit go to `production`, name `gateCommand: ["bun", "run", "verify:push"]`. The release then clears its own commit
-([`@y-core/forge/tooling/gate`][gate-production]). It clears none under `--allow-unverified` or a lower tier, or when the tree held a change the
-release does not carry.
+The default gate also clears the release commit for a push ([`@y-core/forge/tooling/gate`][gate-production]). The release clears nothing, and
+says so, under `--allow-unverified`, under a gate below `--tier scheduled`, or when the commit does not hold exactly what the gate judged. Run
+`bun run verify:push` on the commit before you push it.
 
 `stageFiles` replaces the derived list, so name the changelog yourself. A release that promotes the changelog also commits its sections file,
 `config/changelog-sections.json` unless `sectionsFile` names another, and `stageFiles` cannot leave it out. The config takes no `cwd`: pass

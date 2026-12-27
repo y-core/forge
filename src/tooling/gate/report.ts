@@ -177,12 +177,17 @@ export function formatCommitCleared(commit: string, style: Colorize = stylePlain
 
 /** Formats the line a `scheduled` pass over uncommitted changes prints, since no commit holds what it judged. */
 export function formatCommitUncleared(style: Colorize = stylePlain): string {
-  return `${style.yellow("○")} uncommitted changes, so no commit was cleared for production`;
+  return `${style.yellow("○")} this run judged uncommitted changes, so it cleared no commit for production`;
 }
 
 /** Formats the line shown when a commit passed and its record could not be written. */
 export function formatCommitUnrecorded(commit: string, style: Colorize = stylePlain): string {
   return `${style.red("✗")} ${commit} passed, but its record could not be written, so a push of it to production is refused`;
+}
+
+/** Formats the line `forge release` prints when its own gate did not judge exactly the commit it tagged, whole, at `scheduled`. */
+export function formatReleaseUncleared(commit: string, style: Colorize = stylePlain): string {
+  return `${style.yellow("○")} this release did not clear ${commit}, because its gate did not pass at \`--tier scheduled\` on exactly what that commit holds — run \`bun run verify:push\` on a clean checkout of it before you push`;
 }
 
 /** Formats the line a red run prints when its commit stays cleared for production because the record could not be removed. */

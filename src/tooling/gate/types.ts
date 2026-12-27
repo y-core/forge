@@ -253,7 +253,7 @@ export interface SummaryInput {
   ms: number;
 }
 
-/** The record that clears a commit for `production`: the whole `scheduled` gate passed on it, or on the tree `forge release` cut it from. */
+/** The record that clears a commit for `production`: the whole `scheduled` gate passed on it, or on the same tree before `forge release` committed it. */
 export interface VerifiedCommit {
   tree: string;
   /** The digest of the forge package that cleared it. */

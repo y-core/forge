@@ -54,6 +54,9 @@ by running it again. The README teaches the [sequence](../src/tooling/release/RE
 
 **A green gate is recorded in the git common directory**, and forge reads the record and never executes it.
 
+**A release writes its files, then gates, then commits**, so the gate judges the exact bytes the tag names and its pass can clear the commit for a
+push. The README says [what a failed gate leaves](../src/tooling/release/README.md#finishing-a-release-over-several-runs).
+
 **A release refuses when HEAD or the working tree changes while its gate runs.** The gate runs for minutes in a checkout other sessions write to.
 
 ### 2c. Git and manifest internals

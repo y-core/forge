@@ -19,18 +19,18 @@ afterAll(() => {
 });
 
 describe("DEFAULT_GATE_COMMAND", () => {
-  it("names a script a consuming app is certain to have, rather than a tier it may not declare", () => {
-    expect([...DEFAULT_GATE_COMMAND]).toEqual(["bun", "run", "verify"]);
+  it("names the script that clears a commit for a push", () => {
+    expect([...DEFAULT_GATE_COMMAND]).toEqual(["bun", "run", "verify:push"]);
   });
 });
 
 describe("runGate()", () => {
   it("passes when the gate exits 0", () => {
-    expect(runGate(project({ verify: "exit 0" }))).toBe("passed");
+    expect(runGate(project({ "verify:push": "exit 0" }))).toBe("passed");
   });
 
   it("fails when the gate exits non-zero", () => {
-    expect(runGate(project({ verify: "exit 1" }))).toBe("failed");
+    expect(runGate(project({ "verify:push": "exit 1" }))).toBe("failed");
   });
 
   it("runs the command it is given rather than the default", () => {
@@ -42,11 +42,11 @@ describe("runGate()", () => {
     // Every package runner reports a missing script as exit 1, which is also how a failing gate
     // exits — so the manifest is the only place the two can still be told apart.
     expect(runGate(project({ other: "exit 0" }))).toBe("unrunnable");
-    expect(runGate(project({ verify: "exit 0" }), ["bun", "run", "check"])).toBe("unrunnable");
+    expect(runGate(project({ "verify:push": "exit 0" }), ["bun", "run", "check"])).toBe("unrunnable");
   });
 
   it("reads a prototype member name as a script the manifest does not declare", () => {
-    expect(runGate(project({ verify: "exit 0" }), ["bun", "run", "toString"])).toBe("unrunnable");
+    expect(runGate(project({ "verify:push": "exit 0" }), ["bun", "run", "toString"])).toBe("unrunnable");
   });
 
   it("is unrunnable in a directory holding no manifest at all", () => {
@@ -56,7 +56,7 @@ describe("runGate()", () => {
   });
 
   it("is unrunnable when the binary itself is not there, rather than throwing", () => {
-    expect(runGate(project({ verify: "exit 0" }), ["forge-gate-no-such-binary"])).toBe("unrunnable");
+    expect(runGate(project({ "verify:push": "exit 0" }), ["forge-gate-no-such-binary"])).toBe("unrunnable");
   });
 
   it("runs a command that is not a package script at all", () => {

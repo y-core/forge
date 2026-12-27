@@ -33,6 +33,15 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
   Keep `verify` for its flags, such as `bun run verify --only lint`. Re-run `hooks/install.sh` on the host wherever the hook is installed, because
   the copy from 0.8.15 does not recognise `verify:push` and stops guarding `production`.
+- **`forge release` runs `bun run verify:push` by default, where it ran `bun run verify`.** A release now waits for the whole `scheduled` tier. To keep
+  the shorter gate, set `gateCommand: ["bun", "run", "verify:commit"]` in `config/release.config.ts`; the release then clears no commit for a push.
+
+### Changed
+
+- **`forge release` writes the version and the changelog before its gate runs**, so the gate judges exactly what the release commits. When the gate does
+  not pass, the release puts the files back, and names any you changed meanwhile. A gate that refuses uncommitted changes now fails under a release.
+- **`forge release` says when it did not clear its commit for a push**, as under `--allow-unverified`. A release left open by an older forge runs its
+  gate again.
 
 ---
 

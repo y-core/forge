@@ -242,8 +242,8 @@ repository on GitHub Free has no rulesets. It needs only `sh` and git, because t
 repository on the host agreed to it. Its copy and its setting live in that repository's `.git`. The cost is that a new clone is unguarded until
 `install.sh` runs there. The container can write `.git`, so it can change what the hook runs on the host.
 
-**A release commit is cleared by the pass on the tree it was cut from.** `forge release` gates first and then writes the version, the changelog and
-its sections file, so the gate never ran on those last edits.
+**A release commit is cleared by its own gate run** ([`BUILD_TOOLING.md`](BUILD_TOOLING.md#2a-createreleasecommand--automated-release-workflow)
+§2a).
 
 **The hook stops a mistake, not a determined person.** `git push --no-verify`, a merge in GitHub's web UI and a machine without the hook all pass it
 by, and any process in the container can write a record. A push that gets past it still meets the `runtime` tier, which the Workers Builds build

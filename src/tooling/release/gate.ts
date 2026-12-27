@@ -5,7 +5,7 @@ import { runUnchecked } from "../cli/proc";
 import type { GateOutcome } from "./types";
 
 /** The gate a release runs when its config names none. @internal */
-export const DEFAULT_GATE_COMMAND: readonly string[] = ["bun", "run", "verify"];
+export const DEFAULT_GATE_COMMAND: readonly string[] = ["bun", "run", "verify:push"];
 
 const SCRIPT_RUNNERS = new Set(["bun", "npm", "pnpm", "yarn"]);
 

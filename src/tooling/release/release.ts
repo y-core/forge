@@ -11,7 +11,7 @@ import type { Command } from "../cli/types";
 import { isWorktreeRoot, worktreeCommonGitPath, worktreeChanges, worktreeHash } from "../cli/worktree";
 import { deriveChangelogSectionDigest, formatReleaseDate, parseChangelog, promoteUnreleased, reopenRelease } from "../gate/changelog";
 import { installedForgeDigest, readReceipt } from "../gate/receipt";
-import { formatCommitCleared, formatCommitUnrecorded } from "../gate/report";
+import { formatCommitCleared, formatCommitUnrecorded, formatReleaseUncleared } from "../gate/report";
 import { isGreaterThan, parseSemVer } from "../gate/semver";
 import { GATE_TIERS } from "../gate/types";
 import type { ChangelogParse, GateTier } from "../gate/types";
@@ -38,6 +38,7 @@ import {
   packageWithVersion,
   readChangelog,
   readRepositoryUrl,
+  restoreFile,
   updatePackageVersion,
   writeChangelog,
   writeChangelogSections,
@@ -157,10 +158,11 @@ function gateRecordCovers(
 
 function isGateRecord(value: unknown): value is GateRecord {
   if (typeof value !== "object" || value === null) return false;
-  const { version, baseTree, files, gateCommand, passedAt, tier } = value as Record<string, unknown>;
+  const { version, baseTree, tree, files, gateCommand, passedAt, tier } = value as Record<string, unknown>;
   return (
     typeof version === "string" &&
     typeof baseTree === "string" &&
+    typeof tree === "string" &&
     typeof passedAt === "string" &&
     (tier === undefined || GATE_TIERS.some((known) => known === tier)) &&
     Array.isArray(gateCommand) &&
@@ -225,6 +227,7 @@ export function createReleaseCommand(
     worktreeChanges,
     worktreeHash,
     readWorkingFile: readChangelog,
+    restoreFile,
     readGateRecord,
     writeGateRecord,
     gatedTier,
@@ -468,8 +471,6 @@ export function createReleaseCommand(
           : staged.filter((path) => (target.targets.has(path) ? contentOf(path) !== headContent(path) : working.includes(path)));
       const toWrite = [...target.targets.keys()].filter((path) => target.targets.get(path) !== target.current.get(path));
 
-      const carried = uncarried.length === 0 && [...working, ...toWrite].every((path) => staged.includes(path));
-
       let changelogNote = `(no ${changelogFile} — skipped)`;
       if (target.promotes) {
         const allowed = target.wasEmpty ? "  (empty, allowed)" : "";
@@ -552,55 +553,83 @@ export function createReleaseCommand(
         }
       };
 
-      if (state === "open") write();
+      const putBack = (): string => {
+        const restored: string[] = [];
+        const kept: string[] = [];
+        for (const path of toWrite) {
+          const written = target.targets.get(path);
+          try {
+            if (deps.readWorkingFile(cwd, path) !== written) kept.push(`It left ${path} alone, because it changed while the gate ran.`);
+            else if (deps.resolveCommit(cwd, "HEAD") !== base && headContent(path) === written)
+              kept.push(`It left ${path} alone, because it was committed while the gate ran.`);
+            else {
+              deps.restoreFile(cwd, path, target.current.get(path) ?? null);
+              restored.push(path);
+            }
+          } catch (err) {
+            kept.push(`It could not put back ${path}: ${err instanceof Error ? err.message : String(err)}`);
+          }
+        }
+        const done = restored.length === 0 ? [] : [`The release put back ${restored.join(", ")} as it found them.`];
+        return [...done, ...kept].map((line) => `\n${line}`).join("");
+      };
+
+      const judge = (spelled: string): { tree: string; tier: GateTier | undefined } => {
+        console.log(`\nRunning \`${spelled}\` before tagging ${tag}…`);
+        const tree = workingHash();
+        const outcome = deps.runGate(cwd, gateCommand);
+        if (outcome === "unrunnable") {
+          throw new ReleaseError(
+            "gate-unrunnable",
+            `\`${spelled}\` could not be run, so ${tag} was not cut.\n` +
+              "Name this project's gate with `gateCommand` in the release config, or use --allow-unverified to tag without one.",
+          );
+        }
+        if (outcome === "failed") {
+          throw new ReleaseError(
+            "gate-failed",
+            `\`${spelled}\` failed, so ${tag} was not cut.\n` +
+              "Fix what it reported and run the release again, or use --allow-unverified to tag anyway.",
+          );
+        }
+        const now = deps.resolveCommit(cwd, "HEAD");
+        const moved = [
+          ...(now === base ? [] : [`HEAD moved from ${base.slice(0, 8)} to ${now.slice(0, 8)}`]),
+          ...(workingHash() === tree ? [] : ["the working tree changed"]),
+        ];
+        if (moved.length > 0) {
+          throw new ReleaseError(
+            "gate-outdated",
+            `${moved.join(" and ")} while \`${spelled}\` ran, so it did not judge what ${tag} would name, and ${tag} was not cut.\n` +
+              "Run the release again once nothing writes to this checkout, the gate itself included: ignore the files it leaves behind.",
+          );
+        }
+        return { tree, tier: deps.gatedTier(cwd, tree) };
+      };
+
+      // Before the gate, so it judges the exact bytes the release commits.
+      write();
 
       let gated: ReturnType<typeof snapshot> | null = null;
-      let passed: Pick<GateRecord, "passedAt" | "tier"> | null = null;
+      let passed: Pick<GateRecord, "tree" | "passedAt" | "tier"> | null = null;
       if (!allowUnverified) {
         const spelled = gateCommand.join(" ");
-        const before = snapshot();
-        const record = state === "fresh" ? null : deps.readGateRecord(cwd, tag);
-        if (record !== null && gateRecordCovers(record, { version, gateCommand, ...before })) {
-          passed = record;
-          console.log(`\n\`${spelled}\` already passed on these ${tag} files — not running it again.`);
-        } else {
-          const nothingWritten = state === "fresh" ? " and nothing was written" : "";
-          console.log(`\nRunning \`${spelled}\` before tagging ${tag}…`);
-          const hash = workingHash();
-          const outcome = deps.runGate(cwd, gateCommand);
-          if (outcome === "unrunnable") {
-            throw new ReleaseError(
-              "gate-unrunnable",
-              `\`${spelled}\` could not be run, so ${tag} was not cut${nothingWritten}.\n` +
-                "Name this project's gate with `gateCommand` in the release config, or use --allow-unverified to tag without one.",
-            );
+        try {
+          const before = snapshot();
+          const record = state === "fresh" ? null : deps.readGateRecord(cwd, tag);
+          if (record !== null && gateRecordCovers(record, { version, gateCommand, ...before })) {
+            passed = record;
+            console.log(`\n\`${spelled}\` already passed on these ${tag} files — not running it again.`);
+          } else {
+            const { tree, tier } = judge(spelled);
+            gated = before;
+            passed = { tree, passedAt: deps.now().toISOString(), ...(tier === undefined ? {} : { tier }) };
           }
-          if (outcome === "failed") {
-            throw new ReleaseError(
-              "gate-failed",
-              `\`${spelled}\` failed, so ${tag} was not cut${nothingWritten}.\n` +
-                "Fix what it reported and run the release again, or use --allow-unverified to tag anyway.",
-            );
-          }
-          const now = deps.resolveCommit(cwd, "HEAD");
-          const moved = [
-            ...(now === base ? [] : [`HEAD moved from ${base.slice(0, 8)} to ${now.slice(0, 8)}`]),
-            ...(workingHash() === hash ? [] : ["the working tree changed"]),
-          ];
-          if (moved.length > 0) {
-            throw new ReleaseError(
-              "gate-outdated",
-              `${moved.join(" and ")} while \`${spelled}\` ran, so it did not judge what ${tag} would name, and ${tag} was not cut${nothingWritten}.\n` +
-                "Run the release again once nothing writes to this checkout, the gate itself included: ignore the files it leaves behind.",
-            );
-          }
-          gated = before;
-          const tier = carried ? deps.gatedTier(cwd, hash) : undefined;
-          passed = { passedAt: deps.now().toISOString(), ...(tier === undefined ? {} : { tier }) };
+        } catch (err) {
+          const undone = putBack();
+          throw err instanceof ReleaseError ? new ReleaseError(err.kind, `${err.message}${undone}`) : err;
         }
       }
-
-      if (state === "fresh") write();
 
       if (gated !== null && uncarried.length > 0) {
         console.log(`  (the gate ran with ${uncarried.join(", ")} changed, which the release does not carry, so it is not recorded)`);
@@ -643,11 +672,17 @@ export function createReleaseCommand(
         throw new ReleaseError("git-error", `${untagged}creating tag ${tag} failed: ${err instanceof Error ? err.message : String(err)}`);
       }
 
-      if (passed?.tier === "scheduled" && carried) {
-        const released = landed ?? base;
-        const record = { tree: deps.resolveTree(cwd, released), forge: installedForgeDigest(), passedAt: passed.passedAt };
+      const released = landed ?? base;
+      // Read from the working tree: the commit's own tree id differs from the gate's wherever git converts a file's bytes.
+      // HEAD is read last, so a commit landed on top meanwhile cannot stand in for the released one.
+      const holdsWhatPassed = (tree: string): boolean =>
+        deps.worktreeChanges(cwd)?.length === 0 && deps.worktreeHash(cwd) === tree && deps.resolveCommit(cwd, "HEAD") === released;
+      if (passed?.tier === "scheduled" && holdsWhatPassed(passed.tree)) {
+        const record = { tree: passed.tree, forge: installedForgeDigest(), passedAt: passed.passedAt };
         const written = deps.recordVerifiedCommit(cwd, released, record);
         console.log(`\n${written ? formatCommitCleared(released) : formatCommitUnrecorded(released)}`);
+      } else {
+        console.log(`\n${formatReleaseUncleared(released)}`);
       }
 
       console.log(`\nTagged ${tag}. Push from the host:`);

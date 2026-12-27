@@ -46,6 +46,7 @@ interface MockDeps {
   worktreeHash: Mock<(cwd: string) => string | undefined>;
   worktreeChanges: Mock<(cwd: string) => readonly string[] | undefined>;
   readWorkingFile: Mock<(cwd: string, path: string) => string | null>;
+  restoreFile: Mock<(cwd: string, path: string, source: string | null) => void>;
   readGateRecord: Mock<(cwd: string, tag: string) => GateRecord | null>;
   writeGateRecord: Mock<(cwd: string, tag: string, record: GateRecord) => void>;
   gatedTier: Mock<(cwd: string, tree: string) => GateTier | undefined>;
@@ -82,6 +83,7 @@ function makeDeps(overrides: Partial<MockDeps> = {}): MockDeps {
     worktreeHash: mock((_cwd: string): string | undefined => "e".repeat(40)),
     worktreeChanges: mock((_cwd: string): readonly string[] | undefined => []),
     readWorkingFile: mock((_cwd: string, path: string): string | null => (path === "package.json" ? '{ "version": "1.0.0" }\n' : null)),
+    restoreFile: mock((_cwd: string, _path: string, _source: string | null): void => {}),
     readGateRecord: mock((_cwd: string, _tag: string): GateRecord | null => null),
     writeGateRecord: mock((_cwd: string, _tag: string, _record: GateRecord): void => {}),
     gatedTier: mock((_cwd: string, _tree: string): GateTier | undefined => undefined),
@@ -771,7 +773,7 @@ describe("createReleaseCommand — the derived stageFiles default", () => {
 describe("createReleaseCommand() — the branch and gate preflight", () => {
   const FLAGS = { dry: false, "allow-dirty": true, "allow-empty-changelog": false, "allow-branch": false, "allow-unverified": false };
 
-  it("runs the gate before the version write, and tags once it passes", () => {
+  it("writes the version before the gate runs, and tags once it passes", () => {
     const order: string[] = [];
     const deps = makeDeps({
       runGate: mock((_cwd: string, _command: readonly string[]): GateOutcome => {
@@ -788,15 +790,13 @@ describe("createReleaseCommand() — the branch and gate preflight", () => {
 
     runCapturingLogs(() => void createReleaseCommand({ cwd: "/project" }, deps).run?.([], FLAGS));
 
-    expect(order).toEqual(["gate", "write", "tag"]);
+    expect(order).toEqual(["write", "gate", "tag"]);
   });
 
-  it("refuses a red gate with nothing written and no tag cut", () => {
+  it("commits and tags nothing on a red gate", () => {
     const deps = makeDeps({ runGate: mock((_cwd: string, _command: readonly string[]): GateOutcome => "failed") });
 
     expect(() => runCapturingLogs(() => void createReleaseCommand({ cwd: "/project" }, deps).run?.([], FLAGS))).toThrow(ReleaseError);
-    expect(deps.updatePackageVersion).not.toHaveBeenCalled();
-    expect(deps.writeChangelog).not.toHaveBeenCalled();
     expect(deps.commit).not.toHaveBeenCalled();
     expect(deps.createTag).not.toHaveBeenCalled();
   });
@@ -892,9 +892,8 @@ describe("createReleaseCommand() — an unanswerable branch question and a gate 
     const deps = makeDeps({ runGate: mock((_cwd: string, _command: readonly string[]): GateOutcome => "unrunnable") });
 
     expect(() => runCapturingLogs(() => void createReleaseCommand({ cwd: "/project" }, deps).run?.([], FLAGS))).toThrow(
-      "`bun run verify` could not be run",
+      "`bun run verify:push` could not be run",
     );
-    expect(deps.updatePackageVersion).not.toHaveBeenCalled();
     expect(deps.createTag).not.toHaveBeenCalled();
   });
 
@@ -1133,6 +1132,10 @@ function createFakeRepo(seed: Partial<Repo> = {}) {
       [...new Set([...differingPaths(repo.head, repo.work), ...repo.untracked])].sort(),
     ),
     readWorkingFile: mock((_cwd: string, path: string): string | null => repo.work[path] ?? null),
+    restoreFile: mock((_cwd: string, path: string, source: string | null): void => {
+      if (source === null) delete repo.work[path];
+      else repo.work[path] = source;
+    }),
     readGateRecord: mock((_cwd: string, tag: string): GateRecord | null => repo.records.get(tag) ?? null),
     writeGateRecord: mock((_cwd: string, tag: string, record: GateRecord): void => {
       repo.records.set(tag, record);
@@ -1573,9 +1576,10 @@ describe("createReleaseCommand() — a release already tagged", () => {
 });
 
 describe("createReleaseCommand() — the gate record", () => {
-  const SKIPPED = "\n`bun run verify` already passed on these v1.1.0 files — not running it again.";
+  const PUT_BACK = `The release put back ${RELEASE_FILES.join(", ")} as it found them.`;
+  const SKIPPED = "\n`bun run verify:push` already passed on these v1.1.0 files — not running it again.";
 
-  it("records the version, HEAD's tree, each staged file's sha256, the gate command and when it passed", () => {
+  it("records the version, HEAD's tree, the tree the gate judged, each staged file's sha256, the gate command and when it passed", () => {
     const fake = createFakeRepo();
     const baseTree = treeOf(fake.repo.head);
 
@@ -1588,8 +1592,9 @@ describe("createReleaseCommand() — the gate record", () => {
         {
           version: "1.1.0",
           baseTree,
+          tree: treeOf(fake.repo.head),
           files: Object.fromEntries(RELEASE_FILES.map((path) => [path, sha256Hex(fake.repo.work[path] ?? "")])),
-          gateCommand: ["bun", "run", "verify"],
+          gateCommand: ["bun", "run", "verify:push"],
           passedAt: new Date(2026, 1, 3).toISOString(),
         },
       ],
@@ -1611,7 +1616,7 @@ describe("createReleaseCommand() — the gate record", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify:push"]]]);
   });
 
   it("does not take HEAD^ as a written release's base", () => {
@@ -1622,7 +1627,7 @@ describe("createReleaseCommand() — the gate record", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify:push"]]]);
   });
 
   it("runs the gate again on a written release when a file no longer hashes as recorded", () => {
@@ -1633,7 +1638,7 @@ describe("createReleaseCommand() — the gate record", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify:push"]]]);
   });
 
   it("runs the gate again when the record names another gate command", () => {
@@ -1652,7 +1657,7 @@ describe("createReleaseCommand() — the gate record", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify:push"]]]);
   });
 
   it("skips the gate on a committed release whose record matches HEAD^ and HEAD's blobs", () => {
@@ -1670,7 +1675,7 @@ describe("createReleaseCommand() — the gate record", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify:push"]]]);
   });
 
   it("reopens a committed release whose [V] body was edited after the host commit, and gates the new bytes", () => {
@@ -1691,7 +1696,7 @@ describe("createReleaseCommand() — the gate record", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify:push"]]]);
   });
 
   it.each([
@@ -1706,7 +1711,7 @@ describe("createReleaseCommand() — the gate record", () => {
     fake.run();
 
     expect({ gate: fake.deps.runGate.mock.calls, tags: fake.repo.tags }).toEqual({
-      gate: [["/project", ["bun", "run", "verify"]]],
+      gate: [["/project", ["bun", "run", "verify:push"]]],
       tags: ["v1.0.0", "v1.1.0"],
     });
   });
@@ -1716,8 +1721,9 @@ describe("createReleaseCommand() — the gate record", () => {
     fake.repo.records.set("v1.1.0", {
       version: "1.1.0",
       baseTree: treeOf(fake.repo.head),
+      tree: treeOf(fake.repo.head),
       files: {},
-      gateCommand: ["bun", "run", "verify"],
+      gateCommand: ["bun", "run", "verify:push"],
       passedAt: "2026-01-01T00:00:00.000Z",
     });
 
@@ -1744,7 +1750,7 @@ describe("createReleaseCommand() — the gate record", () => {
     expect(logs).toContain("  (the gate ran with scratch.ts changed, which the release does not carry, so it is not recorded)");
   });
 
-  it("refuses, with no tag, record or write, when HEAD moves while the gate runs", () => {
+  it("refuses with no tag or record, and puts its files back, when HEAD moves while the gate runs", () => {
     const fake = createFakeRepo();
     const work = { ...fake.repo.work };
     fake.deps.runGate.mockImplementation((): GateOutcome => {
@@ -1757,8 +1763,9 @@ describe("createReleaseCommand() — the gate record", () => {
     expect({ kind: err.kind, message: err.message, tags: fake.repo.tags, records: fake.repo.records.size, work: fake.repo.work }).toEqual({
       kind: "gate-outdated",
       message:
-        "HEAD moved from 11111111 to 99999999 while `bun run verify` ran, so it did not judge what v1.1.0 would name, and v1.1.0 was not cut and nothing was written.\n" +
-        "Run the release again once nothing writes to this checkout, the gate itself included: ignore the files it leaves behind.",
+        "HEAD moved from 11111111 to 99999999 while `bun run verify:push` ran, so it did not judge what v1.1.0 would name, and v1.1.0 was not cut.\n" +
+        "Run the release again once nothing writes to this checkout, the gate itself included: ignore the files it leaves behind.\n" +
+        PUT_BACK,
       tags: ["v1.0.0"],
       records: 0,
       work,
@@ -1788,8 +1795,9 @@ describe("createReleaseCommand() — the gate record", () => {
     });
   }
 
-  it("refuses, with no tag, record or write, when a file the release does not carry changes while the gate runs", () => {
+  it("refuses with no tag or record, puts its files back and keeps the edit, when a file the release does not carry changes while the gate runs", () => {
     const fake = createFakeRepo();
+    const work = { ...fake.repo.work };
     fake.deps.runGate.mockImplementation((): GateOutcome => {
       fake.repo.work["src/a.ts"] = "export const a = 2;\n";
       return "passed";
@@ -1797,20 +1805,21 @@ describe("createReleaseCommand() — the gate record", () => {
 
     const err = errorFrom(() => fake.run());
 
-    expect({ message: err.message.split("\n")[0], tags: fake.repo.tags, records: fake.repo.records.size, writes: writesBy(fake.deps) }).toEqual({
-      message:
-        "the working tree changed while `bun run verify` ran, so it did not judge what v1.1.0 would name, and v1.1.0 was not cut and nothing was written.",
+    expect({ message: err.message.split("\n")[0], tags: fake.repo.tags, records: fake.repo.records.size, work: fake.repo.work }).toEqual({
+      message: "the working tree changed while `bun run verify:push` ran, so it did not judge what v1.1.0 would name, and v1.1.0 was not cut.",
       tags: ["v1.0.0"],
       records: 0,
-      writes: 0,
+      work: { ...work, "src/a.ts": "export const a = 2;\n" },
     });
   });
 
-  it("does not run the gate when git cannot hash the working tree", () => {
+  it("does not run the gate when git cannot hash the working tree, and puts its files back", () => {
     const fake = createFakeRepo();
+    const work = { ...fake.repo.work };
     fake.deps.worktreeHash.mockImplementation((): string | undefined => undefined);
 
     expect({ kind: errorFrom(() => fake.run()).kind, gate: fake.deps.runGate.mock.calls.length }).toEqual({ kind: "git-error", gate: 0 });
+    expect(fake.repo.work).toEqual(work);
   });
 
   it("commits on the HEAD it judged and tags the commit that landed", () => {
@@ -1847,25 +1856,96 @@ describe("createReleaseCommand() — the gate record", () => {
     });
   });
 
-  it("says nothing was written when the gate fails on a fresh release", () => {
+  it.each([
+    ["failed", "`bun run verify:push` failed, so v1.1.0 was not cut.", "gate-failed"],
+    ["unrunnable", "`bun run verify:push` could not be run, so v1.1.0 was not cut.", "gate-unrunnable"],
+  ] as const)("puts back every file it wrote when the gate is %s on a fresh release, and says so", (outcome, first, kind) => {
     const fake = createFakeRepo();
-    fake.deps.runGate.mockImplementation((): GateOutcome => "failed");
+    delete fake.repo.head[SECTIONS_FILE];
+    delete fake.repo.work[SECTIONS_FILE];
+    const work = { ...fake.repo.work };
+    fake.deps.runGate.mockImplementation((): GateOutcome => outcome);
 
-    expect(errorFrom(() => fake.run()).message).toBe(
-      "`bun run verify` failed, so v1.1.0 was not cut and nothing was written.\n" +
-        "Fix what it reported and run the release again, or use --allow-unverified to tag anyway.",
-    );
+    const err = errorFrom(() => fake.run());
+
+    const lines = err.message.split("\n");
+    expect([err.kind, lines[0], lines.at(-1)]).toEqual([kind, first, PUT_BACK]);
+    expect([fake.repo.work, fake.repo.tags, fake.repo.records.size]).toEqual([work, ["v1.0.0"], 0]);
   });
 
-  it("does not claim nothing was written when the gate fails on a written release", () => {
+  it("claims to put nothing back when the gate fails on a release an earlier run wrote", () => {
     const fake = writtenRepo();
     fake.repo.records.clear();
+    const work = { ...fake.repo.work };
     fake.deps.runGate.mockImplementation((): GateOutcome => "failed");
 
     expect(errorFrom(() => fake.run()).message).toBe(
-      "`bun run verify` failed, so v1.1.0 was not cut.\n" +
+      "`bun run verify:push` failed, so v1.1.0 was not cut.\n" +
         "Fix what it reported and run the release again, or use --allow-unverified to tag anyway.",
     );
+    expect(fake.repo.work).toEqual(work);
+  });
+
+  it("keeps and names a release file edited while the gate ran, and puts back the others", () => {
+    const fake = createFakeRepo();
+    const work = { ...fake.repo.work };
+    let edited = "";
+    fake.deps.runGate.mockImplementation((): GateOutcome => {
+      edited = `${fake.repo.work["CHANGELOG.md"]}\n- edited during the gate`;
+      fake.repo.work["CHANGELOG.md"] = edited;
+      return "failed";
+    });
+
+    expect(
+      errorFrom(() => fake.run())
+        .message.split("\n")
+        .slice(-2),
+    ).toEqual([
+      `The release put back package.json, ${SECTIONS_FILE} as it found them.`,
+      "It left CHANGELOG.md alone, because it changed while the gate ran.",
+    ]);
+    expect(fake.repo.work).toEqual({ ...work, "CHANGELOG.md": edited });
+  });
+
+  it("does not undo release files someone committed while the gate ran", () => {
+    const fake = createFakeRepo();
+    fake.deps.runGate.mockImplementation((): GateOutcome => {
+      fake.land("wip", RELEASE_FILES);
+      return "passed";
+    });
+
+    const err = errorFrom(() => fake.run());
+
+    expect([err.kind, err.message.split("\n").slice(-3), fake.repo.work]).toEqual([
+      "gate-outdated",
+      RELEASE_FILES.map((path) => `It left ${path} alone, because it was committed while the gate ran.`),
+      fake.repo.head,
+    ]);
+  });
+
+  it("puts its files back when it cannot read what the gate is to judge", () => {
+    const fake = createFakeRepo();
+    const work = { ...fake.repo.work };
+    fake.deps.resolveTree.mockImplementation((): string => {
+      throw new ReleaseError("git-error", "git rev-parse failed");
+    });
+
+    expect(errorFrom(() => fake.run()).message).toBe(`git rev-parse failed\n${PUT_BACK}`);
+    expect([fake.deps.runGate.mock.calls.length, fake.repo.work]).toEqual([0, work]);
+  });
+
+  it("names a file it could not put back, and why", () => {
+    const fake = createFakeRepo();
+    fake.deps.runGate.mockImplementation((): GateOutcome => "failed");
+    fake.deps.restoreFile.mockImplementation((): void => {
+      throw new Error("EROFS: read-only file system");
+    });
+
+    expect(
+      errorFrom(() => fake.run())
+        .message.split("\n")
+        .slice(-3),
+    ).toEqual(RELEASE_FILES.map((path) => `It could not put back ${path}: EROFS: read-only file system`));
   });
 
   it("resumes a release whose tag failed after the commit, tagging it without running the gate again", () => {
@@ -1894,6 +1974,7 @@ describe("createReleaseCommand() — clearing the release commit for production"
     fake.deps.gatedTier.mockImplementation(() => tier);
     return fake;
   };
+  const UNCLEARED = `○ this release did not clear ${"2".repeat(40)}`;
   const cleared = (fake: Fake) => fake.deps.recordVerifiedCommit.mock.calls.map(([, commit, record]) => [commit, record.tree, record.passedAt]);
   const interrupted = (tier: GateTier | undefined): Fake => {
     const fake = at(createFakeRepo(), tier);
@@ -1908,11 +1989,10 @@ describe("createReleaseCommand() — clearing the release commit for production"
 
   it("asks for the tier of the tree the gate judged, then records the commit it tagged and says so", () => {
     const fake = at(createFakeRepo(), "scheduled");
-    const judged = treeOf(fake.repo.work);
 
     const logs = fake.run();
 
-    expect(fake.deps.gatedTier.mock.calls).toEqual([["/project", judged]]);
+    expect(fake.deps.gatedTier.mock.calls).toEqual([["/project", treeOf(fake.repo.head)]]);
     expect(cleared(fake)).toEqual([["2".repeat(40), treeOf(fake.repo.head), new Date(2026, 1, 3).toISOString()]]);
     expect(logs).toContain(`\n✓ ${"2".repeat(40)} may be pushed to production`);
   });
@@ -1929,26 +2009,55 @@ describe("createReleaseCommand() — clearing the release commit for production"
 
   it.each([undefined, "static", "unit", "runtime"] as const)("records nothing, fresh or resumed, when the gate's receipt names %p", (tier) => {
     const fresh = at(createFakeRepo(), tier);
-    fresh.run();
+    const logs = fresh.run();
     const resumed = interrupted(tier);
     resumed.run();
 
     expect([fresh.repo.tags.includes("v1.1.0"), resumed.repo.tags.includes("v1.1.0")]).toEqual([true, true]);
     expect([cleared(fresh), cleared(resumed)]).toEqual([[], []]);
+    expect(logs.filter((line) => line.includes(UNCLEARED))).toHaveLength(1);
   });
 
-  it("records nothing under --allow-unverified, even with a scheduled receipt on record", () => {
+  it("records nothing under --allow-unverified, even with a scheduled receipt on record, and says so", () => {
     const fake = at(createFakeRepo(), "scheduled");
 
-    fake.run([], { ...RESUME_FLAGS, "allow-unverified": true });
+    const logs = fake.run([], { ...RESUME_FLAGS, "allow-unverified": true });
 
     expect([fake.repo.tags.includes("v1.1.0"), cleared(fake)]).toEqual([true, []]);
+    expect(logs.filter((line) => line.includes(UNCLEARED))).toHaveLength(1);
   });
 
   it("records nothing when the gate judged a change the release does not carry", () => {
-    const fake = at(createFakeRepo({ untracked: ["src/new.ts"] }), "scheduled");
+    const fake = at(createFakeRepo(), "scheduled");
+    fake.repo.work["src/new.ts"] = "export {};\n";
 
-    fake.run([], { ...RESUME_FLAGS, "allow-dirty": true });
+    const logs = fake.run([], { ...RESUME_FLAGS, "allow-dirty": true });
+
+    expect([fake.repo.tags.includes("v1.1.0"), cleared(fake)]).toEqual([true, []]);
+    expect(logs.filter((line) => line.includes(UNCLEARED))).toHaveLength(1);
+  });
+
+  it("clears nothing when a change the release left out is committed on top while the tag is cut", () => {
+    const fake = at(createFakeRepo(), "scheduled");
+    fake.repo.work["src/new.ts"] = "export {};\n";
+    fake.deps.createTag.mockImplementation((_cwd: string, tag: string): void => {
+      fake.repo.tags.push(tag);
+      fake.land("feat: the change left out", ["src/new.ts"]);
+    });
+
+    const logs = fake.run([], { ...RESUME_FLAGS, "allow-dirty": true });
+
+    expect([fake.repo.tags.includes("v1.1.0"), fake.repo.headSha, cleared(fake)]).toEqual([true, "3".repeat(40), []]);
+    expect(logs.filter((line) => line.includes(UNCLEARED))).toHaveLength(1);
+  });
+
+  it("clears nothing on a resumed release whose record names another tree than the commit's", () => {
+    const fake = interrupted("scheduled");
+    const record = fake.repo.records.get("v1.1.0");
+    if (record === undefined) throw new Error("expected a gate record");
+    fake.repo.records.set("v1.1.0", { ...record, tree: "f".repeat(40) });
+
+    fake.run();
 
     expect([fake.repo.tags.includes("v1.1.0"), cleared(fake)]).toEqual([true, []]);
   });
@@ -1979,14 +2088,13 @@ describe("createReleaseCommand() — clearing the release commit for production"
       expect([fake.repo.tags.includes("v1.1.0"), fake.deps.writeGateRecord.mock.calls, cleared(fake)]).toEqual([true, [], []]);
     });
 
-    it("leaves the tier off the gate record when the gate judged a changelog edit stageFiles leaves out", () => {
+    it("clears nothing when the gate judged a changelog edit stageFiles leaves out", () => {
       const fake = at(createFakeRepo(), "scheduled");
       fake.repo.work["CHANGELOG.md"] = (fake.repo.work["CHANGELOG.md"] ?? "").replace("- a thing", "- a thing\n- another");
 
       fake.run([], RESUME_FLAGS, { stageFiles: ["package.json"] });
 
-      expect(fake.repo.records.get("v1.1.0")?.tier).toBeUndefined();
-      expect([fake.repo.records.has("v1.1.0"), cleared(fake)]).toEqual([true, []]);
+      expect([fake.repo.tags.includes("v1.1.0"), cleared(fake)]).toEqual([true, []]);
     });
   });
 
@@ -2104,9 +2212,10 @@ describe("forge release end to end in a real repository", () => {
   });
 
   it.each([
-    ["scheduled", true],
-    ["runtime", false],
-  ] as const)("clears the release commit from the receipt a real %s gate leaves: %p", async (tier, clears) => {
+    ["scheduled", true, "* -text\n"],
+    ["runtime", false, "* -text\n"],
+    ["scheduled", true, "*.bat text eol=crlf\n"],
+  ] as const)("clears the release commit from the receipt a real %s gate leaves: %p, under .gitattributes %j", async (tier, clears, attributes) => {
     const fixture = releaseRepo();
     const { root } = fixture;
     try {
@@ -2118,6 +2227,8 @@ describe("forge release end to end in a real repository", () => {
         join(root, DEFAULT_STEPS_CONFIG),
         `export const stepsConfig = { tiers: { static: ${rows}, unit: ${rows}, runtime: ${rows}, scheduled: ${rows} } };\n`,
       );
+      writeFileSync(join(root, ".gitattributes"), attributes);
+      writeFileSync(join(root, "run.bat"), "echo a\r\n");
       git(root, ["add", "-A"]);
       git(root, ["commit", "-q", "-m", "chore: gate"]);
 
@@ -2125,6 +2236,46 @@ describe("forge release end to end in a real repository", () => {
 
       const commit = git(root, ["rev-parse", "v1.0.1^{commit}"]).trim();
       expect(existsSync(join(root, ".git", "forge-verified", commit))).toBe(clears);
+    } finally {
+      cleanup(fixture);
+    }
+  });
+
+  it("leaves a clean checkout when the gate fails, though the gate saw the release written", async () => {
+    const fixture = releaseRepo();
+    const { root, gateLog } = fixture;
+    try {
+      const gate = ["sh", "-c", `git status --porcelain >> '${gateLog}'; exit 1`];
+      writeFileSync(join(root, "config/release.config.ts"), `export const releaseConfig = { gateCommand: ${JSON.stringify(gate)} };\n`);
+      git(root, ["rm", "-q", "--cached", SECTIONS_FILE]);
+      rmSync(join(root, SECTIONS_FILE));
+      git(root, ["commit", "-q", "-am", "chore: gate"]);
+
+      const thrown = await release(root).catch((error: unknown) => error);
+
+      expect([thrown instanceof ReleaseError && thrown.kind, git(root, ["status", "--porcelain"])]).toEqual(["gate-failed", ""]);
+      expect(readFileSync(gateLog, "utf-8")).toBe(` M CHANGELOG.md\n M package.json\n?? ${SECTIONS_FILE}\n`);
+    } finally {
+      cleanup(fixture);
+    }
+  });
+
+  it("gates again over a record an older forge wrote, which names no tree", async () => {
+    const fixture = releaseRepo();
+    const { root, gateLog } = fixture;
+    try {
+      await release(root);
+      git(root, ["tag", "-d", "v1.0.1"]);
+      const path = join(root, ".git", "forge-release", "v1.0.1.json");
+      const { tree, ...older } = JSON.parse(readFileSync(path, "utf-8"));
+      await release(root);
+      const resumed = snapshot(root, gateLog).gateRuns;
+      git(root, ["tag", "-d", "v1.0.1"]);
+      writeFileSync(path, JSON.stringify(older));
+
+      await release(root);
+
+      expect([tree, resumed, snapshot(root, gateLog).gateRuns]).toEqual([git(root, ["rev-parse", "HEAD^{tree}"]).trim(), 1, 2]);
     } finally {
       cleanup(fixture);
     }
@@ -2609,25 +2760,26 @@ describe("createReleaseCommand() — the gate's place around the write", () => {
     return order;
   }
 
-  it("gates a fresh release before writing it", () => {
+  it("writes a fresh release before gating it", () => {
     const fake = createFakeRepo();
     const order = orderOf(fake);
 
     fake.run();
 
-    expect(order).toEqual(["gate", "write"]);
+    expect(order).toEqual(["write", "gate"]);
   });
 
-  it("writes nothing when the gate fails on a fresh release", () => {
+  it("commits the exact tree the gate saw on a fresh release", () => {
     const fake = createFakeRepo();
-    const before = { ...fake.repo.work };
-    fake.deps.runGate.mockImplementation((): GateOutcome => "failed");
-
-    expect({ outcome: outcomeOf(() => fake.run()), writes: writesBy(fake.deps), work: fake.repo.work }).toEqual({
-      outcome: "gate-failed",
-      writes: 0,
-      work: before,
+    const seen: string[] = [];
+    fake.deps.runGate.mockImplementation((): GateOutcome => {
+      seen.push(treeOf(fake.repo.work));
+      return "passed";
     });
+
+    fake.run();
+
+    expect(seen).toEqual([treeOf(fake.repo.head)]);
   });
 
   it("writes a re-cut before gating it, so the gate runs over the bytes the release commits", () => {
@@ -2643,17 +2795,17 @@ describe("createReleaseCommand() — the gate's place around the write", () => {
     expect(seen).toEqual([fake.repo.head["CHANGELOG.md"]]);
   });
 
-  it("leaves a re-cut written when its gate fails, without claiming nothing was written", () => {
+  it("puts a re-cut back as the user left it when its gate fails, entry included", () => {
     const fake = afterWorkflow("unreleased-entry");
+    const work = { ...fake.repo.work };
     fake.deps.runGate.mockImplementation((): GateOutcome => "failed");
 
     const err = errorFrom(() => fake.run());
 
-    expect({ message: err.message, section: releaseSection(fake.repo.work["CHANGELOG.md"] ?? "") }).toEqual({
-      message:
-        "`bun run verify` failed, so v1.1.0 was not cut.\nFix what it reported and run the release again, or use --allow-unverified to tag anyway.",
-      section: { headings: ["## [1.1.0] — 2026-03-09"], entries: ["- a thing", "- a later thing"] },
-    });
+    expect([err.message.split("\n").at(-1), fake.repo.work]).toEqual([
+      `The release put back CHANGELOG.md, ${SECTIONS_FILE} as it found them.`,
+      work,
+    ]);
   });
 
   it("re-gates a re-cut whose bytes changed on the same HEAD", () => {
@@ -2661,7 +2813,7 @@ describe("createReleaseCommand() — the gate's place around the write", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify:push"]]]);
   });
 
   it("re-gates a resume whose bytes are unchanged on a new HEAD", () => {
@@ -2669,7 +2821,7 @@ describe("createReleaseCommand() — the gate's place around the write", () => {
 
     fake.run();
 
-    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify"]]]);
+    expect(fake.deps.runGate.mock.calls).toEqual([["/project", ["bun", "run", "verify:push"]]]);
   });
 
   it("skips the gate on the rerun after a re-cut, now that HEAD and the bytes are the ones it passed", () => {
