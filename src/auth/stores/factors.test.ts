@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
+import { KEY_RING_KID_BYTES } from "../../crypto/keyring/ring";
 import type { KeyRing } from "../../crypto/keyring/types";
-import { base64urlDecode } from "../../crypto/primitives/base64";
+import { base64urlDecode, base64urlEncode } from "../../crypto/primitives/base64";
 import { createD1Client } from "../../storage/db/client";
 import type { D1Client } from "../../storage/db/types";
-import { convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
+import { convertBytesToUuid, convertUuidToBytes, generateUuidv7 } from "../../storage/db/uuid";
 import { nullLogger } from "../../testing/context";
 import { createFakeD1 } from "../../testing/fakes";
 import type { FakeD1Options } from "../../testing/types";
@@ -30,6 +31,11 @@ const fixedUserId = generateUuidv7();
 const otherId = generateUuidv7();
 const fixedKeep = new Uint8Array(32).fill(7);
 const fixedFrame = new Uint8Array([9, 8, 7]);
+const fixedKid = base64urlDecode("AAAAAAAA");
+const KID_OF = `substr(secret, 1, ${KEY_RING_KID_BYTES})`;
+const SEALED_ELSEWHERE =
+  `SELECT id FROM auth_factors WHERE secret IS NOT NULL AND ${KID_OF} < ?` +
+  ` UNION ALL SELECT id FROM auth_factors WHERE secret IS NOT NULL AND ${KID_OF} > ?`;
 const KIND_OF = "(SELECT kind FROM auth_factors WHERE id = ? AND user_id = ?)";
 
 type FakeDb = ReturnType<typeof createFakeD1>;
@@ -146,8 +152,8 @@ describe("createFactorStore", () => {
       "DELETE FROM auth_factors",
     ]);
     for (const call of db.calls) {
-      expect(call.sql).toContain("substr(stale.secret, 1, ?) != ?");
-      expect(call.params.slice(0, 4)).toEqual(["totp-app", 6, base64urlDecode("AAAAAAAA"), 1_000_000_000 - DAY]);
+      expect(squashSql(call.sql)).toContain(`stale.id IN (${SEALED_ELSEWHERE})`);
+      expect(call.params.slice(0, 4)).toEqual(["totp-app", fixedKid, fixedKid, 1_000_000_000 - DAY]);
     }
   });
 
@@ -351,8 +357,8 @@ describe("createFactorStore", () => {
   it("counts by the key id in the secret's own first bytes, so no second column can disagree", async () => {
     const [client, db] = clientOf(() => [{ held: 3 }]);
     expect(await createFactorStore(client).countSecretsNotUnder("totp-app", "AAAAAAAA")).toEqual({ ok: true, data: 3 });
-    expect(db.calls[0]?.sql).toContain("substr(secret, 1, ?) != ?");
-    expect(db.calls[0]?.params).toEqual(["totp-app", 6, base64urlDecode("AAAAAAAA")]);
+    expect(squashSql(db.calls[0]?.sql ?? "")).toContain(`id IN (${SEALED_ELSEWHERE})`);
+    expect(db.calls[0]?.params).toEqual(["totp-app", fixedKid, fixedKid]);
   });
 
   it("refuses a key id that is not the shape importAuthKeyRing derives, before any statement runs", async () => {
@@ -1214,5 +1220,47 @@ describe("FactorStore writes naming a factor and its owner", () => {
     ];
     const arity: Arity = [1, 1, 1, 1];
     expect(arity).toEqual([1, 1, 1, 1]);
+  });
+});
+
+describe("the secrets sealed under another key — against SQLite", () => {
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite();
+  });
+
+  afterAll(async () => {
+    await sqlite.dispose();
+  });
+
+  it("counts and purges a frame whose key id sorts below or above the active one, and neither the active key's nor a row without a secret", async () => {
+    const active = base64urlEncode(new Uint8Array(KEY_RING_KID_BYTES).fill(5));
+    const store = createFactorStore(sqlite.client);
+    const owners: Record<string, string> = {};
+    for (const [name, fill] of [
+      ["below", 4],
+      ["active", 5],
+      ["above", 6],
+      ["secretless", null],
+    ] as const) {
+      const userId = generateUuidv7();
+      owners[userId] = name;
+      await sqlite.signUp(userId);
+      const secret = fill === null ? null : new Uint8Array(40).fill(9).fill(fill, 0, KEY_RING_KID_BYTES);
+      expect((await store.enroll({ userId, kind: "totp-app", secret }, 0)).ok).toBe(true);
+    }
+    const counted = await store.countSecretsNotUnder("totp-app", active);
+    const purged = await purgeStaleTotpSecrets(sqlite.client, 2 * DAY, {
+      keys: { activeKeyId: active, keys: {} },
+      idleForMs: DAY,
+      factors: REQUIRED_TOTP,
+    });
+    const left = await sqlite.d1.binding.prepare("SELECT user_id FROM auth_factors").all<{ user_id: ArrayBuffer }>();
+    expect({ counted, purged, left: left.results.map((row) => owners[convertBytesToUuid(new Uint8Array(row.user_id))]).sort() }).toEqual({
+      counted: { ok: true, data: 2 },
+      purged: { ok: true, data: { purged: 2, kept: 0 } },
+      left: ["active", "secretless"],
+    });
   });
 });

@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS auth_factors (
 
 CREATE UNIQUE INDEX IF NOT EXISTS auth_factors_user_kind ON auth_factors (user_id, kind);
 CREATE INDEX IF NOT EXISTS auth_factors_failed ON auth_factors (user_id) WHERE failed_total > 0;
+CREATE INDEX IF NOT EXISTS auth_factors_sealed_under ON auth_factors (substr(secret, 1, 6)) WHERE secret IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS auth_credentials (
   id BLOB PRIMARY KEY NOT NULL,

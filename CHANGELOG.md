@@ -18,8 +18,18 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- **The auth schema gains an index, `auth_factors_sealed_under`, so compose and apply a migration when you upgrade.** `purgeStaleTotpSecrets` and
+  `countSecretsNotUnder` read all of `auth_factors` before, which an hourly purge multiplies; both now read only the secrets under another key.
+- **The admin console stops counting live sessions at 1,000 and shows `1000+` past that**, on the app list, an app's page and the overview.
+  `liveSessions` in `AuthIssuerOverview` and `AuthIssuerClientCounts` is then `1001`, so a view of your own compares it with
+  `AUTH_LIVE_SESSION_COUNT_CAP` from `@y-core/forge/auth/issuer`.
+
 ### Changed
 
+- **The tombstone purge and a deleted account's invitations no longer read their whole tables.** A tombstone past its lifetime but logged after a
+  live one now waits for that one to lapse.
 - **The canon, the `CLAUDE.md` seeds and the gate no longer name a daily cron run of `verify:push`.** Run `warden sync`, and delete the mention
   from your `CLAUDE.md`, which a sync does not change.
 

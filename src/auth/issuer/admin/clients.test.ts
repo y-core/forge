@@ -670,6 +670,21 @@ describe("the counts and dates of an app", () => {
     });
   });
 
+  it.each([
+    { liveSessions: 1000, shown: "1000" },
+    { liveSessions: 1001, shown: "1000+" },
+  ])("shows $liveSessions counted live sessions as $shown on the listing and the app's page", async ({ liveSessions, shown }) => {
+    const stores = createFakeIssuerAdminStores();
+    const countClients = async (_at: number, ids: readonly string[]) => ok(new Map(ids.map((app) => [app, { members: 1001, liveSessions }])));
+    const { browser } = await signedIn({ ...stores, console: { ...stores.console, countClients } });
+    const listing = await (await browser.get(clients.list.href())).text();
+    const page = await (await browser.get(clients.show.href({ id }))).text();
+    expect([countsOf(listing, "td"), countsOf(page, "a")]).toEqual([
+      ["1001", shown],
+      ["1001", shown],
+    ]);
+  });
+
   it("answers 503 on both pages when the counts cannot be read", async () => {
     const stores = createFakeIssuerAdminStores();
     const down = async () => err(new AuthStoreError("unavailable", "console.countClients"));

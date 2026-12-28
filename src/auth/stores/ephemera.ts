@@ -61,7 +61,7 @@ export function ephemeralExpiry(ttlSeconds: number): number {
 
 // A dead ephemeral row is already inert, since every read holds it against the clock; an unverified
 // account is not, because sign-up writes one for any address asked about and nothing else removes it.
-/** Deletes, in bounded steps, the challenge, nonce and session rows that expired at or before `at`, every security event older than `securityEventTtlMs`, every access token revoked or expired `lapsedAccessTokenTtlMs` before `at`, every tombstone but the newest older than `AUTH_USER_TOMBSTONE_TTL_MS`, and every account but an administrator still unverified `unverifiedUserTtlMs` after it was created, reporting what it deleted, which tables a constraint blocked, and whether any lapsed row remains. @public */
+/** Deletes, in bounded steps, the challenge, nonce and session rows that expired at or before `at`, every security event older than `securityEventTtlMs`, every access token revoked or expired `lapsedAccessTokenTtlMs` before `at`, every tombstone but the newest older than `AUTH_USER_TOMBSTONE_TTL_MS` and logged before the first one still inside it, and every account but an administrator still unverified `unverifiedUserTtlMs` after it was created, reporting what it deleted, which tables a constraint blocked, and whether it reached every row it may delete. @public */
 export async function purgeAuthEphemera(
   db: D1Client,
   at: number,
@@ -130,9 +130,11 @@ export async function purgeAuthEphemera(
     {
       table: "tombstones",
       rows: AUTH_PURGE_STEP_ROWS,
+      // Deletions are logged in `seq` order, so reading stops at the first one still inside its lifetime; with none, the newest stays.
       statement: (limit) =>
         sql`DELETE FROM auth_user_tombstones WHERE seq IN (SELECT seq FROM auth_user_tombstones
-              WHERE deleted_at < ${tombstoneCutoff} AND seq < (SELECT MAX(seq) FROM auth_user_tombstones)
+              WHERE seq < COALESCE((SELECT seq FROM auth_user_tombstones WHERE deleted_at >= ${tombstoneCutoff} ORDER BY seq LIMIT 1),
+                                   (SELECT MAX(seq) FROM auth_user_tombstones))
               ORDER BY seq LIMIT ${limit}) RETURNING seq`,
     },
     {

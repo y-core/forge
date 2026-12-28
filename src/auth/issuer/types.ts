@@ -307,6 +307,7 @@ export interface AuthIssuerOverview {
   /** The administrators who could still sign in. */
   readonly admins: number;
   readonly apps: number;
+  /** Counted no further than one past `AUTH_LIVE_SESSION_COUNT_CAP`. */
   readonly liveSessions: number;
   /** The invitations still live. */
   readonly pendingInvitations: number;
@@ -333,6 +334,7 @@ export interface AuthIssuerSessionPage extends AuthUserPage {
 /** How many accounts hold a grant on an app, and how many live browser sessions are signed in to it. @public */
 export interface AuthIssuerClientCounts {
   readonly members: number;
+  /** Counted no further than one past `AUTH_LIVE_SESSION_COUNT_CAP`. */
   readonly liveSessions: number;
 }
 

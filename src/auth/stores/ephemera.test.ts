@@ -48,7 +48,7 @@ const TOKENS =
   "DELETE FROM auth_access_tokens WHERE rowid IN (SELECT rowid FROM auth_access_tokens WHERE (revoked_at IS NOT NULL OR expires_at IS NOT NULL) AND COALESCE(revoked_at, expires_at) <= ? ORDER BY COALESCE(revoked_at, expires_at) LIMIT ?) RETURNING rowid";
 
 const TOMBSTONES =
-  "DELETE FROM auth_user_tombstones WHERE seq IN (SELECT seq FROM auth_user_tombstones WHERE deleted_at < ? AND seq < (SELECT MAX(seq) FROM auth_user_tombstones) ORDER BY seq LIMIT ?) RETURNING seq";
+  "DELETE FROM auth_user_tombstones WHERE seq IN (SELECT seq FROM auth_user_tombstones WHERE seq < COALESCE((SELECT seq FROM auth_user_tombstones WHERE deleted_at >= ? ORDER BY seq LIMIT 1), (SELECT MAX(seq) FROM auth_user_tombstones)) ORDER BY seq LIMIT ?) RETURNING seq";
 
 type PurgedTable = AuthEphemeraPurgeReport["deleted"][number]["table"];
 

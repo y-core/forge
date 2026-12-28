@@ -1,4 +1,3 @@
-import { KEY_RING_KID_BYTES } from "../../crypto/keyring/ring";
 import { base64urlDecode } from "../../crypto/primitives/base64";
 import { err, ok } from "../../result/result";
 import { sql } from "../../storage/db/sql";
@@ -17,6 +16,14 @@ import type { AuthSecondFactorFloor, FactorRow, TotpSecretPurgeOptions, TotpSecr
 const MIN_IDLE_MS = 86_400_000;
 const recoverableIn = sql`SELECT value FROM json_each(${JSON.stringify(AUTH_SECOND_FACTORS)})`;
 const MAX_IDLE_MS = 31_536_000_000;
+
+function sealedUnderAnother(kid: string): SqlFragment {
+  const key = base64urlDecode(kid);
+  // SQLite reads `auth_factors_sealed_under` only for its own expression, so `KEY_RING_KID_BYTES` is literal text here and not a bound
+  // value, and only for a range, so a search below the key id and one above it stand in for `!=`.
+  return sql`(SELECT id FROM auth_factors WHERE secret IS NOT NULL AND substr(secret, 1, 6) < ${key}
+    UNION ALL SELECT id FROM auth_factors WHERE secret IS NOT NULL AND substr(secret, 1, 6) > ${key})`;
+}
 
 /** The statements dropping `ownerKey`'s recovery codes and their factor row once no confirmed recoverable factor remains. @internal */
 export function authRecoveryCascade(ownerKey: Uint8Array<ArrayBuffer>): SqlFragment[] {
@@ -106,8 +113,7 @@ export async function purgeStaleTotpSecrets(
     floor: "a shorter window drops the factor of anyone away for a long weekend",
     ceiling: "past a year the rotation this bounds has waited longer than the cadence it serves",
   });
-  const staleRow = sql`stale.kind = ${"totp-app"} AND stale.secret IS NOT NULL
-    AND substr(stale.secret, 1, ${KEY_RING_KID_BYTES}) != ${base64urlDecode(activeKeyId)}
+  const staleRow = sql`stale.kind = ${"totp-app"} AND stale.id IN ${sealedUnderAnother(activeKeyId)}
     AND COALESCE(stale.last_verified_at, stale.created_at) <= ${at - idleForMs}`;
   const others = JSON.stringify(options.factors.offered.filter((kind) => kind !== "totp-app"));
   const stepsUpWithout = sql`(stale.confirmed_at IS NULL
@@ -275,8 +281,7 @@ export function createFactorStore(db: D1Client): FactorStore {
     async countSecretsNotUnder(kind, kid) {
       assertAuthKeyId("countSecretsNotUnder", kid);
       const outcome = await db.queryOne<{ held: number }>(
-        sql`SELECT COUNT(*) AS held FROM auth_factors
-            WHERE kind = ${kind} AND secret IS NOT NULL AND substr(secret, 1, ${KEY_RING_KID_BYTES}) != ${base64urlDecode(kid)}`,
+        sql`SELECT COUNT(*) AS held FROM auth_factors WHERE kind = ${kind} AND id IN ${sealedUnderAnother(kid)}`,
       );
       return outcome.ok ? ok(outcome.data?.held ?? 0) : err(storeError("factors.countSecretsNotUnder", outcome.error));
     },

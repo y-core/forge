@@ -51,7 +51,7 @@ export const AUTH_SECURITY_EVENT_TTL_MS = 31_536_000_000;
 /** How long `purgeAuthEphemera` keeps an access token after it was revoked or expired, in milliseconds — 30 days. @public */
 export const AUTH_LAPSED_ACCESS_TOKEN_TTL_MS = 2_592_000_000;
 
-/** How long `purgeAuthEphemera` keeps a deleted account's tombstone, in milliseconds — 90 days; the newest is kept past it. @public */
+/** How long `purgeAuthEphemera` keeps a deleted account's tombstone, in milliseconds — 90 days at the least; the newest, and any logged after a younger one, is kept past it. @public */
 export const AUTH_USER_TOMBSTONE_TTL_MS = 7_776_000_000;
 
 /** How many digits an authenticator-app code has unless the factor's `digits` says otherwise. @internal */

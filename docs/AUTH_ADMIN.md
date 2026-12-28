@@ -75,6 +75,9 @@ column. Without it the admin pages stand alone.
 **A session is listed and counted only where a resolve would admit it.** The console store therefore takes its bounds from the resolver the pages
 use, as the back channel does. A filter by app chooses which browsers are listed, never what ending one reaches.
 
+**A live session count stops one past `AUTH_LIVE_SESSION_COUNT_CAP`, and the page then shows the cap and a plus.** D1 runs one query at a time per
+database, so a count of every session would hold up the sign-ins behind it. Sessions gone idle but not yet purged are still read past.
+
 **Activity is three logs, not one merged list.** Events page on a time-ordered id and deletions on `seq`
 ([`AUTH_CENTRAL.md` §7](./AUTH_CENTRAL.md#7-deletions-are-pulled-from-a-tombstone-feed)), so they share no cursor. An account that is gone is shown
 by its id in the app and deletion logs, and an administrator who is gone in all three. The accounts log keeps nothing of a deleted account, whose

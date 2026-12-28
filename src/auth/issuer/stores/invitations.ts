@@ -68,8 +68,10 @@ export function buildAuthClientInvite({ clientKey, emailKey, role, adminKey, at 
 // An unverified account never proved it holds the address, so its deletion leaves whoever does their invitation.
 /** The statement deleting every invitation the account's verified address holds, only where `guard` holds, so a deleted person who signs up again claims nothing. @internal */
 export function buildAuthInvitationRemoval(userKey: Uint8Array<ArrayBuffer>, guard: SqlFragment): SqlFragment {
+  // Naming every app lets SQLite search the unique `(client_id, email_key)` index, which `email_key` alone cannot.
   return sql`DELETE FROM auth_client_invitations
-             WHERE email_key = (SELECT email_key FROM auth_users WHERE id = ${userKey} AND email_verified_at IS NOT NULL) AND ${guard}`;
+             WHERE client_id IN (SELECT id FROM auth_clients)
+               AND email_key = (SELECT email_key FROM auth_users WHERE id = ${userKey} AND email_verified_at IS NOT NULL) AND ${guard}`;
 }
 
 /** Creates the `AuthClientInvitationStore` over a SQL database, recording each write's client event in the write's own batch; `AuthClientGrantStore.claimInvitation` is what turns an invitation into a grant. @public */

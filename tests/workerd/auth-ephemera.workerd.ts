@@ -308,6 +308,14 @@ test.describe("the tombstone sweep", () => {
     });
   });
 
+  test("keeps an old tombstone logged after a live one until the live one lapses too", async () => {
+    await tombstonedAt(91 * DAY_MS, 89 * DAY_MS, 91 * DAY_MS, 0);
+    expect({ purged: await purge(), left: await seqs() }).toEqual({
+      purged: { ok: true, data: { deleted: deletedOf({ tombstones: 1 }), complete: true, blocked: [] } },
+      left: [2, 3, 4],
+    });
+  });
+
   test("keeps the newest when every tombstone is past 90 days, so the next deletion's seq is above every seq issued", async () => {
     await tombstonedAt(93 * DAY_MS, 92 * DAY_MS, 91 * DAY_MS);
     const first = await purge();

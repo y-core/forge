@@ -26,14 +26,14 @@ export interface AuthEphemeraPurgeOptions {
   readonly lapsedAccessTokenTtlMs?: number;
 }
 
-/** What one `purgeAuthEphemera` call deleted, and whether it reached every lapsed row. @public */
+/** What one `purgeAuthEphemera` call deleted, and whether it reached every row it may delete. @public */
 export interface AuthEphemeraPurgeReport {
   /** Rows deleted from each table, one entry per table in run order; the children an account's deletion cascades to are not counted. */
   readonly deleted: readonly {
     readonly table: "challenges" | "nonces" | "sessions" | "securityEvents" | "accessTokens" | "tombstones" | "users";
     readonly rows: number;
   }[];
-  /** `false` when a table's step ceiling ran out or a constraint blocked it, so lapsed rows wait for the next run. */
+  /** `false` when a table's step ceiling ran out or a constraint blocked it, so rows it may delete wait for the next run. */
   readonly complete: boolean;
   /** The tables, in run order, whose step a foreign-key, NOT NULL or CHECK constraint refused — from an app key to an auth table that the migration lint refuses, since a purge delete writes no value itself. */
   readonly blocked: readonly AuthEphemeraPurgeReport["deleted"][number]["table"][];
@@ -48,7 +48,7 @@ export interface AuthPurgeStep<Table extends string> {
   readonly statement: (limit: number) => SqlFragment;
 }
 
-/** What one purge step deleted, whether it reached every lapsed row, and whether a constraint blocked it. @internal */
+/** What one purge step deleted, whether it reached every row it may delete, and whether a constraint blocked it. @internal */
 export interface AuthPurgedRows {
   readonly deleted: number;
   readonly complete: boolean;

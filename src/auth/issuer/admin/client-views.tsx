@@ -21,6 +21,7 @@ import type { FieldDescriptor } from "../../../ui/core/types";
 import { cn } from "../../../ui/core/utils/cn";
 import { AuthConfirm } from "../../web/views/confirm";
 import { AuthMoment, AuthTimestamp } from "../../web/views/timestamp";
+import { AUTH_LIVE_SESSION_COUNT_CAP } from "../stores/console";
 import type { AuthClientEventAction } from "../types";
 import type {
   AuthIssuerAdminIcon,
@@ -32,6 +33,11 @@ import type {
   AuthIssuerClientViewProps,
   AuthIssuerFieldError,
 } from "./types";
+
+/** A live session count as a page shows it: a count past the cap says only that there are more. @internal */
+export function formatLiveSessionCount(count: number): string {
+  return count > AUTH_LIVE_SESSION_COUNT_CAP ? `${AUTH_LIVE_SESSION_COUNT_CAP}+` : String(count);
+}
 
 const codeBlock = cn("rounded-field border-field border-border px-3 py-2 font-mono text-sm break-all text-foreground select-all");
 
@@ -352,7 +358,7 @@ export const AuthIssuerClientsView: FC<AuthIssuerClientsViewProps> = ({ clients,
                   {client.members}
                 </Table.Cell>
                 <Table.Cell class='text-end tabular-nums' data-ref='issuer-client-sessions-count'>
-                  {client.liveSessions}
+                  {formatLiveSessionCount(client.liveSessions)}
                 </Table.Cell>
                 <Table.Cell>
                   <Link href={routes.clients.show.href({ id: client.id })} decoration='hover' data-ref='issuer-client-manage'>
@@ -484,7 +490,7 @@ const ClientFacts: FC<Pick<AuthIssuerClientViewProps, "client" | "routes">> = ({
     </ClientFact>
     <ClientFact label='Live sessions'>
       <Link href={routes.sessions.href({}, { searchParams: { app: client.id } })} data-ref='issuer-client-sessions-count'>
-        {client.liveSessions}
+        {formatLiveSessionCount(client.liveSessions)}
       </Link>
     </ClientFact>
     <ClientFact label='Registered'>

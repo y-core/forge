@@ -243,7 +243,8 @@ deletes an account writes one. A trigger belongs in the file that declares its t
 **Each app pulls the feed from its own cursor, and the auth host never calls an app.** Any enabled client reads the whole feed, because the feed
 hands out only an id and an instant, never the administrator the log names, and every client is code the operator deployed behind the binding.
 
-**The purge removes tombstones older than `AUTH_USER_TOMBSTONE_TTL_MS`.**
+**The purge removes tombstones older than `AUTH_USER_TOMBSTONE_TTL_MS`, in `seq` order, stopping at the first one still inside it.** One logged
+after a younger one, as when the database clock steps back, therefore waits for that one to lapse.
 
 <!-- rule:forge-auth-tombstone-purge-keeps-newest --> A tombstone's `seq` is the rowid. Deleting the newest would let the next tombstone reuse a
 `seq` at or below an app's cursor, and that app would never see the deletion.

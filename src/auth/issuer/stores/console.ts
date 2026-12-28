@@ -8,6 +8,9 @@ import { authSessionBounds, authSessionLive } from "../../stores/sessions";
 import type { AuthRequestServicesResolver } from "../../web/types";
 import type { AuthIssuerConsoleStore } from "../types";
 
+/** The most live sessions the console counts, of the deployment or of one app; a count of one more says there are more than this. @public */
+export const AUTH_LIVE_SESSION_COUNT_CAP = 1000;
+
 interface AccessRow {
   readonly user_id: unknown;
   readonly name: string;
@@ -75,14 +78,15 @@ export function createAuthIssuerConsoleStore(
   sessions: Pick<AuthRequestServicesResolver, "absoluteLifetimeMs" | "idleTimeoutMs">,
 ): AuthIssuerConsoleStore {
   const bounds = authSessionBounds({ absoluteLifetimeMs: sessions.absoluteLifetimeMs, idleTimeoutMs: sessions.idleTimeoutMs });
+  const countLimit = AUTH_LIVE_SESSION_COUNT_CAP + 1;
   return {
     async readOverview(at) {
       const outcome = await db.batch([
         sql`SELECT (SELECT COUNT(*) FROM auth_users) AS users,
               (SELECT COUNT(*) FROM auth_users WHERE is_admin = 1 AND deactivated_at IS NULL) AS admins,
               (SELECT COUNT(*) FROM auth_clients) AS apps,
-              (SELECT COUNT(*) FROM auth_sessions JOIN auth_users ON auth_users.id = auth_sessions.user_id
-               WHERE ${authSessionLive(bounds, at)}) AS live_sessions,
+              (SELECT COUNT(*) FROM (SELECT 1 FROM auth_sessions JOIN auth_users ON auth_users.id = auth_sessions.user_id
+                                     WHERE ${authSessionLive(bounds, at)} LIMIT ${countLimit})) AS live_sessions,
               (SELECT COUNT(*) FROM auth_client_invitations WHERE expires_at > ${at}) AS pending_invitations,
               (SELECT COUNT(DISTINCT user_id) FROM (${authLockedUserIds})) AS locked_users`,
         sql`SELECT id, name, disabled_at IS NOT NULL AS disabled, previous_secret_hash IS NOT NULL AS previous_secret_live
@@ -137,12 +141,15 @@ export function createAuthIssuerConsoleStore(
     async countClients(at, clientIds) {
       const keys = uuidKeySet(clientIds);
       if (keys === null) return ok(new Map());
+      // `CROSS JOIN` holds SQLite to the app's own sessions as the outer loop; table statistics can otherwise make it read every session.
       const outcome = await db.batch([
         sql`SELECT client_id, COUNT(*) AS held FROM auth_client_grants WHERE client_id IN ${keys} GROUP BY client_id`,
-        sql`SELECT auth_client_sessions.client_id, COUNT(DISTINCT auth_client_sessions.parent_id) AS held
-            FROM auth_client_sessions JOIN auth_sessions ON auth_sessions.id = auth_client_sessions.parent_id
-              JOIN auth_users ON auth_users.id = auth_sessions.user_id
-            WHERE auth_client_sessions.client_id IN ${keys} AND ${authSessionLive(bounds, at)} GROUP BY auth_client_sessions.client_id`,
+        sql`SELECT auth_clients.id AS client_id,
+              (SELECT COUNT(*) FROM (SELECT DISTINCT auth_client_sessions.parent_id
+                 FROM auth_client_sessions CROSS JOIN auth_sessions ON auth_sessions.id = auth_client_sessions.parent_id
+                   CROSS JOIN auth_users ON auth_users.id = auth_sessions.user_id
+                 WHERE auth_client_sessions.client_id = auth_clients.id AND ${authSessionLive(bounds, at)} LIMIT ${countLimit})) AS held
+            FROM auth_clients WHERE auth_clients.id IN ${keys}`,
       ]);
       if (!outcome.ok) return err(storeError("console.countClients", outcome.error));
       return readRow("console.countClients", () => {

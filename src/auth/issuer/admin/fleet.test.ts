@@ -86,6 +86,12 @@ describe("the overview", () => {
     ]);
   });
 
+  it("shows more live sessions than the count goes to as the cap and a plus, and every other count in full", async () => {
+    const browser = await signedIn({ console: { readOverview: async () => ok({ ...overview, users: 1001, liveSessions: 1001 }) } });
+    const html = await (await browser.get("/admin")).text();
+    expect(["users", "sessions"].map((name) => refsOf(html, "span", `issuer-count-${name}`))).toEqual([["1001"], ["1000+"]]);
+  });
+
   it("merges the latest administrator actions on accounts and apps with their deletions, newest first, leaving out what no administrator did", async () => {
     const browser = await signedIn({
       appEvents: [appEvent(2), appEvent(5, { adminId: null })],

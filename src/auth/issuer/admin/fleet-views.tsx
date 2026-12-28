@@ -13,7 +13,7 @@ import type { AdminUserFilter } from "../../types";
 import { AUTH_COPY, EVENT_LABEL, FACTOR_LABEL } from "../../web/content";
 import { AuthFilterLinks } from "../../web/views/filter-links";
 import { AuthMoment, AuthTimestamp } from "../../web/views/timestamp";
-import { CLIENT_EVENT_LABELS } from "./client-views";
+import { CLIENT_EVENT_LABELS, formatLiveSessionCount } from "./client-views";
 import type {
   AuthIssuerActivityAccount,
   AuthIssuerActivityAction,
@@ -107,7 +107,7 @@ const ActivityTable: FC<EntryPaths & { readonly entries: readonly AuthIssuerActi
 interface CountProps {
   readonly name: string;
   readonly label: string;
-  readonly value: number;
+  readonly value: number | string;
   readonly href: string;
   readonly link: string;
 }
@@ -184,7 +184,13 @@ export const AuthIssuerOverviewView: FC<AuthIssuerOverviewViewProps> = ({ overvi
           {...filteredUsers({ filtersUsers, paths }, "admins", "See administrators")}
         />
         <Count name='apps' label='Apps' value={overview.apps} href={routes.clients.list.href()} link='See apps' />
-        <Count name='sessions' label='Live sessions' value={overview.liveSessions} href={routes.sessions.href()} link='See sessions' />
+        <Count
+          name='sessions'
+          label='Live sessions'
+          value={formatLiveSessionCount(overview.liveSessions)}
+          href={routes.sessions.href()}
+          link='See sessions'
+        />
         <Count
           name='invitations'
           label='Pending invitations'

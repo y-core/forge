@@ -40,7 +40,7 @@ export type {
 export { createAuthClientSessionStore } from "./stores/client-sessions";
 export { createAuthClientStore } from "./stores/clients";
 export { AUTH_CODE_TTL_SECONDS, createAuthCodeStore } from "./stores/codes";
-export { createAuthIssuerConsoleStore } from "./stores/console";
+export { AUTH_LIVE_SESSION_COUNT_CAP, createAuthIssuerConsoleStore } from "./stores/console";
 export { createAuthClientEventStore, purgeAuthClientEvents } from "./stores/events";
 export { createAuthClientGrantStore } from "./stores/grants";
 export { AUTH_CLIENT_INVITATION_TTL_MS, createAuthClientInvitationStore, purgeAuthClientInvitations } from "./stores/invitations";

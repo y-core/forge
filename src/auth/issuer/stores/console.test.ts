@@ -4,7 +4,7 @@ import { convertUuidToBytes, generateUuidv7 } from "../../../storage/db/uuid";
 import { openAuthSqlite } from "../../stores/schema.fixture";
 import type { AuthSqlite } from "../../stores/schema.fixture";
 import type { AuthIssuerConsoleStore } from "../types";
-import { createAuthIssuerConsoleStore } from "./console";
+import { AUTH_LIVE_SESSION_COUNT_CAP, createAuthIssuerConsoleStore } from "./console";
 import { createFakeFailingStoreClient, createFakeStoreClient, storeFailureOf } from "./store-client.fixture";
 
 const BOUNDS = { absoluteLifetimeMs: 3_600_000, idleTimeoutMs: 600_000 };
@@ -239,6 +239,37 @@ describe("createAuthIssuerConsoleStore — what the whole deployment holds, agai
     expect(counted.ok && [...counted.data]).toEqual([
       [NOTES, { members: 2, liveSessions: 1 }],
       [BOOKS, { members: 0, liveSessions: 0 }],
+    ]);
+  });
+
+  it("counts live sessions up to one past the cap and no further, and every one of them at the cap", async () => {
+    await sqlite.signUp(ADA);
+    await register(NOTES, "notes");
+    const seedLive = async (from: number, to: number) => {
+      const numbered = `WITH RECURSIVE n(i) AS (SELECT ${from} UNION ALL SELECT i + 1 FROM n WHERE i < ${to})`;
+      await write(
+        `${numbered} INSERT INTO auth_sessions (id, token_hash, user_id, signed_in_at, last_seen_at, expires_at)
+         SELECT unhex(printf('%032x', i)), unhex(printf('%064x', i)), ?, 1, ?, ? FROM n`,
+        convertUuidToBytes(ADA),
+        AT - 1,
+        AT + 1,
+      );
+      await write(
+        `${numbered} INSERT INTO auth_client_sessions (id, token_hash, client_id, parent_id, signed_in_at, last_seen_at)
+         SELECT unhex(printf('%032x', i)), unhex(printf('%064x', i)), ?, unhex(printf('%032x', i)), 1, 1 FROM n`,
+        convertUuidToBytes(NOTES),
+      );
+    };
+    const counted = async () => {
+      const [overview, clients] = [await store.readOverview(AT), await store.countClients(AT, [NOTES])];
+      return [overview.ok && overview.data.liveSessions, clients.ok && clients.data.get(NOTES)?.liveSessions];
+    };
+    await seedLive(1, AUTH_LIVE_SESSION_COUNT_CAP);
+    const atCap = await counted();
+    await seedLive(AUTH_LIVE_SESSION_COUNT_CAP + 1, AUTH_LIVE_SESSION_COUNT_CAP + 50);
+    expect([atCap, await counted()]).toEqual([
+      [1000, 1000],
+      [1001, 1001],
     ]);
   });
 
