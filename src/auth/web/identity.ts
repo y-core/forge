@@ -263,6 +263,16 @@ export async function resolveAuthIdentity(
   sessions: Pick<AuthSessionStore, "resolve">,
   at: number,
 ): Promise<AuthStoreResult<AuthIdentity | null>> {
+  const found = await resolveAuthSession(session, sessions, at);
+  return found.ok ? ok(found.data?.identity ?? null) : found;
+}
+
+/** Reads what `resolveAuthIdentity` does, with the factor kinds the owner had confirmed as of that read where the store answers them. @internal */
+export async function resolveAuthSession(
+  session: Session,
+  sessions: Pick<AuthSessionStore, "resolve">,
+  at: number,
+): Promise<AuthStoreResult<{ readonly identity: AuthIdentity; readonly confirmedKinds: readonly AuthFactorKind[] | undefined } | null>> {
   const token = readToken(session);
   // No clear on the anonymous path: `Session.unset` dirties even an absent key, so under KV every
   // anonymous GET would perform a real `kv.put` before returning an id the middleware then suppresses.
@@ -275,6 +285,7 @@ export async function resolveAuthIdentity(
   // overlapped it with a cookie replacing the session just verified.
   if (found.data === null) return ok(null);
 
-  const { user, session: row } = found.data;
-  return ok({ userId: user.id, email: user.email, isAdmin: user.isAdmin, sessionId: row.id, stepUpAt: row.stepUpAt, stepUpKind: row.stepUpKind });
+  const { user, session: row, confirmedKinds } = found.data;
+  const { stepUpAt, stepUpKind } = row;
+  return ok({ identity: { userId: user.id, email: user.email, isAdmin: user.isAdmin, sessionId: row.id, stepUpAt, stepUpKind }, confirmedKinds });
 }

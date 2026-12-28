@@ -110,6 +110,12 @@ describe("validateWranglerConfig()", () => {
     ["a numeric migrations_dir", { d1_databases: [{ binding: "DB", migrations_dir: 5 }] }, "d1_databases[0].migrations_dir"],
     ["a numeric migrations_pattern", { d1_databases: [{ binding: "DB", migrations_pattern: 5 }] }, "d1_databases[0].migrations_pattern"],
     ["a numeric migrations_table", { d1_databases: [{ binding: "DB", migrations_table: 5 }] }, "d1_databases[0].migrations_table"],
+    ["a numeric rate-limit id", { ratelimits: [{ name: "L", namespace_id: 1001 }] }, "ratelimits[0].namespace_id"],
+    [
+      "an environment's numeric rate-limit id",
+      { env: { staging: { ratelimits: [{ name: "L", namespace_id: 1001 }] } } },
+      "env.staging.ratelimits[0].namespace_id",
+    ],
     ["a numeric main", { main: 7 }, "main"],
     ["a numeric account_id", { account_id: 7 }, "account_id"],
     ["a numeric compatibility_date", { compatibility_date: 7 }, "compatibility_date"],

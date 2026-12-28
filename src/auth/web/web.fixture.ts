@@ -352,9 +352,10 @@ export function createFakeFactorRegistry(
   kinds: readonly AuthSecondFactorKind[],
   mandatory: readonly AuthSecondFactorKind[] = [],
   store: FactorStore = createFakeFactorStore([]),
+  build: typeof createFactorRegistry = createFactorRegistry,
 ): AuthFactorRegistry {
   const primary = createFakeFactorService("email-otp");
-  return createFactorRegistry(store, kinds.length === 0 ? { primary } : { primary, second: createFakeSecondFactorOffering(kinds, mandatory) });
+  return build(store, kinds.length === 0 ? { primary } : { primary, second: createFakeSecondFactorOffering(kinds, mandatory) });
 }
 
 /** Every second-factor offering crossed with each of its mandatory/optional assignments, in a stable order, resolving against `enrolled`. @internal */

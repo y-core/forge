@@ -282,6 +282,13 @@ export interface AuthClientSessionResolved extends AuthSessionResolved {
   readonly role: string;
 }
 
+/** A client read in one round trip with the child session a call names. @internal */
+export interface AuthClientWithSession {
+  readonly client: AuthClient | null;
+  /** The child as `resolveForClient` answers it, recording that it was seen; call it only once the client is authenticated. */
+  readonly settleSession: () => Promise<AuthStoreResult<AuthClientSessionResolved | null>>;
+}
+
 /** The session each app holds under a browser's parent session, resolving only for its own client and only while the parent does. @public */
 export interface AuthClientSessionStore {
   create(input: AuthClientSessionInput): Promise<AuthStoreResult<void>>;

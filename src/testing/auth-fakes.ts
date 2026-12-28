@@ -50,7 +50,7 @@ const SECURITY_EVENT_INSERT =
 const SECURITY_EVENT_LIST = /^SELECT \* FROM auth_security_events WHERE user_id = \?( AND id < \?)? ORDER BY id DESC LIMIT \?$/;
 
 const SESSION_RESOLVE =
-  /^SELECT auth_users\.id, auth_users\.email, auth_users\.is_admin, auth_sessions\.id AS session_id, auth_sessions\.signed_in_at, auth_sessions\.expires_at, auth_sessions\.step_up_at, auth_sessions\.step_up_kind, auth_sessions\.last_seen_at, auth_sessions\.device FROM auth_sessions JOIN auth_users ON auth_users\.id = auth_sessions\.user_id WHERE auth_sessions\.token_hash = \? AND auth_sessions\.expires_at > \? AND auth_users\.deactivated_at IS NULL( AND auth_sessions\.last_seen_at > \?)?$/;
+  /^SELECT auth_users\.id, auth_users\.email, auth_users\.is_admin, auth_sessions\.id AS session_id, auth_sessions\.signed_in_at, auth_sessions\.expires_at, auth_sessions\.step_up_at, auth_sessions\.step_up_kind, auth_sessions\.last_seen_at, auth_sessions\.device, \(SELECT json_group_array\(kind\) FROM auth_factors WHERE user_id = auth_users\.id AND confirmed_at IS NOT NULL\) AS factor_kinds FROM auth_sessions JOIN auth_users ON auth_users\.id = auth_sessions\.user_id WHERE auth_sessions\.token_hash = \? AND auth_sessions\.expires_at > \? AND auth_users\.deactivated_at IS NULL( AND auth_sessions\.last_seen_at > \?)?$/;
 
 const SESSION_LIST =
   /^SELECT id AS session_id, signed_in_at, expires_at, step_up_at, step_up_kind, last_seen_at, device FROM auth_sessions WHERE user_id = \? AND expires_at > \?( AND last_seen_at > \?)? ORDER BY signed_in_at DESC, id DESC LIMIT \?$/;
@@ -257,6 +257,11 @@ function respond(
         step_up_kind: held.stepUpKind,
         last_seen_at: held.lastSeenAt,
         device: held.device,
+        factor_kinds: JSON.stringify(
+          factorRows(found)
+            .filter((row) => row.confirmed_at !== null)
+            .map((row) => row.kind),
+        ),
       },
     ];
   }

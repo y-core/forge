@@ -119,7 +119,7 @@ afterEach(() => {
 describe("createAuthRequestServices", () => {
   it("hands the one FactorStore it returns as `enrollments` to the registry and every second factor", async () => {
     const stores = spyOn(factorStores, "createFactorStore");
-    const registry = spyOn(factorRegistry, "createFactorRegistry");
+    const registry = spyOn(factorRegistry, "createSharedFactorRegistry");
     const passkey = spyOn(passkeyFactor, "createPasskeyFactor");
     const totp = spyOn(totpAppFactor, "createTotpAppFactor");
     const recovery = spyOn(recoveryCodeFactor, "createRecoveryCodeFactor");
@@ -1024,7 +1024,7 @@ describe("createAuthRequestServices — the session base the guards build and th
   });
 
   it("builds the base and the full set once for concurrent asks of both on one request", async () => {
-    const registries = spyOn(factorRegistry, "createFactorRegistry");
+    const registries = spyOn(factorRegistry, "createSharedFactorRegistry");
     const { clients, resolve } = opening();
     const c = request();
 
@@ -1148,7 +1148,7 @@ describe("createAuthRequestServices — what each guard entry point builds over 
 
   function recorded(db: ReturnType<typeof createFakeAuthD1>) {
     const seen: string[] = [];
-    const registries = spyOn(factorRegistry, "createFactorRegistry");
+    const registries = spyOn(factorRegistry, "createSharedFactorRegistry");
     const note =
       <T>(name: string, value: T) =>
       (): T => {

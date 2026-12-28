@@ -4,13 +4,15 @@ import { PKCE_METHOD, verifyPkceProof } from "../../clients/pkce";
 import type {
   AuthBackChannelDeletions,
   AuthBackChannelErrorCode,
+  AuthBackChannelResult,
   AuthBackChannelRevokeScope,
   AuthBackChannelRevoked,
   AuthBackChannelSession,
   AuthBackChannelUserExists,
 } from "../../clients/types";
 import { pageLimit } from "../../stores/rows";
-import type { AuthClientSessionResolved } from "../types";
+import type { AuthStoreResult } from "../../types";
+import type { AuthClientSessionResolved, AuthClientWithSession } from "../types";
 import type { AuthBackChannelEndpoint } from "./types";
 
 function refused(code: AuthBackChannelErrorCode) {
@@ -67,12 +69,14 @@ interface SessionInput {
   readonly tokenHash: Uint8Array<ArrayBuffer>;
 }
 
-/** Serves `AuthBackChannelService.resolve`. @internal */
-export const resolveChildSession: AuthBackChannelEndpoint<SessionInput, AuthBackChannelSession | null> = async (input, { client, stores, at }) => {
-  const resolved = await stores.clientSessions.resolveForClient(input.tokenHash, client.id, at);
+/** Serves `AuthBackChannelService.resolve` from the session read beside the client. @internal */
+export async function answerChildSession({
+  settleSession,
+}: Pick<AuthClientWithSession, "settleSession">): Promise<AuthStoreResult<AuthBackChannelResult<AuthBackChannelSession | null>>> {
+  const resolved = await settleSession();
   if (!resolved.ok) return resolved;
   return ok(ok(resolved.data === null ? null : describeChildSession(resolved.data)));
-};
+}
 
 interface RevokeInput extends SessionInput {
   readonly scope: AuthBackChannelRevokeScope;

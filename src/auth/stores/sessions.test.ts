@@ -26,7 +26,7 @@ const INPUT: AuthSessionInput = { tokenHash: fixedHash, userId: fixedUserId, sig
 const INSERT_SQL =
   "INSERT INTO auth_sessions (token_hash, user_id, signed_in_at, expires_at, step_up_at, id, step_up_kind, last_seen_at, device) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM auth_users WHERE id = ? AND (deactivated_at IS NOT NULL))";
 const RESOLVE_SQL =
-  "SELECT auth_users.id, auth_users.email, auth_users.is_admin, auth_sessions.id AS session_id, auth_sessions.signed_in_at, auth_sessions.expires_at, auth_sessions.step_up_at, auth_sessions.step_up_kind, auth_sessions.last_seen_at, auth_sessions.device FROM auth_sessions JOIN auth_users ON auth_users.id = auth_sessions.user_id WHERE auth_sessions.token_hash = ? AND auth_sessions.expires_at > ? AND auth_users.deactivated_at IS NULL";
+  "SELECT auth_users.id, auth_users.email, auth_users.is_admin, auth_sessions.id AS session_id, auth_sessions.signed_in_at, auth_sessions.expires_at, auth_sessions.step_up_at, auth_sessions.step_up_kind, auth_sessions.last_seen_at, auth_sessions.device, (SELECT json_group_array(kind) FROM auth_factors WHERE user_id = auth_users.id AND confirmed_at IS NOT NULL) AS factor_kinds FROM auth_sessions JOIN auth_users ON auth_users.id = auth_sessions.user_id WHERE auth_sessions.token_hash = ? AND auth_sessions.expires_at > ? AND auth_users.deactivated_at IS NULL";
 const signedInSql = securityEventText({ session: true, guard: "changes() > 0" });
 const steppedUpSql = securityEventText({ user: "(SELECT user_id FROM auth_sessions WHERE token_hash = ?)", session: true, guard: "changes() > 0" });
 const LIST_SQL =
@@ -76,6 +76,7 @@ function joinedRow(overrides: Record<string, unknown> = {}): Record<string, unkn
     step_up_kind: "totp-app",
     last_seen_at: 4_500,
     device: "Firefox on macOS",
+    factor_kinds: '["passkey","totp-app"]',
     ...overrides,
   };
 }
@@ -194,8 +195,14 @@ describe("createAuthSessionStore — resolve", () => {
           stepUpKind: "totp-app",
           device: "Firefox on macOS",
         },
+        confirmedKinds: ["passkey", "totp-app"],
       },
     });
+  });
+
+  it.each(["{}", "[1]", "["])("reports confirmed kinds reading back as %s as `unavailable`, never as an owner holding none", async (kinds) => {
+    const [client] = clientOf(() => [joinedRow({ factor_kinds: kinds })]);
+    expect(failureOf(await createAuthSessionStore(client).resolve(fixedHash, 5_000))).toEqual([true, "unavailable", "sessions.resolve"]);
   });
 
   it("names the owner's columns rather than selecting them all, and carries no owner field past `id`, `email` and `isAdmin`", async () => {

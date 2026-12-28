@@ -289,6 +289,7 @@ export interface WranglerEnvironmentConfig {
   kv_namespaces?: KvNamespaceConfig[];
   r2_buckets?: R2BucketConfig[];
   queues?: { producers?: QueueProducerConfig[]; consumers?: QueueConsumerConfig[] };
+  ratelimits?: RateLimitConfig[];
   secrets?: { required?: string[] };
   vars?: Record<string, unknown>;
   [key: string]: unknown;
@@ -301,7 +302,6 @@ export interface WranglerConfig extends WranglerEnvironmentConfig {
   dev?: { ip?: string; port?: number; local_protocol?: string; [key: string]: unknown };
   pages_build_output_dir?: string;
   env?: Record<string, WranglerEnvironmentConfig>;
-  ratelimits?: RateLimitConfig[];
   durable_objects?: { bindings?: DurableObjectConfig[] };
   hyperdrive?: HyperdriveConfig[];
   vectorize?: VectorizeConfig[];

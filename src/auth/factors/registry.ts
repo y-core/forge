@@ -1,6 +1,6 @@
 import { err, ok } from "../../result/result";
 import { AUTH_IDENTIFYING_FACTORS, AUTH_SECOND_FACTORS } from "../config";
-import type { AuthFactorKind, FactorStore } from "../types";
+import type { AuthFactorKind, AuthStoreResult, FactorStore } from "../types";
 import type {
   AuthFactorRegistry,
   AuthFactorService,
@@ -72,8 +72,13 @@ function refuseDuplicates(services: readonly AuthFactorService[]): void {
   }
 }
 
-/** Builds the registry that resolves the offered factors against one user's enrollments. @public */
-export function createFactorRegistry(store: FactorStore, options: AuthFactorsOptions): AuthFactorRegistry {
+type ConfirmedKindsRead = (
+  userId: string,
+  kinds: readonly AuthFactorKind[],
+  confirmed: readonly AuthFactorKind[] | undefined,
+) => Promise<AuthStoreResult<readonly AuthFactorKind[]>>;
+
+function buildRegistry(options: AuthFactorsOptions, readConfirmed: ConfirmedKindsRead): AuthFactorRegistry {
   const primary = pickPrimary(options);
   const second = options.second;
   if (second) refuseSecondOffering(second);
@@ -98,10 +103,10 @@ export function createFactorRegistry(store: FactorStore, options: AuthFactorsOpt
       return services.find((service) => service.kind === kind);
     },
 
-    async resolve(userId) {
+    async resolve(userId, confirmed) {
       if (seconds.length === 0) return ok({ status: "satisfied" });
 
-      const enrolled = await store.listConfirmedKinds(userId, readKinds);
+      const enrolled = await readConfirmed(userId, readKinds, confirmed);
       if (!enrolled.ok) return err(enrolled.error);
       const held = secondKinds.filter((kind) => enrolled.data.includes(kind));
       const owed = mandatory.filter((kind) => !enrolled.data.includes(kind));
@@ -112,4 +117,16 @@ export function createFactorRegistry(store: FactorStore, options: AuthFactorsOpt
       return ok({ status: "satisfied" });
     },
   };
+}
+
+/** Builds the registry that resolves the offered factors against one user's enrollments in `store`, which it reads on every `resolve`. @public */
+export function createFactorRegistry(store: FactorStore, options: AuthFactorsOptions): AuthFactorRegistry {
+  return buildRegistry(options, (userId, kinds) => store.listConfirmedKinds(userId, kinds));
+}
+
+/** Builds `createFactorRegistry`'s registry, deciding from the kinds `resolve` is given: only for a `store` over the rows the session store reads them from. @internal */
+export function createSharedFactorRegistry(store: FactorStore, options: AuthFactorsOptions): AuthFactorRegistry {
+  return buildRegistry(options, (userId, kinds, confirmed) =>
+    confirmed === undefined ? store.listConfirmedKinds(userId, kinds) : Promise.resolve(ok(confirmed)),
+  );
 }

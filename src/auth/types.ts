@@ -471,6 +471,8 @@ export type AuthSessionUser = Pick<AuthUser, "id" | "email" | "isAdmin">;
 export interface AuthSessionResolved {
   readonly session: AuthSessionRecord;
   readonly user: AuthSessionUser;
+  /** Every factor kind the owner has confirmed, as of the same read. The registry `createAuthRequestServices` builds decides from it; left out, that registry reads the factor store. */
+  readonly confirmedKinds?: readonly AuthFactorKind[];
 }
 
 /** Signed-in sessions, keyed by token hash, and deleted to revoke them. @public */

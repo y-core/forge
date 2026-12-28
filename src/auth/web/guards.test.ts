@@ -33,6 +33,7 @@ import { captureLogs } from "../../testing/logs";
 import { mapHandler } from "../../testing/route";
 import { AUTH_FRESH_STEP_UP_MS, AUTH_SESSION_IDLE_MS, AUTH_SESSION_MAX_MS, AUTH_STEP_UP_MAX_MS } from "../config";
 import { AuthStoreError } from "../errors";
+import { createSharedFactorRegistry } from "../factors/registry";
 import type { AuthFactorRegistry, AuthFactorResolution } from "../factors/types";
 import { importAuthKeyRing } from "../keys/ring";
 import { squashSql } from "../stores/events.fixture";
@@ -614,10 +615,8 @@ describe("requireAuth — the second factor a session still owes", () => {
 });
 
 const SESSION_READ =
-  "SELECT auth_users.id, auth_users.email, auth_users.is_admin, auth_sessions.id AS session_id, auth_sessions.signed_in_at, auth_sessions.expires_at, auth_sessions.step_up_at, auth_sessions.step_up_kind, auth_sessions.last_seen_at, auth_sessions.device FROM auth_sessions JOIN auth_users ON auth_users.id = auth_sessions.user_id WHERE auth_sessions.token_hash = ? AND auth_sessions.expires_at > ? AND auth_users.deactivated_at IS NULL AND auth_sessions.last_seen_at > ? LIMIT 1";
+  "SELECT auth_users.id, auth_users.email, auth_users.is_admin, auth_sessions.id AS session_id, auth_sessions.signed_in_at, auth_sessions.expires_at, auth_sessions.step_up_at, auth_sessions.step_up_kind, auth_sessions.last_seen_at, auth_sessions.device, (SELECT json_group_array(kind) FROM auth_factors WHERE user_id = auth_users.id AND confirmed_at IS NOT NULL) AS factor_kinds FROM auth_sessions JOIN auth_users ON auth_users.id = auth_sessions.user_id WHERE auth_sessions.token_hash = ? AND auth_sessions.expires_at > ? AND auth_users.deactivated_at IS NULL AND auth_sessions.last_seen_at > ? LIMIT 1";
 const SESSION_TOUCH = "UPDATE auth_sessions SET last_seen_at = ? WHERE token_hash = ? AND last_seen_at <= ?";
-const CONFIRMED_KINDS_READ =
-  "SELECT kind FROM auth_factors WHERE user_id = ? AND kind IN (SELECT value FROM json_each(?)) AND confirmed_at IS NOT NULL";
 
 type StatementChain = (deps: {
   readonly sessions: AuthSessionStore;
@@ -636,7 +635,7 @@ async function statementsOfSignedInRequest(
   const db = createFakeAuthD1([{ id: userId, email: "ada@example.test", isAdmin: true, factors: [{ kind: "totp-app" }] }]);
   const client = createD1Client(db as never);
   const sessions = createAuthSessionStore(client);
-  const factors = createFakeFactorRegistry(["totp-app"], [], createFactorStore(client));
+  const factors = createFakeFactorRegistry(["totp-app"], [], createFactorStore(client), createSharedFactorRegistry);
   const signedInAt = 1_000_000;
   let issuedBefore = 0;
   const app = new Forge();
@@ -656,12 +655,12 @@ async function statementsOfSignedInRequest(
 }
 
 describe("requireAuth — the statements one signed-in request issues", () => {
-  it("reads the session joined to its owner and the owner's confirmed factor kinds, touching the row only once the interval has passed", async () => {
+  it("reads the session, its owner and the owner's confirmed factor kinds in one statement, touching the row only once the interval has passed", async () => {
     const touchIntervalMs = AUTH_SESSION_IDLE_MS / 12;
     const [inside, past] = [await statementsOfSignedInRequest(60_000), await statementsOfSignedInRequest(touchIntervalMs)];
     expect({ inside, past }).toEqual({
-      inside: { status: 200, statements: [SESSION_READ, CONFIRMED_KINDS_READ] },
-      past: { status: 200, statements: [SESSION_READ, SESSION_TOUCH, CONFIRMED_KINDS_READ] },
+      inside: { status: 200, statements: [SESSION_READ] },
+      past: { status: 200, statements: [SESSION_READ, SESSION_TOUCH] },
     });
   });
 
@@ -672,10 +671,7 @@ describe("requireAuth — the statements one signed-in request issues", () => {
       requireFreshStepUp({ ...enrollment, now: deps.now }),
       requireAdmin(),
     ];
-    expect(await statementsOfSignedInRequest(60_000, stacked, { method: "POST" })).toEqual({
-      status: 200,
-      statements: [SESSION_READ, CONFIRMED_KINDS_READ],
-    });
+    expect(await statementsOfSignedInRequest(60_000, stacked, { method: "POST" })).toEqual({ status: 200, statements: [SESSION_READ] });
   });
 
   it("reads only the session under `resolveAuth`, and nothing at all for an anonymous request", async () => {
@@ -685,6 +681,26 @@ describe("requireAuth — the statements one signed-in request issues", () => {
       anonymous: await statementsOfSignedInRequest(60_000, resolving, { signedIn: false }),
       anonymousRequired: (await statementsOfSignedInRequest(60_000, underRequireAuth, { signedIn: false })).statements,
     }).toEqual({ resolved: { status: 200, statements: [SESSION_READ] }, anonymous: { status: 200, statements: [] }, anonymousRequired: [] });
+  });
+});
+
+describe("requireAuth — a factor store of the host's own beside forge's session store", () => {
+  it("demands the factor only that store holds, whatever kinds the session was read with", async () => {
+    const userId = "018f0000-0000-7000-8000-000000000001";
+    const client = createD1Client(createFakeAuthD1([{ id: userId, email: "ada@example.test" }]) as never);
+    const sessions = createAuthSessionStore(client);
+    const factors = createFakeFactorRegistry(["totp-app"], [], createFakeFactorStore(["totp-app"]));
+    const at = 1_000_000;
+    const app = new Forge();
+    app.use("*", createSessionMiddleware(createCookieSessionStorage(), fakeSessionCookie));
+    app.use("*", async (context, next) => {
+      await establishAuthSession(sessionCtx.get(context), sessions, userId, at, at, { kind: "email-otp", steppedUp: false });
+      return next();
+    });
+    for (const guard of underRequireAuth({ sessions, factors, now: () => at + 1 })) app.use("*", guard);
+    mapHandler(app, "GET", "/account/passkeys", () => new Response("passkeys"));
+    const res = await app.request("/account/passkeys");
+    expect([res.status, new URL(res.headers.get("location") ?? "", "http://localhost").pathname]).toEqual([303, "/auth/verify"]);
   });
 });
 

@@ -212,7 +212,8 @@ export interface AuthFactorRegistry {
   /** The kinds every user must hold, in offer order — empty when no second factor is mandatory. */
   readonly mandatory: readonly AuthSecondFactorKind[];
   find(kind: AuthFactorKind): AuthFactorService | undefined;
-  resolve(userId: string): Promise<AuthStoreResult<AuthFactorResolution>>;
+  /** What the user owes. `confirmed` is every kind the session store read as confirmed; a registry from `createFactorRegistry` ignores it and reads its own store. */
+  resolve(userId: string, confirmed?: readonly AuthFactorKind[]): Promise<AuthStoreResult<AuthFactorResolution>>;
 }
 
 /** What `createTotpAppFactor` needs to enroll, replace and check an authenticator-app secret. @public */

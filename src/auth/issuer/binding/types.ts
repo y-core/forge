@@ -9,7 +9,7 @@ import type {
 } from "../../clients/types";
 import type { AuthStoreResult, UserStore } from "../../types";
 import type { AuthRequestServicesResolver } from "../../web/types";
-import type { AuthClient, AuthClientSessionStore, AuthClientStore, AuthCodeStore, AuthUserTombstoneStore } from "../types";
+import type { AuthClient, AuthClientSessionStore, AuthClientStore, AuthClientWithSession, AuthCodeStore, AuthUserTombstoneStore } from "../types";
 
 /** What `createAuthBackChannelService` builds the back channel over. @public */
 export interface AuthBackChannelOptions<Bindings = Record<string, unknown>> {
@@ -61,6 +61,12 @@ export interface AuthBackChannelStores {
   readonly clients: Pick<AuthClientStore, "findById">;
   readonly codes: AuthCodeStore;
   readonly clientSessions: AuthClientSessionStore;
+  /** The client and the child session `resolve` answers, in one round trip. */
+  readonly readClientWithSession: (input: {
+    readonly clientId: string;
+    readonly tokenHash: Uint8Array<ArrayBuffer>;
+    readonly at: number;
+  }) => Promise<AuthStoreResult<AuthClientWithSession>>;
   readonly tombstones: Pick<AuthUserTombstoneStore, "listAfter" | "locate">;
   readonly users: Pick<UserStore, "findById">;
 }

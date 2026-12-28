@@ -1,10 +1,21 @@
-import { describe, expect, it } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "bun:test";
 
-import { createTestContext } from "../../../testing/context";
+import { createD1Client } from "../../../storage/db/client";
+import { convertUuidToBytes, generateUuidv7 } from "../../../storage/db/uuid";
+import { createTestContext, nullLogger } from "../../../testing/context";
 import { findElement, readAttribute, readAttributeValues, readInnerMarkup } from "../../../testing/markup";
+import { createSharedFactorRegistry } from "../../factors/registry";
+import { createFactorStore } from "../../stores/factors";
+import { countRoundTrips } from "../../stores/round-trips.fixture";
+import { openAuthSqlite } from "../../stores/schema.fixture";
+import type { AuthSqlite } from "../../stores/schema.fixture";
+import { createAuthSessionStore } from "../../stores/sessions";
 import type { AuthSessionStore } from "../../types";
 import { authCtx } from "../../web/identity";
 import { createFakeAuthWebOptions, createFakeFactorRegistry, createFakeFactorStore } from "../../web/web.fixture";
+import { createAuthClientStore } from "../stores/clients";
+import { createAuthCodeStore } from "../stores/codes";
+import { createAuthClientGrantStore } from "../stores/grants";
 import { createAuthorizeAction } from "./authorize";
 import {
   fixedAda,
@@ -418,6 +429,16 @@ describe("/authorize — a store that cannot answer", () => {
   });
 });
 
+describe("/authorize — an untrusted client while the grant store is down", () => {
+  it.each([
+    ["an unknown client", { client_id: "01920000-0000-7000-8000-0000000000ff" }],
+    ["an unregistered address", { redirect_uri: "https://evil.example.test/cb" }],
+  ])("refuses %s rather than answering 503", async (_name, overrides) => {
+    const { browser } = await signedIn({ stores: createFakeIssuerStores(undefined, undefined, "grants") });
+    expect(await refusalOf(await browser.get(authorizeUrl(overrides)))).toEqual([400, null, "issuer-refused"]);
+  });
+});
+
 describe("/authorize — mounted without createAuthIssuerGuards", () => {
   it.each([
     ["nobody is signed in", undefined],
@@ -621,5 +642,74 @@ describe("/authorize — options.views", () => {
       [],
       [],
     ]);
+  });
+});
+
+describe("/authorize — its round trips to the database, against SQLite", () => {
+  let sqlite: AuthSqlite;
+
+  beforeAll(async () => {
+    sqlite = await openAuthSqlite({ issuer: true });
+  });
+
+  afterAll(() => sqlite.dispose());
+
+  beforeEach(() => sqlite.d1.reset());
+
+  async function granted() {
+    const [userId, clientId] = [generateUuidv7(), generateUuidv7()];
+    await sqlite.signUp(userId);
+    await sqlite.verify(userId);
+    const counted = countRoundTrips(sqlite.d1.binding);
+    const client = createD1Client(counted.binding, { logger: nullLogger });
+    const [clients, grants, factors] = [createAuthClientStore(client), createAuthClientGrantStore(client), createFactorStore(client)];
+    const stamp = { at: Date.now(), adminId: null };
+    const written = [
+      await clients.create(
+        {
+          id: clientId,
+          slug: "notes",
+          name: "Notes",
+          redirectUris: NOTES.redirectUris,
+          postLogoutUris: [],
+          secretHash: new Uint8Array(32),
+          access: { policy: "invite" },
+        },
+        stamp,
+      ),
+      await grants.put({ userId, clientId }, "member", stamp),
+      await factors.enroll({ userId, kind: "totp-app", secret: new Uint8Array(40), confirmedAt: 1 }, 1),
+    ];
+    expect(written.map((result) => result.ok)).toEqual([true, true, true]);
+    const { app } = mountIssuer({
+      stores: { clients, grants, codes: createAuthCodeStore(client) },
+      sessions: createAuthSessionStore(client),
+      factors: createFakeFactorRegistry(["totp-app"], [], factors, createSharedFactorRegistry),
+      userId,
+      stepUpAt: Date.now(),
+    });
+    const browser = issuerBrowser(app);
+    await browser.signIn();
+    counted.take();
+    return { userId, clientId, browser, take: counted.take };
+  }
+
+  it("answers a member holding a second factor in three: the session with the factors, the client beside the grant, the code", async () => {
+    const { clientId, browser, take } = await granted();
+    const answer = await browser.get(authorizeUrl({ client_id: clientId }));
+    expect([new URL(answer.headers.get("location") ?? "").searchParams.has("code"), take()]).toEqual([true, [3, 4]]);
+  });
+
+  it("refuses an unregistered address to a member whose grant was read beside the client", async () => {
+    const { clientId, browser } = await granted();
+    const refused = await browser.get(authorizeUrl({ client_id: clientId, redirect_uri: "https://evil.example.test/cb" }));
+    expect(await refusalOf(refused)).toEqual([400, null, "issuer-refused"]);
+  });
+
+  it("sends a member whose session owes the step-up to verify, from the kinds the session was read with", async () => {
+    const { userId, clientId, browser } = await granted();
+    await sqlite.d1.binding.prepare("UPDATE auth_sessions SET step_up_at = NULL WHERE user_id = ?").bind(convertUuidToBytes(userId)).run();
+    const owing = await browser.get(authorizeUrl({ client_id: clientId }));
+    expect(new URL(owing.headers.get("location") ?? "", "http://localhost").pathname).toBe("/auth/verify");
   });
 });

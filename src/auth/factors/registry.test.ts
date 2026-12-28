@@ -8,7 +8,7 @@ import { createFakeD1 } from "../../testing/fakes";
 import { AuthStoreError } from "../errors";
 import { createFactorStore } from "../stores/factors";
 import type { AuthFactor, AuthFactorKind, FactorStore } from "../types";
-import { createFactorRegistry } from "./registry";
+import { createFactorRegistry, createSharedFactorRegistry } from "./registry";
 import type {
   AuthFactorService,
   AuthFactorsOptions,
@@ -431,5 +431,28 @@ describe("createFactorRegistry — find", () => {
       "recovery-code",
       undefined,
     ]);
+  });
+});
+
+describe("resolving kinds the session was read with", () => {
+  it("answers every set of them as a read of its own does, asking the store nothing, under createSharedFactorRegistry", async () => {
+    for (const mandatory of [[], ["totp-app"]] as const) {
+      for (const kinds of subsets<AuthFactorKind>(["totp-app", "passkey", "recovery-code", "email-otp"])) {
+        const calls: AuthFactorKind[][] = [];
+        const store = createFakeStore(
+          kinds.map((kind) => factor(kind, 1)),
+          calls,
+        );
+        const built = createSharedFactorRegistry(store, { primary: emailOtp, second: offering([totpApp, fixedPasskey], mandatory) });
+        const given = await built.resolve(fixedUserId, kinds);
+        const asked = calls.length;
+        expect([given, asked]).toEqual([await built.resolve(fixedUserId), 0]);
+      }
+    }
+  });
+
+  it("ignores them under createFactorRegistry, whose store alone says what the user holds", async () => {
+    const built = registry(offering([totpApp]), createFakeStore([factor("totp-app", 1)], []));
+    expect(await built.resolve(fixedUserId, [])).toEqual({ ok: true, data: { status: "step-up-required", kinds: ["totp-app"] } });
   });
 });

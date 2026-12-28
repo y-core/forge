@@ -10,14 +10,16 @@ import {
   createUserExistsInputSchema,
 } from "../../clients/back-channel";
 import { verifyClientSecret } from "../../clients/secret";
-import type { AuthBackChannelResult } from "../../clients/types";
+import type { AuthBackChannelResult, AuthBackChannelSession } from "../../clients/types";
 import { summarizeAuthFailure } from "../../errors";
 import { createUserStore } from "../../stores/users";
-import { createAuthClientSessionStore } from "../stores/client-sessions";
+import type { AuthStoreResult } from "../../types";
+import { createAuthClientSessionStore, readAuthClientWithSession } from "../stores/client-sessions";
 import { createAuthClientStore } from "../stores/clients";
 import { createAuthCodeStore } from "../stores/codes";
 import { createAuthUserTombstoneStore } from "../stores/tombstones";
-import { findUserExists, listDeletions, redeemAuthCode, resolveChildSession, revokeSession } from "./endpoints";
+import type { AuthClient } from "../types";
+import { answerChildSession, findUserExists, listDeletions, redeemAuthCode, revokeSession } from "./endpoints";
 import type {
   AuthBackChannelAssembly,
   AuthBackChannelCall,
@@ -25,6 +27,7 @@ import type {
   AuthBackChannelHeld,
   AuthBackChannelOptions,
   AuthBackChannelService,
+  AuthBackChannelStores,
 } from "./types";
 
 const fallbackLogger = createLogger("auth/issuer");
@@ -39,40 +42,44 @@ function logFailure<Bindings>(
   call.waitUntil(log.flush());
 }
 
-async function authenticate<Bindings>(
+type ClientRead<Found> = (stores: AuthBackChannelStores, clientId: string, at: number) => Promise<AuthStoreResult<Found>>;
+
+async function authenticate<Bindings, Found extends { readonly client: AuthClient | null }>(
   assembly: AuthBackChannelAssembly<Bindings>,
   input: unknown,
   call: AuthBackChannelCall<Bindings>,
-): Promise<AuthBackChannelResult<AuthBackChannelHeld>> {
+  read: ClientRead<Found>,
+): Promise<AuthBackChannelResult<{ readonly held: AuthBackChannelHeld; readonly found: Found }>> {
   const credentials = v.safeParse(createCredentialsSchema(), input);
   if (!credentials.success) return err("invalid_client");
   const stores = assembly.stores(call.env);
-  const found = await stores.clients.findById(credentials.output.clientId);
+  const at = assembly.now();
+  const found = await read(stores, credentials.output.clientId, at);
   if (!found.ok) {
     logFailure(assembly, call, { code: found.error.code, operation: found.error.operation });
     return err("unavailable");
   }
-  const client = found.data;
+  const { client } = found.data;
   // An unknown and a disabled client are refused as a wrong secret is, so the answer names no client.
   if (client === null || client.disabledAt !== null) return err("invalid_client");
   const verified = await verifyClientSecret(credentials.output.clientSecret, client);
   if (!verified.ok) return err("invalid_client");
-  return ok({ client, stores, at: assembly.now() });
+  return ok({ held: { client, stores, at }, found: found.data });
 }
 
-function serve<Bindings, Input, Output>(
+const readClientAlone: ClientRead<{ readonly client: AuthClient | null }> = async (stores, clientId) => {
+  const found = await stores.clients.findById(clientId);
+  return found.ok ? ok({ client: found.data }) : found;
+};
+
+function guarded<Bindings, Output>(
   assembly: AuthBackChannelAssembly<Bindings>,
   name: string,
-  schema: v.GenericSchema<unknown, Input>,
-  endpoint: AuthBackChannelEndpoint<Input, Output>,
+  answer: (input: unknown, call: AuthBackChannelCall<Bindings>) => Promise<AuthStoreResult<AuthBackChannelResult<Output>>>,
 ): (input: unknown, call: AuthBackChannelCall<Bindings>) => Promise<AuthBackChannelResult<Output>> {
   return async (input, call) => {
     try {
-      const authenticated = await authenticate(assembly, input, call);
-      if (!authenticated.ok) return authenticated;
-      const parsed = v.safeParse(schema, input);
-      if (!parsed.success) return err("invalid_request");
-      const answered = await endpoint(parsed.output, authenticated.data);
+      const answered = await answer(input, call);
       if (answered.ok) return answered.data;
       logFailure(assembly, call, { code: answered.error.code, operation: answered.error.operation });
       return err("unavailable");
@@ -84,11 +91,40 @@ function serve<Bindings, Input, Output>(
   };
 }
 
+function serve<Bindings, Input, Output>(
+  assembly: AuthBackChannelAssembly<Bindings>,
+  name: string,
+  schema: v.GenericSchema<unknown, Input>,
+  endpoint: AuthBackChannelEndpoint<Input, Output>,
+) {
+  return guarded<Bindings, Output>(assembly, name, async (input, call) => {
+    const authenticated = await authenticate(assembly, input, call, readClientAlone);
+    if (!authenticated.ok) return ok(authenticated);
+    const parsed = v.safeParse(schema, input);
+    return parsed.success ? endpoint(parsed.output, authenticated.data.held) : ok(err("invalid_request"));
+  });
+}
+
+function serveResolve<Bindings>(assembly: AuthBackChannelAssembly<Bindings>) {
+  return guarded<Bindings, AuthBackChannelSession | null>(assembly, "resolve", async (input, call) => {
+    const parsed = v.safeParse(createSessionInputSchema(), input);
+    if (!parsed.success) {
+      const refused = await authenticate(assembly, input, call, readClientAlone);
+      return ok(refused.ok ? err("invalid_request") : refused);
+    }
+    const { tokenHash } = parsed.output;
+    const authenticated = await authenticate(assembly, input, call, (stores, clientId, at) =>
+      stores.readClientWithSession({ clientId, tokenHash, at }),
+    );
+    return authenticated.ok ? answerChildSession(authenticated.data.found) : ok(authenticated);
+  });
+}
+
 /** Builds the back channel over `assembly`. @internal */
 export function assembleAuthBackChannelService<Bindings>(assembly: AuthBackChannelAssembly<Bindings>): AuthBackChannelService<Bindings> {
   return {
     token: serve(assembly, "token", createTokenInputSchema(), redeemAuthCode),
-    resolve: serve(assembly, "resolve", createSessionInputSchema(), resolveChildSession),
+    resolve: serveResolve(assembly),
     revoke: serve(assembly, "revoke", createRevokeInputSchema(), revokeSession),
     deletions: serve(assembly, "deletions", createDeletionsInputSchema(), listDeletions),
     userExists: serve(assembly, "userExists", createUserExistsInputSchema(), findUserExists),
@@ -109,6 +145,7 @@ export function createAuthBackChannelService<Bindings = Record<string, unknown>>
         clients: createAuthClientStore(db),
         codes: createAuthCodeStore(db),
         clientSessions: createAuthClientSessionStore(db, sessionOptions),
+        readClientWithSession: (input) => readAuthClientWithSession(db, sessionOptions, input),
         tombstones: createAuthUserTombstoneStore(db),
         users: createUserStore(db),
       };

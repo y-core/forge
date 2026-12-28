@@ -293,6 +293,20 @@ async function checkListConfirmedKinds({ stores }: AuthStoreConformanceFixture):
   expect(must(await stores.factors.listConfirmedKinds(user.id, ["passkey"]))).toEqual([]);
 }
 
+async function checkSessionKinds({ stores }: AuthStoreConformanceFixture): Promise<void> {
+  const [user, bare] = [await signUp(stores, "ada"), await signUp(stores, "grace")];
+  await enrollConfirmed(stores, user.id, "totp-app", secretUnder(1, 9));
+  await enrollConfirmed(stores, user.id, "recovery-code");
+  must(await stores.factors.enroll({ userId: user.id, kind: "passkey" }, T0));
+  const kindsOf = async (userId: string, seed: number) => {
+    await signIn(stores, userId, hashOf(seed));
+    return must(await stores.sessions.resolve(hashOf(seed), T0 + 1))?.confirmedKinds;
+  };
+  const [held, none] = [await kindsOf(user.id, 1), await kindsOf(bare.id, 2)];
+  if (held !== undefined) expect([...held].sort()).toEqual(["recovery-code", "totp-app"]);
+  if (none !== undefined) expect(none).toEqual([]);
+}
+
 async function checkFactorConfirm({ stores }: AuthStoreConformanceFixture): Promise<void> {
   const user = await signUp(stores, "ada");
   const other = await signUp(stores, "grace");
@@ -1634,6 +1648,7 @@ export const storeRules: readonly AuthStoreRule<AuthStoreConformanceFixture>[] =
   { rule: "AuthSessionStore.revokeOthers with a null token hash deletes every session of the user", check: checkSessionRevokeOthers },
   { rule: "UserStore.changeEmail answers false and writes nothing once the held request has moved", check: checkChangeEmail },
   { rule: "UserStore.claimEmailChange refuses inside cooldownMs under concurrent claims", check: checkClaimEmailChange },
+  { rule: "AuthSessionStore.resolve answers exactly the owner's confirmed factor kinds, or leaves them out", check: checkSessionKinds },
   { rule: "FactorStore.listConfirmedKinds returns confirmed kinds and no secret", check: checkListConfirmedKinds },
   { rule: "FactorStore.confirm answers false on a confirmed row and records factor-added for non-passkey kinds", check: checkFactorConfirm },
   {

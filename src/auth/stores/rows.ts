@@ -21,6 +21,7 @@ import type {
 import type {
   AccessTokenRow,
   AuthSessionRecordRow,
+  AuthSessionKindsRow,
   AuthSessionRow,
   CredentialRow,
   FactorRow,
@@ -155,6 +156,15 @@ export function readAuthSessionRecord(row: AuthSessionRecordRow): AuthSessionRec
 /** Reads a session row joined to its owner into an `AuthSessionResolved`. @internal */
 export function readAuthSession(row: AuthSessionRow): AuthSessionResolved {
   return { user: { id: toUuid(row.id), email: row.email, isAdmin: flag(row.is_admin) }, session: readAuthSessionRecord(row) };
+}
+
+/** Reads a session row holding its owner's confirmed factor kinds into an `AuthSessionResolved`. @internal */
+export function readAuthSessionWithKinds(row: AuthSessionKindsRow): AuthSessionResolved {
+  const kinds: unknown = JSON.parse(row.factor_kinds);
+  if (!Array.isArray(kinds) || !kinds.every((kind) => typeof kind === "string")) {
+    throw new TypeError("auth session store: expected the confirmed factor kinds as a JSON array of strings");
+  }
+  return { ...readAuthSession(row), confirmedKinds: kinds as AuthFactorKind[] };
 }
 
 /** A nullable BLOB column's UUID. @internal */

@@ -60,6 +60,7 @@ const ENVIRONMENT_ENTRIES = {
   routes: v.optional(v.array(WranglerRouteSchema)),
   route: v.optional(WranglerRouteSchema),
   d1_databases: v.optional(v.array(D1DatabaseSchema)),
+  ratelimits: v.optional(v.array(v.looseObject({ name: v.string(), namespace_id: v.optional(v.string()) }))),
   vars: v.optional(v.record(v.string(), v.unknown())),
 };
 

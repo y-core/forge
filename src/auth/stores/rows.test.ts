@@ -389,7 +389,7 @@ describe("schema drift", () => {
   const TABLES = schemaColumns(schema);
 
   const KEYWORDS = new Set(
-    `SELECT FROM WHERE AND OR NOT NULL IS INSERT INTO VALUES UPDATE SET DELETE ORDER BY ASC DESC LIMIT OFFSET COUNT AS IN ON JOIN LEFT INNER GROUP HAVING DISTINCT EXISTS LIKE ESCAPE EXCLUDED CHANGES ROWID SUBSTR`.split(
+    `SELECT FROM WHERE AND OR NOT NULL IS INSERT INTO VALUES UPDATE SET DELETE ORDER BY ASC DESC LIMIT OFFSET COUNT AS IN ON JOIN LEFT INNER GROUP HAVING DISTINCT EXISTS LIKE ESCAPE EXCLUDED CHANGES ROWID SUBSTR JSON_GROUP_ARRAY`.split(
       " ",
     ),
   );
@@ -422,6 +422,7 @@ describe("schema drift", () => {
     step_up_kind: null,
     last_seen_at: 1,
     device: null,
+    factor_kinds: "[]",
   };
 
   interface Batched {

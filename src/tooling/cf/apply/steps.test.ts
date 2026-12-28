@@ -113,6 +113,42 @@ describe("createApplySteps — the steps and their order", () => {
   });
 });
 
+describe("the sync step", () => {
+  it("stops the run before migrating or deploying when another Worker holds a configured rate-limit id", async () => {
+    const root = appRoot({
+      ...WORKER,
+      "wrangler.jsonc": JSON.stringify({
+        name: "t",
+        main: "src/index.ts",
+        ratelimits: [{ name: "LIMITER", namespace_id: "1001", simple: { limit: 60, period: 60 } }],
+      }),
+    });
+    const held = [{ type: "ratelimit", name: "RATE_LIMITER", namespace_id: "1001", simple: { limit: 120, period: 60 } }];
+    const reply = (async (input: string | URL | Request) => {
+      const path = new URL(String(input)).pathname;
+      const result = path.endsWith("/workers/scripts")
+        ? [{ id: "task-forge", tag: "a" }]
+        : path.endsWith("/task-forge/settings")
+          ? { bindings: held }
+          : path.endsWith("/settings")
+            ? { bindings: [] }
+            : [];
+      return Response.json({ success: true, errors: [], messages: [], result });
+    }) as unknown as typeof globalThis.fetch;
+    const remote = { fetch: reply, env: { CLOUDFLARE_API_TOKEN: "token", CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef" } };
+    const migrate = mock(async (): Promise<ApplyMigrateOutcome> => ({ kind: "skipped", reason: "x" }));
+
+    const report = await runApply(inputFor(root, { commit: true, processEnv: { WORKERS_CI: "1" } }), createApplySteps({ spawn, remote, migrate }));
+
+    expect([report.stoppedAt, report.steps.find((step) => step.step === "sync")?.detail, migrate.mock.calls.length, spawned()]).toEqual([
+      "sync",
+      "a row above reads error, refused, or adopt on --commit --adopt, and apply never passes --adopt",
+      0,
+      [],
+    ]);
+  });
+});
+
 describe("the secrets step", () => {
   const SECRETS = `import { defineSecrets } from ${JSON.stringify(join(import.meta.dir, "../../../config/secrets.ts"))};
 export const secrets = defineSecrets({ APP_KEY: { kind: "root", domain: "app", guards: [{ kind: "at-rest" }] } });

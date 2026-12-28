@@ -5,7 +5,7 @@ import type { D1Client, D1DatabaseLike, D1PreparedStatement } from "../storage/d
 import { nullLogger } from "../testing/context";
 import { createFakeD1 } from "../testing/fakes";
 import { AuthStoreError } from "./errors";
-import { createAuthClientSessionStore } from "./issuer/stores/client-sessions";
+import { createAuthClientSessionStore, readAuthClientWithSession } from "./issuer/stores/client-sessions";
 import { createAuthClientStore } from "./issuer/stores/clients";
 import { createAuthCodeStore } from "./issuer/stores/codes";
 import { createAuthClientEventStore } from "./issuer/stores/events";
@@ -231,6 +231,11 @@ const CASES: readonly Case[] = [
       removeParent: (store) => store.removeParent(hash, ID, AT),
     },
   ),
+  [
+    "readAuthClientWithSession",
+    "clientSessions.readWithClient",
+    (db) => readAuthClientWithSession(db, { absoluteLifetimeMs: 86_400_000, idleTimeoutMs: 3_600_000 }, { clientId: ID, tokenHash: hash, at: AT }),
+  ],
 ];
 
 const d1Down = new Error("D1 is down");

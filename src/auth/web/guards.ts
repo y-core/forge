@@ -25,7 +25,7 @@ import { AUTH_FRESH_STEP_UP_MS, AUTH_SESSION_MAX_MS, AUTH_STEP_UP_MAX_MS } from 
 import type { AuthFactorResolution } from "../factors/types";
 import { resolveAuthLimit } from "../limits";
 import type { AuthAccessToken, AuthFactorKind } from "../types";
-import { AUTH_SESSION_TOKEN_KEY, authCtx, hasAuthSessionToken, NO_SESSION, resolveApprovalMark, resolveAuthIdentity } from "./identity";
+import { AUTH_SESSION_TOKEN_KEY, authCtx, hasAuthSessionToken, NO_SESSION, resolveApprovalMark, resolveAuthSession } from "./identity";
 import { authReturnParam } from "./options";
 import { APPROVAL_RETURN_PARAM, authEnrollTarget } from "./paths";
 import { createAuthRedirect } from "./redirect";
@@ -63,6 +63,8 @@ const deadSessionTokenCtx = createContextVar<unknown>("auth.deadSessionToken");
 
 const authDemandCtx = createContextVar<AuthFactorResolution>("auth.demand");
 
+const confirmedKindsCtx = createContextVar<{ readonly userId: string; readonly kinds: readonly AuthFactorKind[] }>("auth.confirmedKinds");
+
 function refuse(medium: AuthMedium | undefined, message: string, status: number, html: () => Response): Response {
   // A browser controller posting a ceremony step cannot read an HTML sign-in page, and follows a
   // redirect only to parse the wrong document.
@@ -82,9 +84,16 @@ async function establishIdentity<Bindings>(
   const token = session.get(AUTH_SESSION_TOKEN_KEY);
   // A token the store refused stays on the session, so an earlier guard's refusal is what spares the next one the lookup.
   if (!hasAuthSessionToken(session) || deadSessionTokenCtx.getOptional(context) === token) return null;
-  const resolved = await resolveAuthIdentity(session, await options.services.sessions(getAppContext<Bindings>(context)), guardNow(options));
-  if (resolved.ok && resolved.data === null) deadSessionTokenCtx.set(context, token);
-  return resolved.ok ? resolved.data : undefined;
+  const resolved = await resolveAuthSession(session, await options.services.sessions(getAppContext<Bindings>(context)), guardNow(options));
+  if (!resolved.ok) return undefined;
+  if (resolved.data === null) {
+    deadSessionTokenCtx.set(context, token);
+    return null;
+  }
+  const { identity, confirmedKinds } = resolved.data;
+  // Kept off the public identity: a handler that enrolls or removes a factor would otherwise go on reading the kinds it changed.
+  if (confirmedKinds !== undefined) confirmedKindsCtx.set(context, { userId: identity.userId, kinds: confirmedKinds });
+  return identity;
 }
 
 function replayableMethod(context: Parameters<Middleware>[0]): boolean {
@@ -500,7 +509,8 @@ async function resolveFactorDemand<Bindings>(
   const held = authDemandCtx.getOptional(context);
   if (held !== undefined) return held;
   const factors = await options.factors(getAppContext<Bindings>(context));
-  const resolved = await factors.resolve(identity.userId);
+  const read = confirmedKindsCtx.getOptional(context);
+  const resolved = await factors.resolve(identity.userId, read?.userId === identity.userId ? read.kinds : undefined);
   if (!resolved.ok) return undefined;
   authDemandCtx.set(context, resolved.data);
   return resolved.data;

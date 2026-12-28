@@ -67,6 +67,10 @@ export function createFakeBindingStores(clients: readonly AuthClient[]) {
   });
 
   const stores: AuthBackChannelStores = {
+    async readClientWithSession({ clientId, tokenHash, at }) {
+      const client = await stores.clients.findById(clientId);
+      return client.ok ? ok({ client: client.data, settleSession: () => stores.clientSessions.resolveForClient(tokenHash, clientId, at) }) : client;
+    },
     clients: {
       async findById(clientId) {
         if (state.failClients) return err(new AuthStoreError("unavailable", "clients.findById"));

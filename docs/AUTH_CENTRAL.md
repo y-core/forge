@@ -171,9 +171,12 @@ so it carries no header, cookie or body for the auth host to parse.
 
 <!-- rule:forge-auth-back-channel-binding-only --> A leaked client secret is useless to anyone without code running in the same account.
 
-**Each call authenticates the client with its id and a 256-bit secret before anything else is read.** The auth host stores only the secret's
-SHA-256, as the token store does ([`AUTH_FLOWS.md` §10](./AUTH_FLOWS.md#10-personal-access-tokens)), in two slots so a new secret deploys before the
-old one goes. The size is [`SECURITY_HARDENING.md` §8](./SECURITY_HARDENING.md#8-secret-strength--one-rule-for-every-secret)'s rule.
+**Each call authenticates the client with its id and a 256-bit secret before anything else decides its answer.** `resolve` reads the session in
+the same round trip as the client, and looks at it only once the secret is checked. Each round trip may cross regions, because
+[Cloudflare's placement](https://developers.cloudflare.com/workers/configuration/placement/) cannot move a named entrypoint near its database. The auth
+host stores only the secret's SHA-256, as the token store does ([`AUTH_FLOWS.md` §10](./AUTH_FLOWS.md#10-personal-access-tokens)), in two slots so
+a new secret deploys before the old one goes. The size is
+[`SECURITY_HARDENING.md` §8](./SECURITY_HARDENING.md#8-secret-strength--one-rule-for-every-secret)'s rule.
 
 **Every call answers a result with one stable error code, never a throw**, because a thrown error loses its type over RPC.
 

@@ -25,9 +25,13 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **The admin console stops counting live sessions at 1,000 and shows `1000+` past that**, on the app list, an app's page and the overview.
   `liveSessions` in `AuthIssuerOverview` and `AuthIssuerClientCounts` is then `1001`, so a view of your own compares it with
   `AUTH_LIVE_SESSION_COUNT_CAP` from `@y-core/forge/auth/issuer`.
+- **`forge cf sync` refuses a rate-limit `namespace_id` that another Worker on the account holds, and `forge cf apply` then stops before it
+  deploys** ([choosing an id](src/tooling/cf/README.md#choosing-a-rate-limiters-id)). A deployed environment such as `staging` needs ids of its own.
 
 ### Changed
 
+- **A signed-in page reads its session and factors in one database round trip, not two; `/authorize` waits for three, not five, and the back
+  channel's `resolve` for one, not two.** A registry you build with `createFactorRegistry` still reads its own `FactorStore`.
 - **The tombstone purge and a deleted account's invitations no longer read their whole tables.** A tombstone past its lifetime but logged after a
   live one now waits for that one to lapse.
 - **The canon, the `CLAUDE.md` seeds and the gate no longer name a daily cron run of `verify:push`.** Run `warden sync`, and delete the mention

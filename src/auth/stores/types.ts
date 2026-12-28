@@ -137,6 +137,11 @@ export interface AuthSessionRow extends AuthSessionRecordRow {
   is_admin: number;
 }
 
+/** An `AuthSessionRow` with a JSON array of the owner's confirmed factor kinds. @internal */
+export interface AuthSessionKindsRow extends AuthSessionRow {
+  factor_kinds: string;
+}
+
 /** An `auth_security_events` row. @internal */
 export interface SecurityEventRow {
   id: unknown;

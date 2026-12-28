@@ -307,6 +307,12 @@ const lookups: { title: string; run: (client: D1Client) => Promise<unknown>; at:
     index: "sqlite_autoindex_auth_sessions_1",
   },
   {
+    title: "sessions.resolve reaches the owner's confirmed factor kinds through auth_factors_user_kind",
+    run: (c) => createAuthSessionStore(c).resolve(new Uint8Array(32), 1),
+    at: 0,
+    index: "auth_factors_user_kind",
+  },
+  {
     title: "sessions.revokeOthers reaches the owner's rows through auth_sessions_user_id",
     run: (c) => createAuthSessionStore(c).revokeOthers(generateUuidv7(), 1, { sessionTokenHash: new Uint8Array(32) }),
     at: 0,

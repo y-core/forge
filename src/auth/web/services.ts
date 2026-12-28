@@ -12,7 +12,7 @@ import { AuthStoreError } from "../errors";
 import { createEmailOtpFactor } from "../factors/email-otp";
 import { createPasskeyFactor } from "../factors/passkey";
 import { createRecoveryCodeFactor } from "../factors/recovery-code";
-import { createFactorRegistry } from "../factors/registry";
+import { createSharedFactorRegistry } from "../factors/registry";
 import { createTotpAppFactor } from "../factors/totp-app";
 import type { AuthSecondFactorKind, AuthSecondFactorOffer, AuthSecondFactorOffering } from "../factors/types";
 import { createEmailChangeFlow } from "../flows/email-change";
@@ -200,7 +200,7 @@ async function buildServices<Bindings>(
   const deps = { keys, algorithms, db, users, enrollments, credentials, challenges, address: requiredAddress };
   const second = options.secondFactors === undefined ? undefined : secondOffering(options.secondFactors, c, deps);
   const primary = createEmailOtpFactor({ keys, state, nonces, notifier, address, logger, unlockUrl: (token) => options.unlockUrl(c, token) });
-  const factors = createFactorRegistry(enrollments, second === undefined ? { primary } : { primary, second });
+  const factors = createSharedFactorRegistry(enrollments, second === undefined ? { primary } : { primary, second });
 
   return {
     users,

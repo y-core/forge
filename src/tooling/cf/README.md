@@ -32,7 +32,8 @@ writes its id back ([`CLOUDFLARE_TOOLING.md`][ct-1c] §1c). Bind a name the proj
 on an R2 bucket or a D1 database is honored ([`CLOUDFLARE_TOOLING.md`][ct-1c] §1c).
 
 A row reads `refused` when the config names an id the account does not hold and no resource has the name. Check which account the token reaches, or
-remove the id to create a new, empty resource.
+remove the id to create a new, empty resource. A rate limiter's row reads `refused` when another Worker holds its `namespace_id`
+([Choosing a rate limiter's id](#choosing-a-rate-limiters-id)).
 
 ## Setting up a D1 database
 
@@ -255,6 +256,16 @@ export const RATELIMITS = {
 } as const;
 ```
 
+### Choosing a rate limiter's id
+
+**A `namespace_id` is a positive integer you pick, and no other Worker on the account may hold it.** Cloudflare counts per id across the account, so
+Workers with one id share the count of each key they have in common, such as a visitor's address.
+
+`forge cf sync` reads every Worker's ids and refuses one that another Worker holds, naming that Worker, its binding and the id. It checks the top
+level and every environment but the local `dev` and `test`. A staging Worker is a Worker of its own, so give it ids of its own.
+A Worker it cannot read is an `error`, because the clash would go unseen. `forge cf apply` runs the sync first and stops on either.
+**`forge cf deploy` on its own runs no sync, so it makes no such check.**
+
 ### Typing a binding `gen env` leaves out
 
 An `unsafe.bindings` or `logfwdr` binding is on `env` but untyped, so add its type yourself:
@@ -404,7 +415,6 @@ The engine beneath them is `@internal` ([`CLOUDFLARE_TOOLING.md`][ct-1h] §1h).
 
 ## Gotchas
 
-- **A rate limiter's `namespace_id` is not a remote id**: it is a positive integer you pick.
 - **`sync` never writes a var to Cloudflare**: your next deploy pushes it.
 - **`--force` on `sync --commit` rewrites `wrangler.jsonc` and drops its comments** ([`CLOUDFLARE_TOOLING.md`][ct-1g] §1g).
 - **Use Cloudflare's `cf` CLI only for a task no `forge cf` or `forge db` verb covers**, and add no `cloudflare.config.ts`

@@ -39,7 +39,8 @@ export function isSameClientAccess(held: AuthClientAccess, wanted: AuthClientAcc
   return heldColumns.access_policy === wantedColumns.access_policy && heldColumns.default_role === wantedColumns.default_role;
 }
 
-function readClient(row: ClientRow): AuthClient {
+/** Reads an `auth_clients` row into an `AuthClient`. @internal */
+export function readClient(row: ClientRow): AuthClient {
   return {
     id: convertBytesToUuid(blobBytes(row.id)),
     slug: row.slug,

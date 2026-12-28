@@ -9,7 +9,7 @@ import type { AuthSessionRotation, AuthSessionStepUp, AuthSessionStore, AuthStor
 import { authSecurityEventStatement } from "./events";
 import {
   DEFAULT_PAGE_LIMIT,
-  readAuthSession,
+  readAuthSessionWithKinds,
   readAuthSessionRecord,
   ownerAdmitsWrite,
   readMaybe,
@@ -18,7 +18,7 @@ import {
   unknownOwner,
   uuidKey,
 } from "./rows";
-import type { AuthSessionBounds, AuthSessionRecordRow, AuthSessionRow, AuthSessionStoreOptions } from "./types";
+import type { AuthSessionBounds, AuthSessionKindsRow, AuthSessionRecordRow, AuthSessionStoreOptions } from "./types";
 
 const OPERATION = "createAuthSessionStore";
 
@@ -149,13 +149,14 @@ export function createAuthSessionStore(db: D1Client, options?: AuthSessionStoreO
     },
 
     async resolve(tokenHash, at) {
-      const outcome = await db.queryOne<AuthSessionRow>(
-        sql`SELECT ${authSessionResolvedColumns}
+      const outcome = await db.queryOne<AuthSessionKindsRow>(
+        sql`SELECT ${authSessionResolvedColumns},
+              (SELECT json_group_array(kind) FROM auth_factors WHERE user_id = auth_users.id AND confirmed_at IS NOT NULL) AS factor_kinds
             FROM auth_sessions JOIN auth_users ON auth_users.id = auth_sessions.user_id
             WHERE auth_sessions.token_hash = ${tokenHash} AND ${authSessionLive(bounds, at)}`,
       );
       if (!outcome.ok) return err(storeError("sessions.resolve", outcome.error));
-      const found = readMaybe("sessions.resolve", outcome.data, readAuthSession);
+      const found = readMaybe("sessions.resolve", outcome.data, readAuthSessionWithKinds);
       if (found.ok && found.data !== null && isAuthSessionTouchDue(bounds, found.data.session.lastSeenAt, at)) {
         await db.execute(authSessionTouch(bounds, sql`token_hash = ${tokenHash}`, at));
       }

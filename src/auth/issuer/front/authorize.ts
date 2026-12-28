@@ -2,6 +2,7 @@ import { getAppContext } from "../../../context/types";
 import type { AppContext, RequestHandler } from "../../../context/types";
 import { base64urlEncode } from "../../../crypto/primitives/base64";
 import { randomBytes } from "../../../crypto/primitives/bytes";
+import { ok } from "../../../result/result";
 import { v } from "../../../validation/validation";
 import { createAuthorizeQuerySchema } from "../../clients/authorize";
 import { matchClientRedirectUri } from "../../clients/redirect";
@@ -48,22 +49,21 @@ function withoutMaxAge(c: AppContext<unknown>): string {
   return `${c.url.pathname}?${params.toString()}`;
 }
 
-async function trustedClient(stores: AuthIssuerStores, request: AuthorizeRequest): Promise<AuthClient | AuthIssuerRefusal | "unavailable"> {
-  const found = await stores.clients.findById(request.clientId);
+function trustedClient(found: AuthStoreResult<AuthClient | null>, request: AuthorizeRequest): AuthClient | AuthIssuerRefusal | "unavailable" {
   if (!found.ok) return "unavailable";
   const client = found.data;
   if (client === null || client.disabledAt !== null) return "unknown-client";
   return matchClientRedirectUri(request.redirectUri, client.redirectUris).ok ? client : "unregistered-redirect";
 }
 
-async function findOrMakeGrant(
+async function heldOrMadeGrant(
   stores: AuthIssuerStores,
+  found: AuthStoreResult<AuthClientGrant | null>,
   client: AuthClient,
   userId: string,
   at: number,
 ): Promise<AuthStoreResult<AuthClientGrant | null>> {
   const member = { userId, clientId: client.id };
-  const found = await stores.grants.find(member);
   if (!found.ok || found.data !== null) return found;
   const claimed = await stores.grants.claimInvitation(member, at);
   if (!claimed.ok || claimed.data !== null || client.access.policy === "invite") return claimed;
@@ -96,7 +96,13 @@ export function createAuthorizeAction<Bindings>(options: AuthIssuerOptions<Bindi
     if (request === null) return renderAuthIssuerRefused(c, "malformed", options.views, options.auth.brand);
 
     const stores = await options.stores(c);
-    const client = await trustedClient(stores, request);
+    const visitor = authAdmitted(c) ? authCtx.getOptional(c) : undefined;
+    // Read together to save a round trip, and judged client first: an untrusted client is refused whatever the grant read answered.
+    const [registered, held] = await Promise.all([
+      stores.clients.findById(request.clientId),
+      visitor === undefined ? ok(null) : stores.grants.find({ userId: visitor.userId, clientId: request.clientId }),
+    ]);
+    const client = trustedClient(registered, request);
     if (client === "unavailable") return unavailable();
     if (typeof client === "string") return renderAuthIssuerRefused(c, client, options.views, options.auth.brand);
 
@@ -107,7 +113,7 @@ export function createAuthorizeAction<Bindings>(options: AuthIssuerOptions<Bindi
     }
 
     const identity = admittedIdentity(c);
-    const grant = await findOrMakeGrant(stores, client, identity.userId, authNow(options.auth));
+    const grant = await heldOrMadeGrant(stores, held, client, identity.userId, authNow(options.auth));
     if (!grant.ok) return unavailable();
     if (grant.data === null) {
       if (silent || request.returnsDenial === true) return redirectToApp(c, request, { error: "access_denied" }, issuerOrigin(c));
