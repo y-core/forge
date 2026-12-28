@@ -221,7 +221,7 @@ misleading lint and test failures.
 A step that is not heavy stays where its needs put it, however slow it feels.
 
 <!-- rule:apps-testing-split-not-dropped --> Dropping a heavy test loses its coverage for good, while moving it costs only latency: a break
-surfaces at the next push to `main`, tag or cron run, never at approval.
+surfaces at the next push to `main` or tag, never at approval.
 
 **A table declares each tier as its own list in run order, each tier above `static` leading with a reference to the tier below.** A
 fail-fast run then stops on the fastest check. A row changes tier by moving, never by being declared twice.
@@ -230,8 +230,8 @@ fail-fast run then stops on the fastest check. A row changes tier by moving, nev
 and any skip are part of the verdict: a green that skipped a step is not the green that ran it. A scoped run, narrowed by `--only` or
 `--affected`, is never a gate green.
 
-<!-- rule:apps-testing-declares-gate-scripts --> Each name says the moment it guards. The push hook, the tag and the cron look for `verify:push`
-by name, so an app lacking it is unguarded and outside the cron ([`CONFIG_BASELINE.md` §4](./CONFIG_BASELINE.md#4-the-script-set)).
+<!-- rule:apps-testing-declares-gate-scripts --> Each name says the moment it guards. The push hook and the tag look for `verify:push` by name, so
+an app lacking it is unguarded ([`CONFIG_BASELINE.md` §4](./CONFIG_BASELINE.md#4-the-script-set)).
 
 ### 6d. Port slots declare a port and address
 
@@ -267,9 +267,8 @@ reports it as current. A repository that cannot meet this records the exception 
 | Tag | `bun run verify:push`, run by `forge release`; the remote CI then runs `verify:review` on the tag |
 | Push to `main`, before the user pushes | `bun run verify:push` on a clean checkout of the commit to push |
 | Push to `production` | nothing more for the commit pushed to `main`; `bun run verify:push` on any other commit of `main` |
-| Daily cron | `bun run verify:push` on the default branch as committed, run by the ledger host |
 
-**`verify:push` belongs to the push, the tag and the cron.** An agent runs it only for a push, a release or a deploy the user asked for, and
+**`verify:push` belongs to the push and the tag.** An agent runs it only for a push, a release or a deploy the user asked for, and
 never plans it into a task or reports it as owed. One run is enough for all the commits a push to `main` carries. A break any of these runs finds
 reaches the ledger as a task.
 

@@ -513,13 +513,13 @@ describe("the Playwright rows", () => {
 });
 
 describe("createCrossEngineStep()", () => {
-  it("runs Firefox and WebKit together through the installed binary, under the label a cron report files them by", () => {
+  it("runs Firefox and WebKit together through the installed binary, under one label", () => {
     const step = createCrossEngineStep();
 
     expect([step.label, step.cmd]).toEqual(["test:browser:cross-engine", ["playwright", "test", "--project=firefox", "--project=webkit"]]);
   });
 
-  it("never widens, so a cron run covers every spec", () => {
+  it("never widens, so every run covers every spec", () => {
     expect(createCrossEngineStep().widen).toBeUndefined();
   });
 

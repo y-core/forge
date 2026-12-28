@@ -28,9 +28,9 @@ verdict block named, the reviewed but uncommitted task awaiting approval, and th
 | Push | `bun run verify:push` on a clean checkout | Before the user pushes to `main` — run it only when the user asks for the push |
 | Browser spec | one spec, one engine | Only where a UI change needs confirming (`TESTING.md` §6a) |
 
-These commands are not findable from `package.json`: `bun run verify --only <step>` runs one step, and `bun run verify --list` prints a
-tier's steps. The steps live in `{{STEPS_CONFIG_PATH}}`. `verify:push` belongs to the push to `main`, the release command
-and the daily cron (`TESTING.md` §6a). Agents run it only for a push or a release the user asked for.
+These commands are not findable from `package.json`: `bun run verify --only <step>` runs one step, and `bun run verify --list` prints a tier's
+steps. The steps live in `{{STEPS_CONFIG_PATH}}`. `verify:push` belongs to the push to `main` and the release command (`TESTING.md` §6a). Agents run
+it only for a push or a release the user asked for.
 
 `bun run verify --json` prints only the failures, each as `{ step, rule, file, line, message }`. `warden check --diff HEAD`
 runs the register's review patterns over the uncommitted change and reports each hit with its triage.

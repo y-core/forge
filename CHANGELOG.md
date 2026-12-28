@@ -18,7 +18,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Changed
+
+- **The canon, the `CLAUDE.md` seeds and the gate no longer name a daily cron run of `verify:push`.** Run `warden sync`, and delete the mention
+  from your `CLAUDE.md`, which a sync does not change.
 
 ---
 

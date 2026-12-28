@@ -177,9 +177,9 @@ the check is the full gate `cc-tester` runs before approval. One checkout holds 
 `--config-env` and `git config`, through which a push alias could be set. Its `*` spans spaces, so a rule behind `git -C <dir>` also matches a later
 word such as `push` in a commit message; run such a command from inside the directory.
 
-**A commit goes to `main` only once `verify:push` passed on it**, in forge, in every library and in every app, because `main` is what the next
-clone, the cron and `production` start from. Only the pushed tip needs the pass: nobody is handed the commits under it. `main` only moves
-forward, so an undo is a revert. A version tag needs the same pass and a commit already on `main`, because the tag is what a library ships.
+**A commit goes to `main` only once `verify:push` passed on it**, in forge, in every library and in every app, because `main` is what the next clone
+and `production` start from. Only the pushed tip needs the pass: nobody is handed the commits under it. `main` only moves forward, so an undo is a
+revert. A version tag needs the same pass and a commit already on `main`, because the tag is what a library ships.
 
 **A `pre-push` hook on the host holds the rule**. [`CLOUDFLARE_TOOLING.md`](CLOUDFLARE_TOOLING.md#2-an-armed-build-is-never-deployed) §2 says why
 it is a hook and what gets past it.
