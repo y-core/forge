@@ -27,12 +27,14 @@ export type ApplyStepOutcome =
   | { readonly kind: "failing"; readonly reason: string; readonly sections: TableSection[]; readonly report: unknown }
   | { readonly kind: "skipped"; readonly reason: string };
 
-/** One apply step: its command, an optional preflight and bundle judgment, and how it runs. @internal */
+/** One apply step: its command, an optional preflight, bundle judgment and release, and how it runs. @internal */
 export interface ApplyStep {
   readonly name: ApplyStepName;
   readonly command: string;
   readonly preflight?: (input: ApplyInput) => string | null;
   readonly judge?: (input: ApplyInput) => Promise<ApplyStepOutcome>;
+  /** Frees what `judge` kept for `run`, called once the run ends however it ends. */
+  readonly release?: () => void;
   readonly run: (input: ApplyInput) => Promise<ApplyStepOutcome>;
 }
 

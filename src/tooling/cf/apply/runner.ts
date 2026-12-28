@@ -58,9 +58,7 @@ async function judgeAhead(input: ApplyInput, steps: readonly ApplyStep[], from: 
   return undefined;
 }
 
-/** Runs the apply steps in order, judging the bundle ahead of migrate and marking every step after a failure as not run. @internal */
-export async function runApply(input: ApplyInput, steps: readonly ApplyStep[], onStep?: OnStep): Promise<ApplyReport> {
-  if (input.commit) refuseByPreflight(input, steps);
+async function runSteps(input: ApplyInput, steps: readonly ApplyStep[], onStep: OnStep | undefined): Promise<ApplyReport> {
   const reports: ApplyStepReport[] = [];
   let stopped: Stop | undefined;
   for (const [index, step] of steps.entries()) {
@@ -81,4 +79,14 @@ export async function runApply(input: ApplyInput, steps: readonly ApplyStep[], o
     if (report.status === "failed") stopped = { index, report };
   }
   return { committed: input.commit, steps: reports, ...(stopped === undefined ? {} : { stoppedAt: stopped.report.step }) };
+}
+
+/** Runs the apply steps in order, judging the bundle ahead of migrate, marking every step after a failure as not run, and always releasing what a judgment kept. @internal */
+export async function runApply(input: ApplyInput, steps: readonly ApplyStep[], onStep?: OnStep): Promise<ApplyReport> {
+  if (input.commit) refuseByPreflight(input, steps);
+  try {
+    return await runSteps(input, steps, onStep);
+  } finally {
+    for (const step of steps) step.release?.();
+  }
 }

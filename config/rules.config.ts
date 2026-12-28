@@ -2966,6 +2966,15 @@ export const rules = defineRules([
     detectors: [{ kind: "test", path: "src/tooling/gate/checks/deploy-unarmed.test.ts" }],
   },
   {
+    id: "forge-cf-uploads-the-judged-build",
+    statement:
+      "`forge cf deploy`, `forge cf upload` and `forge cf apply --commit` shall bundle the Worker once and upload the files they judged, refusing a config under which that upload would differ from wrangler's own bundled one.",
+    detectors: [
+      { kind: "test", path: "src/tooling/cf/dev/deploy.test.ts" },
+      { kind: "test", path: "src/tooling/cf/apply/steps.test.ts" },
+    ],
+  },
+  {
     id: "forge-cf-deploys-only-in-workers-builds",
     statement:
       "`forge cf deploy`, `forge cf upload` and `forge cf preview` shall upload only where Workers Builds runs them (`WORKERS_CI=1`), refusing elsewhere before any request or spawn; `--check` judges the bundle anywhere and uploads nothing, and no forge message shall name a deploy run from anywhere but Workers Builds or the dashboard.",

@@ -109,6 +109,31 @@ export interface JudgedRun {
   remote: JudgedRemoteDeps;
 }
 
+/** Where one wrangler build is kept while forge judges and uploads it, the metafile and upload form outside its `outdir`. @internal */
+export interface BuiltBundle {
+  readonly dir: string;
+  readonly outdir: string;
+  readonly metafile: string;
+  readonly form: string;
+}
+
+/** The wrangler settings that decide what an unbundled upload attaches from the built files. @internal */
+export interface UploadSettings {
+  readonly rules: unknown;
+  readonly findAdditionalModules: unknown;
+  readonly uploadSourceMaps: unknown;
+}
+
+/** A build that passed judgment, and the wrangler arguments that upload it. @internal */
+export interface JudgedBuild {
+  readonly root: string;
+  readonly built: BuiltBundle;
+  readonly argv: readonly string[];
+}
+
+/** What judging a deploy left: a kept build, or the exit code of a wrangler that could not build one. @internal */
+export type JudgedOutcome = { readonly kind: "judged"; readonly build: JudgedBuild } | { readonly kind: "unbuilt"; readonly code: number };
+
 /** Who holds a tests state lock: the machine, its pid namespace where the platform names one, and the process. @internal */
 export interface StateLockHolder {
   readonly host: string;

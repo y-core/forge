@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -7,6 +7,8 @@ import { execute } from "../../cli/execute";
 import type { CliIO, SpawnOptions, SpawnOutcome, SpawnSync } from "../../cli/types";
 import { stylePlain } from "../../term/color";
 import { ARMED_BANNER, ARMED_MARKER } from "./armed";
+import type { FakeBuild } from "./built-upload.fixture";
+import { flagValue, createFakeBuild } from "./built-upload.fixture";
 import { createDeployCommand, createPreviewCommand, createUploadCommand, runDeployVerb } from "./deploy";
 import { UNARMED_DETAIL } from "./unarmed";
 
@@ -26,26 +28,11 @@ function write(files: Record<string, string>): void {
   }
 }
 
-interface FakeBundle {
-  modules: Record<string, string>;
-  inputs: Record<string, number> | null;
-  status: number;
-}
-
-let bundle: FakeBundle;
+let bundle: { -readonly [Key in keyof FakeBuild]: FakeBuild[Key] } & { status: number };
 
 function wranglerRun(_cmd: string, args: string[], _opts: SpawnOptions): SpawnOutcome {
   if (!args.includes("--dry-run")) return { status: 0 };
-  const outdir = args[args.indexOf("--outdir") + 1] ?? "";
-  const metafile = args[args.indexOf("--metafile") + 1] ?? "";
-  for (const [path, text] of Object.entries(bundle.modules)) {
-    mkdirSync(dirname(join(outdir, path)), { recursive: true });
-    writeFileSync(join(outdir, path), text);
-  }
-  if (bundle.inputs !== null) {
-    const inputs = Object.fromEntries(Object.entries(bundle.inputs).map(([input, bytesInOutput]) => [input, { bytesInOutput }]));
-    writeFileSync(metafile, JSON.stringify({ inputs: {}, outputs: { [join(outdir, "index.js")]: { inputs } } }));
-  }
+  createFakeBuild(args, bundle);
   return { status: bundle.status };
 }
 
@@ -63,7 +50,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "forge-cf-deploy-test-"));
   roots.push(root);
   write({ "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts" }), "src/index.ts": "export default {};\n" });
-  bundle = { modules: { "index.js": "export default {};\n" }, inputs: { "src/index.ts": 10, "src/x.dev.ts": 0 }, status: 0 };
+  bundle = { inputs: { "src/index.ts": 10, "src/x.dev.ts": 0 }, status: 0 };
   spawn.mockClear();
   spawn.mockImplementation(wranglerRun);
   for (const name of Object.keys(ambient)) delete process.env[name];
@@ -111,18 +98,18 @@ async function run(
 }
 
 const calls = (): string[][] => spawn.mock.calls.map((call) => call[1]);
-const dryRunDir = (): string => calls()[0]?.[3] ?? "";
-const argvs = (): string[][] =>
-  calls().map((args) => args.map((arg, at) => (["--outdir", "--metafile"].includes(args[at - 1] ?? "") ? "<tmp>" : arg)));
-const DRY_RUN = ["deploy", "--dry-run", "--outdir", "<tmp>", "--metafile", "<tmp>"];
+const dryRunDir = (): string => dirname(flagValue(calls()[0] ?? [], "--outdir"));
+const maskTmp = (arg: string, at: number, args: readonly string[]): string => {
+  if (["--outdir", "--metafile", "--outfile"].includes(args[at - 1] ?? "")) return "<tmp>";
+  return arg.includes("/.wrangler/tmp/forge-cf-deploy-") && arg.endsWith("/bundle/index.js") ? "<entry>" : arg;
+};
+const argvs = (): string[][] => calls().map((args) => args.map(maskTmp));
+const DRY_RUN = ["deploy", "--dry-run", "--outdir", "<tmp>", "--metafile", "<tmp>", "--outfile", "<tmp>"];
+const DEPLOY = ["deploy", "<entry>", "--no-bundle"];
+const UPLOAD = ["versions", "upload", "<entry>", "--no-bundle"];
 const refusal = (n: number, verb = "deploy"): string =>
   `Error: refused to ${verb}: ${n} finding${n === 1 ? "" : "s"} above, so wrangler uploaded nothing`;
 const SUMMARY = "nothing armed in the bundle wrangler built from `wrangler.jsonc`";
-const dryRun = (): string[] => {
-  const tmp = dryRunDir();
-  return ["deploy", "--dry-run", "--outdir", tmp, "--metafile", join(tmp, "bundle-meta.json")];
-};
-
 const config = (extra: Record<string, unknown>): Record<string, string> => ({
   "wrangler.jsonc": JSON.stringify({ name: "t", main: "src/index.ts", ...extra }),
 });
@@ -160,25 +147,48 @@ describe("each deploy verb — only under Workers Builds", () => {
       if (verb === "preview") write(config({ previews: {} }));
       delete process.env.WORKERS_CI;
       const { exits, out } = await run(["--check"], command);
-      expect([exits, out, calls()]).toEqual([[], [SUMMARY], [dryRun()]]);
+      expect([exits, out, argvs()]).toEqual([[], [SUMMARY], [DRY_RUN]]);
     });
   }
 });
 
 describe("forge cf deploy — a clean deploy", () => {
-  it("dry-runs into a temporary outdir, judges it, then deploys with the same arguments from the Worker's directory", async () => {
+  it("builds once inside the app, then uploads that build unbundled with the same arguments from the Worker's directory", async () => {
     const { exits, out } = await run(["--env", "prod"]);
+    const [built, uploaded] = calls();
     const tmp = dryRunDir();
-    expect([exits, out, calls(), spawn.mock.calls.map((call) => call[2].cwd), existsSync(tmp)]).toEqual([
+    expect([exits, out, argvs(), spawn.mock.calls.map((call) => call[2].cwd), existsSync(tmp)]).toEqual([
       [],
       [SUMMARY],
       [
-        ["deploy", "--dry-run", "--outdir", tmp, "--metafile", join(tmp, "bundle-meta.json"), "--env=prod"],
-        ["deploy", "--env=prod"],
+        [...DRY_RUN, "--env=prod"],
+        [...DEPLOY, "--env=prod"],
       ],
       [root, root],
       false,
     ]);
+    expect([dirname(tmp), uploaded?.[1]]).toEqual([join(root, ".wrangler", "tmp"), join(flagValue(built ?? [], "--outdir"), "index.js")]);
+  });
+
+  it("uploads the judged files without wrangler's README, and a source map without the build directory's path", async () => {
+    const map = { version: 3, sourceRoot: "/build/dir", sources: ["../../../../src/index.ts"], mappings: "AAAA" };
+    bundle.files = { "index.js": "export default {};\n", "index.js.map": JSON.stringify(map) };
+    let uploaded: [string[], unknown] | undefined;
+    spawn.mockImplementation((cmd, args, opts) => {
+      if (args.includes("--dry-run")) return wranglerRun(cmd, args, opts);
+      const dir = dirname(args[1] ?? "");
+      uploaded = [readdirSync(dir).sort(), JSON.parse(readFileSync(join(dir, "index.js.map"), "utf-8"))];
+      return { status: 0 };
+    });
+    await run([]);
+    expect(uploaded).toEqual([["index.js", "index.js.map"], { ...map, sourceRoot: "" }]);
+  });
+
+  it("names no script for a Worker with assets and no code, whose only build is wrangler's own stand-in", async () => {
+    write({ "wrangler.jsonc": JSON.stringify({ name: "t", assets: { directory: "public" } }) });
+    bundle.entryPoint = "node_modules/wrangler/templates/no-op-worker.js";
+    const { exits } = await run([]);
+    expect([exits, argvs()]).toEqual([[], [DRY_RUN, ["deploy"]]]);
   });
 
   it("judges and stops under --check, deploying nothing", async () => {
@@ -189,22 +199,22 @@ describe("forge cf deploy — a clean deploy", () => {
   it("passes a clean `.env` and a tree-shaken development module", async () => {
     write({ ".env": "WRANGLER_BUILD_CONDITIONS=workerd\n" });
     const { exits, err } = await run([]);
-    expect([exits, err, argvs()]).toEqual([[], [], [DRY_RUN, ["deploy"]]]);
+    expect([exits, err, argvs()]).toEqual([[], [], [DRY_RUN, DEPLOY]]);
   });
 
   it("passes wrangler no --env for an empty --env=", async () => {
     const { exits } = await run(["--env="]);
-    expect([exits, calls()]).toEqual([[], [dryRun(), ["deploy"]]]);
+    expect([exits, argvs()]).toEqual([[], [DRY_RUN, DEPLOY]]);
   });
 
   it("accepts a bare trailing `--`, passing wrangler nothing from it", async () => {
     const { exits } = await run(["--"]);
-    expect([exits, calls()]).toEqual([[], [dryRun(), ["deploy"]]]);
+    expect([exits, argvs()]).toEqual([[], [DRY_RUN, DEPLOY]]);
   });
 
   it("passes a flag value as one token, so a value spelling a wrangler flag stays the value", async () => {
     const { exits } = await run(["--env=--name=evil"]);
-    expect([exits, calls()[1]]).toEqual([[], ["deploy", "--env=--name=evil"]]);
+    expect([exits, argvs()[1]]).toEqual([[], [...DEPLOY, "--env=--name=evil"]]);
   });
 });
 
@@ -212,28 +222,28 @@ describe("forge cf upload", () => {
   for (const spelling of [["--preview-alias", "pr-1"], ["--preview-alias=pr-1"]]) {
     it(`dry-runs without \`${spelling.join(" ")}\`, then uploads a version with it`, async () => {
       const { exits } = await run(spelling, createUploadCommand);
-      expect([exits, calls()[0]?.slice(6), calls()[1]]).toEqual([[], [], ["versions", "upload", "--preview-alias=pr-1"]]);
+      expect([exits, calls()[0]?.slice(8), argvs()[1]]).toEqual([[], [], [...UPLOAD, "--preview-alias=pr-1"]]);
     });
   }
 
   it("judges, dry-runs and uploads the config --config names", async () => {
     write({ "wrangler.preview.jsonc": JSON.stringify({ name: "p", main: "src/index.ts" }) });
     const { exits, out } = await run(["--config", "wrangler.preview.jsonc"], createUploadCommand);
-    expect([exits, out, calls()[0]?.slice(6), calls()[1]]).toEqual([
+    expect([exits, out, calls()[0]?.slice(8), argvs()[1]]).toEqual([
       [],
       ["nothing armed in the bundle wrangler built from `wrangler.preview.jsonc`"],
       ["--config=wrangler.preview.jsonc"],
-      ["versions", "upload", "--config=wrangler.preview.jsonc"],
+      [...UPLOAD, "--config=wrangler.preview.jsonc"],
     ]);
   });
 
   it("passes --env and --config to both runs, and --preview-alias to the upload alone", async () => {
     write({ "c.jsonc": JSON.stringify({ name: "c", main: "src/index.ts" }) });
     const { exits } = await run(["--preview-alias", "a", "--config", "c.jsonc", "--env", "x"], createUploadCommand);
-    expect([exits, calls()[0]?.slice(6), calls()[1]]).toEqual([
+    expect([exits, calls()[0]?.slice(8), argvs()[1]]).toEqual([
       [],
       ["--env=x", "--config=c.jsonc"],
-      ["versions", "upload", "--env=x", "--config=c.jsonc", "--preview-alias=a"],
+      [...UPLOAD, "--env=x", "--config=c.jsonc", "--preview-alias=a"],
     ]);
   });
 
@@ -269,7 +279,7 @@ describe("forge cf preview", () => {
   it("dry-runs with --env alone, then creates the preview named by --preview-name", async () => {
     write(config({ env: { x: { previews: {} } } }));
     const { exits } = await run(["--preview-name", "pr-1", "--env", "x"], createPreviewCommand);
-    expect([exits, calls()[0]?.slice(6), calls()[1]]).toEqual([[], ["--env=x"], ["preview", "--env=x", "--name=pr-1"]]);
+    expect([exits, calls()[0]?.slice(8), argvs()[1]]).toEqual([[], ["--env=x"], ["preview", "--env=x", "--name=pr-1"]]);
   });
 
   it("judges and stops under --check", async () => {
@@ -357,7 +367,7 @@ describe("forge cf preview — the `previews` block it requires", () => {
   it("does not require one of `forge cf deploy` or `forge cf upload`", async () => {
     const deployed = await run([]);
     const uploaded = await run([], createUploadCommand);
-    expect([deployed.err, uploaded.err, argvs()]).toEqual([[], [], [DRY_RUN, ["deploy"], DRY_RUN, ["versions", "upload"]]]);
+    expect([deployed.err, uploaded.err, argvs()]).toEqual([[], [], [DRY_RUN, DEPLOY, DRY_RUN, UPLOAD]]);
   });
 });
 
@@ -484,46 +494,37 @@ describe("forge cf deploy — the config it judges", () => {
 });
 
 describe("forge cf deploy — refused after the dry run", () => {
-  const cases: { name: string; modules?: Record<string, string>; inputs?: Record<string, number>; files?: Record<string, string>; line: string }[] =
-    [
-      {
-        name: "a module ending in the banner",
-        modules: { "index.js": `x;\n${ARMED_BANNER}\n` },
-        line: "armed banner in the bundle module `index.js`",
-      },
-      {
-        name: "an armed marker in the outdir",
-        modules: { "index.js": "x;\n", [ARMED_MARKER]: "" },
-        line: `armed marker in the bundle — \`${ARMED_MARKER}\``,
-      },
-      { name: "a development module with bytes", inputs: { "src/x.dev.ts": 4 }, line: "development module in the bundle — `src/x.dev.ts`" },
-      {
-        name: "a relaxation from forge's own package",
-        inputs: { "node_modules/@y-core/forge/src/relax/r.dev.ts": 4 },
-        line: "development module in the bundle — `node_modules/@y-core/forge/src/relax/r.dev.ts`",
-      },
-      {
-        name: "a file under `.forge/`",
-        inputs: { ".forge/preview/index.js": 4 },
-        line: "armed artifact in the bundle — `.forge/preview/index.js`",
-      },
-      {
-        name: "a file beneath a marker",
-        inputs: { "dist/w.js": 4 },
-        files: { "dist/w.js": "x", [`dist/${ARMED_MARKER}`]: "" },
-        line: "armed artifact in the bundle — `dist/w.js`",
-      },
-      {
-        name: "a file carrying the banner",
-        inputs: { "vendor/w.js": 4 },
-        files: { "vendor/w.js": `x;\n${ARMED_BANNER}\n` },
-        line: "armed artifact in the bundle — `vendor/w.js`",
-      },
-    ];
+  const cases: { name: string; built?: Record<string, string>; inputs?: Record<string, number>; files?: Record<string, string>; line: string }[] = [
+    { name: "a module ending in the banner", built: { "index.js": `x;\n${ARMED_BANNER}\n` }, line: "armed banner in the bundle module `index.js`" },
+    {
+      name: "an armed marker in the outdir",
+      built: { "index.js": "x;\n", [ARMED_MARKER]: "" },
+      line: `armed marker in the bundle — \`${ARMED_MARKER}\``,
+    },
+    { name: "a development module with bytes", inputs: { "src/x.dev.ts": 4 }, line: "development module in the bundle — `src/x.dev.ts`" },
+    {
+      name: "a relaxation from forge's own package",
+      inputs: { "node_modules/@y-core/forge/src/relax/r.dev.ts": 4 },
+      line: "development module in the bundle — `node_modules/@y-core/forge/src/relax/r.dev.ts`",
+    },
+    { name: "a file under `.forge/`", inputs: { ".forge/preview/index.js": 4 }, line: "armed artifact in the bundle — `.forge/preview/index.js`" },
+    {
+      name: "a file beneath a marker",
+      inputs: { "dist/w.js": 4 },
+      files: { "dist/w.js": "x", [`dist/${ARMED_MARKER}`]: "" },
+      line: "armed artifact in the bundle — `dist/w.js`",
+    },
+    {
+      name: "a file carrying the banner",
+      inputs: { "vendor/w.js": 4 },
+      files: { "vendor/w.js": `x;\n${ARMED_BANNER}\n` },
+      line: "armed artifact in the bundle — `vendor/w.js`",
+    },
+  ];
 
-  for (const { name, modules, inputs, files, line } of cases) {
+  for (const { name, built, inputs, files, line } of cases) {
     it(`refuses ${name}, with no second spawn`, async () => {
-      if (modules !== undefined) bundle.modules = modules;
+      if (built !== undefined) bundle.files = built;
       if (inputs !== undefined) bundle.inputs = inputs;
       if (files !== undefined) write(files);
       const { exits, err } = await run([]);
@@ -545,6 +546,15 @@ describe("forge cf deploy — refused after the dry run", () => {
     ]);
   });
 
+  it("refuses a build whose metafile names no entry point, rather than let wrangler build again", async () => {
+    bundle.entryPoint = null;
+    const { err } = await run([]);
+    expect([err, argvs()]).toEqual([
+      ["wrangler's build metadata names no entry point, so forge cannot tell which file to upload", `  ${UNARMED_DETAIL}`, refusal(1)],
+      [DRY_RUN],
+    ]);
+  });
+
   it("prints every finding, and counts them", async () => {
     bundle.inputs = { "src/a.dev.ts": 1, "src/b.dev.ts": 1 };
     const { err } = await run([]);
@@ -556,6 +566,109 @@ describe("forge cf deploy — refused after the dry run", () => {
       refusal(2),
     ]);
   });
+});
+
+describe("forge cf deploy — refused because the upload would differ from the build", () => {
+  const TEXT = "text/plain";
+  const md = (globs: string[], rest = {}): Record<string, unknown> => ({ rules: [{ type: "Text", globs, ...rest }] });
+  const cases: { name: string; extra?: Record<string, unknown>; build?: FakeBuild; line: string; fix: string }[] = [
+    {
+      name: "a rule that matches the source path and not the built file",
+      extra: md(["src/templates/*.md"]),
+      build: { files: { "index.js": "x;\n", "ab-page.md": "x" }, modules: { "./ab-page.md": TEXT } },
+      line: "no module rule matches the built module `ab-page.md`, so the upload would leave it out",
+      fix: "`**/*ab-page.md`",
+    },
+    {
+      name: "a built module whose first matching rule has another type",
+      extra: { rules: [{ type: "Data", globs: ["./raw/*.txt"] }] },
+      build: { files: { "index.js": "x;\n", "ab-raw.txt": "x" }, modules: { "./ab-raw.txt": "application/octet-stream" } },
+      line: "the built module `ab-raw.txt` is `Data`, but the first rule matching it would upload it as `Text`",
+      fix: "the `Data` rule's glob as `**/*ab-raw.txt`",
+    },
+    {
+      name: "a rule an earlier rule of its type closes, as wrangler drops it",
+      extra: { rules: [{ type: "Text", globs: ["**/*.md"] }] },
+      build: { files: { "index.js": "x;\n", "ab-note.txt": "x" }, modules: { "./ab-note.txt": TEXT } },
+      line: "no module rule matches the built module `ab-note.txt`, so the upload would leave it out",
+      fix: "`**/*ab-note.txt`",
+    },
+    {
+      name: "a rule that would attach the source map as a module",
+      extra: md(["**/*.map"]),
+      build: { files: { "index.js": "x;\n", "index.js.map": "{}" } },
+      line: "a `Text` module rule matches `index.js.map`, which is not one of the Worker's modules",
+      fix: "narrow the rule's globs",
+    },
+    {
+      name: "extra modules under `find_additional_modules: false`",
+      extra: { find_additional_modules: false },
+      build: { files: { "index.js": "x;\n", "ab-a.wasm": "x" }, modules: { "./ab-a.wasm": "application/wasm" } },
+      line: "`find_additional_modules` is false, so the upload would leave out the module `ab-a.wasm`",
+      fix: "remove `find_additional_modules`",
+    },
+    {
+      name: "a module wrangler wrote outside the build",
+      extra: { preserve_file_names: true },
+      build: { modules: { "../a.wasm": "application/wasm" } },
+      line: "wrangler wrote the module `../a.wasm` outside the build, where the upload cannot attach it",
+      fix: "drop `preserve_file_names`",
+    },
+    {
+      name: "a module linking a source map under `upload_source_maps: true`",
+      extra: { upload_source_maps: true },
+      build: { files: { "index.js": "x;\n", "ab-w.txt": "x;\n//# sourceMappingURL=w.txt.map\n" }, modules: { "./ab-w.txt": TEXT } },
+      line: "the module `ab-w.txt` ends in a `sourceMappingURL` comment, and wrangler fails an upload whose map is not beside it",
+      fix: "strip the comment",
+    },
+    {
+      name: "a service-worker format Worker",
+      build: { metadata: { body_part: "index.js" } },
+      line: "the Worker is in the service-worker format, which forge cannot upload as built",
+      fix: "export a default handler",
+    },
+  ];
+
+  for (const { name, extra, build, line, fix } of cases) {
+    it(`refuses ${name}, uploading nothing and keeping no build`, async () => {
+      write(config(extra ?? {}));
+      Object.assign(bundle, build);
+      const { exits, err } = await run([]);
+      expect([exits, err[0], err[1]?.includes(fix), err.at(-1), argvs(), existsSync(dryRunDir())]).toEqual([
+        [1],
+        line,
+        true,
+        refusal(1),
+        [DRY_RUN],
+        false,
+      ]);
+    });
+  }
+
+  it("deploys modules the rules match at the root and in a directory, and the asset manifest wrangler adds itself", async () => {
+    write(config(md(["**/*.md"], { fallthrough: true })));
+    bundle.files = { "index.js": "x;\n", "ab-page.md": "x", "deep/er/note.txt": "x", "ab-a.wasm": "x" };
+    bundle.modules = { "./ab-page.md": TEXT, "deep/er/note.txt": TEXT, "./ab-a.wasm": "application/wasm", __STATIC_CONTENT_MANIFEST: TEXT };
+    const { exits, err } = await run([]);
+    expect([exits, err, argvs()]).toEqual([[], [], [DRY_RUN, DEPLOY]]);
+  });
+
+  for (const [name, command, spawned] of [
+    ["deploy", createDeployCommand, []],
+    ["upload", createUploadCommand, []],
+    ["preview", createPreviewCommand, [DRY_RUN, ["preview"]]],
+  ] as const) {
+    it(`${spawned.length === 0 ? "refuses" : "allows"} \`base_dir\` for forge cf ${name}, before any spawn`, async () => {
+      write(config({ base_dir: "src", previews: {} }));
+      const { err } = await run([], command);
+      const refused = [
+        "wrangler.jsonc: `base_dir` makes wrangler look for the Worker's modules in the source tree, not in the build forge judged",
+        "  remove `base_dir`, which the upload of a judged build cannot honor",
+        refusal(1, name),
+      ];
+      expect([err, argvs()]).toEqual([spawned.length === 0 ? refused : [], spawned.map((args) => [...args])]);
+    });
+  }
 });
 
 describe("forge cf deploy — exit and error paths", () => {
@@ -571,10 +684,18 @@ describe("forge cf deploy — exit and error paths", () => {
     expect([exits, outdirAtExit, argvs()]).toEqual([[1], [false], [DRY_RUN]]);
   });
 
+  it("removes the build when the upload fails to start", async () => {
+    spawn.mockImplementation((cmd, args, opts) =>
+      args.includes("--dry-run") ? wranglerRun(cmd, args, opts) : { status: null, error: new Error("spawnSync wrangler ENOENT") },
+    );
+    const { exits } = await run([]);
+    expect([exits, calls().length, existsSync(dryRunDir())]).toEqual([[1], 2, false]);
+  });
+
   it("exits with the deploy's own code", async () => {
     spawn.mockImplementation((cmd, args, opts) => (args.includes("--dry-run") ? wranglerRun(cmd, args, opts) : { status: 4 }));
     const { exits } = await run([]);
-    expect([exits, argvs()]).toEqual([[4], [DRY_RUN, ["deploy"]]]);
+    expect([exits, argvs()]).toEqual([[4], [DRY_RUN, DEPLOY]]);
   });
 
   it("fails naming the spawner's error when wrangler cannot be started", async () => {
@@ -594,7 +715,7 @@ describe("forge cf deploy — exit and error paths", () => {
       ctx,
       spawn,
     );
-    expect([code, exit.mock.calls.length, argvs()]).toEqual([7, 0, [DRY_RUN, ["deploy"]]]);
+    expect([code, exit.mock.calls.length, argvs()]).toEqual([7, 0, [DRY_RUN, DEPLOY]]);
   });
 });
 
@@ -758,7 +879,7 @@ export const secrets = defineSecrets({
         ],
         [
           [...DRY_RUN, "--env=staging"],
-          ["deploy", "--env=staging"],
+          [...DEPLOY, "--env=staging"],
         ],
       ]);
     });
@@ -783,7 +904,7 @@ export const secrets = defineSecrets({
   it("runs no pre-check, and needs no credential, when no declaration sits beside the config", async () => {
     const { fetch, sent } = cloudflare([]);
     const { exits } = await run([], deployWith({ fetch, env: {} }));
-    expect([exits, sent, argvs()]).toEqual([[], [], [DRY_RUN, ["deploy"]]]);
+    expect([exits, sent, argvs()]).toEqual([[], [], [DRY_RUN, DEPLOY]]);
   });
 
   it("checks against the declaration --secrets names, which the default path never finds", async () => {
@@ -802,7 +923,7 @@ export const secrets = defineSecrets({
       [],
       [
         [...DRY_RUN, "--env=staging"],
-        ["deploy", "--env=staging"],
+        [...DEPLOY, "--env=staging"],
       ],
     ]);
   });
@@ -823,7 +944,7 @@ export const secrets = defineSecrets({
 describe("forge cf upload and forge cf preview — the same secrets pre-check", () => {
   type Remote = { fetch: typeof globalThis.fetch; env: Record<string, string> };
   const verbs = [
-    { word: "upload", create: createUploadCommand, published: ["versions", "upload"] },
+    { word: "upload", create: createUploadCommand, published: UPLOAD },
     { word: "preview", create: createPreviewCommand, published: ["preview"] },
   ];
   const TOKEN = "read-token-never-printed";
@@ -878,7 +999,7 @@ export const secrets = defineSecrets({
       const { fetch, sent } = cloudflare(READY);
       const { exits, out, err } = await run(["--env", "staging"], using({ fetch, env: ENV }));
       const printed = [...out, ...err].join("\n");
-      expect([exits, err, sent, calls()[1]?.slice(0, published.length), printed.includes(TOKEN), printed.includes(PROVIDED_VALUE)]).toEqual([
+      expect([exits, err, sent, argvs()[1]?.slice(0, published.length), printed.includes(TOKEN), printed.includes(PROVIDED_VALUE)]).toEqual([
         [],
         [],
         [`${SCRIPTS}/t-staging/secrets`],
@@ -892,7 +1013,7 @@ export const secrets = defineSecrets({
       declare();
       const { fetch } = cloudflare([...READY, "OLD_KEY", "APP_KEY_RING"]);
       const { exits, err } = await run(["--env", "staging"], using({ fetch, env: ENV }));
-      expect([exits, err, calls()[1]?.slice(0, published.length)]).toEqual([[], [], published]);
+      expect([exits, err, argvs()[1]?.slice(0, published.length)]).toEqual([[], [], published]);
     });
 
     it(`forge cf ${word} checks the Worker CLOUDFLARE_ENV selects when no --env is passed, and the top level when none is`, async () => {
@@ -955,8 +1076,8 @@ function readyCloudflare(): { fetch: typeof globalThis.fetch; sent: string[] } {
 }
 
 const VERBS = [
-  { word: "deploy", create: createDeployCommand, published: ["deploy"] },
-  { word: "upload", create: createUploadCommand, published: ["versions", "upload"] },
+  { word: "deploy", create: createDeployCommand, published: DEPLOY },
+  { word: "upload", create: createUploadCommand, published: UPLOAD },
   { word: "preview", create: createPreviewCommand, published: ["preview"] },
 ] as const;
 
@@ -972,14 +1093,14 @@ describe("each deploy verb — never reads `.forge/settings.json`", () => {
     { name: "a settings file that is not JSON", text: "{ not json" },
     { name: "a settings file naming an env and a secret var", text: JSON.stringify({ dev: { env: "x", vars: { APP_KEY_A: "v" } } }) },
   ];
-  const published: Record<Verb, string[]> = { deploy: ["deploy"], upload: ["versions", "upload"], preview: ["preview"] };
+  const published: Record<Verb, string[]> = { deploy: DEPLOY, upload: UPLOAD, preview: ["preview"] };
 
   for (const { word, create } of VERBS) {
     for (const { name, text } of planted) {
       it(`forge cf ${word} runs as without it beside ${name}`, async () => {
         write({ ...config({ previews: {} }), ".forge/settings.json": text });
         const { exits, err } = await run([], create);
-        expect([exits, err, calls()]).toEqual([[], [], [dryRun(), published[word]]]);
+        expect([exits, err, argvs()]).toEqual([[], [], [DRY_RUN, published[word]]]);
       });
     }
   }
@@ -1070,7 +1191,7 @@ describe("each deploy verb — WRANGLER_CI_OVERRIDE_NAME", () => {
     it(`deploys under an override of ${JSON.stringify(override)}`, async () => {
       process.env.WRANGLER_CI_OVERRIDE_NAME = override;
       const { exits, err } = await run([]);
-      expect([exits, err, argvs()]).toEqual([[], [], [DRY_RUN, ["deploy"]]]);
+      expect([exits, err, argvs()]).toEqual([[], [], [DRY_RUN, DEPLOY]]);
     });
   }
 
@@ -1183,7 +1304,7 @@ for (const { local, serves } of [
         [],
         [
           [...DRY_RUN, "--env=production"],
-          ["deploy", "--env=production"],
+          [...DEPLOY, "--env=production"],
         ],
       ]);
     });

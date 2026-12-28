@@ -10,8 +10,8 @@ import type { TableSection } from "../../term/types";
 import { buildSyncSections, commitSyncConfig, isRunFailing, reconcileSyncAccount } from "../account/commands";
 import type { SyncReport } from "../account/types";
 import { loadWranglerConfig } from "../config/parse";
-import { inWorkersBuilds, runDeployVerb } from "../dev/deploy";
-import type { JudgedRun } from "../dev/types";
+import { inWorkersBuilds, judgeDeployVerb, releaseJudgedBuild, uploadJudgedBuild } from "../dev/deploy";
+import type { JudgedBuild, JudgedOutcome, JudgedRun } from "../dev/types";
 import { readDeployedSecretStatus } from "../secrets/commands";
 import { SECRETS_MODULE_DEFAULT } from "../secrets/fixtures";
 import { BUILD_DEPLOY_STEP, describeSecretStatus } from "../secrets/status";
@@ -144,13 +144,13 @@ function contextToStderr(ctx: CliContext | undefined): CliContext {
   };
 }
 
-function judgedRun(input: ApplyInput, deps: ApplyCommandDeps, check: boolean): JudgedRun {
+function judgedRun(input: ApplyInput, deps: ApplyCommandDeps): JudgedRun {
   // A plan has not run the sync step that generates missing slots, so its deploy step judges the bundle alone; the secrets step reports the rest.
   const judgesSecrets = input.commit;
   return {
     env: undefined,
     config: input.config,
-    check,
+    check: !input.commit,
     secrets: input.secrets,
     judgesSecrets,
     verbOnly: [],
@@ -159,19 +159,36 @@ function judgedRun(input: ApplyInput, deps: ApplyCommandDeps, check: boolean): J
   };
 }
 
-async function judgeBundle(input: ApplyInput, deps: ApplyCommandDeps): Promise<ApplyStepOutcome> {
-  let code: number;
+interface BundleJudgment {
+  readonly outcome: ApplyStepOutcome;
+  readonly build?: JudgedBuild;
+}
+
+async function judgeBundle(input: ApplyInput, deps: ApplyCommandDeps): Promise<BundleJudgment> {
+  let judged: JudgedOutcome;
   try {
-    code = await runDeployVerb(judgedRun(input, deps, true), contextToStderr(input.ctx), spawnToStderr(deps.spawn));
+    judged = await judgeDeployVerb(judgedRun(input, deps), contextToStderr(input.ctx), spawnToStderr(deps.spawn));
   } catch (error) {
     if (!(error instanceof CliError)) throw error;
-    return { kind: "failing", reason: error.message, sections: [], report: undefined };
+    return { outcome: { kind: "failing", reason: error.message, sections: [], report: undefined } };
   }
-  if (code === 0) return { kind: "done", sections: [], report: { code } };
-  return { kind: "failing", reason: `wrangler exited ${code} building the bundle to judge`, sections: [], report: { code } };
+  if (judged.kind === "judged") return { outcome: { kind: "done", sections: [], report: { code: 0 } }, build: judged.build };
+  const { code } = judged;
+  return { outcome: { kind: "failing", reason: `wrangler exited ${code} building the bundle to judge`, sections: [], report: { code } } };
 }
 
 function deployStep(deps: ApplyCommandDeps): ApplyStep {
+  let kept: JudgedBuild | undefined;
+  const release = (): void => {
+    if (kept !== undefined) releaseJudgedBuild(kept);
+    kept = undefined;
+  };
+  const judge = async (input: ApplyInput): Promise<ApplyStepOutcome> => {
+    release();
+    const { outcome, build } = await judgeBundle(input, deps);
+    kept = build;
+    return outcome;
+  };
   return {
     name: "deploy",
     command: "forge cf deploy",
@@ -179,19 +196,24 @@ function deployStep(deps: ApplyCommandDeps): ApplyStep {
       inWorkersBuilds(input.processEnv)
         ? null
         : `\`forge cf apply --commit\` deploys only as a Workers Builds command (WORKERS_CI=1), and this process is not one; an app is deployed only by Workers Builds: ${BUILD_DEPLOY_STEP}. \`forge cf apply\` without --commit prints the plan here and changes nothing`,
-    judge: (input) => judgeBundle(input, deps),
+    judge,
+    release,
     run: async (input) => {
       if (input.commit) {
-        const code = await runDeployVerb(judgedRun(input, deps, false), input.ctx, deps.spawn);
+        if (kept === undefined) {
+          return { kind: "failing", reason: "no judged build to upload, and an unjudged one is never deployed", sections: [], report: undefined };
+        }
+        const code = uploadJudgedBuild(kept, deps.spawn);
         if (code === 0) return { kind: "done", sections: [], report: { code } };
         return { kind: "failing", reason: `wrangler exited ${code}`, sections: [], report: { code } };
       }
       const workersBuilds = inWorkersBuilds(input.processEnv);
       const line = workersBuilds
-        ? "--commit judges the bundle before the migrate step, then runs `wrangler deploy`"
+        ? "--commit builds and judges the bundle before the migrate step, then uploads that build with `wrangler deploy`"
         : `--commit is refused here: only Workers Builds (WORKERS_CI=1) deploys — ${BUILD_DEPLOY_STEP}`;
       const sections: TableSection[] = [{ title: "Deploy", rows: [], footers: [line] }];
-      const judged = await judgeBundle(input, deps);
+      const judged = await judge(input);
+      release();
       if (judged.kind === "failing") return { kind: "failing", reason: judged.reason, sections, report: { workersBuilds } };
       return { kind: "done", sections, report: { workersBuilds } };
     },

@@ -1,10 +1,12 @@
 import { afterAll, beforeEach, describe, expect, it, mock } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { CliError } from "../../cli/errors";
 import type { CliContext, SpawnOptions, SpawnOutcome } from "../../cli/types";
 import { stylePlain } from "../../term/color";
+import { flagValue, createFakeBuild } from "../dev/built-upload.fixture";
 import { runApply } from "./runner";
 import { createApplySteps } from "./steps";
 import type { ApplyCommandDeps, ApplyInput, ApplyMigrateInput, ApplyMigrateOutcome, ApplyStep, ApplyStepName } from "./types";
@@ -73,13 +75,7 @@ let deployStatus = 0;
 
 function wranglerRun(_cmd: string, args: string[], _opts: SpawnOptions): SpawnOutcome {
   if (!args.includes("--dry-run")) return { status: deployStatus };
-  const outdir = args[args.indexOf("--outdir") + 1] ?? "";
-  const metafile = args[args.indexOf("--metafile") + 1] ?? "";
-  writeFileSync(join(outdir, "index.js"), "export default {};\n");
-  writeFileSync(
-    metafile,
-    JSON.stringify({ inputs: {}, outputs: { [join(outdir, "index.js")]: { inputs: { "src/index.ts": { bytesInOutput: 10 } } } } }),
-  );
+  createFakeBuild(args);
   return { status: 0 };
 }
 
@@ -245,6 +241,7 @@ describe("the deploy step — under --commit in Workers Builds", () => {
     const root = appRoot(WORKER);
     const deploy = stepNamed(createApplySteps({ spawn, remote: { env: { WORKERS_CI: "1" } } }), "deploy");
     const input = inputFor(root, { commit: true, processEnv: { WORKERS_CI: "1" }, ctx: context({ out: [], err: [] }) });
+    await deploy.judge?.(input);
     const passed = await deploy.run(input);
     deployStatus = 3;
     const failed = await deploy.run(input);
@@ -253,6 +250,42 @@ describe("the deploy step — under --commit in Workers Builds", () => {
       { kind: "failing", reason: "wrangler exited 3", sections: [], report: { code: 3 } },
     ]);
   });
+
+  it("fails without a judged build, building and uploading nothing", async () => {
+    const deploy = stepNamed(createApplySteps({ spawn, remote: { env: { WORKERS_CI: "1" } } }), "deploy");
+    const outcome = await deploy.run(inputFor(appRoot(WORKER), { commit: true, processEnv: { WORKERS_CI: "1" } }));
+    expect([outcome, spawned()]).toEqual([
+      { kind: "failing", reason: "no judged build to upload, and an unjudged one is never deployed", sections: [], report: undefined },
+      [],
+    ]);
+  });
+
+  for (const migrates of [true, false]) {
+    it(`builds once, ${migrates ? "uploads that build after the migration" : "uploads nothing after a failed migration"}, and removes it`, async () => {
+      const root = appRoot(WORKER);
+      const events: string[] = [];
+      spawn.mockImplementation((cmd, args, opts) => {
+        const built = args.includes("--dry-run");
+        events.push(
+          built ? "build" : `upload ${args[1] === join(flagValue(spawned()[0] ?? [], "--outdir"), "index.js")} ${args.includes("--no-bundle")}`,
+        );
+        return wranglerRun(cmd, args, opts);
+      });
+      const migrate = async (): Promise<ApplyMigrateOutcome> => {
+        events.push("migrate");
+        if (!migrates) throw new CliError("external", "migration failed");
+        return { kind: "applied", database: "app-db", target: "remote", applied: ["0001_init"] };
+      };
+      const real = createApplySteps({ spawn, migrate, remote: { env: { WORKERS_CI: "1" } } });
+      const input = inputFor(root, { commit: true, processEnv: { WORKERS_CI: "1" }, ctx: context({ out: [], err: [] }) });
+      const report = await runApply(input, [stepNamed(real, "migrate"), stepNamed(real, "deploy")]);
+      expect([events, report.stoppedAt, existsSync(dirname(flagValue(spawned()[0] ?? [], "--outdir")))]).toEqual([
+        migrates ? ["build", "migrate", "upload true true"] : ["build", "migrate"],
+        migrates ? undefined : "migrate",
+        false,
+      ]);
+    });
+  }
 
   it("migrates nothing when the bundle judged before the migrate step is refused", async () => {
     const root = appRoot({
@@ -450,7 +483,10 @@ describe("the secrets step", () => {
 
 describe("the deploy step — a plan over slots the sync step would generate", () => {
   const files = { ...WORKER, "wrangler.jsonc": JSON.stringify({ ...SETTLED, main: "src/index.ts" }), "src/app/secrets.ts": DECLARATION };
-  const remote = { fetch: cloudflare(["TURNSTILE_SECRET_KEY"]), env: { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "tok" } };
+  const remote = {
+    fetch: cloudflare(["TURNSTILE_SECRET_KEY"]),
+    env: { CLOUDFLARE_ACCOUNT_ID: "acc", CLOUDFLARE_API_TOKEN: "tok", WORKERS_CI: "1" },
+  };
 
   it("judges the bundle alone, since --commit judges it only after sync has generated the missing root slots", async () => {
     const outcome = await stepNamed(createApplySteps({ spawn, remote }), "deploy").run(

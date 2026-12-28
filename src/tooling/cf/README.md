@@ -142,6 +142,10 @@ them in order. A tree built with `createCfCommands()` needs `{ migrate: createDe
 passes. Set `CLOUDFLARE_API_TOKEN` as a build secret ([Setting up credentials](#setting-up-credentials)); the migrate step is
 [`src/tooling/db/README.md`][db-scripts]'s.
 
+`deploy`, `upload` and `apply --commit` build the Worker once and upload the build they checked. Wrangler flattens an imported
+`src/templates/page.md` to `<hash>-page.md`, so write a module rule's glob to match the built file: `**/*page.md`, or `**/*.md` when every `.md`
+import takes that type. Run `forge cf deploy --check` before you push to see whether the config deploys.
+
 ## Putting a deployed app under maintenance
 
 Wire the app and follow its runbook first ([`src/app/README.md`][app-maintenance]). Then flip the switch on the host, with Account → Workers

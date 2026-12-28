@@ -53,6 +53,9 @@ export interface WranglerDeployment {
   alias?: unknown;
   build?: unknown;
   rules?: unknown;
+  base_dir?: unknown;
+  find_additional_modules?: unknown;
+  upload_source_maps?: unknown;
   define?: unknown;
   d1_databases?: D1DatabaseConfig[];
   r2_buckets?: R2BucketConfig[];

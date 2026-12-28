@@ -217,7 +217,11 @@ tier, with no option that removes it. It reads the package scripts, the workflow
 
 <!-- rule:forge-cf-deploy-through-forge --> **Every committed deploy goes through forge, because only forge judges the bundle wrangler uploads.**
 Each deploy verb builds the Worker in a dry run and refuses any development module, armed file or armed banner before wrangler uploads anything.
-Wrangler uploads its own later build, so the judgment holds only while that build is deterministic.
+
+<!-- rule:forge-cf-uploads-the-judged-build --> **What forge judged is what goes live, because a second build could differ and nothing would look
+at it.** **`forge cf preview` still builds again to upload**, because `wrangler preview` takes `no_bundle` only from the config, so its judgment
+holds only while that build is deterministic. A `build.command` in the wrangler config also runs again at the upload: it cannot change the judged
+bundle, but it can rewrite static assets.
 
 <!-- rule:forge-cf-wrangler-args-forge-owned --> **Forge builds wrangler's arguments and passes none of yours**, so a wrangler flag forge never
 judged cannot reach a deploy. Each forwarded value travels as one `--flag=value` token, so a value cannot smuggle a flag in.

@@ -157,6 +157,29 @@ describe("runApply — under --commit", () => {
   });
 });
 
+describe("runApply — releasing what a judgment kept", () => {
+  const cases: { name: string; script: Script }[] = [
+    { name: "every step passes", script: {} },
+    { name: "the migrate step fails", script: { migrate: async () => failing("no") } },
+    {
+      name: "a step throws a defect",
+      script: {
+        migrate: async () => {
+          throw new Error("bug");
+        },
+      },
+    },
+  ];
+  for (const { name, script } of cases) {
+    it(`releases once, after the last step, when ${name}`, async () => {
+      const seen: number[] = [];
+      const { steps, calls } = fakes(script, { deploy: { judge: async () => done("judged"), release: () => seen.push(calls.length) } });
+      await runApply(input(true), steps).catch(() => undefined);
+      expect(seen).toEqual([calls.length]);
+    });
+  }
+});
+
 describe("runApply — the dry run", () => {
   it("runs every step past a blocked one, so the plan is whole", async () => {
     const { steps, calls } = fakes({ sync: async () => failing("no token"), zone: async () => ({ kind: "skipped", reason: "no zone" }) });

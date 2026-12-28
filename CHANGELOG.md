@@ -27,9 +27,16 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `AUTH_LIVE_SESSION_COUNT_CAP` from `@y-core/forge/auth/issuer`.
 - **`forge cf sync` refuses a rate-limit `namespace_id` that another Worker on the account holds, and `forge cf apply` then stops before it
   deploys** ([choosing an id](src/tooling/cf/README.md#choosing-a-rate-limiters-id)). A deployed environment such as `staging` needs ids of its own.
+- **`forge cf deploy`, `upload` and `apply` refuse a `rules` glob written for a source path**
+  ([what to write instead](src/tooling/cf/README.md#running-the-checks-in-the-deploy-pipeline)). `forge cf deploy --check` names each module it misses.
+- **They also refuse `base_dir`, a service-worker format Worker, `find_additional_modules: false` beside an imported module, and
+  `preserve_file_names` where it puts a module outside the build.** Remove the setting, or export a default handler. Under
+  `upload_source_maps: true` they refuse an imported file with a trailing `sourceMappingURL` comment, so strip it.
 
 ### Changed
 
+- **`forge cf apply --commit` bundles the Worker once instead of three times, and `forge cf deploy` and `upload` once instead of twice. The build
+  they check is the build that goes live.** Before, wrangler uploaded a later build that nothing had checked.
 - **A signed-in page reads its session and factors in one database round trip, not two; `/authorize` waits for three, not five, and the back
   channel's `resolve` for one, not two.** A registry you build with `createFactorRegistry` still reads its own `FactorStore`.
 - **The tombstone purge and a deleted account's invitations no longer read their whole tables.** A tombstone past its lifetime but logged after a
