@@ -150,8 +150,8 @@ export interface AuthEnrollmentGuardOptions<Bindings = Record<string, unknown>> 
 /** What `requireBearer` needs to admit a request by the access token it presents. @public */
 export interface AccessTokenGuardOptions<Scope extends string, Bindings = Record<string, unknown>> {
   readonly tokens: AuthGuardResolver<Bindings, Pick<AccessTokenService<Scope>, "verify">>;
-  /** Every scope listed must be held. */
-  readonly scopes?: readonly NoInfer<Scope>[];
+  /** Every scope listed must be held; `"any"` admits a valid token whatever it holds. */
+  readonly scopes: readonly [NoInfer<Scope>, ...NoInfer<Scope>[]] | "any";
   readonly now?: () => number;
 }
 

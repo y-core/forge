@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { createHash } from "node:crypto";
 
+import { D1_LIMITS } from "../../../storage/db/limits";
 import { CliError } from "../../cli/errors";
 import { dumpRowCounter, meterDump } from "./meter";
 
@@ -53,7 +54,48 @@ describe("meterDump()", () => {
       md5: createHash("md5").update(dump).digest("hex"),
       sha256: createHash("sha256").update(dump).digest("hex"),
       rows: { t: 1 },
+      oversized: {},
     });
+  });
+
+  const insertOf = (table: string, bytes: number, fill = "x") => {
+    const [head, tail] = [`INSERT INTO "${table}" ("a") VALUES('`, "');"];
+    const room = bytes - head.length - tail.length;
+    const width = encode(fill).byteLength;
+    return `${head}${fill.repeat(Math.floor(room / width))}${"x".repeat(room % width)}${tail}`;
+  };
+
+  async function oversizedOf(dump: string, chunk: number) {
+    const bytes = encode(dump);
+    let at = 0;
+    const source = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (at >= bytes.byteLength) return controller.close();
+        controller.enqueue(bytes.subarray(at, at + chunk));
+        at += chunk;
+      },
+    });
+    const meter = meterDump(source, 1000);
+    await new Response(meter.body).arrayBuffer();
+    return meter.measure().oversized;
+  }
+
+  it("counts, per table, the rows whose statement is over D1's limit in bytes, whatever the chunk size", async () => {
+    const limit = D1_LIMITS.statementBytes;
+    const dump = [
+      'CREATE TABLE "t" (a);',
+      insertOf("t", limit),
+      insertOf("t", limit + 1),
+      insertOf('we""ird', limit + 1, "é"),
+      insertOf("t", limit + 500),
+    ].join("\n");
+    const expected = { t: 2, 'we"ird': 1 };
+    expect([await oversizedOf(dump, 4099), await oversizedOf(dump, dump.length * 2)]).toEqual([expected, expected]);
+  });
+
+  it("counts an oversized last row that ends in a newline or in none", async () => {
+    const row = insertOf("t", D1_LIMITS.statementBytes + 1);
+    expect([await oversizedOf(row, 4096), await oversizedOf(`${row}\n`, 4096)]).toEqual([{ t: 1 }, { t: 1 }]);
   });
 
   it("refuses to measure a dump not yet read through", () => {

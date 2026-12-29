@@ -10,6 +10,7 @@ import { acquireApplyLock } from "../migrate/lock";
 import { classifyTable } from "../sql";
 import { isRemotePlace } from "../target";
 import type { DbRunContext } from "../types";
+import { describeHazard } from "./describe";
 import { compareRowCounts, liveRowCounts, readLocalDump, readLocalDumpBytes, resolveDumpSource } from "./dumps";
 import type { ResetOptions, ResetOutcome, ResetPlan } from "./types";
 
@@ -83,8 +84,8 @@ export async function prepareReset(run: DbRunContext, options: ResetOptions): Pr
 
   let backedUpBy: string | null = null;
   let hazards: readonly D1BackupHazard[] = [];
-  if (rows > 0 && !options.allowUnbacked) {
-    const unbacked = "Run `forge db backup` first, or pass --allow-unbacked if this database is genuinely disposable";
+  if (rows > 0 && !options.skipBackupCheck) {
+    const unbacked = "Run `forge db backup` first, or pass --skip-backup-check if this database is genuinely disposable";
     const source = resolveDumpSource(run, { bucket: options.bucket, prefix: options.prefix });
     const sidecar = await readLocalDump(run, source, options.dump).catch((error: unknown) => {
       throw error instanceof CliError ? new CliError("invalid-args", `${home.database} holds ${rows} rows and ${error.message}`) : error;
@@ -102,6 +103,13 @@ export async function prepareReset(run: DbRunContext, options: ResetOptions): Pr
       throw new CliError(
         "invalid-args",
         `${sidecar.key} no longer describes ${home.database}, so it does not prove these ${rows} rows are recoverable:\n  ${stale.join("\n  ")}\n${unbacked}`,
+      );
+    }
+    const refused = sidecar.hazards.filter((hazard) => hazard.kind === "oversized");
+    if (refused.length > 0) {
+      throw new CliError(
+        "invalid-args",
+        `${sidecar.key} does not prove these ${rows} rows are recoverable:\n  ${refused.map(describeHazard).join("\n  ")}\nShorten or split those rows and run \`forge db backup\` again, or pass --skip-backup-check if this database is genuinely disposable`,
       );
     }
     backedUpBy = sidecar.key;

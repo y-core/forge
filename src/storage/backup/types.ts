@@ -38,11 +38,11 @@ export interface D1BackupRecord {
   readonly complete: boolean;
 }
 
-/** A value in the database that D1's dumper will not reproduce, or a table whose scan for one failed. @public */
+/** A value in the database that D1's dumper will not reproduce, rows whose `INSERT` D1 refuses as too long, or a table whose scan failed. @public */
 export interface D1BackupHazard {
   readonly table: string;
   readonly column: string | null;
-  readonly kind: "escape" | "integer" | "real" | "unscanned";
+  readonly kind: "escape" | "integer" | "real" | "oversized" | "unscanned";
   readonly count: number;
 }
 

@@ -5,6 +5,7 @@ import type { FakeBackupBucket } from "../../../storage/backup/backup.fixture";
 import { createFakeBackupBucket } from "../../../storage/backup/backup.fixture";
 import { deriveSidecarKey } from "../../../storage/backup/list";
 import { readD1Backup } from "../../../storage/backup/sidecar";
+import { D1_LIMITS } from "../../../storage/db/limits";
 import type { CliError } from "../../cli/errors";
 import { createFakeDbIo, r2RestRules, REMOTE_AUTH } from "../db.fixture";
 import { exportReply, createFakeDatabase, createFakeAnsweringDatabase } from "./backup.fixture";
@@ -191,6 +192,17 @@ describe("takeD1Backup()", () => {
 
     const kept = backupKey({ databaseId: DB, at: fixedAt, bookmark: BOOKMARK });
     expect([...bucket.objects.keys()].sort()).toEqual([deriveSidecarKey(kept), kept]);
+  });
+
+  it("records a row D1 would refuse to restore, and prunes nothing past `keep`", async () => {
+    const row = `INSERT INTO "t" ("a") VALUES('${"x".repeat(D1_LIMITS.statementBytes)}');\n`;
+    const { options, bucket } = wire([ACTIVE, COMPLETE], { keep: 1 }, () => new Response(`${DUMP}${row}`));
+    const older = backupKey({ databaseId: DB, at: new Date("2026-10-31T02:00:00Z"), bookmark: BOOKMARK });
+    for (const key of [older, deriveSidecarKey(older)]) bucket.objects.set(key, { bytes: new Uint8Array(1) });
+    const record = await takeD1Backup(options);
+
+    expect((await readD1Backup(bucket, record.key))?.hazards).toEqual([{ table: "t", column: null, kind: "oversized", count: 1 }]);
+    expect([bucket.deleted, bucket.objects.has(older), bucket.objects.has(deriveSidecarKey(older))]).toEqual([[], true, true]);
   });
 
   it("never prunes the dump it just stored, though a dump dated later fills `keep`", async () => {

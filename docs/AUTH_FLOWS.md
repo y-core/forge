@@ -44,6 +44,10 @@ scoping.
 | `"mandatory"` | A confirmed factor of this kind. A user without one owes its enrollment before reaching anything else. |
 | `"optional"` | Nothing. A factor of this kind the user did add is still asked for at every sign-in. |
 
+**On a route the app wrote itself, `requireEnrollment` is what holds a user to a mandatory factor.** `requireAuth` alone admits a signed-in user who
+still owes one. So where any factor is mandatory, the app's own routes take `requireAuth` and then `requireEnrollment`. Its own admin pages do too,
+because `requireAdmin` checks the role and not the enrollment.
+
 **The minimum is read per factor.** A mandatory kind's last confirmed factor cannot be removed, and an optional kind's can (§3c). Recovery codes
 count toward neither (§9c), and only the administrator's reset goes below it (§9e). An optional factor is added only from the account pages, because
 the enrollment pages open only for an owed kind.

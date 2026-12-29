@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { Forge } from "../../app/forge-app";
+import { recordEncodeBody } from "../../http/encode-body.fixture";
 import { applySecurityHeaders, createSecurityHeaders } from "../../security/headers";
 import { createFakeR2 } from "../../testing/fakes";
 import { mapHandler } from "../../testing/route";
@@ -963,5 +964,21 @@ describe("serveObject — nosniff on every answer", () => {
   it.each(answers)("sets X-Content-Type-Options on a $status to $method", async ({ status, method, backend, headers = {} }) => {
     const res = await serveObject(backend, new Request("http://x/test.txt", { method, headers }), "test.txt");
     expect([res.status, res.headers.get("X-Content-Type-Options")]).toEqual([status, "nosniff"]);
+  });
+});
+
+describe("serveObject — the encoding workerd is told of", () => {
+  const encodings = (contentEncoding?: string) =>
+    recordEncodeBody(async () => {
+      const backend = makeBackend(makeObjectBody(contentEncoding === undefined ? {} : { contentEncoding }));
+      applySecurityHeaders(await serveObject(backend, new Request("http://test/"), "test.txt"));
+    });
+
+  it("is manual for a stored encoding, in the answer and in a middleware's rebuild of it", async () => {
+    expect(await encodings("gzip")).toEqual(["manual", "manual"]);
+  });
+
+  it("is left to the runtime for an object stored without one", async () => {
+    expect(await encodings()).toEqual([undefined, undefined]);
   });
 });

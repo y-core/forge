@@ -45,8 +45,8 @@ const stale = latest === null || Date.now() - Date.parse(latest.takenAt) > 26 * 
 
 ## Reading what a dump holds
 
-`readD1Backup` answers a dump's sidecar, or `null` for a dump that has none. The sidecar lists the hazards: values D1's dumper will not reproduce,
-by table and column ([`DATABASE_BACKUPS.md`](../../../docs/DATABASE_BACKUPS.md#2-what-a-dump-cannot-carry) §2).
+`readD1Backup` answers a dump's sidecar, or `null` for a dump that has none. The sidecar lists the hazards: values D1's dumper will not reproduce
+and rows too long for D1 to restore, by table and column ([`DATABASE_BACKUPS.md`](../../../docs/DATABASE_BACKUPS.md#2-what-a-dump-cannot-carry) §2).
 
 ```ts
 import { readD1Backup } from "@y-core/forge/storage/backup";

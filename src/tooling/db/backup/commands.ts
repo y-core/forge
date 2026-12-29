@@ -210,13 +210,13 @@ export function createBackupCommands(overrides: DbContextOverrides = {}): Comman
       },
       dump: { type: "string" as const, description: "The R2 dump this reset relies on; defaults to the newest complete dump of this database" },
       ...DUMP_FLAGS,
-      "allow-unbacked": { type: "boolean" as const, description: "Empty a database that holds rows and has no verified backup" },
+      "skip-backup-check": { type: "boolean" as const, description: "Remove the database even where no dump proves its rows recoverable" },
     },
     run: async (_args, flags, ctx?: CliContext) => {
       return withDbRun(flags as unknown as SharedDbFlags, ctx, overrides, async (run) => {
         const plan = await prepareReset(run, {
           expect: flags.expect,
-          allowUnbacked: flags["allow-unbacked"] === true,
+          skipBackupCheck: flags["skip-backup-check"] === true,
           dump: flags.dump,
           bucket: flags.bucket,
           prefix: flags.prefix,

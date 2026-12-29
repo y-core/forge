@@ -3391,7 +3391,7 @@ export const rules = defineRules([
   {
     id: "forge-db-reset-current-dump",
     statement:
-      "`forge db reset` shall empty a database holding rows only when a dump of it, newer than `RESET_DUMP_MAX_AGE_MS`, holds the bytes its sidecar recorded and matches each table's live row count.",
+      "`forge db reset` shall empty a database holding rows only when a dump of it, newer than `RESET_DUMP_MAX_AGE_MS`, holds the bytes its sidecar recorded, matches each table's live row count and records no `oversized` hazard.",
     detectors: [{ kind: "test", path: "src/tooling/db/backup/reset.test.ts" }],
   },
   {

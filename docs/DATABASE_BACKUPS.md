@@ -36,10 +36,16 @@ failed on the sidecar completes when it is run again**: the bytes already there 
 characters `\n` (or a carriage return and `\r`), an integer past ±2^53, and a whole-number REAL outside REAL affinity. The dump is still stored,
 with each hazard in its sidecar and printed as a warning. The census runs before the export, so a value written in between can escape it.
 
+**A row whose `INSERT` is over D1's statement limit (`D1_LIMITS.statementBytes`) should make a restore of the whole dump fail.** Such a row can be
+written through bound parameters, which the limit does not count, but the dump spells its values out. Rows are measured as the dump streams, and
+each table's count is recorded as an `oversized` hazard. **A run that finds one prunes nothing**, because an older dump may be the only one that
+restores. Shorten or split the rows, or move large values to R2, and the next backup with `--keep` prunes again.
+
 **A virtual table refuses the backup before the export starts**, because D1's dumper throws on `CREATE VIRTUAL TABLE`.
 
 **Past Time Travel's window, no exact backup remains, and this is accepted.** Within the window the dump's bookmark restores the database exactly,
-hazards included (§4); past it, a dump with hazards restores with those values changed, and its sidecar says which.
+hazards included (§4); past it, a dump with hazards restores with those values changed, or not at all where a row is oversized. Its sidecar
+says which.
 
 ## 3. Only the transport differs by place
 
@@ -118,7 +124,8 @@ as a dump.
 
 ## 5. Reset and rehearse rely on a local dump
 
-<!-- rule:forge-db-reset-current-dump --> A dump that merely exists may predate the rows a reset would destroy.
+<!-- rule:forge-db-reset-current-dump --> A dump that merely exists may predate the rows a reset would destroy, or hold a
+row D1 refuses to restore (§2).
 
 **A count cannot see an update that leaves it unchanged**; that is the price of a dump forge does not read row by row.
 

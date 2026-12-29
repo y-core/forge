@@ -324,7 +324,7 @@ test.describe("forge db migrate --target local against real D1", () => {
       const retried = await migrateLocal(app);
       expect([retried.code, retried.stderr.includes("an earlier batch part-applied")]).toEqual([1, true]);
 
-      const reset = await runForgeDb(app, ["reset", "--expect", "db-migrate-fixture", "--allow-unbacked", "--yes"]);
+      const reset = await runForgeDb(app, ["reset", "--expect", "db-migrate-fixture", "--skip-backup-check", "--yes"]);
       expect(reset.code, reset.stderr).toBe(0);
       const rerun = await migrateLocal(app);
       expect(rerun.code, rerun.stderr).toBe(0);

@@ -1,6 +1,7 @@
 import type { RequestContext } from "@remix-run/fetch-router";
 
 import { hasPendingHeader } from "../context/pending-headers";
+import { rebuildResponse } from "../http/rebuild";
 
 const BASELINE_HEADERS = {
   "x-content-type-options": "nosniff",
@@ -27,5 +28,5 @@ export function withBaselineHeaders(context: RequestContext<any, any>, res: Resp
   if (missing.length === 0) return res;
   const headers = new Headers(res.headers);
   for (const [name, value] of missing) headers.set(name, value);
-  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+  return rebuildResponse(res, headers);
 }

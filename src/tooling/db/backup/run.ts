@@ -38,7 +38,7 @@ async function exportAndStore(options: D1BackupOptions, bookmark: string, census
     }
     await options.bucket.put(key, meter.body, { httpMetadata, contentLength: dump.length });
   }
-  const { size, md5, sha256, rows } = meter.measure();
+  const { size, md5, sha256, rows, oversized } = meter.measure();
   if (size === 0 || (dump.length !== null && size !== dump.length)) {
     await options.bucket.delete(key);
     throw new CliError(
@@ -58,18 +58,23 @@ async function exportAndStore(options: D1BackupOptions, bookmark: string, census
     sha256,
     rows,
     ...census,
+    hazards: [
+      ...census.hazards,
+      ...Object.entries(oversized).map(([table, count]) => ({ table, column: null, kind: "oversized" as const, count })),
+    ],
   };
   await writeSidecar(options.bucket, sidecar);
   return sidecar;
 }
 
-/** Exports one D1 database into R2 beside its sidecar, pruning past `keep`, and answers the sidecar. @internal */
+/** Exports one D1 database into R2 beside its sidecar, pruning past `keep` unless a row is too long for D1 to restore, and answers the sidecar. @internal */
 export async function takeD1Backup(options: D1BackupOptions): Promise<D1BackupSidecar> {
   checkOptions(options);
   const census = await takeD1Census(options.database);
   const bookmark = await options.transfer.startExport(options.at);
   const sidecar = await exportAndStore(options, bookmark, census);
-  const keep = options.keep;
+  // An older dump may be the only one D1 can restore while this one holds a statement it refuses.
+  const keep = sidecar.hazards.some((hazard) => hazard.kind === "oversized") ? undefined : options.keep;
   if (keep !== undefined) {
     const listed = options.prefix === undefined ? { databaseId: options.databaseId } : { databaseId: options.databaseId, prefix: options.prefix };
     try {

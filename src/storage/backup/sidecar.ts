@@ -22,7 +22,7 @@ const sidecarSchema = v.object({
     v.object({
       table: v.string(),
       column: v.nullable(v.string()),
-      kind: v.picklist(["escape", "integer", "real", "unscanned"]),
+      kind: v.picklist(["escape", "integer", "real", "oversized", "unscanned"]),
       count: countSchema,
     }),
   ),

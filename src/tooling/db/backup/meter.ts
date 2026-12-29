@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+import { utf8Encode } from "../../../crypto/primitives/bytes";
+import { D1_LIMITS } from "../../../storage/db/limits";
 import { CliError } from "../../cli/errors";
 import type { DumpMeter } from "./types";
 
@@ -10,10 +12,19 @@ const INSERT = /^INSERT INTO "((?:[^"]|"")*)" \(/;
 
 const AFTER_DATA = /^CREATE\s+(UNIQUE\s+INDEX|INDEX|TRIGGER|VIEW|TEMP|TEMPORARY)\b/i;
 
-/** Counts each table's `INSERT` statements in a dump fed to it in chunks of any size. @internal */
-export function dumpRowCounter(): { push(chunk: Uint8Array): void; finish(): Record<string, number> } {
+function isOversized(statement: string): boolean {
+  return utf8Encode(statement).byteLength > D1_LIMITS.statementBytes;
+}
+
+/** Counts each table's `INSERT` statements in a dump fed to it in chunks of any size, and in `oversized` those over D1's statement limit. @internal */
+export function dumpRowCounter(): {
+  push(chunk: Uint8Array): void;
+  finish(): Record<string, number>;
+  readonly oversized: Readonly<Record<string, number>>;
+} {
   const decoder = new TextDecoder();
   const rows: Record<string, number> = {};
+  const oversized: Record<string, number> = {};
   let carry = "";
   let statementStart = true;
   let inData = true;
@@ -25,6 +36,7 @@ export function dumpRowCounter(): { push(chunk: Uint8Array): void; finish(): Rec
       if (insert !== null) {
         const table = (insert[1] ?? "").replaceAll('""', '"');
         rows[table] = (rows[table] ?? 0) + 1;
+        if (isOversized(text)) oversized[table] = (oversized[table] ?? 0) + 1;
       } else if (AFTER_DATA.test(text)) inData = false;
     }
     statementStart = text.trimEnd().endsWith(";");
@@ -35,6 +47,7 @@ export function dumpRowCounter(): { push(chunk: Uint8Array): void; finish(): Rec
     for (const each of lines) line(each);
   };
   return {
+    oversized,
     push: (chunk) => take(decoder.decode(chunk, { stream: true })),
     finish: () => {
       take(decoder.decode());
@@ -91,7 +104,7 @@ export function meterDump(source: ReadableStream<Uint8Array>, idleMs: number): D
     body,
     measure() {
       if (!ended) throw new Error("meterDump: measure() before every chunk was read");
-      return { size, md5: md5.digest("hex"), sha256: sha256.digest("hex"), rows: counter.finish() };
+      return { size, md5: md5.digest("hex"), sha256: sha256.digest("hex"), rows: counter.finish(), oversized: counter.oversized };
     },
   };
 }

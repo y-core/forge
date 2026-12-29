@@ -36,7 +36,7 @@ export interface D1RestoreReport extends D1RestoredDatabase {
 export interface ResetOptions {
   /** The database name the target must have. */
   readonly expect: string;
-  readonly allowUnbacked: boolean;
+  readonly skipBackupCheck: boolean;
   /** The R2 dump this reset relies on; absent takes the newest complete dump of this database. */
   readonly dump?: string | undefined;
   readonly bucket?: string | undefined;
@@ -159,6 +159,8 @@ interface DumpMeasure {
   readonly md5: string;
   readonly sha256: string;
   readonly rows: Record<string, number>;
+  /** The rows per table whose `INSERT` is over D1's statement limit, naming no table that has none. */
+  readonly oversized: Readonly<Record<string, number>>;
 }
 
 /** A dump's bytes as they pass through, and what they measured once every one has. @internal */

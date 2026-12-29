@@ -252,7 +252,7 @@ the deploy. Every finding refuses on every place until its approval line approve
 plan that changed since needs a new digest, and a line edited by hand fails the stamp. The approval is per object, because the analysis diffs whole
 files and has no statement to annotate.
 
-**Nothing bypasses the contract**: no hand-written migration, no baseline verb, no exemption list. `--allow-unbacked` on `forge db reset` stays,
+**Nothing bypasses the contract**: no hand-written migration, no baseline verb, no exemption list. `--skip-backup-check` on `forge db reset` stays,
 because reset writes no schema and only the developer can declare a local database disposable.
 
 ### 9c. Recovering from a torn deploy

@@ -102,12 +102,12 @@ const runReset = async (run: DbRunContext, options: ResetOptions): Promise<Reset
 
 const LIVE = { tasks: 2, _forge_migrations: 1 };
 
-const UNBACKED = "Run `forge db backup` first, or pass --allow-unbacked if this database is genuinely disposable";
+const UNBACKED = "Run `forge db backup` first, or pass --skip-backup-check if this database is genuinely disposable";
 
 describe("prepareReset + executeReset — the pair the CLI confirms between", () => {
   it("refuses a deployed database, naming the bookmark verb that does reach one", async () => {
     const run = await context(appRoot(), createFakeDbIo(), { target: "remote" });
-    expect(await refusal(() => runReset(run, { expect: "app-db", allowUnbacked: false }))).toEqual({
+    expect(await refusal(() => runReset(run, { expect: "app-db", skipBackupCheck: false }))).toEqual({
       kind: "invalid-args",
       message:
         "remote cannot be reset from here — return a deployed database to a point in time with `forge db bookmark restore`, or replace it with `wrangler d1 create`",
@@ -117,7 +117,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
   it("refuses an expect that does not name this target, removing nothing", async () => {
     const root = appRoot();
     const io = await database(root, LIVE);
-    expect((await refusal(async () => runReset(await context(root, io), { expect: "other-db", allowUnbacked: false }))).message).toBe(
+    expect((await refusal(async () => runReset(await context(root, io), { expect: "other-db", skipBackupCheck: false }))).message).toBe(
       "--expect other-db does not name this target, which is app-db",
     );
     expect(io.exists(join(root, ".wrangler", "state", ...STATE, "db.sqlite"))).toBe(true);
@@ -125,7 +125,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
 
   it("returns without querying the database when there is no state directory", async () => {
     const io = createFakeDbIo();
-    expect(await runReset(await context(appRoot(), io), { expect: "app-db", allowUnbacked: false })).toEqual({
+    expect(await runReset(await context(appRoot(), io), { expect: "app-db", skipBackupCheck: false })).toEqual({
       database: "app-db",
       rows: 0,
       removed: null,
@@ -140,7 +140,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     const io = await database(root, LIVE, [sidecar()]);
     const run = await context(root, io);
 
-    expect(await runReset(run, { expect: "app-db", allowUnbacked: false })).toEqual({
+    expect(await runReset(run, { expect: "app-db", skipBackupCheck: false })).toEqual({
       database: "app-db",
       rows: 2,
       removed: state,
@@ -152,14 +152,14 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
   it("counts only the app's own rows toward needing a dump, and reads none of Cloudflare's tables", async () => {
     const root = appRoot();
     const io = await database(root, { _forge_migrations: 3 });
-    expect((await runReset(await context(root, io), { expect: "app-db", allowUnbacked: false })).backedUpBy).toBeNull();
+    expect((await runReset(await context(root, io), { expect: "app-db", skipBackupCheck: false })).backedUpBy).toBeNull();
     expect(io.d1Calls.flatMap((call) => call.statements).some((statement) => statement.includes("_cf_KV"))).toBe(false);
   });
 
   it("counts every app table in one batch after reading the table list, matching the dump's census", async () => {
     const root = appRoot();
     const io = await database(root, LIVE, [sidecar()]);
-    expect(await prepareReset(await context(root, io), { expect: "app-db", allowUnbacked: false })).toMatchObject({
+    expect(await prepareReset(await context(root, io), { expect: "app-db", skipBackupCheck: false })).toMatchObject({
       rows: 2,
       backedUpBy: sidecar().key,
     });
@@ -171,14 +171,25 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     const root = appRoot();
     const hazards = [{ table: "tasks", column: "lane", kind: "escape", count: 1 }] as const;
     const io = await database(root, LIVE, [sidecar({ hazards })]);
-    expect((await prepareReset(await context(root, io), { expect: "app-db", allowUnbacked: false })).hazards).toEqual(hazards);
+    expect((await prepareReset(await context(root, io), { expect: "app-db", skipBackupCheck: false })).hazards).toEqual(hazards);
+  });
+
+  it("refuses a dump holding a row too long for D1 to restore, and removes nothing", async () => {
+    const root = appRoot();
+    const dump = sidecar({ hazards: [{ table: "tasks", column: null, kind: "oversized", count: 1 }] });
+    const io = await database(root, LIVE, [dump]);
+    expect(await refusal(async () => runReset(await context(root, io), { expect: "app-db", skipBackupCheck: false }))).toEqual({
+      kind: "invalid-args",
+      message: `${dump.key} does not prove these 2 rows are recoverable:\n  tasks: 1 row(s) whose INSERT is over D1's 100000-byte statement limit, so a restore of this dump should fail\nShorten or split those rows and run \`forge db backup\` again, or pass --skip-backup-check if this database is genuinely disposable`,
+    });
+    expect(io.exists(join(root, ".wrangler", "state", ...STATE, "db.sqlite"))).toBe(true);
   });
 
   it("reads only the table list when the database declares no app table, dispatching no count batch", async () => {
     const root = appRoot();
     const io = await database(root, LIVE);
     io.d1Rules.unshift({ match: (statement) => statement.includes("sqlite_master"), reply: INVENTORY.filter((row) => row.name === "_cf_KV") });
-    expect(await prepareReset(await context(root, io), { expect: "app-db", allowUnbacked: false })).toMatchObject({ rows: 0, backedUpBy: null });
+    expect(await prepareReset(await context(root, io), { expect: "app-db", skipBackupCheck: false })).toMatchObject({ rows: 0, backedUpBy: null });
     expect(io.d1Calls.length).toBe(1);
   });
 
@@ -191,7 +202,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
         throw new Error("D1_ERROR: database is locked");
       },
     });
-    expect(await refusal(async () => runReset(await context(root, io), { expect: "app-db", allowUnbacked: false }))).toEqual({
+    expect(await refusal(async () => runReset(await context(root, io), { expect: "app-db", skipBackupCheck: false }))).toEqual({
       kind: "external",
       message:
         'query `SELECT COUNT(*) AS rows FROM "_forge_migrations"\nSELECT COUNT(*) AS rows FROM "tasks"` against local (app-db) failed:\nD1_ERROR: database is locked',
@@ -202,7 +213,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
   it("refuses to empty a database holding rows when no complete dump exists, naming where it looked", async () => {
     const root = appRoot();
     const io = await database(root, LIVE);
-    expect((await refusal(async () => runReset(await context(root, io), { expect: "app-db", allowUnbacked: false }))).message).toBe(
+    expect((await refusal(async () => runReset(await context(root, io), { expect: "app-db", skipBackupCheck: false }))).message).toBe(
       `app-db holds 2 rows and no complete dump of app-db under BACKUPS:d1-backups/${DB_ID}/ — run \`forge db backup\` first`,
     );
     expect(io.exists(join(root, ".wrangler", "state", ...STATE, "db.sqlite"))).toBe(true);
@@ -211,7 +222,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
   it("refuses a dump whose census no longer describes the database, naming each table", async () => {
     const root = appRoot();
     const io = await database(root, { tasks: 3, _forge_migrations: 1 }, [sidecar()]);
-    expect((await refusal(async () => runReset(await context(root, io), { expect: "app-db", allowUnbacked: false }))).message).toBe(
+    expect((await refusal(async () => runReset(await context(root, io), { expect: "app-db", skipBackupCheck: false }))).message).toBe(
       `${sidecar().key} no longer describes app-db, so it does not prove these 3 rows are recoverable:\n  tasks: the dump holds 2 row(s) and the database now holds 3\n${UNBACKED}`,
     );
   });
@@ -220,7 +231,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     const root = appRoot();
     const old = sidecar({ takenAt: new Date(fixedNow.getTime() - RESET_DUMP_MAX_AGE_MS - 60_000).toISOString() });
     const io = await database(root, LIVE, [old]);
-    expect((await refusal(async () => runReset(await context(root, io), { expect: "app-db", allowUnbacked: false }))).message).toContain(
+    expect((await refusal(async () => runReset(await context(root, io), { expect: "app-db", skipBackupCheck: false }))).message).toContain(
       `it was taken ${old.takenAt}, more than 24 hours ago`,
     );
   });
@@ -229,7 +240,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     for (const takenAt of ["", "2026-09-11T11:00:00.000Z"]) {
       const root = appRoot();
       const io = await database(root, LIVE, [{ ...sidecar(), takenAt }]);
-      expect((await refusal(async () => runReset(await context(root, io), { expect: "app-db", allowUnbacked: false }))).message).toContain(
+      expect((await refusal(async () => runReset(await context(root, io), { expect: "app-db", skipBackupCheck: false }))).message).toContain(
         `its takenAt ${JSON.stringify(takenAt)} is not an instant in the past`,
       );
     }
@@ -254,7 +265,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
       const io = await database(root, LIVE, [sidecar()]);
       alter(io);
       const message = (
-        await refusal(async () => runReset(await context(root, io), { expect: "app-db", allowUnbacked: false, dump: sidecar().key }))
+        await refusal(async () => runReset(await context(root, io), { expect: "app-db", skipBackupCheck: false, dump: sidecar().key }))
       ).message;
       expect([what, message.startsWith(`${sidecar().key} no longer describes app-db`), message.includes(reason)]).toEqual([what, true, true]);
       expect(io.exists(join(root, ".wrangler", "state", ...STATE, "db.sqlite"))).toBe(true);
@@ -266,7 +277,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     const io = await database(root, LIVE, [sidecar()]);
     const newer = backupKey({ databaseId: DB_ID, at: new Date("2026-09-11T09:30:00Z"), bookmark: "local-2" });
     (io.buckets.get("BACKUPS") as ReturnType<typeof createFakeBackupBucket>).objects.set(newer, { bytes: new Uint8Array(1) });
-    expect((await runReset(await context(root, io), { expect: "app-db", allowUnbacked: false })).backedUpBy).toBe(sidecar().key);
+    expect((await runReset(await context(root, io), { expect: "app-db", skipBackupCheck: false })).backedUpBy).toBe(sidecar().key);
   });
 
   it("takes the dump --dump names, and refuses one taken from another database", async () => {
@@ -279,8 +290,8 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     const io = await database(root, LIVE, [sidecar(), named, foreign]);
     const run = await context(root, io);
 
-    expect((await prepareReset(run, { expect: "app-db", allowUnbacked: false, dump: named.key })).backedUpBy).toBe(named.key);
-    expect((await refusal(() => prepareReset(run, { expect: "app-db", allowUnbacked: false, dump: foreign.key }))).message).toBe(
+    expect((await prepareReset(run, { expect: "app-db", skipBackupCheck: false, dump: named.key })).backedUpBy).toBe(named.key);
+    expect((await refusal(() => prepareReset(run, { expect: "app-db", skipBackupCheck: false, dump: foreign.key }))).message).toBe(
       `app-db holds 2 rows and ${foreign.key} was taken from database other and this target is ${DB_ID}`,
     );
   });
@@ -303,10 +314,10 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
       const { root, io } = await both([sidecar()]);
       const run = await context(root, io, { target: "standby" });
 
-      expect((await refusal(() => prepareReset(run, { expect: "app-db-standby", allowUnbacked: false }))).message).toBe(
+      expect((await refusal(() => prepareReset(run, { expect: "app-db-standby", skipBackupCheck: false }))).message).toBe(
         `app-db-standby holds 2 rows and no complete dump of app-db-standby under BACKUPS:d1-backups/${STANDBY_ID}/ — run \`forge db backup\` first`,
       );
-      expect((await refusal(() => prepareReset(run, { expect: "app-db-standby", allowUnbacked: false, dump: sidecar().key }))).message).toBe(
+      expect((await refusal(() => prepareReset(run, { expect: "app-db-standby", skipBackupCheck: false, dump: sidecar().key }))).message).toBe(
         `app-db-standby holds 2 rows and ${sidecar().key} was taken from database ${DB_ID} and this target is ${STANDBY_ID}`,
       );
     });
@@ -314,11 +325,11 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     it("refuses a live reset that only the standby's dump would back, and relies on it for the standby", async () => {
       const { root, io } = await both([standbyDump]);
 
-      expect((await refusal(async () => prepareReset(await context(root, io), { expect: "app-db", allowUnbacked: false }))).message).toBe(
+      expect((await refusal(async () => prepareReset(await context(root, io), { expect: "app-db", skipBackupCheck: false }))).message).toBe(
         `app-db holds 2 rows and no complete dump of app-db under BACKUPS:d1-backups/${DB_ID}/ — run \`forge db backup\` first`,
       );
       const standby = await context(root, io, { target: "standby" });
-      expect((await prepareReset(standby, { expect: "app-db-standby", allowUnbacked: false })).backedUpBy).toBe(standbyDump.key);
+      expect((await prepareReset(standby, { expect: "app-db-standby", skipBackupCheck: false })).backedUpBy).toBe(standbyDump.key);
     });
   });
 
@@ -334,8 +345,8 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     io.buckets.delete("BACKUPS");
     const run = await context(root, io);
 
-    expect((await prepareReset(run, { expect: "app-db", allowUnbacked: false, bucket: "ARCHIVE" })).backedUpBy).toBe(sidecar().key);
-    expect((await refusal(() => prepareReset(run, { expect: "app-db", allowUnbacked: false }))).message).toBe(
+    expect((await prepareReset(run, { expect: "app-db", skipBackupCheck: false, bucket: "ARCHIVE" })).backedUpBy).toBe(sidecar().key);
+    expect((await refusal(() => prepareReset(run, { expect: "app-db", skipBackupCheck: false }))).message).toBe(
       `${join(root, "wrangler.jsonc")} binds no R2 bucket named BACKUPS (it binds ARCHIVE, MEDIA) — declare one in r2_buckets to keep the dumps apart from other data, or pass --bucket`,
     );
   });
@@ -345,7 +356,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
       env: { staging: { d1_databases: [{ binding: "DB", database_name: "app-db-staging", database_id: "1f8c2a5e-1b2c-4d3e-8f9a-0b1c2d3e4f5a" }] } },
     });
     const io = await database(root, LIVE);
-    expect((await refusal(async () => runReset(await context(root, io), { expect: "app-db", allowUnbacked: true }))).message).toBe(
+    expect((await refusal(async () => runReset(await context(root, io), { expect: "app-db", skipBackupCheck: true }))).message).toBe(
       `${join(root, "wrangler.jsonc")} declares 2 d1 databases across its environments (app-db, app-db-staging) and the miniflare state filename is a hash — this tool cannot reset one of several`,
     );
   });
@@ -353,7 +364,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
   it("refuses a local reset when an environment binds the same database_name under another id", async () => {
     const root = appRoot({ env: { staging: { d1_databases: [{ binding: "DB", database_name: "app-db", database_id: "id-staging" }] } } });
     const io = await database(root, LIVE);
-    expect((await refusal(async () => runReset(await context(root, io), { expect: "app-db", allowUnbacked: true }))).message).toContain(
+    expect((await refusal(async () => runReset(await context(root, io), { expect: "app-db", skipBackupCheck: true }))).message).toContain(
       `declares 2 d1 databases across its environments (app-db (${DB_ID}), app-db (id-staging))`,
     );
     expect(io.exists(join(root, ".wrangler", "state", ...STATE, "db.sqlite"))).toBe(true);
@@ -387,17 +398,17 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
       const root = appRoot();
       const io = await database(root, {});
       io.writeText(join(root, ".wrangler", "state", ...STATE, "old.sqlite"), "");
-      expect((await refusal(async () => prepareReset(await context(root, io), { expect: "app-db", allowUnbacked: true }))).message).toContain(
+      expect((await refusal(async () => prepareReset(await context(root, io), { expect: "app-db", skipBackupCheck: true }))).message).toContain(
         "none of them has the name expected for app-db, so check what each holds before you move or delete one: db.sqlite, old.sqlite",
       );
     });
 
-    it("refuses before the prompt, whatever --allow-unbacked says, naming the files and removing none", async () => {
+    it("refuses before the prompt, whatever --skip-backup-check says, naming the files and removing none", async () => {
       const { root, state, io } = await counted({});
       io.writeText(join(state, "old.sqlite"), "");
       const run = await context(root, io);
 
-      expect(await refusal(() => prepareReset(run, { expect: "app-db", allowUnbacked: true }))).toEqual({
+      expect(await refusal(() => prepareReset(run, { expect: "app-db", skipBackupCheck: true }))).toEqual({
         kind: "invalid-args",
         message: secondFile(state),
       });
@@ -416,13 +427,13 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
         reply: [],
       });
       const run = await context(root, io);
-      expect((await refusal(() => prepareReset(run, { expect: "app-db", allowUnbacked: false }))).message).toBe(secondFile(state));
+      expect((await refusal(() => prepareReset(run, { expect: "app-db", skipBackupCheck: false }))).message).toBe(secondFile(state));
     });
 
     it("refuses under the lock when the file appears after the check, removing nothing and giving the lock back", async () => {
       const { root, state, io } = await counted(LIVE, [sidecar()]);
       const run = await context(root, io);
-      const plan = await prepareReset(run, { expect: "app-db", allowUnbacked: false });
+      const plan = await prepareReset(run, { expect: "app-db", skipBackupCheck: false });
       io.writeText(join(state, "old.sqlite"), "");
 
       expect((await refusal(() => executeReset(run, plan))).message).toBe(secondFile(state));
@@ -438,7 +449,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
       const state = join(root, ".wrangler", "state", ...STATE);
       const io = await database(root, {});
       for (const name of ["db.sqlite-wal", "db.sqlite-shm", "metadata.sqlite", "metadata.sqlite-wal"]) io.writeText(join(state, name), "");
-      expect((await runReset(await context(root, io), { expect: "app-db", allowUnbacked: false })).removed).toBe(state);
+      expect((await runReset(await context(root, io), { expect: "app-db", skipBackupCheck: false })).removed).toBe(state);
     });
   });
 
@@ -447,7 +458,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     const live = { ...LIVE };
     const io = await database(root, live, [sidecar()]);
     const run = await context(root, io);
-    const plan = await prepareReset(run, { expect: "app-db", allowUnbacked: false });
+    const plan = await prepareReset(run, { expect: "app-db", skipBackupCheck: false });
     live.tasks = 3;
 
     expect(await refusal(() => executeReset(run, plan))).toEqual({
@@ -464,7 +475,7 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
     const root = appRoot();
     const io = await database(root, LIVE, [sidecar()]);
     const run = await context(root, io);
-    const plan = await prepareReset(run, { expect: "app-db", allowUnbacked: false });
+    const plan = await prepareReset(run, { expect: "app-db", skipBackupCheck: false });
     const lock = join(root, ".forge", "db-apply.lock");
     const held = JSON.stringify({ pid: 4242, startedAt: fixedNow.getTime() });
     io.files.set(lock, held);
@@ -481,14 +492,14 @@ describe("prepareReset + executeReset — the pair the CLI confirms between", ()
   it("claims the apply lock as `reset`, and gives it back once the state is removed", async () => {
     const root = appRoot();
     const io = await database(root, LIVE, [sidecar()]);
-    await runReset(await context(root, io), { expect: "app-db", allowUnbacked: false });
+    await runReset(await context(root, io), { expect: "app-db", skipBackupCheck: false });
     expect([io.lockVerbs, io.exists(join(root, ".forge", "db-apply.lock"))]).toEqual([["reset"], false]);
   });
 
-  it("empties an unbacked database when allowUnbacked says so, and reports no dump", async () => {
+  it("empties an unbacked database when skipBackupCheck says so, and reports no dump", async () => {
     const root = appRoot();
     const io = await database(root, LIVE);
-    expect(await runReset(await context(root, io), { expect: "app-db", allowUnbacked: true })).toEqual({
+    expect(await runReset(await context(root, io), { expect: "app-db", skipBackupCheck: true })).toEqual({
       database: "app-db",
       rows: 2,
       removed: join(root, ".wrangler", "state", ...STATE),

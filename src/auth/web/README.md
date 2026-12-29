@@ -133,6 +133,8 @@ app.use("/reports/*", requireApproval(approval));
 `createAuthGuards` builds every group's stack from `AUTH_ROUTE_GROUPS` ([`AUTH_MOUNTING.md`][am] §2). For a page you route yourself, use
 `resolveAuth`, `requireAuth`, `requireAdmin`, `requireEnrollment`, `requirePendingEnrollment` and `requireFreshStepUp`, with `requireAuth` first.
 
+- **Where a factor is mandatory, put `requireEnrollment` after `requireAuth`**, on your own admin pages too. `requireAuth` and `requireAdmin` both
+  admit a user who has not enrolled it yet ([`AUTH_FLOWS.md`][af-2a] §2a).
 - **Key `rateLimit` by a group's dotted path**, such as `account.passkeyCeremony`. How a keyless group inherits is
   [`SECURITY_HARDENING.md`][sh-4e] §4e.
 - **Give each map that holds a route a group** in the table or your `groups`, or `createAuthGuards` throws. An admin page goes in a nested map,
@@ -163,7 +165,8 @@ from `resolveAuth` may still owe its step-up. Between requests, write a sign-in 
 
 ## Guarding an API with a bearer token
 
-Guard the API with `requireBearer` over the token service ([`src/auth/README.md`][auth-tokens]). Rate-limit per token in the action, after the
+Guard the API with `requireBearer` over the token service ([`src/auth/README.md`][auth-tokens]). `scopes` lists what a token must hold; pass
+`"any"` to admit every valid token. Rate-limit per token in the action, after the
 guard has admitted it:
 
 ```ts
@@ -355,6 +358,7 @@ const env = { DB: createFakeAuthD1([{ id: ADA, email: "ada@example.com", isAdmin
 [aa]: ../../../docs/AUTH_ADMIN.md
 [ac]: ../../../docs/AUTH_CENTRAL.md
 [af]: ../../../docs/AUTH_FLOWS.md
+[af-2a]: ../../../docs/AUTH_FLOWS.md#2a-what-each-requirement-demands
 [am]: ../../../docs/AUTH_MOUNTING.md
 [auth-css]: ../README.md#including-the-auth-views-in-your-css
 [auth-factors]: ../README.md#choosing-which-factors-a-deployment-offers

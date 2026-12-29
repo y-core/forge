@@ -3600,6 +3600,24 @@ describe("requireBearer", () => {
     });
   });
 
+  it("throws at construction when `scopes` is missing or empty, naming the opt-out", () => {
+    const { service } = bearerService();
+    // @ts-expect-error — `scopes` is required.
+    expect(() => requireBearer({ tokens: perRequest(service) })).toThrow("requireBearer: `scopes` names no scope");
+    // @ts-expect-error — an empty list demands nothing, which only "any" may say.
+    expect(() => requireBearer({ tokens: perRequest(service), scopes: [] })).toThrow('pass "any"');
+  });
+
+  it('admits a valid token of any scope under `scopes: "any"`, and still refuses an invalid one', async () => {
+    const { service, issue } = bearerService();
+    const app = guardedApp([requireBearer({ tokens: perRequest(service), scopes: "any", now: () => AT })]);
+    mapHandler(app, "GET", "/api/token", (context) => new Response(accessTokenCtx.get(context).id));
+    const statusOf = async (token: string) => (await app.request("/api/token", { headers: { Authorization: `Bearer ${token}` } })).status;
+    expect([await statusOf(await issue()), await statusOf(await issue({ scopes: ["notes:write"] })), await statusOf("nt_short")]).toEqual([
+      200, 200, 401,
+    ]);
+  });
+
   it("refuses at compile time a scope the service was not configured with", () => {
     const { service } = bearerService();
     // @ts-expect-error — "admin" is not one of the service's scopes.

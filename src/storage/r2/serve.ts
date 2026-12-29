@@ -1,5 +1,6 @@
 import { ContentRange, ContentType, IfMatch, IfNoneMatch, IfRange, Range } from "../../http/headers";
 import { isMediaTypeToken, mediaTypeEssence } from "../../http/media-type";
+import { markEncodedBody } from "../../http/rebuild";
 import { CONTENT_TYPE_DEFAULT, isActiveContentType, isJavaScriptEssence } from "./content-type";
 import { UnsatisfiableRangeError } from "./errors";
 import type { ObjectBody, ObjectStorageBackend, ServeOptions, StoreGetOptions, StoredObject } from "./types";
@@ -123,9 +124,10 @@ function answerUnsatisfiableRange(size: number | undefined): Response {
   return new Response("Range Not Satisfiable", { status: 416, headers });
 }
 
-function buildBodyInit(obj: ObjectBody, status: number, headers: Headers): ResponseInit {
+function answerBody(obj: ObjectBody, status: number, headers: Headers): Response {
+  if (!obj.contentEncoding) return new Response(obj.body, { status, headers });
   // workerd compresses a body to the `Content-Encoding` it carries unless told the bytes already are, which a stored encoding says they are.
-  return { status, headers, ...(obj.contentEncoding ? { encodeBody: "manual" } : {}) } as ResponseInit;
+  return markEncodedBody(new Response(obj.body, { status, headers, encodeBody: "manual" } as ResponseInit));
 }
 
 function answerVersionChanged(): Response {
@@ -190,12 +192,12 @@ async function serveRead(
     if (served) {
       headers.set("Content-Range", ContentRange.from({ unit: "bytes", start: served.start, end: served.end, size: obj.size }).toString());
       headers.set("Content-Length", String(served.end - served.start + 1));
-      return new Response(obj.body, buildBodyInit(obj, 206, headers));
+      return answerBody(obj, 206, headers);
     }
   }
 
   headers.set("Content-Length", String(obj.size));
-  return new Response(obj.body, buildBodyInit(obj, 200, headers));
+  return answerBody(obj, 200, headers);
 }
 
 const SERVE_READS = 2;

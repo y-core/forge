@@ -18,6 +18,15 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- **`requireBearer` requires `scopes`, and an empty list throws when the guard is built.** Without it, a token of any scope passed. List what the
+  route needs, or pass `scopes: "any"` to admit every valid token.
+- **`D1BackupHazard.kind` gains `"oversized"`**, so a `switch` over every kind needs the case. A Worker on an older forge that reads such a sidecar
+  with `readD1Backup` gets a `malformed` error, so deploy the upgrade before the next backup.
+- **`forge db reset --allow-unbacked` is now `--skip-backup-check`**, and `ResetOptions.allowUnbacked` is `skipBackupCheck`. What it does is
+  unchanged: it removes a local database without a dump that proves its rows recoverable. Rename it in your scripts.
+
 ### Added
 
 - **`createRedProofStep` in `tooling/gate` fails when no `bun test` file notices a piece of your uncommitted change being altered**
@@ -38,6 +47,14 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Fixed
 
+- **An R2 object stored with a `Content-Encoding` is no longer compressed twice when a middleware, `definePage` or `onError` adds headers to the
+  response.** Browsers received a gzip body inside another one. If a cache stores these responses, purge it after you deploy.
+- **`forge db backup` reports a row whose `INSERT` is over D1's 100,000-byte statement limit. `--keep` then prunes nothing, and
+  `forge db reset` refuses to rely on that dump unless you pass `--skip-backup-check`.** Such a dump was
+  reported clean, although D1's limit means its restore should fail ([what to do](docs/DATABASE_BACKUPS.md#2-what-a-dump-cannot-carry)).
+- **The docs now say that an app's own routes need `requireEnrollment` after `requireAuth` to hold users to a mandatory second factor**
+  ([the rule](docs/AUTH_FLOWS.md#2a-what-each-requirement-demands)). Check yours, admin pages included: `requireAuth` and `requireAdmin` admit a user
+  who has not enrolled.
 - **`forge cf deploy`, `upload`, `preview` and `apply` no longer refuse an app over its generated assets or faces module**, such as
   `.forge/assets.ts` or `.forge/faces.ts`. One written to a subfolder of `.forge/` is still refused, and so is a types-only assets module: run
   `forge assets build --minify` before the deploy.

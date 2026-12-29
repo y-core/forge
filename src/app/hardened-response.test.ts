@@ -3,6 +3,8 @@ import { describe, expect, it } from "bun:test";
 import { RequestContext } from "@remix-run/fetch-router";
 
 import { setPendingHeader } from "../context/pending-headers";
+import { recordEncodeBody } from "../http/encode-body.fixture";
+import { markEncodedBody } from "../http/rebuild";
 import { hardenedText, withBaselineHeaders } from "./hardened-response";
 
 function freshContext(): RequestContext {
@@ -49,5 +51,12 @@ describe("withBaselineHeaders", () => {
     const res = withBaselineHeaders(context, new Response("down", { headers: { "referrer-policy": "same-origin" } }));
 
     expect(Object.fromEntries(res.headers)).toEqual({ "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
+  });
+});
+
+describe("withBaselineHeaders over an encoded body", () => {
+  it("keeps the body marked as already encoded, so workerd does not encode it again", async () => {
+    const answer = markEncodedBody(new Response("gz", { headers: { "content-encoding": "gzip" } }));
+    expect(await recordEncodeBody(() => withBaselineHeaders(freshContext(), answer))).toEqual(["manual"]);
   });
 });

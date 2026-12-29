@@ -395,11 +395,14 @@ export const accessTokenCtx = createContextVar<AuthAccessToken>("auth.accessToke
 
 const BEARER_CREDENTIALS = /^Bearer +(\S+)$/i;
 
-/** Admits a request only on a valid `Authorization: Bearer` access token holding every listed scope, refusing per RFC 6750. @public */
+/** Admits a request only on a valid `Authorization: Bearer` access token holding every scope in `scopes`, refusing per RFC 6750. @public */
 export function requireBearer<Scope extends string, Bindings = Record<string, unknown>>(
   options: AccessTokenGuardOptions<Scope, Bindings>,
 ): Middleware {
-  const required = options.scopes ?? [];
+  if (!(options.scopes?.length > 0)) {
+    throw new Error('requireBearer: `scopes` names no scope, so a token of any scope would pass — list what the route needs, or pass "any".');
+  }
+  const required = options.scopes === "any" ? [] : options.scopes;
   return async (context, next) => {
     const presented = BEARER_CREDENTIALS.exec(context.request.headers.get("Authorization") ?? "")?.[1];
     if (presented === undefined) return createJsonResponse({ error: NOT_SIGNED_IN }, 401, { "WWW-Authenticate": "Bearer" });

@@ -174,8 +174,9 @@ pair to every verb, or it sees other dumps.
 ### Taking a backup
 
 `forge db backup --target remote --keep 30` keeps the 30 newest complete dumps and deletes the rest without asking; without `--keep`, age dumps out
-with `forge cf sync lifecycle`. To back up on a schedule, run it from a CI schedule with `CLOUDFLARE_API_TOKEN` exported from that runner's secrets.
-The token needs `Account → D1 → Edit` and `Account → Workers R2 Storage → Edit`.
+with `forge cf sync lifecycle`. A run that warns of an oversized row deletes nothing ([`DATABASE_BACKUPS.md`][db-2] §2). To back up on a schedule,
+run it from a CI schedule with `CLOUDFLARE_API_TOKEN` exported from that runner's secrets. The token needs `Account → D1 → Edit` and
+`Account → Workers R2 Storage → Edit`.
 
 ### Restoring a dump or resetting the local database
 
@@ -183,8 +184,9 @@ The token needs `Account → D1 → Edit` and `Account → Workers R2 Storage �
 into an empty existing one, and is the only choice locally. `promote` then rewrites the binding, prints the command that swaps back, and leaves the
 deploy to you ([`DATABASE_BACKUPS.md`][db-4] §4).
 
-`forge db reset --expect <database>` needs a recent dump when the database holds rows. `--dump` names the dump to rely on, and `--allow-unbacked`
-skips the check. What `reset` refuses, and how recent the dump is (`RESET_DUMP_MAX_AGE_MS`), are [`DATABASE_BACKUPS.md`][db-5] §5's.
+`forge db reset --expect <database>` needs a recent dump when the database holds rows. `--dump` names the dump to rely on. `--skip-backup-check`
+removes the database with no usable dump, so its rows may be gone for good. What `reset` refuses, and how recent the dump is
+(`RESET_DUMP_MAX_AGE_MS`), are [`DATABASE_BACKUPS.md`][db-5] §5's.
 
 ## Declaring what forge reads
 
@@ -283,6 +285,7 @@ read it.
 [cf-readme]: ../cf/README.md
 [cli-readme]: ../cli/README.md
 [db]: ../../../docs/DATABASE_BACKUPS.md
+[db-2]: ../../../docs/DATABASE_BACKUPS.md#2-what-a-dump-cannot-carry
 [db-4]: ../../../docs/DATABASE_BACKUPS.md#4-the-restore-ladder
 [db-5]: ../../../docs/DATABASE_BACKUPS.md#5-reset-and-rehearse-rely-on-a-local-dump
 [db-client-readme]: ../../storage/db/README.md

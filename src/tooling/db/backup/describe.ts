@@ -1,7 +1,9 @@
 import type { D1BackupHazard, D1BackupSidecar } from "../../../storage/backup/types";
+import { D1_LIMITS } from "../../../storage/db/limits";
 import type { D1RestoreReport, ResetPlan } from "./types";
 
-function describeHazard(hazard: D1BackupHazard): string {
+/** What one hazard means for a restore, led by the table or column it is in. @internal */
+export function describeHazard(hazard: D1BackupHazard): string {
   const at = hazard.column === null ? hazard.table : `${hazard.table}.${hazard.column}`;
   switch (hazard.kind) {
     case "escape":
@@ -10,6 +12,8 @@ function describeHazard(hazard: D1BackupHazard): string {
       return `${at}: ${hazard.count} integer(s) past ±2^53, which D1's dumper rounds`;
     case "real":
       return `${at}: ${hazard.count} REAL(s) with no fraction in a column without REAL affinity, which D1's dumper restores as INTEGER`;
+    case "oversized":
+      return `${at}: ${hazard.count} row(s) whose INSERT is over D1's ${D1_LIMITS.statementBytes}-byte statement limit, so a restore of this dump should fail`;
     case "unscanned":
       return `${at}: not scanned for hazards, because the scan failed`;
   }
@@ -27,7 +31,15 @@ export function describeSidecar(sidecar: D1BackupSidecar): string[] {
   const timeTravel = sidecar.bookmark.startsWith("local-")
     ? "local D1 keeps no Time Travel, so no exact restore exists"
     : `forge db bookmark restore --bookmark ${sidecar.bookmark} restores them exactly while Time Travel keeps that bookmark`;
-  return [...lines, ...sidecar.hazards.map((hazard) => `  ! ${describeHazard(hazard)}`), `  ! the dump will not reproduce these — ${timeTravel}`];
+  const unpruned = sidecar.hazards.some((hazard) => hazard.kind === "oversized")
+    ? ["  ! `--keep` prunes nothing on a run whose dump may not restore"]
+    : [];
+  return [
+    ...lines,
+    ...sidecar.hazards.map((hazard) => `  ! ${describeHazard(hazard)}`),
+    `  ! the dump will not reproduce these — ${timeTravel}`,
+    ...unpruned,
+  ];
 }
 
 /** What a reset's confirmation says of the rows it removes: their dump, and each value that dump will not bring back. @internal */

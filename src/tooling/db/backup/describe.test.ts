@@ -44,6 +44,17 @@ describe("describeSidecar()", () => {
   });
 });
 
+describe("describeSidecar() on an oversized row", () => {
+  it("says the restore should fail and that such a run prunes nothing", () => {
+    const lines = describeSidecar({ ...SIDECAR, hazards: [{ table: "notes", column: null, kind: "oversized", count: 3 }] });
+    expect(lines.slice(3)).toEqual([
+      "  ! notes: 3 row(s) whose INSERT is over D1's 100000-byte statement limit, so a restore of this dump should fail",
+      "  ! the dump will not reproduce these — forge db bookmark restore --bookmark B1 restores them exactly while Time Travel keeps that bookmark",
+      "  ! `--keep` prunes nothing on a run whose dump may not restore",
+    ]);
+  });
+});
+
 describe("describeResetPlan()", () => {
   const PLAN: ResetPlan = { database: "app-db", state: "/state", rows: 2, backedUpBy: SIDECAR.key, hazards: [] };
 

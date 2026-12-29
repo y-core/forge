@@ -184,6 +184,11 @@ The statuses and headers `serveObject` answers follow RFC 9110. These are its de
 - **A header value that `Headers.set` would refuse is never set.** A non-safe integer never reaches `R2GetOptions`, a stored header carrying a
   non-Latin-1 byte is dropped, and the `filename=` fallback is ASCII. Each would otherwise turn a client's request or a legitimate download into a
   500.
+- **An object stored with a `Content-Encoding` is sent as stored, through forge's middleware too.** workerd would otherwise compress it again. A
+  middleware of your own that builds a new `Response` from this body passes `encodeBody: "manual"` itself, because a `Response` does not show it.
+  **Forge recognizes only the response `serveObject` answered and that response's body.** Cloning it and returning the original is safe. The copy,
+  a new `Response` built from either body after the `clone()`, and a body your own handler encoded are not recognized, so workerd compresses them
+  again once a forge middleware adds headers.
 - **The bound `store.serveObject` returns `Result<Response>`, and the free function a bare `Response`.** On the store, a rejected key and a backend
   fault reach the caller in the shape every other operation returns. For the free function a `404` or a `416` is a rendered failure, not an absent
   value.

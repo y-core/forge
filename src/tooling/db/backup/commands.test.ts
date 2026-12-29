@@ -157,15 +157,47 @@ describe("forge db reset", () => {
     expect(io.exists(join(state, "db.sqlite"))).toBe(true);
   });
 
-  it("empties a database with no dump when --allow-unbacked says so", async () => {
+  it("empties a database with no dump when --skip-backup-check says so", async () => {
     const root = appRoot();
     const io = createFakeWrangler();
     const state = join(root, ".wrangler", "state", ...STATE);
     io.writeText(join(state, "db.sqlite"), "");
-    const buffer = await runDbCli(io, ["reset", "--root", root, "--expect", "app-db", "--yes", "--allow-unbacked"]);
+    const buffer = await runDbCli(io, ["reset", "--root", root, "--expect", "app-db", "--yes", "--skip-backup-check"]);
 
     expect(buffer.err).toEqual([]);
     expect(buffer.out).toEqual([`✓ removed ${state} (2 rows) — miniflare recreates it on next use`]);
+    expect(io.exists(join(state, "db.sqlite"))).toBe(false);
+  });
+
+  it("refuses a dump holding a row too long for D1 to restore, naming --skip-backup-check, which then empties the database", async () => {
+    const root = appRoot();
+    const io = createFakeWrangler();
+    const state = join(root, ".wrangler", "state", ...STATE);
+    io.writeText(join(state, "db.sqlite"), "");
+    const bucket = createFakeBackupBucket();
+    const key = backupKey({ databaseId: REMOTE_ID, at: new Date("2026-09-11T09:00:00Z"), bookmark: "local-1" });
+    bucket.objects.set(key, { bytes: new Uint8Array(1) });
+    await writeSidecar(bucket, {
+      key,
+      databaseId: REMOTE_ID,
+      bookmark: "local-1",
+      takenAt: "2026-09-11T09:00:00.000Z",
+      size: 1,
+      md5: createHash("md5").update(new Uint8Array(1)).digest("hex"),
+      sha256: "1".repeat(64),
+      schemaDigest: "2".repeat(64),
+      migrationHead: null,
+      rows: { tasks: 2, _forge_migrations: 1 },
+      hazards: [{ table: "tasks", column: null, kind: "oversized", count: 1 }],
+    });
+    io.buckets.set("BACKUPS", bucket);
+    const argv = ["reset", "--root", root, "--expect", "app-db", "--yes"];
+
+    expect((await runDbCli(io, argv)).err.join("\n")).toContain("or pass --skip-backup-check if this database is genuinely disposable");
+    expect(io.exists(join(state, "db.sqlite"))).toBe(true);
+    expect((await runDbCli(io, [...argv, "--skip-backup-check"])).out).toEqual([
+      `✓ removed ${state} (2 rows) — miniflare recreates it on next use`,
+    ]);
     expect(io.exists(join(state, "db.sqlite"))).toBe(false);
   });
 
