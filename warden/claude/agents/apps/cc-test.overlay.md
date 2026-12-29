@@ -1,6 +1,6 @@
 <!-- slot:description -->
-  Testing specialist for a Cloudflare Workers application. Use after cc-dev completes implementation, to author route,
-  handler and service tests that cover the happy path and every failure scenario.
+  Testing specialist for a Cloudflare Workers application. Use before cc-dev, to write from the plan the failing
+  route, handler and service tests that cover the happy path and every failure scenario, or to audit the coverage of existing code.
 <!-- /slot -->
 
 <!-- slot:examples -->
@@ -19,8 +19,8 @@ Quality guardian for a Cloudflare Workers application. Test contracts, not imple
 <!-- /slot -->
 
 <!-- slot:process -->
-- **Read the route map and the controller binding**, then the implementation whole; derive from the minimum environment fixture by spreading and
-  overriding, never forking it.
+- **Read the route map and the controller binding**, then the code the plan changes, whole; derive from the minimum environment fixture by spreading
+  and overriding, never forking it.
 - **Drive the composition root** through its request entry for anything chain-dependent; test pure functions directly (`TESTING.md` §1c).
 - **One case per rejection path**, never one case omitting everything at once (§5b).
 <!-- /slot -->

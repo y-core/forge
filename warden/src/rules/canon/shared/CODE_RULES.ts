@@ -2,6 +2,11 @@ import { defineRules } from "../../define";
 
 export const rules = defineRules([
   {
+    id: "code-rules-failing-test-first",
+    statement: "An author shall see a test fail for the lack of each behavior a change adds or alters before writing the code that supplies it.",
+    detectors: [{ kind: "step", label: "red-proof" }, { kind: "review" }],
+  },
+  {
     id: "code-rules-comment-budget",
     statement:
       "A comment in the source tree shall take one of exactly three forms: one line of TSDoc on an exported symbol, the visibility tags, and a rare inline why of one or two lines.",

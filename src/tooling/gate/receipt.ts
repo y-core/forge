@@ -114,15 +114,15 @@ function mergeStamps(
   return Object.keys(stamps).length === 0 ? undefined : stamps;
 }
 
-/** Records `receipt` atomically, carrying forward the stamps its gate root has on record, unless the standing receipt already covers it at a higher tier. */
-export function recordReceipt(cwd: string, receipt: GateReceipt): void {
+/** Records `receipt` atomically, carrying forward the stamps its gate root has on record, unless the standing receipt already covers it at a higher tier; `judgesChange` says that a step it ran judged a change since its `base`. */
+export function recordReceipt(cwd: string, receipt: GateReceipt, judgesChange = false): void {
   const path = worktreeGitPath(cwd, RECEIPT_FILE);
   if (path === undefined) return;
   const existing = readReceipt(cwd);
   if (
     existing !== undefined &&
     rank(existing.tier) > rank(receipt.tier) &&
-    receiptCovers(existing, receipt) &&
+    receiptCovers(existing, { ...receipt, judgesChange }) &&
     agreesWith(existing.stamps, receipt.stamps)
   )
     return;
@@ -197,12 +197,21 @@ function digestPackage(packageRoot: string): string {
   return hash.digest("hex");
 }
 
-/** Answers whether `receipt` vouches for a run of `wanted.labels` at `wanted.tier` over `wanted.tree`, from the same root, table and installed forge; a `runtime` receipt also needs `wanted.base`. */
+/** Answers whether `receipt` vouches for a run of `wanted.labels` at `wanted.tier` over `wanted.tree`, from the same root, table and installed forge; a `runtime` receipt also needs `wanted.base`, and so does any while `wanted.judgesChange`. */
 export function receiptCovers(
   receipt: GateReceipt,
-  wanted: { tree: string; tier: GateTier; root: string; table: string; forge: string; base?: string | undefined; labels: readonly string[] },
+  wanted: {
+    tree: string;
+    tier: GateTier;
+    root: string;
+    table: string;
+    forge: string;
+    base?: string | undefined;
+    labels: readonly string[];
+    judgesChange?: boolean;
+  },
 ): boolean {
-  if (receipt.tier === "runtime" && receipt.base !== wanted.base) return false;
+  if ((receipt.tier === "runtime" || wanted.judgesChange === true) && receipt.base !== wanted.base) return false;
   if (receipt.root !== wanted.root || receipt.table !== wanted.table || receipt.forge !== wanted.forge) return false;
   return receipt.tree === wanted.tree && rank(receipt.tier) >= rank(wanted.tier) && wanted.labels.every((label) => receipt.labels.includes(label));
 }

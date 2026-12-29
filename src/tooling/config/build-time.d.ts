@@ -207,6 +207,7 @@ declare module "node:child_process" {
     readonly stdout: Readable | null;
     readonly stderr: Readable | null;
     on(event: "close", listener: (code: number | null) => void): ChildProcess;
+    on(event: "exit", listener: (code: number | null) => void): ChildProcess;
     on(event: "error", listener: (error: Error) => void): ChildProcess;
     kill(signal?: string): boolean;
     unref(): void;
@@ -305,6 +306,7 @@ declare module "node:https" {
 declare module "node:os" {
   export function homedir(): string;
   export function hostname(): string;
+  export function availableParallelism(): number;
 }
 
 declare module "node:worker_threads" {

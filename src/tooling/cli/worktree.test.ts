@@ -5,7 +5,9 @@ import { basename, delimiter, dirname, join } from "node:path";
 
 import { gateFixtureRoot } from "../gate/checks/gate.fixture";
 import {
+  worktreeChangedBlocks,
   worktreeChanges,
+  worktreeCopyFiles,
   isWorktreeRoot,
   worktreeCommonGitPath,
   worktreeFiles,
@@ -294,6 +296,59 @@ describe("isWorktreeRoot()", () => {
     mkdirSync(join(root, "src/deep"), { recursive: true });
 
     expect([isWorktreeRoot(root), isWorktreeRoot(join(root, "src/deep")), isWorktreeRoot(fixtureRoot())]).toEqual([true, false, false]);
+  });
+});
+
+describe("worktreeChangedBlocks()", () => {
+  const LINES = "one\ntwo\nthree\nfour\nfive\n";
+  const blocks = (root: string, files: readonly string[], ref?: string): unknown => {
+    const found = worktreeChangedBlocks(root, files, ref);
+    return found && Object.fromEntries(found);
+  };
+
+  it("gives each run of changed lines with its old text, an added run with none, and a removed run with no lines", () => {
+    const root = worktreeRoot({ "a.txt": LINES, "b [x].txt": LINES });
+    writeFileSync(join(root, "a.txt"), "one\n2\n2b\nthree\nadded\nfour\n");
+    writeFileSync(join(root, "b [x].txt"), "ONE\ntwo\nthree\nfour\nfive");
+    writeFileSync(join(root, "new.txt"), "new\n");
+
+    expect(blocks(root, ["a.txt", "b [x].txt", "new.txt"])).toEqual({
+      "a.txt": [
+        { line: 2, count: 2, old: "two\n" },
+        { line: 5, count: 1, old: "" },
+        { line: 6, count: 0, old: "five\n" },
+      ],
+      "b [x].txt": [
+        { line: 1, count: 1, old: "one\n" },
+        { line: 5, count: 1, old: "five\n" },
+      ],
+      "new.txt": null,
+    });
+  });
+
+  it("reads a file git is told to treat as binary", () => {
+    const root = worktreeRoot({ ".gitattributes": "a.txt -diff\n", "a.txt": LINES });
+    writeFileSync(join(root, "a.txt"), LINES.replace("one", "1"));
+
+    expect(blocks(root, ["a.txt"])).toEqual({ "a.txt": [{ line: 1, count: 1, old: "one\n" }] });
+  });
+
+  it("sees a change to a file marked assume-unchanged, and reads against the commit it is given", () => {
+    const root = worktreeRoot({ "a.txt": LINES });
+    gitIn(root, ["update-index", "--assume-unchanged", "a.txt"]);
+    writeFileSync(join(root, "a.txt"), LINES.replace("one", "1"));
+
+    expect(blocks(root, ["a.txt"])).toEqual({ "a.txt": [{ line: 1, count: 1, old: "one\n" }] });
+    expect([blocks(root, []), blocks(root, ["a.txt"], "gone"), worktreeChangedBlocks(fixtureRoot({}), [])]).toEqual([{}, undefined, undefined]);
+  });
+});
+
+describe("worktreeCopyFiles()", () => {
+  it("lists what a copy needs, never a file under a node_modules or one a sparse checkout leaves out, and is undefined outside a work tree", () => {
+    const root = worktreeRoot({ ...FILES, "pkg/node_modules/x.js": "" });
+    gitIn(root, ["update-index", "--skip-worktree", "src/b.txt"]);
+    rmSync(join(root, "src/b.txt"));
+    expect([worktreeCopyFiles(root), worktreeCopyFiles(fixtureRoot({}))]).toEqual([[".gitignore", "a.txt"], undefined]);
   });
 });
 

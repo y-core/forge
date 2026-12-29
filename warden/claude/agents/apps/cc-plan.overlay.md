@@ -31,8 +31,8 @@ Where `docs/` documents a design system, token contract or catalog for the area,
 <!-- /slot -->
 
 <!-- slot:sequence -->
-Model → service → controller → view → route → middleware in `BOUNDARIES.md` §2c's order → tests through the composition root (`cc-test`) → the
-`unit` task check (`APP_ARCHITECTURE.md` §5a).
+Types → failing tests (`cc-test`) → implement model → service → controller → view → route → middleware in `BOUNDARIES.md` §2c's order → the `unit`
+task check (`APP_ARCHITECTURE.md` §5a). The tests drive the composition root.
 <!-- /slot -->
 
 <!-- slot:errors -->

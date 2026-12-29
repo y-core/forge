@@ -29,8 +29,8 @@ composition the plan assumes, and justify any documented default it departs from
 <!-- /slot -->
 
 <!-- slot:sequence -->
-Placement → check existing exports → types → implement (Web APIs only, factories for stateful behavior) → named barrel exports from concrete
-files → co-located tests (`cc-test`) → the `unit` task check.
+Placement → check existing exports → types → co-located failing tests (`cc-test`) → implement (Web APIs only, factories for stateful behavior) →
+named barrel exports from concrete files → the `unit` task check.
 <!-- /slot -->
 
 <!-- slot:errors -->

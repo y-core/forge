@@ -18,7 +18,7 @@ import { createCommand } from "../cli/command";
 import { CliError } from "../cli/errors";
 import { capture } from "../cli/proc";
 import type { Command } from "../cli/types";
-import { worktreeFiles } from "../cli/worktree";
+import { worktreeCopyFiles } from "../cli/worktree";
 import { escapeControls } from "../term/ansi";
 import { renderDefinitionList } from "../term/grid";
 import { DEFAULT_FEATURE_MANIFEST, loadFeatures } from "./config";
@@ -72,9 +72,9 @@ function withLinkedModules<T>(root: string, tree: string, body: () => T): T {
 
 /** The working tree's files, root-relative: tracked and untracked alike, minus what `.gitignore` excludes, what is no longer on disk and anything under a `node_modules`. @internal */
 export function listWorkingTree(root: string): string[] {
-  const listed = worktreeFiles(root);
-  if (listed === undefined) throw new CliError("external", `git ls-files failed in ${root} — forge curate copies a git working tree`);
-  return listed.filter((path) => !path.split("/").includes("node_modules") && lstatSync(join(root, path), { throwIfNoEntry: false }) !== undefined);
+  const files = worktreeCopyFiles(root);
+  if (files === undefined) throw new CliError("external", `git ls-files failed in ${root} — forge curate copies a git working tree`);
+  return files;
 }
 
 function assertFreshTarget(target: string): void {

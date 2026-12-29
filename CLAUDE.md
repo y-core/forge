@@ -7,7 +7,7 @@ The rules are the governing documents: the fleet canon under `warden/canon/` (id
 forge's own rulings in `docs/`. Cite the canon by document and section (`AGENT_GUIDE.md` §1), and put a ruling of forge's own in `docs/`.
 Put each fact in its one home (`AGENT_GUIDE.md` §8).
 
-The agents are `cc-plan` → `cc-dev` → `cc-test`, with `cc-doc`, `cc-prereview`, `cc-tester` and `cc-reviewer`; `warden sync` writes them from
+The agents are `cc-plan` → `cc-test` → `cc-dev`, with `cc-doc`, `cc-prereview`, `cc-tester` and `cc-reviewer`; `warden sync` writes them from
 `warden/claude/`. A task moved to review ends with the `handoff` skill and is committed on `main` once the user approves. The user pushes to
 GitHub from the host (`AGENT_WORKFLOW.md` §5b). A release the user asked for goes through the `release` skill (`AGENT_WORKFLOW.md` §4b).
 A code review starts with the `warden-review` skill.

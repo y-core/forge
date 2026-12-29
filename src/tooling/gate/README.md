@@ -126,6 +126,48 @@ Import a published default path rather than spell it: `DEFAULT_RELEASE_CONFIG`, 
 from `tooling/release`, `tooling/curate` and `tooling/cf`. If a test loads a file by a path the step cannot read, put
 `/* dead-code-allow: unreachable-file — <what loads it> */` on its first line ([`FORGE_STRUCTURE.md`][fs-11d] §11d).
 
+## Proving that tests notice a change
+
+Install `oxc-parser`, and list `createRedProofStep` after your test step:
+
+```ts
+// config/steps.config.ts
+import { createRedProofStep, createTestStep } from "@y-core/forge/tooling/gate";
+
+const unit = [createTestStep({ sources: ["src"] }), createRedProofStep({ root: process.cwd(), sources: ["src"] })];
+```
+
+The step alters the code changed since `HEAD`, one piece at a time, and runs the nearest `bun test` files against each piece. It forces
+conditions, drops the operands of `&&` and `||`, and deletes throws, early returns and expression statements. In an existing file it also puts each
+changed block back to its old text. A finding names the line no test noticed: add a test that fails without it. If nothing observable changes, add
+an entry to `exempt` with the file, the exact code and a reason. Where the file repeats that code, also give `within`, a longer quote that the file
+holds once.
+
+**A green step shows that a test noticed each alteration it counts, not that every changed line is guarded.** A changed block is put back as one
+piece, so a test that notices any part of it settles the whole block. Some changes are neither altered nor listed, such as a source file deleted
+whole and an import or re-export changed on its own. A guard that such a change could drop needs a test of its refusal. Warnings name other code
+that is left to you:
+
+- `unproved, because no bun test file loads it` names a changed file with no test. Add one, or use `forge red-proof` below.
+- `only … are altered in` names each new file that holds code and that a test loads. It has no old text to put back, so its other code, such as a
+  constant or `return role === "admin"`, is never altered. Prove what matters with `forge red-proof`.
+- `not counted` lists code removed from a file that remains, and each alteration that gave no proof, with the reason. Prove a guard among the
+  alterations with `forge red-proof`. For removed code, check that you meant to remove it.
+
+**Exclude a source whose altered code could do harm**, such as one that deletes files or runs a `kill` command, with a `!` entry in `sources`.
+Altered code runs with your rights, and only its `process.kill` is held to its own run.
+Where there is no `/proc`, as on macOS, a process may signal only itself, so tests that signal another fail there.
+
+For code that only a Playwright or workerd spec covers, prove one removal at a time:
+
+```bash
+forge red-proof --file src/guard.ts --remove 'if (n < 0) return "refused";' -- playwright test e2e/guard.spec.ts
+```
+
+It runs the command on a copy of your working tree, first whole and then without the code. The copy leaves out files that git ignores, such as
+`.forge/assets.ts`. Where the tests load one, generate it first: `-- sh -c 'forge assets build && playwright test e2e/guard.spec.ts'`.
+Check that the failure it prints is the one you expect.
+
 ## Running and narrowing a run
 
 `forge verify --help` lists every flag. `createGateCommand` embeds the gate where the binary cannot serve:

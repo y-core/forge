@@ -18,6 +18,24 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **`createRedProofStep` in `tooling/gate` fails when no `bun test` file notices a piece of your uncommitted change being altered**
+  ([what it leaves to you](src/tooling/gate/README.md#proving-that-tests-notice-a-change)). It needs `oxc-parser`, a new optional peer.
+  `checkRedProof` is the check on its own, and `RedProofCheckOptions` and `RedProofExemption` type its options.
+- **`forge red-proof --file <path> --remove '<code>' -- <test command>` proves that a test command fails without a piece of code**, on a copy of the
+  working tree that it removes afterwards.
+
+### Changed
+
+- **While you have uncommitted changes, `forge verify --reuse` accepts a run made on another commit only if none of its steps judged the change
+  since `HEAD`.** `createRedProofStep` and `createChangelogCoverageStep` judge it; set `judgesChange` on a step of your own that does.
+- **Agents now write a failing test before the code of a feature, not only of a fix**, so `cc-test` runs before `cc-dev`
+  ([the rule](warden/canon/shared/CODE_RULES.md#4c-a-change-starts-from-a-failing-test)). A review blocks a behavior with no such test. Run
+  `warden sync`, and in an existing `CLAUDE.md` change the order of agents to `cc-plan` → `cc-test` → `cc-dev`.
+- **A gate that runs `createRulesStep` now fails until it also lists `createRedProofStep`**, because the new rule `code-rules-failing-test-first`
+  names that step. Install `oxc-parser` and add the step after your test step.
+
 ### Fixed
 
 - **`forge cf deploy`, `upload`, `preview` and `apply` no longer refuse an app over its generated assets or faces module**, such as

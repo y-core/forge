@@ -68,6 +68,7 @@
     "gen:class-groups": "bun run scripts/gen.ts class-groups && bun fmt --no-script src/ui/core/utils/class-groups.ts",
     "gen:design-scale": "bun run scripts/gen.ts design-scale && bun fmt --no-script src/tooling/lint/data/design-scale.ts",
     "lint": "bun run src/tooling/root/bin.ts verify --root . --only lint:types",
+    "red-proof": "bun run src/tooling/root/bin.ts red-proof --root .",
     "release": "bun run src/tooling/root/bin.ts release --root .",
     "test": "bun test",
     "test:browser": "playwright test --project=chromium",
@@ -109,6 +110,7 @@
     "esbuild": "^0.28.2",
     "fast-check": "5.0.1",
     "harfbuzzjs": "^1.6.4",
+    "oxc-parser": "0.164.0",
     "sharp": "^0.35.6",
     "tailwindcss": "^4.3.5",
     "wrangler": "^4.176.0"
@@ -123,6 +125,7 @@
     "@tailwindcss/cli": ">=4.1.0",
     "esbuild": ">=0.20.0",
     "harfbuzzjs": ">=1.6.0",
+    "oxc-parser": ">=0.164.0",
     "sharp": "^0.35.5",
     "tailwindcss": ">=4.1.0",
     "wrangler": ">=4.176.0"
@@ -153,6 +156,9 @@
       "optional": true
     },
     "harfbuzzjs": {
+      "optional": true
+    },
+    "oxc-parser": {
       "optional": true
     },
     "sharp": {

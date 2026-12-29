@@ -199,7 +199,8 @@ export async function resolveEntryPoints(
   return { entries, findings };
 }
 
-function createEdgeReader(
+/** Reads the modules a file loads, from `sources` or from disk, memoised. @internal */
+export function createEdgeReader(
   resolution: ModuleResolution,
   sources: ReadonlyMap<string, string>,
   fileList: readonly string[],

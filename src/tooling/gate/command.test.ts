@@ -733,6 +733,35 @@ describe("createGateCommand() — the receipt a passing run records", () => {
     expect(calls).toEqual([]);
   });
 
+  it("reuses another HEAD's receipt for a step that judges the change only once nothing is left to judge, and then records its own", async () => {
+    const root = worktreeClone();
+    const { calls, step } = counting();
+    const steps = [{ ...step("alpha"), judgesChange: true as const }];
+    const stand = (): void =>
+      recordReceipt(root, { tree: worktreeHash(root) ?? "", tier: "scheduled", ...placeOf(steps, root), base: "0".repeat(40), labels: ["alpha"] });
+
+    stand();
+    await run(steps, { reuse: true }, { cwd: root });
+    expect(calls).toEqual([]);
+
+    writeFileSync(join(root, "changed.txt"), "changed\n");
+    stand();
+    await run(steps, { reuse: true }, { cwd: root });
+    await run(steps, { reuse: true }, { cwd: root });
+    expect(calls).toEqual(["alpha"]);
+  });
+
+  it("reuses another HEAD's receipt over a change that no step judges", async () => {
+    const root = worktreeClone();
+    const { calls, step } = counting();
+    const steps = [step("alpha")];
+    writeFileSync(join(root, "changed.txt"), "changed\n");
+
+    recordReceipt(root, { tree: worktreeHash(root) ?? "", tier: "scheduled", ...placeOf(steps, root), base: "0".repeat(40), labels: ["alpha"] });
+    await run(steps, { reuse: true }, { cwd: root });
+    expect(calls).toEqual([]);
+  });
+
   it("clears an existing receipt when an unscoped run skips a step", async () => {
     const { root } = await recorded();
     await run([passing("alpha"), passing("beta", ABSENT)], {}, { cwd: root });

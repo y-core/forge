@@ -385,10 +385,18 @@ describe("receiptCovers()", () => {
     expect(receiptCovers(receipt({ tier: "runtime" }), runtime)).toBe(false);
   });
 
-  it("ignores the base of a receipt from any other tier, since none of them narrows", () => {
+  it("ignores the base of a receipt from any other tier while no step judges a change", () => {
     expect(receiptCovers(receipt({ tier: "scheduled", base: OTHER }), { ...wanted, tier: "runtime", base: TREE })).toBe(true);
     expect(receiptCovers(receipt({ tier: "scheduled" }), { ...wanted, tier: "runtime", base: TREE })).toBe(true);
     expect(receiptCovers(receipt({ base: OTHER }), { ...wanted, base: TREE })).toBe(true);
+  });
+
+  it.each(["unit", "scheduled"] as const)("refuses a %s receipt of another base while a step judges the change since it", (tier) => {
+    const pending = { ...wanted, labels: ["red-proof"], base: TREE, judgesChange: true };
+
+    expect(receiptCovers(receipt({ tier, base: OTHER, labels: ["red-proof"] }), pending)).toBe(false);
+    expect(receiptCovers(receipt({ tier, base: TREE, labels: ["red-proof"] }), pending)).toBe(true);
+    expect(receiptCovers(receipt({ tier, base: OTHER, labels: ["red-proof"] }), { ...pending, judgesChange: false })).toBe(true);
   });
 
   it("refuses a receipt recorded under another installed forge, and covers one under the same", () => {

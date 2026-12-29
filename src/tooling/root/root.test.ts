@@ -7,7 +7,7 @@ import { CliError } from "../cli/errors";
 import { execute } from "../cli/execute";
 import { createRootCommand, readStatedRoot } from "./root";
 
-const FIRST_PARTY = ["verify", "release", "curate", "cf", "assets", "db", "auth"];
+const FIRST_PARTY = ["verify", "red-proof", "release", "curate", "cf", "assets", "db", "auth"];
 const kernel = resolve(import.meta.dir, "../cli/command.ts");
 
 const roots: string[] = [];

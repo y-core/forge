@@ -61,6 +61,7 @@ import {
   createTypecheckStep,
   createUnusedExportsStep,
   createReachableFilesStep,
+  createRedProofStep,
   createWorkerdStep,
 } from "./builders";
 import { checkBundleShadows } from "./checks/bundle-shadow";
@@ -137,9 +138,23 @@ describe("createReachableFilesStep()", () => {
   });
 });
 
+describe("createRedProofStep()", () => {
+  it("needs the parser, watches its sources, and runs the check it is given", async () => {
+    const step = createRedProofStep({ root: "/nowhere", sources: ["src", "!src/gen"] });
+    expect([step.label, step.judgesChange, step.watches, listRequirements(step).map(({ tool, hint }) => [tool, hint])]).toEqual([
+      "red-proof",
+      true,
+      ["src", "src/**"],
+      [["oxc-parser", "run `bun add -d oxc-parser`"]],
+    ]);
+    expect((await step.run("unit")).findings[0]?.message).toContain("`sources` matched no module");
+  });
+});
+
 describe("createChangelogCoverageStep()", () => {
   it("declares no watches, since it reads every exports target and git's HEAD, so --affected never skips it", () => {
-    expect(createChangelogCoverageStep({ root: "/nowhere", packageName: "@acme/kit" }).watches).toBeUndefined();
+    const step = createChangelogCoverageStep({ root: "/nowhere", packageName: "@acme/kit" });
+    expect([step.watches, step.judgesChange]).toEqual([undefined, true]);
   });
 });
 

@@ -65,6 +65,7 @@ finding cites the `doc-standard` rule it breaks by its `DOC-` id (`PLAIN_LANGUAG
 | A wrapped dependency is never imported outside the library facade | [`FORGE_CONSUMPTION.md` §2a](./FORGE_CONSUMPTION.md#2a-import-through-the-library-subpath-always) |
 | A security surface is never worked around locally | [`FORGE_CONSUMPTION.md` §3d](./FORGE_CONSUMPTION.md#3d-what-is-never-worked-around-locally) |
 | A security guard has both a pass and a fail test | [`TESTING.md` §5a](./TESTING.md#5a-both-pass-and-fail-cases-required) |
+| Each behavior a change adds or alters has a test seen to fail without it | [`CODE_RULES.md` §4c](../shared/CODE_RULES.md#4c-a-change-starts-from-a-failing-test) |
 | A behavioral claim deleted from a comment is landed as an assertion | [`TESTING.md` §3f](./TESTING.md#3f-a-deleted-claim-lands-in-a-test) |
 | No interface field carries a gloss that spells its own name back | [`CODE_RULES.md` §5f](../shared/CODE_RULES.md#5f-a-field-is-a-symbol) |
 
@@ -135,7 +136,8 @@ visitor or set a cookie?_ ([`BOUNDARIES.md` §6a](./BOUNDARIES.md#6a-a-per-visit
 one?_ ([`WORKERS_PLATFORM.md` §2c](./WORKERS_PLATFORM.md#2c-cover-every-started-promise))
 
 **Test sufficiency.** For each new test: _if the mechanism it names were deleted, would it still pass?_
-([`TESTING.md` §5b](./TESTING.md#5b-one-test-per-rejection-path))
+([`TESTING.md` §5b](./TESTING.md#5b-one-test-per-rejection-path)) Where the task's resolution gives no red proof, remove the code with
+`forge red-proof` and see.
 
 **Test derivation.** For each new test: _would one rename applied to the test and its source together turn anything red?_ If not, it pins
 agreement between two files, not behavior ([`TESTING.md` §3e](./TESTING.md#3e-assert-the-contract-not-the-implementation-restated)).

@@ -461,6 +461,7 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
         base !== undefined && tree !== undefined && forge !== undefined && isWorktreeRoot(cwd)
           ? { commit: base, changes: worktreeChanges(cwd), record: { tree, forge } }
           : undefined;
+      const judgesChange = (): boolean => steps.some((step) => step.judgesChange === true) && worktreeChanges(cwd)?.length !== 0;
       const clearCommit = (): void => {
         if (tier !== "scheduled" || judged?.changes === undefined) return;
         if (judged.changes.length > 0) {
@@ -478,7 +479,7 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
           tree !== undefined &&
           forge !== undefined &&
           stamped.stale.size === 0 &&
-          receiptCovers(receipt, { tree, tier, root, table: digest, forge, base, labels: required })
+          receiptCovers(receipt, { tree, tier, root, table: digest, forge, base, labels: required, judgesChange: judgesChange() })
         ) {
           log(formatReused(banner, receipt, style));
           clearCommit();
@@ -596,7 +597,7 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
           if (failedAt !== undefined && judged?.changes?.length === 0 && !withdrawVerifiedCommit(cwd, judged.commit))
             log(formatCommitStuck(judged.commit, style));
         } else if (worktreeHash(cwd) === tree) {
-          recordReceipt(cwd, {
+          const receipt = {
             tree,
             tier,
             root,
@@ -605,7 +606,8 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
             ...(base === undefined ? {} : { base }),
             labels,
             ...(Object.keys(stamped.recorded).length === 0 ? {} : { stamps: stamped.recorded }),
-          });
+          };
+          recordReceipt(cwd, receipt, judgesChange());
           clearCommit();
         } else log(formatReceiptWithheld(style));
       }

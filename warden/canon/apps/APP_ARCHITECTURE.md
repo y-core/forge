@@ -116,9 +116,10 @@ and the browser tier accumulates domain logic. Move each back to its layer.
 
 ### 5a. The ordered steps
 
-Build a feature as model, service, controller, view, route, middleware, then tests; the early steps prevent rework. The middleware step adds the
-guards the route needs ([`BOUNDARIES.md` §2](./BOUNDARIES.md#2-middleware-ordering-and-guard-placement)). The tests drive the whole composition root
-through its request entry point ([`TESTING.md` §1](./TESTING.md#1-the-app-request-pattern)).
+Build a feature as types, failing tests, model, service, controller, view, route, then middleware; the early steps prevent rework
+([`CODE_RULES.md` §4c](../shared/CODE_RULES.md#4c-a-change-starts-from-a-failing-test)). The middleware step adds the guards the route needs
+([`BOUNDARIES.md` §2](./BOUNDARIES.md#2-middleware-ordering-and-guard-placement)). The tests drive the whole composition root through its request
+entry point ([`TESTING.md` §1](./TESTING.md#1-the-app-request-pattern)).
 
 ### 5b. Each handler step exits on failure
 

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 
 import { captureBytes, captureStreams } from "./proc";
-import type { WorktreeListing } from "./types";
+import type { ChangedBlock, WorktreeListing } from "./types";
 
 const GIT_LOCATION_VARIABLES = [
   "GIT_DIR",
@@ -145,6 +145,13 @@ export function worktreeFiles(cwd: string): readonly string[] | undefined {
   return [...new Set(paths(listing.out))].filter((path) => !absent.has(path)).sort();
 }
 
+/** The files a copy of the work tree at `cwd` needs: tracked and untracked, minus what is ignored, gone from disk or under a `node_modules`; `undefined` outside a work tree. @internal */
+export function worktreeCopyFiles(cwd: string): string[] | undefined {
+  return worktreeFiles(cwd)?.filter(
+    (path) => !path.split("/").includes("node_modules") && lstatSync(join(cwd, path), { throwIfNoEntry: false }) !== undefined,
+  );
+}
+
 function hiddenPaths(root: string, listing: string): string[] {
   return paths(listing).flatMap((entry) => {
     const [tag, path] = [entry.slice(0, 1), entry.slice(2)];
@@ -185,6 +192,42 @@ export function worktreeChanges(cwd: string): readonly string[] | undefined {
   const base = "/" + prefix.out.trim();
   const relative = [...listings.flatMap((listing) => paths(listing.out)), ...hidden].map((path) => posix.relative(base, "/" + path));
   return [...new Set(relative)].sort();
+}
+
+const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm;
+
+/** Each run of lines the working tree changes against commit `ref`, by file relative to `cwd`: `null` for a file `ref` does not hold; `undefined` outside a work tree or where `ref` names no commit. @internal */
+export function worktreeChangedBlocks(
+  cwd: string,
+  files: readonly string[],
+  ref = "HEAD",
+): Map<string, readonly ChangedBlock[] | null> | undefined {
+  const held = worktreeSourcesAt(cwd, files, ref);
+  if (held === undefined) return undefined;
+  return withPrivateIndex(cwd, (env) => {
+    const blocks = new Map<string, readonly ChangedBlock[] | null>();
+    for (const file of files) {
+      const source = held.get(file) ?? null;
+      if (source === null) {
+        blocks.set(file, null);
+        continue;
+      }
+      const diff = git(
+        cwd,
+        [...READ_EVERY_FILE, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "-U0", ref, "--", `:(literal)${file}`],
+        env,
+      );
+      if (!diff.ok) return undefined;
+      const lines = source.split(/(?<=\n)/);
+      const hunks = [...diff.out.matchAll(HUNK)].map(([, oldStart, oldCount = "1", start, count = "1"]) => ({
+        line: Number(start),
+        count: Number(count),
+        old: lines.slice(Number(oldStart) - 1, Number(oldStart) - 1 + Number(oldCount)).join(""),
+      }));
+      blocks.set(file, hunks);
+    }
+    return blocks;
+  });
 }
 
 function underGitCheckout(cwd: string): boolean {

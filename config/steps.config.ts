@@ -48,6 +48,7 @@ import {
   createNodeExportsStep,
   createPackagingStep,
   createReachableFilesStep,
+  createRedProofStep,
   createSecretsBoundaryStep,
   createSsrBoundaryStep,
   createStubGlobalsStep,
@@ -91,6 +92,8 @@ import {
   DESIGN_CORPUS_EXCLUDED,
   DOC_SYMBOL_NON_EXPORTS,
   LICENSE_HEADERS,
+  RED_PROOF_EXCLUDED,
+  RED_PROOF_EXEMPT,
   SURFACE_SPECS,
   TOOLING_CROSSINGS,
 } from "./exemptions";
@@ -468,7 +471,11 @@ const TIERS: StepTiers = {
     ),
     ...dbSteps.static,
   ],
-  unit: [createTierRef("static"), createTestStep({ sources: ["src/", "warden/src/"], leavesNoTemp: true, parallel: true, timeoutMs: 30_000 })],
+  unit: [
+    createTierRef("static"),
+    createTestStep({ sources: ["src/", "warden/src/"], leavesNoTemp: true, parallel: true, timeoutMs: 30_000 }),
+    createRedProofStep({ root: repoRoot, sources: ["src", "warden/src", ...RED_PROOF_EXCLUDED], exempt: RED_PROOF_EXEMPT }),
+  ],
   runtime: [createTierRef("unit"), ...dbSteps.runtime],
   scheduled: [createTierRef("runtime"), createBrowserStep(), createWorkerdStep({ leavesNoTemp: true }), createCrossEngineStep()],
 };

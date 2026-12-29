@@ -418,6 +418,8 @@ export interface StepBase {
   widen?: (cwd: string) => readonly string[] | Promise<readonly string[]>;
   /** Names an input outside the work tree, such as an installed package's version, whose change runs the step whole; `undefined` leaves it to `watches`. */
   stamp?: (cwd: string) => string | undefined | Promise<string | undefined>;
+  /** Judges only the change since `HEAD`, so while there is one `--reuse` accepts a receipt recorded against the same `HEAD` alone. */
+  judgesChange?: true;
 }
 
 /** A step run as an external process, reported from the tail of its captured output. @public */

@@ -1,3 +1,5 @@
+import type { RedProofExemption } from "../src/tooling/gate/red-proof/types";
+
 /** The design corpus, excluded from every check that judges class literals. */
 export const DESIGN_CORPUS_EXCLUDED = "!src/ui/design";
 
@@ -115,3 +117,30 @@ export const DOC_SYMBOL_NON_EXPORTS: ReadonlyMap<string, string> = new Map([
   ["createDurableChallengeStore", "the counter-example `NAMESPACES.md` names as the adapter name forge never uses"],
   ["createTestHarness", "wrangler's API, which the runtime suites and `testing/harness` run on"],
 ]);
+
+/** Sources the in-memory red proof cannot judge: assertions kept outside a `.test.ts` file, and the plugin that serves the alterations, loaded before it could alter itself. */
+export const RED_PROOF_EXCLUDED: readonly string[] = ["!src/testing/auth-stores-rules.ts", "!src/tooling/gate/red-proof/preload.ts"];
+
+/** Changed code the red proof lets no test notice, each entry quoting it exactly and saying why nothing observable changes. */
+export const RED_PROOF_EXEMPT: readonly RedProofExemption[] = [
+  {
+    file: "src/tooling/cli/worktree.ts",
+    code: "!diff.ok",
+    reason: "git fails here only where the repository breaks between two calls, because the calls before it answered",
+  },
+  {
+    file: "src/tooling/gate/red-proof/scratch.ts",
+    code: "return false;",
+    reason: "without it the function returns `undefined`, which its one caller negates to the same answer",
+  },
+  {
+    file: "src/tooling/gate/red-proof/scratch.ts",
+    code: '!existsSync("/proc")',
+    reason: "it tells apart only systems with and without `/proc`, and the tests run on one of them",
+  },
+  {
+    file: "src/tooling/gate/red-proof/scratch.ts",
+    code: "!/^\\d+$/.test(pid)",
+    reason: "the other names under `/proc` are no process id, so the kill it skips throws and is caught",
+  },
+];

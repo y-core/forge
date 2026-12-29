@@ -309,7 +309,7 @@ describe("the shipped agent definitions, merged per kind", () => {
     }
   });
 
-  it("hold a plan to acceptance criteria and abuse cases, cc-dev to the user's agreement, and cc-test to each abuse case", () => {
+  it("hold a plan to acceptance criteria and abuse cases, cc-test and cc-dev to the user's agreement, and cc-test to each abuse case", () => {
     const flat = (file: string) => agents.filter(({ name }) => name.endsWith(file)).map(({ text }) => text.replace(/\s+/g, " "));
     const section = (text: string, from: string, to: string) => {
       const format = text.slice(text.indexOf("## Return format"));
@@ -330,7 +330,9 @@ describe("the shipped agent definitions, merged per kind", () => {
       expect(text).toContain("state why the approach is complete");
     }
     const waits = "The plan waits for the user's agreement, and your brief does not say it was given";
-    expect(flat("/cc-dev.md").map((text) => text.includes(waits))).toEqual([true, true]);
+    for (const agent of ["/cc-test.md", "/cc-dev.md"]) {
+      expect([agent, ...flat(agent).map((text) => text.slice(text.indexOf("## When to stop")).includes(waits))]).toEqual([agent, true, true]);
+    }
     expect(flat("/cc-test.md").map((text) => text.includes("Each abuse case in the plan becomes a negative test"))).toEqual([true, true]);
   });
 });
@@ -406,12 +408,40 @@ describe("the shipped session skills", () => {
       expect([
         agent,
         text.includes("(`CODE_RULES.md` §4c)"),
-        /## Red proof - <test name> — <what was absent[^>]*> — <the failure line>/.test(format),
+        /## Red proof - <test name> — <what was absent[^>]*> — <the failure line>, or "none: no behavior added or altered"/.test(format),
       ]).toEqual([agent, true, true]);
     }
     const handoff = flatten("skills/shared/handoff/SKILL.md");
     const checklist = handoff.slice(handoff.indexOf("Run the pre-handoff checklist"), handoff.indexOf("On a set's first handoff"));
-    expect(checklist).toContain("has its red proof (`CODE_RULES.md` §4c), and the task's resolution carries it");
+    expect(checklist).toContain(
+      "Each behavior the change adds or alters has its red proof (`CODE_RULES.md` §4c), and the task's resolution carries it",
+    );
+  });
+
+  it("put a failing test before the code in the plan, in cc-test, in cc-dev and in each seed's order of agents", () => {
+    for (const kind of ["apps", "libs"] as const) {
+      const agents = mergeLayeredTree(listSyncTrees(join(wardenRoot, "claude"), kind)[0]?.from ?? [], "forge");
+      const flat = (file: string) => (agents.get(file) ?? "").replace(/\s+/g, " ");
+      const planner = flat("cc-plan.md");
+      const sequence = planner.slice(planner.indexOf("## Sequence and errors"), planner.indexOf("Do not reorder it"));
+      expect({
+        kind,
+        sequence: /failing tests \(`cc-test`\) → .*implement/.test(sequence),
+        testPlan: planner.slice(planner.indexOf("## Test plan")).includes("the failure it shows before the code exists"),
+        testBeforeDev: /Use before cc-dev/.test(flat("cc-test.md")),
+        testAfterDev: /after cc-dev/i.test(flat("cc-test.md")),
+        devStartsRed: flat("cc-dev.md").includes("**Write no behavior before a test fails for the lack of it**"),
+        seed: flatten(`seed/CLAUDE.${kind}.md`).includes("`cc-plan` → `cc-test` → `cc-dev`"),
+      }).toEqual({ kind, sequence: true, testPlan: true, testBeforeDev: true, testAfterDev: false, devStartsRed: true, seed: true });
+    }
+  });
+
+  it("block a change whose behavior has no red proof, in the review standard of both kinds", () => {
+    for (const kind of ["apps", "libs"]) {
+      const review = readFileSync(join(wardenRoot, `canon/${kind}/CODE_REVIEW.md`), "utf-8");
+      const invariants = review.slice(review.indexOf("## 2. "), review.indexOf("## 3. "));
+      expect([kind, /^\| Each behavior .* has a test seen to fail without it \| .*`CODE_RULES\.md`? §4c/m.test(invariants)]).toEqual([kind, true]);
+    }
   });
 
   it("return a task to cc-plan when a third round repeats a class the reviewer names", () => {

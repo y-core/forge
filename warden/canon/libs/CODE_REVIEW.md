@@ -58,6 +58,7 @@ Group findings by file, then by severity, critical first. **Never write a secret
 | Untrusted input is validated at the boundary | `BOUNDARIES.md` §3 |
 | No PII reaches a log record | `BOUNDARIES.md` §4 |
 | A security guard has both a pass and a fail test | `TESTING.md` §5a |
+| Each behavior a change adds or alters has a test seen to fail without it | `CODE_RULES.md` §4c |
 | A behavioral claim deleted from a comment is landed as an assertion | `CODE_RULES.md` §5e, `TESTING.md` §3f |
 | No interface field carries a gloss that spells its own name back | `CODE_RULES.md` §5f |
 
@@ -107,7 +108,7 @@ No command decides these. Read the named code and answer the question.
 | Namespace classification | new imports in the namespace | Is there a cross-namespace edge the graph does not declare? (`NAMESPACE_DESIGN.md` §3b) |
 | Guard placement | the chain declaration and the controller | Is each guard declared in a covering chain group or the route's middleware list, not inline in the handler? A route guarded by neither is the finding. |
 | Async lifetime | each function whose promise reaches `waitUntil` or a flush | Does the promise cover every piece of work the function started? (`LIBRARY_ARCHITECTURE.md` §6) |
-| Test sufficiency | each new test | If the mechanism it names were deleted, would it still pass? (`TESTING.md` §3d) |
+| Test sufficiency | each new test, and the red proof in the task's resolution | If the mechanism it names were deleted, would it still pass? (`TESTING.md` §3d) Where no red proof is given, remove the code with `forge red-proof` and see. |
 | Weakened bar | each skipped or deleted test, removed assertion, `warden-allow` or other suppression, raised baseline, detector exclusion | Is the reason stated, in the change or the task's resolution? |
 | Name reachability | each new export | Could a domain reader name it from the question it answers, and does every word earn its place? (`CODE_RULES.md` §7) |
 | Prose that earns nothing | every comment and README paragraph in the diff | Does it say what no name, type or test says? A behavioral claim needs a pinning test (`CODE_RULES.md` §5b, §5e). |

@@ -48,11 +48,17 @@ task (§5), because the reviewer approved the stated subject and not a refactor 
 a schema or a destructive operation, or changes an existing one incompatibly. Any other change, such as a bug fix, a document or an internal
 change, does not wait. Nor does one whose criteria and assumptions the user already approved, as in a plan they asked to have implemented.
 
-Before `cc-dev` starts, the session shows the user the plan's acceptance criteria and its assumptions, and its brief to `cc-dev` says they were
-agreed. A wrong criterion found here costs a sentence, and found at review it costs the change.
+Before `cc-test` starts, the session shows the user the plan's acceptance criteria and its assumptions, and its briefs to `cc-test` and `cc-dev` say
+they were agreed. A wrong criterion found here costs a sentence, and found at review it costs the change.
 
-**Before it dispatches `cc-dev`, the session writes the plan's criteria into the task's `doneWhen`**, as the user corrected them where the change
+**Before it dispatches `cc-test`, the session writes the plan's criteria into the task's `doneWhen`**, as the user corrected them where the change
 waited, because the reviewer judges against that field. So each criterion names a check this repository can run (§5).
+
+### 1d. The failing test comes before the code
+
+**`cc-test` runs before `cc-dev`.** It writes the plan's tests and returns the failure of each, and `cc-dev` writes the code that makes them pass. A
+session or an agent that does both jobs keeps the same order (`CODE_RULES.md` §4c). `cc-dev` never edits one of those tests to make it pass: it
+returns a test it finds wrong to `cc-test`.
 
 ## 2. Choosing the tool for a job
 

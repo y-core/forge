@@ -48,6 +48,7 @@ export {
   createPackagingStep,
   createPlaywrightProjectStep,
   createReachableFilesStep,
+  createRedProofStep,
   createSecretsBoundaryStep,
   createSecretsConfigStep,
   createServiceWorkerStep,
@@ -191,6 +192,8 @@ export { checkFakeNames, findMisnamedFakes, validateFakeNames } from "./checks/f
 export { checkTestImports, validateTestImports } from "./checks/test-imports";
 export type { DeclaredImportsCheckOptions } from "./checks/types";
 export { checkDeclaredImports } from "./checks/declared-imports";
+export type { RedProofCheckOptions, RedProofExemption } from "./red-proof/types";
+export { checkRedProof } from "./red-proof/check";
 export type { ReachableFilesCheckOptions } from "./checks/types";
 export { checkReachableFiles } from "./checks/reachable-files";
 export type { UnusedExportsCheckOptions } from "./checks/types";

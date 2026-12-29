@@ -314,3 +314,11 @@ export type WorktreeListing =
   | { readonly kind: "listed"; readonly paths: string[] }
   | { readonly kind: "outside" }
   | { readonly kind: "failed"; readonly reason: string };
+
+/** A run of lines the working tree changed, with the text `HEAD` held there. @internal */
+export interface ChangedBlock {
+  /** 1-indexed first line in the working tree; where `count` is 0, the line the removed ones followed. */
+  line: number;
+  count: number;
+  old: string;
+}

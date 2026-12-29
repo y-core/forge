@@ -10,6 +10,7 @@ import { createCurateCommand } from "../curate/commands";
 import { createDbCommands } from "../db/commands";
 import { createDeployedMigrate } from "../db/migrate/deployed";
 import { createGateBinCommand } from "../gate/command";
+import { createRedProofCommand } from "../gate/red-proof/copy";
 import { createReleaseBinCommand } from "../release/release";
 
 /** The `--root` an argv states, in either `--root <path>` or `--root=<path>` form. @internal */
@@ -40,6 +41,7 @@ export async function createRootCommand(root?: string): Promise<CommandBase> {
   const tree = createCommand({ name: "forge", description: "Build, verify, release, and provision a @y-core/forge application" });
 
   addCommand(tree, createGateBinCommand(root));
+  addCommand(tree, createRedProofCommand(root));
   addCommand(tree, createReleaseBinCommand(root));
   addCommand(tree, createCurateCommand());
   addCommand(tree, createCfCommands({ migrate: createDeployedMigrate() }));

@@ -219,6 +219,16 @@ list; an unlisted export still passes, because the declaration is the claim.
 `mod.ts`. Forge's own modules would then load the bundle while their siblings load the source, splitting module state such as `createVouchedCheck`'s
 registry in two.
 
+### 2o. Altered code and `process.kill`
+
+**The red-proof step serves each alteration in memory**, so no reader of the checkout meets a file without its guard
+([`CODE_RULES.md`](../warden/canon/shared/CODE_RULES.md#4c-a-change-starts-from-a-failing-test) §4c).
+
+**`process.kill` in altered code reaches only its own run.** The step alters its own sources too, and a cleanup without its condition kills every
+process its user owns. The plugin that serves the alteration also holds `process.kill`, so `RED_PROOF_EXCLUDED` in `config/exemptions.ts` keeps
+that plugin from being altered. Nothing else is held back ([gate
+README](../src/tooling/gate/README.md#proving-that-tests-notice-a-change)).
+
 ## 3. The compatibility-flag posture every forge app states
 
 <!-- rule:forge-worker-compat-posture --> forge targets the pure Workers surface, so a dependency that reaches for a Node built-in is refused rather

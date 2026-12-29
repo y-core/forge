@@ -25,8 +25,8 @@ yet.
    3. A removed or renamed name is searched for everywhere: code, tests, docs, the changelog and the agent and skill sources.
    4. A deliberate exception to a rule is recorded where the repository records exceptions.
    5. Each `warden check --diff HEAD` hit is triaged against its triage line.
-   6. Each fix and each new guard has its red proof (`CODE_RULES.md` §4c), and the task's resolution carries it: the test name, what was absent and
-      the failure line.
+   6. Each behavior the change adds or alters has its red proof (`CODE_RULES.md` §4c), and the task's resolution carries it: the test name, what was
+      absent and the failure line. For several, give the test files, the number of tests seen to fail and one failure line.
    7. On a re-handoff, each fixed finding's class has been searched for across the scope, and every instance fixed.
 3. **On a set's first handoff, dispatch `cc-prereview`** with the brief `pre-review: <scope>` alone, wait for its notification, and fix what it
    returns that holds up. Its findings are advice and never a verdict (`AGENT_WORKFLOW.md` §5a); a re-handoff skips it.

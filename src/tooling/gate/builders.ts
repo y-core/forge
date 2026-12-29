@@ -98,6 +98,8 @@ import type { DeclaredGraph } from "./checks/types";
 import { checkUnusedExports, measureUnusedExports, readUnusedExportsBaseline, tightenUnusedExportsBaseline } from "./checks/unused-exports";
 import { hasWorkerd } from "./checks/workerd";
 import { PLAYWRIGHT_RESULTS } from "./playwright-results";
+import { checkRedProof, hasOxcParser } from "./red-proof/check";
+import type { RedProofCheckOptions } from "./red-proof/types";
 import { digestSecretFiles } from "./secret-file-stamp";
 import type { BrowserProbes, CheckStep, CommandStep, Step, StepRequirement } from "./types";
 import type { PlaywrightStepOptions, SourceStepOptions, StepOptions } from "./types";
@@ -230,6 +232,15 @@ export function createTestStep(
     ...(options.leavesNoTemp === true ? { leavesNoTemp: true } : {}),
     ...resolveWatches(options.watches),
   };
+}
+
+/** Fails an alteration of the code changed since `HEAD` that the nearest `bun test` files do not notice, and warns of some of the code it leaves unproved; altered code runs with this user's rights, and only its `process.kill` is held to its own run, not a `kill` command or a deletion. @public */
+export function createRedProofStep(config: RedProofCheckOptions, options: StepOptions = {}): CheckStep {
+  const step = createCheckStep("red-proof", () => checkRedProof(config), options, {
+    requires: { tool: "oxc-parser", probe: hasOxcParser, hint: "run `bun add -d oxc-parser`" },
+    watches: deriveSourceWatches(config.sources),
+  });
+  return { ...step, judgesChange: true };
 }
 
 function playwrightClientVersion(): string {
@@ -524,7 +535,7 @@ export function createBarrelDisciplineStep(config: BarrelDisciplineCheckOptions,
 /** Fails each public name or subpath changed since `HEAD` that the changelog's `[Unreleased]` body does not name. @public */
 export function createChangelogCoverageStep(config: ChangelogCoverageCheckOptions, options: StepOptions = {}): CheckStep {
   // No watches: it reads every `exports` target, of any name, and git's HEAD, which no path list bounds.
-  return createCheckStep("validate-changelog-coverage", () => checkChangelogCoverage(config), options);
+  return { ...createCheckStep("validate-changelog-coverage", () => checkChangelogCoverage(config), options), judgesChange: true };
 }
 
 /** Fails each verb-prefixed identifier a document cites that nothing exports, declares or exempts. @public */

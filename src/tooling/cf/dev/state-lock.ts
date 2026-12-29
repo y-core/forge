@@ -71,7 +71,8 @@ function createExclusive(path: string, text: string): boolean {
   }
 }
 
-function readPidNamespace(): string | null {
+/** The pid namespace this process runs in, `null` where there is no `/proc`. @internal */
+export function readPidNamespace(): string | null {
   try {
     return readlinkSync("/proc/self/ns/pid");
   } catch {
