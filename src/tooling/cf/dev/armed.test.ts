@@ -163,6 +163,7 @@ describe("isArmedInput and isTypesOnlyInput", () => {
     },
     { name: "a config that itself lies under `.forge/`", path: ".forge/p/.forge/assets.ts", project: ".forge/p", source: BUILT, armed: true },
     { name: "a file that does not exist", armed: true },
+    { name: "a directory named like the assets module", beside: { ".forge/assets.ts/index.ts": BUILT }, armed: true },
   ];
 
   for (const { name, path = ".forge/assets.ts", project = ".", source, beside, armed, typesOnly = false } of cases) {
