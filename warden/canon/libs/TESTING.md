@@ -30,10 +30,10 @@ program makes the reference typecheck and the stub cannot stop it.
 
 ### 1c. The browser set
 
-A browser test runs in a real browser under its own verb and config. The set runs at `scheduled` (§6c), because starting a browser is heavy;
+A browser test runs in a real browser under its own verb and config. The set runs at `push` (§6c), because starting a browser is heavy;
 narrowing it buys little, since a spec reaches nearly every source file.
 
-Chromium is the set's engine. Another engine is a `scheduled` row of the same table, added when consumers need wider compatibility.
+Chromium is the set's engine. Another engine is a `push` row of the same table, added when consumers need wider compatibility.
 
 <!-- rule:libs-testing-no-dom-shim --> A shim shadows the runtime's own `Request`, `Response` and `fetch`, whose semantics are the product, and
 certifies components against a platform that lacks their features.
@@ -189,7 +189,7 @@ signal to inject its dependencies.
 
 ### 6a. One command, nested tiers
 
-There is one gate command, with tiers `static ⊆ unit ⊆ runtime ⊆ scheduled` selected by `--tier`. A bare invocation runs `runtime`.
+There is one gate command, with tiers `static ⊆ unit ⊆ runtime ⊆ push` selected by `--tier`. A bare invocation runs `runtime`.
 
 | Moment | Runs |
 | --- | --- |
@@ -216,9 +216,9 @@ A step's tier follows from what it needs, so it is predictable from the step alo
 | `static` | judges the source and runs nothing |
 | `unit` | runs code in the test process, with nothing installed but the repository's dependencies |
 | `runtime` | needs a Worker runtime or a local database, and runs only when the pending changes reach it |
-| `scheduled` | is heavy, or judges a finished change; every row at this tier runs whole |
+| `push` | is heavy, or judges a finished change; every row at this tier runs whole |
 
-**Cost moves a step only into `scheduled`.** A slow type-aware lint stays in `static`, because a tier chosen by taste is one nobody can predict.
+**Cost moves a step only into `push`.** A slow type-aware lint stays in `static`, because a tier chosen by taste is one nobody can predict.
 A step is heavy when any of these holds:
 
 - it starts a browser, or runs any suite under Playwright;
@@ -226,7 +226,7 @@ A step is heavy when any of these holds:
 - it is a soak, a live-network or a deep property run;
 - its test set takes more than 60 seconds, or one test in it more than 10.
 
-A heavy test inside `unit` is split into its own `scheduled` set, never deleted or skipped. The price is that a heavy step's break surfaces at the
+A heavy test inside `unit` is split into its own `push` set, never deleted or skipped. The price is that a heavy step's break surfaces at the
 next push to `main` or tag, not at approval.
 
 <!-- rule:libs-testing-no-dropped-case --> A skip or a todo drops its own case, and a focus can drop every other one, while the step still reports
@@ -235,8 +235,8 @@ green. A condition on a prerequisite the machine may lack is not a drop: the cas
 <!-- rule:libs-testing-declares-gate-scripts --> Each name says the moment it guards, so a command learned in one repository works in the next.
 The push hook looks for `verify:push` by name, so a repository without it is unguarded.
 
-Below `scheduled`, a step runs only when the pending changes reach it. Derive its reach from a graph a check already holds, never a hand-kept path
-list; `scheduled` runs every step whole as the backstop. `selectStepRuns` and `resolveTiers` document selection and table expansion.
+Below `push`, a step runs only when the pending changes reach it. Derive its reach from a graph a check already holds, never a hand-kept path
+list; `push` runs every step whole as the backstop. `selectStepRuns` and `resolveTiers` document selection and table expansion.
 
 ### 6d. A scoped run is not a gate run
 

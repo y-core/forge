@@ -184,7 +184,7 @@ describe("listLabel()", () => {
   it("states the dependency as required from the runtime tier up, where its absence is a failure", () => {
     const browser: Step = { label: "test:browser", tail: 10, cmd: ["playwright"], requires: { tool: "chromium", hint: "x" } };
 
-    for (const tier of ["runtime", "scheduled"] as const) expect(listLabel(browser, tier)).toBe("test:browser (requires chromium)");
+    for (const tier of ["runtime", "push"] as const) expect(listLabel(browser, tier)).toBe("test:browser (requires chromium)");
   });
 
   it("names every tool of a step that requires a list, in order", () => {
@@ -244,7 +244,7 @@ describe("formatFixSummary()", () => {
 
 describe("formatMissingRequirement()", () => {
   it("fails the step from the runtime tier up, naming the absent tool and the remedy verbatim", () => {
-    for (const tier of ["runtime", "scheduled"] as const) {
+    for (const tier of ["runtime", "push"] as const) {
       expect(formatMissingRequirement("test:browser", "Playwright server", "set `PW_TEST_CONNECT_WS_ENDPOINT`", tier)).toBe(
         "✗ test:browser — Playwright server not found; set `PW_TEST_CONNECT_WS_ENDPOINT`",
       );
@@ -261,7 +261,7 @@ describe("formatMissingRequirement()", () => {
   });
 
   it("prints a multi-route remedy unwrapped, since not every remedy is a single command", () => {
-    expect(formatMissingRequirement("validate-class-groups", "tailwindcss", "run `a`, or set `TAILWIND_PATH`", "scheduled")).toBe(
+    expect(formatMissingRequirement("validate-class-groups", "tailwindcss", "run `a`, or set `TAILWIND_PATH`", "push")).toBe(
       "✗ validate-class-groups — tailwindcss not found; run `a`, or set `TAILWIND_PATH`",
     );
   });
@@ -301,8 +301,8 @@ describe("formatReused()", () => {
   const tree = "0123456789abcdef0123456789abcdef01234567";
 
   it("names the tier and the full hash of the run it stands on, and says no step ran", () => {
-    expect(formatReused("verify", { tree, tier: "scheduled", root: "/repo", table: "d".repeat(64), forge: "e".repeat(64), labels: ["lint"] })).toBe(
-      `✓ verify — reused the passing scheduled run of tree ${tree}; no step ran`,
+    expect(formatReused("verify", { tree, tier: "push", root: "/repo", table: "d".repeat(64), forge: "e".repeat(64), labels: ["lint"] })).toBe(
+      `✓ verify — reused the passing push run of tree ${tree}; no step ran`,
     );
   });
 });
@@ -355,7 +355,7 @@ describe("the lines about a commit bound for a push", () => {
 
   it("say what a release that cleared nothing leaves to do", () => {
     expect(formatReleaseUncleared("abc")).toBe(
-      "○ this release did not clear abc, because its gate did not pass at `--tier scheduled` on exactly what that commit holds — run `bun run verify:push` on a clean checkout of it before you push",
+      "○ this release did not clear abc, because its gate did not pass at `--tier push` on exactly what that commit holds — run `bun run verify:push` on a clean checkout of it before you push",
     );
   });
 });
@@ -374,8 +374,8 @@ describe("formatNothingAffected()", () => {
   });
 
   it("says several changed paths touch no step, in the plural", () => {
-    expect(formatNothingAffected("verify --tier scheduled --affected", { changed: 3, total: 40 })).toBe(
-      "○ verify --tier scheduled --affected — 3 changed paths touch no step; nothing ran ⚠ scoped run (0 of 40 steps) — not the gate",
+    expect(formatNothingAffected("verify --tier push --affected", { changed: 3, total: 40 })).toBe(
+      "○ verify --tier push --affected — 3 changed paths touch no step; nothing ran ⚠ scoped run (0 of 40 steps) — not the gate",
     );
   });
 });

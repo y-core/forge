@@ -35,10 +35,10 @@ const LADDER: StepTiers = {
   static: [row("lint"), row("format")],
   unit: [createTierRef("static"), row("test")],
   runtime: [createTierRef("unit"), command("db:lint")],
-  scheduled: [createTierRef("runtime"), command("test:browser")],
+  push: [createTierRef("runtime"), command("test:browser")],
 };
 
-const LADDER_WITHOUT_SCHEDULED: StepTiers = {
+const LADDER_WITHOUT_PUSH: StepTiers = {
   static: [row("lint")],
   unit: [createTierRef("static"), row("test")],
   runtime: [createTierRef("unit"), command("db:lint")],
@@ -46,11 +46,11 @@ const LADDER_WITHOUT_SCHEDULED: StepTiers = {
 
 describe("createTierRef()", () => {
   it("builds a reference naming the tier", () => {
-    expect([createTierRef("static"), createTierRef("unit"), createTierRef("runtime"), createTierRef("scheduled")]).toEqual([
+    expect([createTierRef("static"), createTierRef("unit"), createTierRef("runtime"), createTierRef("push")]).toEqual([
       { tier: "static" },
       { tier: "unit" },
       { tier: "runtime" },
-      { tier: "scheduled" },
+      { tier: "push" },
     ]);
   });
 });
@@ -73,7 +73,7 @@ describe("resolveTiers() — expansion", () => {
       static: ["lint", "format"],
       unit: ["lint", "format", "test"],
       runtime: ["lint", "format", "test", "db:lint"],
-      scheduled: ["lint", "format", "test", "db:lint", "test:browser"],
+      push: ["lint", "format", "test", "db:lint", "test:browser"],
     });
   });
 
@@ -92,36 +92,30 @@ describe("resolveTiers() — expansion", () => {
   });
 
   it("homes a row reached through two levels of reference in the tier that declares it", () => {
-    expect(resolved(LADDER).scheduled?.home).toEqual({
-      lint: "static",
-      format: "static",
-      test: "unit",
-      "db:lint": "runtime",
-      "test:browser": "scheduled",
-    });
+    expect(resolved(LADDER).push?.home).toEqual({ lint: "static", format: "static", test: "unit", "db:lint": "runtime", "test:browser": "push" });
   });
 
   it("holds only a tier's own rows where it names no reference", () => {
-    expect(labelsIn(resolved({ static: [row("lint")], scheduled: [row("browser")] })).scheduled).toEqual(["browser"]);
+    expect(labelsIn(resolved({ static: [row("lint")], push: [row("browser")] })).push).toEqual(["browser"]);
   });
 
   it("runs a tier the table does not declare as the nearest declared tier below it, and names that tier", () => {
     const table = resolved({ static: [row("lint")], runtime: [createTierRef("static"), row("db")] });
 
-    expect(labelsIn(table)).toEqual({ static: ["lint"], unit: ["lint"], runtime: ["lint", "db"], scheduled: ["lint", "db"] });
-    expect([table.unit?.from, table.runtime?.from, table.scheduled?.from]).toEqual(["static", undefined, "runtime"]);
+    expect(labelsIn(table)).toEqual({ static: ["lint"], unit: ["lint"], runtime: ["lint", "db"], push: ["lint", "db"] });
+    expect([table.unit?.from, table.runtime?.from, table.push?.from]).toEqual(["static", undefined, "runtime"]);
   });
 
   it("names the declared tier a fallback runs through two undeclared tiers", () => {
-    expect(resolved({ static: [row("lint")] }).scheduled?.from).toBe("static");
+    expect(resolved({ static: [row("lint")] }).push?.from).toBe("static");
   });
 
   it("homes a fallback tier's rows where the declared tier homes them", () => {
-    expect(resolved(LADDER_WITHOUT_SCHEDULED).scheduled?.home).toEqual({ lint: "static", test: "unit", "db:lint": "runtime" });
+    expect(resolved(LADDER_WITHOUT_PUSH).push?.home).toEqual({ lint: "static", test: "unit", "db:lint": "runtime" });
   });
 
   it("leaves a tier with no declared tier at or below it out of the result", () => {
-    expect(Object.keys(resolved({ unit: [row("test")] }))).toEqual(["unit", "runtime", "scheduled"]);
+    expect(Object.keys(resolved({ unit: [row("test")] }))).toEqual(["unit", "runtime", "push"]);
   });
 
   it("lets a reference name an undeclared tier that falls back to a declared one", () => {
@@ -175,14 +169,47 @@ describe("resolveTiers() — references it refuses", () => {
       // @ts-expect-error -- a tier may include only a lower one
       { unit: [createTierRef("unit")] },
       // @ts-expect-error -- a tier may include only a lower one
-      { runtime: [createTierRef("scheduled")], scheduled: [] },
+      { runtime: [createTierRef("push")], push: [] },
     ];
 
     expect(tables.map(refusal)).toEqual([
       'The static tier includes createTierRef("static"), which is not below it — a tier may include only a lower one.',
       'The unit tier includes createTierRef("unit"), which is not below it — a tier may include only a lower one.',
-      'The runtime tier includes createTierRef("scheduled"), which is not below it — a tier may include only a lower one.',
+      'The runtime tier includes createTierRef("push"), which is not below it — a tier may include only a lower one.',
     ]);
+  });
+});
+
+describe("resolveTiers() — keys that name no tier", () => {
+  const KNOWN = "Known tiers: static, unit, runtime, push.";
+
+  const untyped = (tiers: Record<string, unknown>): StepTiers => tiers as StepTiers;
+
+  it("refuses `scheduled`, the former name of `push`, and says to rename it", () => {
+    expect(refusal(untyped({ static: [row("lint")], scheduled: [row("browser")] }))).toBe(
+      `The step table declares an unknown tier: "scheduled". ${KNOWN} \`scheduled\` is now \`push\` — rename it.`,
+    );
+  });
+
+  it("refuses any other unknown key by name, offering no rename", () => {
+    expect(refusal(untyped({ static: [row("lint")], nightly: [row("browser")] }))).toBe(
+      `The step table declares an unknown tier: "nightly". ${KNOWN}`,
+    );
+  });
+
+  it("names every unknown key at once, before it reports what else is wrong with the table", () => {
+    expect(refusal(untyped({ static: [row("lint"), row("lint")], nightly: [], weekly: [] }))).toBe(
+      `The step table declares an unknown tier: "nightly", "weekly". ${KNOWN}`,
+    );
+  });
+
+  it.each([
+    ["first", (known: StepTiers, stale: StepTiers) => mergeTiers(stale, known)],
+    ["second", (known: StepTiers, stale: StepTiers) => mergeTiers(known, stale)],
+  ] as const)("still refuses the key once `mergeTiers` has merged it in from its %s table", (_position, merge) => {
+    expect(refusal(merge({ static: [row("lint")] }, untyped({ scheduled: [row("browser")] })))).toBe(
+      `The step table declares an unknown tier: "scheduled". ${KNOWN} \`scheduled\` is now \`push\` — rename it.`,
+    );
   });
 });
 
@@ -202,10 +229,10 @@ describe("resolveTiers() — duplicate labels", () => {
     expect(refusal({ static: [row("a"), row("a"), row("a"), row("b"), row("b"), row("c")] })).toBe(duplicate("a, b", "static"));
   });
 
-  it("refuses the whole table for a duplicate in scheduled, so a static run of it is refused too", () => {
-    const tiers: StepTiers = { static: [row("lint")], scheduled: [row("browser"), row("browser")] };
+  it("refuses the whole table for a duplicate in push, so a static run of it is refused too", () => {
+    const tiers: StepTiers = { static: [row("lint")], push: [row("browser"), row("browser")] };
 
-    expect(refusal(tiers)).toBe(duplicate("browser", "scheduled"));
+    expect(refusal(tiers)).toBe(duplicate("browser", "push"));
   });
 
   it("refuses a duplicate brought in by including a tier twice", () => {
@@ -255,7 +282,7 @@ describe("flattenStepTiers()", () => {
   it("walks the tiers in ascending order whatever order the table's keys were written in", () => {
     const [lint, test, db, browser] = [row("lint"), row("test"), row("db"), row("browser")];
 
-    expect(flattenStepTiers({ scheduled: [browser], runtime: [db], unit: [test], static: [lint] })).toEqual([lint, test, db, browser]);
+    expect(flattenStepTiers({ push: [browser], runtime: [db], unit: [test], static: [lint] })).toEqual([lint, test, db, browser]);
   });
 
   it("keeps a tier's declared order", () => {

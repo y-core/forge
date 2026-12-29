@@ -677,7 +677,7 @@ export function createReleaseCommand(
       // HEAD is read last, so a commit landed on top meanwhile cannot stand in for the released one.
       const holdsWhatPassed = (tree: string): boolean =>
         deps.worktreeChanges(cwd)?.length === 0 && deps.worktreeHash(cwd) === tree && deps.resolveCommit(cwd, "HEAD") === released;
-      if (passed?.tier === "scheduled" && holdsWhatPassed(passed.tree)) {
+      if (passed?.tier === "push" && holdsWhatPassed(passed.tree)) {
         const record = { tree: passed.tree, forge: installedForgeDigest(), passedAt: passed.passedAt };
         const written = deps.recordVerifiedCommit(cwd, released, record);
         console.log(`\n${written ? formatCommitCleared(released) : formatCommitUnrecorded(released)}`);

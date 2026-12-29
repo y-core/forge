@@ -433,7 +433,7 @@ export function createCloudflareWorkerSteps(stated: CloudflareWorkerStepOptions 
     static: [...steps, ...(db?.static ?? [])],
     unit: [createTierRef("static"), ...testRows, ...proofs.slice(0, 1)],
     runtime: [createTierRef("unit"), ...(db?.runtime ?? [])],
-    scheduled: [
+    push: [
       createTierRef("runtime"),
       createDevBundleStep(devTrees),
       ...proofs.slice(1),

@@ -33,7 +33,17 @@ export function isStepsConfig(value: unknown): value is StepsConfig {
   return typeof tiers === "object" && tiers !== null && !Array.isArray(tiers);
 }
 
-/** Concatenates two tables tier by tier, `a`'s rows first, declaring each tier either declares. @public */
+/** The remedy for a name that is no tier: the known tiers, and `push` where the name is its former one. @internal */
+export function describeKnownTiers(unknown: readonly string[]): string {
+  const renamed = unknown.includes("scheduled") ? " `scheduled` is now `push` — rename it." : "";
+  return `Known tiers: ${GATE_TIERS.join(", ")}.${renamed}`;
+}
+
+function listUnknownTiers(tiers: StepTiers): readonly string[] {
+  return Object.keys(tiers).filter((key) => !GATE_TIERS.some((known) => known === key));
+}
+
+/** Concatenates two tables tier by tier, `a`'s rows first, declaring each tier either declares and keeping a key that names no tier for `resolveTiers` to refuse. @public */
 export function mergeTiers(a: StepTiers, b: StepTiers): StepTiers {
   const mergeKey = <K extends GateTier>(key: K): [K, readonly TierEntry<K>[]][] => {
     const left: readonly TierEntry<K>[] | undefined = a[key];
@@ -41,7 +51,8 @@ export function mergeTiers(a: StepTiers, b: StepTiers): StepTiers {
     if (left === undefined && right === undefined) return [];
     return [[key, [...(left ?? []), ...(right ?? [])]]];
   };
-  return Object.fromEntries(GATE_TIERS.flatMap((key) => mergeKey(key))) as StepTiers;
+  const keys = new Set([...GATE_TIERS, ...listUnknownTiers(a), ...listUnknownTiers(b)]) as ReadonlySet<GateTier>;
+  return Object.fromEntries([...keys].flatMap((key) => mergeKey(key))) as StepTiers;
 }
 
 function findDuplicateLabels(steps: readonly Step[]): readonly string[] {
@@ -58,8 +69,14 @@ function findNearestTierBelow(resolved: Partial<Record<GateTier, ResolvedTier>>,
   return undefined;
 }
 
-/** Expands every `createTierRef()` reference in place, runs an undeclared tier as the nearest declared one below it, and refuses a reference to a non-lower tier or to one nothing below declares, and a label a tier holds twice. @public */
+/** Expands every `createTierRef()` reference in place, runs an undeclared tier as the nearest declared one below it, and refuses a key that names no tier, a reference to a non-lower tier or to one nothing below declares, and a label a tier holds twice. @public */
 export function resolveTiers(tiers: StepTiers): Result<ResolvedTiers, string> {
+  const unknown = listUnknownTiers(tiers);
+  if (unknown.length > 0) {
+    const named = unknown.map((key) => `"${key}"`).join(", ");
+    return err(`The step table declares an unknown tier: ${named}. ${describeKnownTiers(unknown)}`);
+  }
+
   const resolved: Partial<Record<GateTier, ResolvedTier>> = {};
 
   for (const key of GATE_TIERS) {

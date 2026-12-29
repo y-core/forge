@@ -168,11 +168,11 @@ export interface CloudflareWorkerStepOptions {
   root?: string;
   /** Whether to emit the `forge db` rows: the digests in `static`, the lint, the replay and the types check in `runtime`. Defaults to `false`. */
   db?: boolean;
-  /** Whether to emit the `scheduled`-tier `test:browser` row on Chromium. Defaults to `false`. */
+  /** Whether to emit the `push`-tier `test:browser` row on Chromium. Defaults to `false`. */
   browser?: boolean;
-  /** Whether to emit the scheduled-tier `test:workerd` row. Defaults to `false`. */
+  /** Whether to emit the `push`-tier `test:workerd` row. Defaults to `false`. */
   workerd?: boolean;
-  /** Whether to emit the scheduled-tier row for one Playwright project, `integration` under `true`. Defaults to `false`. */
+  /** Whether to emit the `push`-tier row for one Playwright project, `integration` under `true`. Defaults to `false`. */
   integration?:
     | boolean
     | {
@@ -258,7 +258,7 @@ export interface SummaryInput {
   ms: number;
 }
 
-/** The record that clears a commit for a push: the whole `scheduled` gate passed on it, or on the same tree before `forge release` committed it. */
+/** The record that clears a commit for a push: the whole `push` gate passed on it, or on the same tree before `forge release` committed it. */
 export interface VerifiedCommit {
   tree: string;
   /** The digest of the forge package that cleared it. */
@@ -346,7 +346,7 @@ export interface SemVer {
 export type BumpKind = "major" | "minor" | "patch";
 
 /** The tiers in ascending order. @public */
-export const GATE_TIERS = ["static", "unit", "runtime", "scheduled"] as const;
+export const GATE_TIERS = ["static", "unit", "runtime", "push"] as const;
 
 /** How much of the table to run. @public */
 export type GateTier = (typeof GATE_TIERS)[number];

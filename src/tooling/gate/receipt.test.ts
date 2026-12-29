@@ -134,10 +134,10 @@ describe("recordReceipt()", () => {
 
   it("keeps a higher-tier receipt for the same tree over a lower-tier one", () => {
     const root = worktreeClone();
-    recordReceipt(root, receipt({ tier: "scheduled" }));
+    recordReceipt(root, receipt({ tier: "push" }));
     recordReceipt(root, receipt({ tier: "static" }));
 
-    expect(readReceipt(root)?.tier).toBe("scheduled");
+    expect(readReceipt(root)?.tier).toBe("push");
   });
 
   it("replaces a runtime receipt from another base with a lower-tier pass, which the standing receipt no longer vouches for", () => {
@@ -150,7 +150,7 @@ describe("recordReceipt()", () => {
 
   it("replaces a higher-tier receipt that never ran a step the lower-tier pass ran", () => {
     const root = worktreeClone();
-    recordReceipt(root, receipt({ tier: "scheduled", labels: ["typecheck"] }));
+    recordReceipt(root, receipt({ tier: "push", labels: ["typecheck"] }));
     recordReceipt(root, receipt({ tier: "static", labels: ["typecheck", "lint"] }));
 
     expect(readReceipt(root)?.tier).toBe("static");
@@ -158,10 +158,10 @@ describe("recordReceipt()", () => {
 
   it("keeps a higher-tier receipt for the same tree when the stamps are equal, and replaces it when they differ", () => {
     const root = worktreeClone();
-    recordReceipt(root, receipt({ tier: "scheduled", stamps: { db: "1.0.0" } }));
+    recordReceipt(root, receipt({ tier: "push", stamps: { db: "1.0.0" } }));
     recordReceipt(root, receipt({ tier: "static", stamps: { db: "1.0.0" } }));
 
-    expect(readReceipt(root)?.tier).toBe("scheduled");
+    expect(readReceipt(root)?.tier).toBe("push");
 
     recordReceipt(root, receipt({ tier: "static", stamps: { db: "1.0.1" } }));
 
@@ -210,7 +210,7 @@ describe("recordReceipt()", () => {
 
   it("replaces a receipt for a different tree, whatever its tier", () => {
     const root = worktreeClone();
-    recordReceipt(root, receipt({ tier: "scheduled" }));
+    recordReceipt(root, receipt({ tier: "push" }));
     recordReceipt(root, receipt({ tree: OTHER, tier: "static" }));
 
     expect(readReceipt(root)).toEqual(receipt({ tree: OTHER, tier: "static" }));
@@ -218,7 +218,7 @@ describe("recordReceipt()", () => {
 
   it("replaces a higher-tier receipt that another gate root recorded over the same tree", () => {
     const root = worktreeClone();
-    recordReceipt(root, receipt({ tier: "scheduled" }));
+    recordReceipt(root, receipt({ tier: "push" }));
     recordReceipt(root, receipt({ tier: "static", root: "/repo/apps/b" }));
 
     expect(readReceipt(root)).toEqual(receipt({ tier: "static", root: "/repo/apps/b" }));
@@ -227,9 +227,9 @@ describe("recordReceipt()", () => {
   it("replaces a receipt for the same tree with a higher-tier one", () => {
     const root = worktreeClone();
     recordReceipt(root, receipt({ tier: "static" }));
-    recordReceipt(root, receipt({ tier: "scheduled" }));
+    recordReceipt(root, receipt({ tier: "push" }));
 
-    expect(readReceipt(root)?.tier).toBe("scheduled");
+    expect(readReceipt(root)?.tier).toBe("push");
   });
 
   it("changes neither the tree hash nor git status, since it lives in the git directory", () => {
@@ -369,8 +369,8 @@ describe("receiptCovers()", () => {
     expect(receiptCovers(receipt(), wanted)).toBe(true);
   });
 
-  it("lets a scheduled receipt cover a unit request", () => {
-    expect(receiptCovers(receipt({ tier: "scheduled" }), wanted)).toBe(true);
+  it("lets a push receipt cover a unit request", () => {
+    expect(receiptCovers(receipt({ tier: "push" }), wanted)).toBe(true);
   });
 
   it("refuses a static receipt for a unit request", () => {
@@ -386,12 +386,12 @@ describe("receiptCovers()", () => {
   });
 
   it("ignores the base of a receipt from any other tier while no step judges a change", () => {
-    expect(receiptCovers(receipt({ tier: "scheduled", base: OTHER }), { ...wanted, tier: "runtime", base: TREE })).toBe(true);
-    expect(receiptCovers(receipt({ tier: "scheduled" }), { ...wanted, tier: "runtime", base: TREE })).toBe(true);
+    expect(receiptCovers(receipt({ tier: "push", base: OTHER }), { ...wanted, tier: "runtime", base: TREE })).toBe(true);
+    expect(receiptCovers(receipt({ tier: "push" }), { ...wanted, tier: "runtime", base: TREE })).toBe(true);
     expect(receiptCovers(receipt({ base: OTHER }), { ...wanted, base: TREE })).toBe(true);
   });
 
-  it.each(["unit", "scheduled"] as const)("refuses a %s receipt of another base while a step judges the change since it", (tier) => {
+  it.each(["unit", "push"] as const)("refuses a %s receipt of another base while a step judges the change since it", (tier) => {
     const pending = { ...wanted, labels: ["red-proof"], base: TREE, judgesChange: true };
 
     expect(receiptCovers(receipt({ tier, base: OTHER, labels: ["red-proof"] }), pending)).toBe(false);

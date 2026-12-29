@@ -77,7 +77,7 @@
     "verify:edit": "bun run src/tooling/root/bin.ts verify --root . --tier static",
     "verify:review": "bun run src/tooling/root/bin.ts verify --root . --tier unit",
     "verify:commit": "bun run src/tooling/root/bin.ts verify --root . --tier runtime",
-    "verify:push": "bun run src/tooling/root/bin.ts verify --root . --tier scheduled",
+    "verify:push": "bun run src/tooling/root/bin.ts verify --root . --tier push",
     "prepublishOnly": "bun run verify:push"
   },
   "sideEffects": [

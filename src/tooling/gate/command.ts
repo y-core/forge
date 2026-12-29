@@ -49,7 +49,7 @@ import {
   formatUntouched,
 } from "./report";
 import { failsWhenAbsent, isCheckStep, listRequirements, selectStepRuns } from "./steps";
-import { defineStepsConfig, isStepsConfig, resolveTiers } from "./tiers";
+import { defineStepsConfig, describeKnownTiers, isStepsConfig, resolveTiers } from "./tiers";
 import { GATE_TIERS } from "./types";
 import type {
   CheckStep,
@@ -234,7 +234,7 @@ async function settleReach(
 function resolveTier(flag: string | undefined): Result<GateTier, string> {
   if (flag === undefined) return ok(DEFAULT_TIER);
   const named = GATE_TIERS.find((candidate) => candidate === flag);
-  if (named === undefined) return err(`Unknown --tier: "${flag}". Known tiers: ${GATE_TIERS.join(", ")}.`);
+  if (named === undefined) return err(`Unknown --tier: "${flag}". ${describeKnownTiers([flag])}`);
   return ok(named);
 }
 
@@ -463,7 +463,7 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
           : undefined;
       const judgesChange = (): boolean => steps.some((step) => step.judgesChange === true) && worktreeChanges(cwd)?.length !== 0;
       const clearCommit = (): void => {
-        if (tier !== "scheduled" || judged?.changes === undefined) return;
+        if (tier !== "push" || judged?.changes === undefined) return;
         if (judged.changes.length > 0) {
           log(formatCommitUncleared(style));
           return;

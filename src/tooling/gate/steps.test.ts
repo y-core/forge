@@ -17,7 +17,7 @@ function ladder(rows: { [K in GateTier]?: readonly Step[] }): ResolvedTiers {
     static: [...(rows.static ?? [])],
     unit: [createTierRef("static"), ...(rows.unit ?? [])],
     runtime: [createTierRef("unit"), ...(rows.runtime ?? [])],
-    scheduled: [createTierRef("runtime"), ...(rows.scheduled ?? [])],
+    push: [createTierRef("runtime"), ...(rows.push ?? [])],
   });
 }
 
@@ -28,7 +28,7 @@ const FIXTURE_TIERS: StepTiers = {
   ],
   unit: [createTierRef("static"), { label: "delta", tail: 10, cmd: ["d"] }],
   runtime: [createTierRef("unit"), { label: "gamma", tail: 10, cmd: ["c"] }],
-  scheduled: [createTierRef("runtime")],
+  push: [createTierRef("runtime")],
 };
 
 const fixture = resolved(FIXTURE_TIERS);
@@ -113,7 +113,7 @@ describe("selectStepRuns() — the resolved tier's rows", () => {
 
 describe("selectStepRuns() — --only filtering", () => {
   it("narrows to the named labels and marks the run scoped", () => {
-    const result = selectStepRuns(fixture, { tier: "scheduled", only: ["gamma", "alpha"] });
+    const result = selectStepRuns(fixture, { tier: "push", only: ["gamma", "alpha"] });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -122,7 +122,7 @@ describe("selectStepRuns() — --only filtering", () => {
   });
 
   it("preserves table order regardless of the order the labels were given", () => {
-    const result = selectStepRuns(fixture, { tier: "scheduled", only: ["gamma", "alpha"] });
+    const result = selectStepRuns(fixture, { tier: "push", only: ["gamma", "alpha"] });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -187,12 +187,12 @@ describe("selectStepRuns() — refusals", () => {
     expect(result.error).toBe("No steps selected for a unit run — refusing to report a green gate that ran nothing.");
   });
 
-  it("names the scheduled tier in its refusal too", () => {
-    const result = selectStepRuns(resolved({ scheduled: [] }), { tier: "scheduled" });
+  it("names the push tier in its refusal too", () => {
+    const result = selectStepRuns(resolved({ push: [] }), { tier: "push" });
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toBe("No steps selected for a scheduled run — refusing to report a green gate that ran nothing.");
+    expect(result.error).toBe("No steps selected for a push run — refusing to report a green gate that ran nothing.");
   });
 });
 
@@ -214,7 +214,7 @@ describe("selectStepRuns() — table validity", () => {
       runtime: [{ label: "browser", tail: 10, cmd: ["playwright"], requires: { tool: "chromium", hint: "install it" } }],
     });
 
-    expect(selectStepRuns(table, { tier: "scheduled" }).ok).toBe(true);
+    expect(selectStepRuns(table, { tier: "push" }).ok).toBe(true);
   });
 
   it("calls no probe, so selection stays pure and a machine cannot change which steps were chosen", () => {
@@ -239,10 +239,7 @@ describe("selectStepRuns() — table validity", () => {
   });
 
   it("refuses a malformed row a lower tier never selects, whichever tier was asked for", () => {
-    const table = ladder({
-      static: [{ label: "lint", tail: 10, cmd: ["l"] }],
-      scheduled: [{ label: "browser", tail: 10, cmd: ["b"], watches: [] }],
-    });
+    const table = ladder({ static: [{ label: "lint", tail: 10, cmd: ["l"] }], push: [{ label: "browser", tail: 10, cmd: ["b"], watches: [] }] });
 
     expect(selectStepRuns(table, { tier: "static" }).ok).toBe(false);
   });
@@ -273,9 +270,9 @@ describe("selectStepRuns() — the paths a change touches", () => {
 
   function affected(
     changed: readonly string[],
-    extra: { tier?: "static" | "scheduled"; gateInputs?: readonly string[]; only?: readonly string[] } = {},
+    extra: { tier?: "static" | "push"; gateInputs?: readonly string[]; only?: readonly string[] } = {},
   ): string[] {
-    const result = selectStepRuns(WATCHED, { tier: extra.tier ?? "scheduled", changed, ...extra });
+    const result = selectStepRuns(WATCHED, { tier: extra.tier ?? "push", changed, ...extra });
     return result.ok ? labelsOf(result.data.steps) : [`refused: ${result.error}`];
   }
 
@@ -303,14 +300,14 @@ describe("selectStepRuns() — the paths a change touches", () => {
   });
 
   it("selects nothing, and refuses nothing, for an empty change list", () => {
-    const result = selectStepRuns(WATCHED, { tier: "scheduled", changed: [] });
+    const result = selectStepRuns(WATCHED, { tier: "push", changed: [] });
 
     expect(result).toEqual({ ok: true, data: { steps: [], reach: {}, total: 4, scoped: true } });
   });
 
   it("gives an empty selection when no declared glob matches and every step declares one", () => {
     const declared = ladder({ static: [UI, DOCS], runtime: [BROWSER] });
-    const result = selectStepRuns(declared, { tier: "scheduled", changed: ["scripts/x.sh"] });
+    const result = selectStepRuns(declared, { tier: "push", changed: ["scripts/x.sh"] });
 
     expect(result.ok && labelsOf(result.data.steps)).toEqual([]);
   });
@@ -342,7 +339,7 @@ describe("selectStepRuns() — the paths a change touches", () => {
   it("refuses a nested watches glob that matches no file, naming the row, the field and the glob", () => {
     const files = ["src/ui/a.ts", "README.md"];
     const refusal = (step: Step): string => {
-      const result = selectStepRuns(resolved({ scheduled: [step] }), { tier: "scheduled", files });
+      const result = selectStepRuns(resolved({ push: [step] }), { tier: "push", files });
       return result.ok ? "" : result.error;
     };
 
@@ -395,7 +392,7 @@ describe("selectStepRuns() — the paths a change touches", () => {
   it("refuses a dead glob on a row the run's tier and --only leave out, since the table is malformed for every run", () => {
     const table = ladder({
       static: [{ label: "lint", tail: 10, cmd: ["l"] }],
-      scheduled: [{ label: "webkit", tail: 10, cmd: ["w"], watches: ["src/gone/**"] }],
+      push: [{ label: "webkit", tail: 10, cmd: ["w"], watches: ["src/gone/**"] }],
     });
     const result = selectStepRuns(table, { tier: "static", only: ["lint"], files: ["src/ui/a.ts"] });
 
@@ -407,17 +404,14 @@ describe("selectStepRuns() — the paths a change touches", () => {
   });
 
   it("keeps the tier order under a change list", () => {
-    const table = resolved({
-      static: [{ label: "lint", tail: 10, cmd: ["l"], watches: ["src/**"] }],
-      scheduled: [BROWSER, createTierRef("static")],
-    });
-    const result = selectStepRuns(table, { tier: "scheduled", changed: ["src/a.ts"] });
+    const table = resolved({ static: [{ label: "lint", tail: 10, cmd: ["l"], watches: ["src/**"] }], push: [BROWSER, createTierRef("static")] });
+    const result = selectStepRuns(table, { tier: "push", changed: ["src/a.ts"] });
 
     expect(result.ok && labelsOf(result.data.steps)).toEqual(["browser", "lint"]);
   });
 
   it("marks the run scoped under a change list even when every step is selected", () => {
-    const result = selectStepRuns(WATCHED, { tier: "scheduled", changed: ["package.json"] });
+    const result = selectStepRuns(WATCHED, { tier: "push", changed: ["package.json"] });
 
     expect(result.ok && result.data.scoped).toBe(true);
   });
@@ -441,7 +435,7 @@ describe("selectStepRuns() — how each step reaches the pending changes", () =>
       { label: "browser", tail: 10, cmd: ["b"], watches: ["src/**"] },
       { label: "db", tail: 10, cmd: ["d"], watches: ["db/**"] },
     ],
-    scheduled: [{ label: "webkit", tail: 10, cmd: ["w"], watches: ["src/**"] }],
+    push: [{ label: "webkit", tail: 10, cmd: ["w"], watches: ["src/**"] }],
   });
 
   function reachAt(runTier: GateTier, pending: readonly string[] | undefined, gateInputs?: readonly string[]): Record<string, string> {
@@ -469,7 +463,7 @@ describe("selectStepRuns() — how each step reaches the pending changes", () =>
     expect(reachAt("runtime", ["tools/gen.ts"], ["tools/**"])).toMatchObject({ browser: "whole", db: "whole" });
   });
 
-  it("runs every row whole below `runtime` and at `scheduled`, whatever is pending", () => {
+  it("runs every row whole below `runtime` and at `push`, whatever is pending", () => {
     const pending = ["src/ui/a.ts"];
 
     expect(GATE_TIERS.filter((runTier) => runTier !== "runtime").map((runTier) => reachAt(runTier, pending))).toEqual([

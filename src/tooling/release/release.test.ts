@@ -1988,7 +1988,7 @@ describe("createReleaseCommand() — clearing the release commit for a push", ()
   };
 
   it("asks for the tier of the tree the gate judged, then records the commit it tagged and says so", () => {
-    const fake = at(createFakeRepo(), "scheduled");
+    const fake = at(createFakeRepo(), "push");
 
     const logs = fake.run();
 
@@ -1998,7 +1998,7 @@ describe("createReleaseCommand() — clearing the release commit for a push", ()
   });
 
   it("keeps the tier on the gate record, so a resumed release that skips the gate records its commit too", () => {
-    const fake = interrupted("scheduled");
+    const fake = interrupted("push");
     fake.repo.today = new Date(2026, 1, 4);
 
     fake.run();
@@ -2018,8 +2018,8 @@ describe("createReleaseCommand() — clearing the release commit for a push", ()
     expect(logs.filter((line) => line.includes(UNCLEARED))).toHaveLength(1);
   });
 
-  it("records nothing under --allow-unverified, even with a scheduled receipt on record, and says so", () => {
-    const fake = at(createFakeRepo(), "scheduled");
+  it("records nothing under --allow-unverified, even with a push receipt on record, and says so", () => {
+    const fake = at(createFakeRepo(), "push");
 
     const logs = fake.run([], { ...RESUME_FLAGS, "allow-unverified": true });
 
@@ -2028,7 +2028,7 @@ describe("createReleaseCommand() — clearing the release commit for a push", ()
   });
 
   it("records nothing when the gate judged a change the release does not carry", () => {
-    const fake = at(createFakeRepo(), "scheduled");
+    const fake = at(createFakeRepo(), "push");
     fake.repo.work["src/new.ts"] = "export {};\n";
 
     const logs = fake.run([], { ...RESUME_FLAGS, "allow-dirty": true });
@@ -2038,7 +2038,7 @@ describe("createReleaseCommand() — clearing the release commit for a push", ()
   });
 
   it("clears nothing when a change the release left out is committed on top while the tag is cut", () => {
-    const fake = at(createFakeRepo(), "scheduled");
+    const fake = at(createFakeRepo(), "push");
     fake.repo.work["src/new.ts"] = "export {};\n";
     fake.deps.createTag.mockImplementation((_cwd: string, tag: string): void => {
       fake.repo.tags.push(tag);
@@ -2052,7 +2052,7 @@ describe("createReleaseCommand() — clearing the release commit for a push", ()
   });
 
   it("clears nothing on a resumed release whose record names another tree than the commit's", () => {
-    const fake = interrupted("scheduled");
+    const fake = interrupted("push");
     const record = fake.repo.records.get("v1.1.0");
     if (record === undefined) throw new Error("expected a gate record");
     fake.repo.records.set("v1.1.0", { ...record, tree: "f".repeat(40) });
@@ -2065,7 +2065,7 @@ describe("createReleaseCommand() — clearing the release commit for a push", ()
   describe("with a stageFiles path the commit does not hold", () => {
     const CONFIG = { stageFiles: ["package.json", "CHANGELOG.md", "bun.lock"] };
     const committedWithLock = (): Fake => {
-      const fake = at(committedRepo(), "scheduled");
+      const fake = at(committedRepo(), "push");
       fake.repo.head["bun.lock"] = "broken\n";
       fake.repo.work["bun.lock"] = "fixed\n";
       fake.repo.records.clear();
@@ -2089,7 +2089,7 @@ describe("createReleaseCommand() — clearing the release commit for a push", ()
     });
 
     it("clears nothing when the gate judged a changelog edit stageFiles leaves out", () => {
-      const fake = at(createFakeRepo(), "scheduled");
+      const fake = at(createFakeRepo(), "push");
       fake.repo.work["CHANGELOG.md"] = (fake.repo.work["CHANGELOG.md"] ?? "").replace("- a thing", "- a thing\n- another");
 
       fake.run([], RESUME_FLAGS, { stageFiles: ["package.json"] });
@@ -2099,7 +2099,7 @@ describe("createReleaseCommand() — clearing the release commit for a push", ()
   });
 
   it("clears a clean committed release its own gate run judged", () => {
-    const fake = at(committedRepo(), "scheduled");
+    const fake = at(committedRepo(), "push");
     fake.repo.records.clear();
     const head = fake.repo.headSha;
 
@@ -2109,7 +2109,7 @@ describe("createReleaseCommand() — clearing the release commit for a push", ()
   });
 
   it("records nothing when the tag could not be cut", () => {
-    const fake = at(createFakeRepo(), "scheduled");
+    const fake = at(createFakeRepo(), "push");
     fake.deps.createTag.mockImplementation((): void => {
       throw new Error("no tag");
     });
@@ -2118,7 +2118,7 @@ describe("createReleaseCommand() — clearing the release commit for a push", ()
   });
 
   it("still tags, and says a push will be refused, when the record cannot be written", () => {
-    const fake = at(createFakeRepo(), "scheduled");
+    const fake = at(createFakeRepo(), "push");
     fake.deps.recordVerifiedCommit.mockImplementation(() => false);
 
     const logs = fake.run();
@@ -2212,9 +2212,9 @@ describe("forge release end to end in a real repository", () => {
   });
 
   it.each([
-    ["scheduled", true, "* -text\n"],
+    ["push", true, "* -text\n"],
     ["runtime", false, "* -text\n"],
-    ["scheduled", true, "*.bat text eol=crlf\n"],
+    ["push", true, "*.bat text eol=crlf\n"],
   ] as const)("clears the release commit from the receipt a real %s gate leaves: %p, under .gitattributes %j", async (tier, clears, attributes) => {
     const fixture = releaseRepo();
     const { root } = fixture;
@@ -2225,7 +2225,7 @@ describe("forge release end to end in a real repository", () => {
       const rows = `[{ label: "ok", run: () => ({ ok: true, findings: [], summary: "" }) }]`;
       writeFileSync(
         join(root, DEFAULT_STEPS_CONFIG),
-        `export const stepsConfig = { tiers: { static: ${rows}, unit: ${rows}, runtime: ${rows}, scheduled: ${rows} } };\n`,
+        `export const stepsConfig = { tiers: { static: ${rows}, unit: ${rows}, runtime: ${rows}, push: ${rows} } };\n`,
       );
       writeFileSync(join(root, ".gitattributes"), attributes);
       writeFileSync(join(root, "run.bat"), "echo a\r\n");
@@ -2248,12 +2248,12 @@ describe("forge release end to end in a real repository", () => {
       const remote = join(scratch, "remote.git");
       git(root, ["init", "-q", "--bare", remote]);
       git(root, ["remote", "add", "origin", remote]);
-      const gate = ["bun", join(import.meta.dir, "../root/bin.ts"), "verify", "--root", root, "--tier", "scheduled"];
+      const gate = ["bun", join(import.meta.dir, "../root/bin.ts"), "verify", "--root", root, "--tier", "push"];
       writeFileSync(join(root, "config/release.config.ts"), `export const releaseConfig = { gateCommand: ${JSON.stringify(gate)} };\n`);
       const rows = `[{ label: "ok", run: () => ({ ok: true, findings: [], summary: "" }) }]`;
       writeFileSync(
         join(root, DEFAULT_STEPS_CONFIG),
-        `export const stepsConfig = { tiers: { static: ${rows}, unit: ${rows}, runtime: ${rows}, scheduled: ${rows} } };\n`,
+        `export const stepsConfig = { tiers: { static: ${rows}, unit: ${rows}, runtime: ${rows}, push: ${rows} } };\n`,
       );
       const manifest = JSON.parse(MANIFEST_1_0_0);
       writeFileSync(join(root, "package.json"), `${JSON.stringify({ ...manifest, scripts: { "verify:push": gate.join(" ") } }, null, 2)}\n`);

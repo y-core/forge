@@ -479,7 +479,7 @@ const TIERS: StepTiers = {
     createRedProofStep(RED_PROOF),
   ],
   runtime: [createTierRef("unit"), ...dbSteps.runtime],
-  scheduled: [
+  push: [
     createTierRef("runtime"),
     createRedProofStep({ ...RED_PROOF, since: "pushed" }),
     createBrowserStep(),

@@ -88,7 +88,7 @@ export const releaseConfig = defineReleaseConfig({
 ```
 
 The default gate also clears the release commit for a push ([`@y-core/forge/tooling/gate`][gate-production]). The release clears nothing, and
-says so, under `--allow-unverified`, under a gate below `--tier scheduled`, or when the commit does not hold exactly what the gate judged. Run
+says so, under `--allow-unverified`, under a gate below `--tier push`, or when the commit does not hold exactly what the gate judged. Run
 `bun run verify:push` on the commit before you push it.
 
 `stageFiles` replaces the derived list, so name the changelog yourself. A release that promotes the changelog also commits its sections file,

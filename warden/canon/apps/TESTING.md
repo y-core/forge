@@ -196,7 +196,7 @@ dependencies.
 
 ### 6a. One command, nested tiers
 
-**One gate command runs four nested tiers, `static ⊆ unit ⊆ runtime ⊆ scheduled`, selected with `--tier`.** A bare run is `runtime`, the
+**One gate command runs four nested tiers, `static ⊆ unit ⊆ runtime ⊆ push`, selected with `--tier`.** A bare run is `runtime`, the
 approval gate. The `@y-core/forge/tooling/gate` README teaches the flags, and the app's step table is the only list of its rows.
 
 **A run passes only when every step it ran reports zero errors**; one lint warning is a failure. Fix type errors first, since they cascade into
@@ -209,9 +209,9 @@ misleading lint and test failures.
 | `static` | judges the source and runs nothing |
 | `unit` | runs code in the test process, with nothing installed but the app's dependencies |
 | `runtime` | needs workerd or a local database, and runs only where the pending changes reach it |
-| `scheduled` | is heavy, or judges a finished change such as the deployed bundle |
+| `push` | is heavy, or judges a finished change such as the deployed bundle |
 
-**A heavy step goes to `scheduled`, the only boundary cost decides.** A step is heavy when it:
+**A heavy step goes to `push`, the only boundary cost decides.** A step is heavy when it:
 
 - starts a browser, or runs any suite under Playwright, a Worker-runtime suite included;
 - runs a Worker-runtime suite on every change, with nothing declaring which changes reach it;
@@ -276,11 +276,11 @@ reaches the ledger as a task.
 An app deploys from `production`, which takes only commits already on `main`. Forge's `docs/BUILD_TOOLING.md` §2j and
 `docs/CLOUDFLARE_TOOLING.md` §2 own the rulings, and the `@y-core/forge/tooling/cf` README teaches the steps.
 
-**The browser set starts at `scheduled`**, because a browser makes a step heavy (§6a). Between pushes to `main`, a browser spec is the developing
+**The browser set starts at `push`**, because a browser makes a step heavy (§6a). Between pushes to `main`, a browser spec is the developing
 agent's call: one spec on one engine, `bun run test:browser -- <spec>`, where a UI change needs confirming. That run is scoped, never a task
 check.
 
-**Chromium is the browser set's engine.** An app needing wider compatibility merges `createCrossEngineStep()` into its `scheduled` tier, and
+**Chromium is the browser set's engine.** An app needing wider compatibility merges `createCrossEngineStep()` into its `push` tier, and
 then every spec runs on Firefox and WebKit too; it tags no cross-engine subset. Its wiring is in the `@y-core/forge/tooling/gate` README.
 An engine difference is fixed, or skipped as the case's first line with
 `test.skip(browserName === "…", "<task-id>: <symptom on this engine>")` after the task is filed. A spec needing a Chromium-only capability, such

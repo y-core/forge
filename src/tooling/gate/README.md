@@ -136,7 +136,7 @@ Install `oxc-parser`. `createCloudflareWorkerSteps` then runs two rows, which `r
 | Row | Tier | Reads the change since |
 | --- | --- | --- |
 | `red-proof` | `unit` | `HEAD`, so only what you have not committed |
-| `red-proof:unpushed` | `scheduled` | where `HEAD` left `origin/main` or, once that holds `HEAD`, the last release tag before it, such as `v1.2.0` |
+| `red-proof:unpushed` | `push` | where `HEAD` left `origin/main` or, once that holds `HEAD`, the last release tag before it, such as `v1.2.0` |
 
 The second row proves what is already committed, where the first has nothing to alter. It fails when it finds neither commit, as in a shallow
 clone: fetch `main` with its full history and tags, or name a commit in `redProof: { since }`.
@@ -151,7 +151,7 @@ const redProof = { root: process.cwd(), sources: ["src"] };
 
 const tiers = {
   unit: [createTestStep({ sources: ["src"] }), createRedProofStep(redProof)],
-  scheduled: [createTierRef("unit"), createRedProofStep({ ...redProof, since: "pushed" })],
+  push: [createTierRef("unit"), createRedProofStep({ ...redProof, since: "pushed" })],
 };
 ```
 
@@ -283,13 +283,13 @@ an absent tool ends the row at each tier. When you pass a `probe`, probe for the
 
 ## Running Firefox and WebKit
 
-Merge `createCrossEngineStep()` into your `scheduled` tier, and declare the projects with `createCrossEngineProjects` from
+Merge `createCrossEngineStep()` into your `push` tier, and declare the projects with `createCrossEngineProjects` from
 [`@y-core/forge/tooling/playwright`][playwright-readme]:
 
 ```ts
 import { createCloudflareWorkerSteps, createCrossEngineStep, mergeTiers } from "@y-core/forge/tooling/gate";
 
-mergeTiers(createCloudflareWorkerSteps({ browser: true }), { scheduled: [createCrossEngineStep()] })
+mergeTiers(createCloudflareWorkerSteps({ browser: true }), { push: [createCrossEngineStep()] })
 ```
 
 The row needs the compat Playwright server: start it with `devctl infra up playwright-compat`, and set `PLAYWRIGHT_COMPAT_WS_ENDPOINT` to its

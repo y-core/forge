@@ -1317,7 +1317,7 @@ describe("checkConfigFiles() — the manifest", () => {
     "verify:edit": "forge verify --tier static",
     "verify:review": "forge verify --tier unit",
     "verify:commit": "forge verify --tier runtime",
-    "verify:push": "forge verify --tier=scheduled",
+    "verify:push": "forge verify --tier=push",
   };
   const GATED = { scripts: SCRIPTS };
 
@@ -1347,7 +1347,7 @@ describe("checkConfigFiles() — the manifest", () => {
     ["verify:edit", "static", "unit"],
     ["verify:review", "unit", "static"],
     ["verify:commit", "runtime", "unit"],
-    ["verify:push", "scheduled", "runtime"],
+    ["verify:push", "push", "runtime"],
   ])("fails a `%s` that does not run `--tier %s`", (name, tier, other) => {
     const wrong: [string, string][] = [["package.json", `\`${name}\` does not run the gate with \`--tier ${tier}\``]];
     expect(manifestFindings({ scripts: { ...SCRIPTS, [name]: `forge verify --tier ${other}` } })).toEqual(wrong);

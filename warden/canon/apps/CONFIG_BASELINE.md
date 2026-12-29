@@ -72,7 +72,7 @@ holds twice.
 | `verify:edit` | `forge verify --tier static` |
 | `verify:review` | `forge verify --tier unit` |
 | `verify:commit` | `forge verify --tier runtime` |
-| `verify:push` | `forge verify --tier scheduled` |
+| `verify:push` | `forge verify --tier push` |
 | `fix` | `forge verify --fix`, which writes and reports nothing |
 | `lint` | `forge verify --only lint`, which reports and writes nothing |
 | `test` | `bun test` |

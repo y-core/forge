@@ -12,7 +12,7 @@ function recordPath(cwd: string, commit: string): string | undefined {
   return worktreeCommonGitPath(cwd, `${VERIFIED_DIR}/${commit}`);
 }
 
-/** Records that the whole `scheduled` gate passed on `commit`, in the git directory every work tree shares; `false` when nothing was written. */
+/** Records that the whole `push` gate passed on `commit`, in the git directory every work tree shares; `false` when nothing was written. */
 export function recordVerifiedCommit(cwd: string, commit: string, record: VerifiedCommit): boolean {
   const path = recordPath(cwd, commit);
   if (path === undefined) return false;

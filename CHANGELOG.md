@@ -20,6 +20,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Breaking Changes
 
+- **The gate tier `scheduled` is now `push`.** Rename the key in `config/steps.config.ts` and write `forge verify --tier push` in your `verify:push`
+  script. Until you do, `forge verify` fails and names the fix; any other key that names no tier now fails it too.
 - **`requireBearer` requires `scopes`, and an empty list throws when the guard is built.** Without it, a token of any scope passed. List what the
   route needs, or pass `scopes: "any"` to admit every valid token.
 - **`D1BackupHazard.kind` gains `"oversized"`**, so a `switch` over every kind needs the case. A Worker on an older forge that reads such a sidecar
@@ -27,7 +29,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`forge db reset --allow-unbacked` is now `--skip-backup-check`**, and `ResetOptions.allowUnbacked` is `skipBackupCheck`. What it does is
   unchanged: it removes a local database without a dump that proves its rows recoverable. Rename it in your scripts.
 - **`createCloudflareWorkerSteps` now runs `red-proof` and `red-proof:unpushed`; `redProof: false` leaves both out.** Install `oxc-parser`, fetch
-  full history and tags where `scheduled` runs ([why](src/tooling/gate/README.md#proving-that-tests-notice-a-change)), and move the options of a
+  full history and tags where `verify:push` runs ([why](src/tooling/gate/README.md#proving-that-tests-notice-a-change)), and move the options of a
   `createRedProofStep` you added yourself to `redProof`, or the gate refuses the duplicate label.
 
 ### Added

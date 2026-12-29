@@ -32,7 +32,7 @@ export const rules = defineRules([
   {
     id: "apps-testing-split-not-dropped",
     statement:
-      "A heavy test inside `unit` shall be split out into a scheduled row of its own, not deleted, skipped, left as a todo, dropped by a focused case or ignored.",
+      "A heavy test inside `unit` shall be split out into a `push` row of its own, not deleted, skipped, left as a todo, dropped by a focused case or ignored.",
     detectors: [
       {
         kind: "rg",
@@ -288,7 +288,7 @@ export const rules = defineRules([
   {
     id: "apps-testing-declares-gate-scripts",
     statement:
-      "An application's `package.json` shall declare `verify:edit`, `verify:review`, `verify:commit` and `verify:push`, running the gate with `--tier static`, `unit`, `runtime` and `scheduled`.",
+      "An application's `package.json` shall declare `verify:edit`, `verify:review`, `verify:commit` and `verify:push`, running the gate with `--tier static`, `unit`, `runtime` and `push`.",
     detectors: [{ kind: "step", label: "validate-config-files" }],
   },
 ]);

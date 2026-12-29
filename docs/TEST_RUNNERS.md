@@ -34,7 +34,7 @@ does not. An import from `"bun"` types the same in both, because the stub's modu
 
 ### 1c. The browser set
 
-**A `*.browser.ts` file runs in real Chromium under `bun run test:browser`**, at `scheduled` and whole, because a step that starts a browser is
+**A `*.browser.ts` file runs in real Chromium under `bun run test:browser`**, at `push` and whole, because a step that starts a browser is
 heavy ([`TESTING.md`](../warden/canon/libs/TESTING.md#6c-the-lines-between-the-tiers) §6c). `playwright.config.ts` owns discovery and projects. The
 set runs the installed `playwright` binary under node ([`NAMESPACES.md`](NAMESPACES.md#3c-a-surface-node-loads-is-published-prebuilt) §3c).
 
@@ -75,7 +75,7 @@ replacement for miniflare's `undici` drops the `cf` blob, so the proxy never for
 ([`src/testing/README.md`](../src/testing/README.md#running-a-suite-in-the-real-workers-runtime)). forge's Playwright wrapper,
 `tests/workerd/harness.fixture.ts`, stays unpublished, because publishing it would make `@playwright/test` a forge peer.
 
-**The set runs at `scheduled`, whole, and `test` does not reach `tests/workerd/`**, because a spec there needs a runtime and `unit` runs on a
+**The set runs at `push`, whole, and `test` does not reach `tests/workerd/`**, because a spec there needs a runtime and `unit` runs on a
 machine with none.
 
 <!-- rule:forge-workerd-binding-structural --> A Workers global binding type would pull `@cloudflare/workers-types` into a program that forge types
@@ -83,7 +83,7 @@ structurally.
 
 ### 1g. The cross-engine subset
 
-**This subset runs on Firefox and WebKit as `test:browser:cross-engine`, a `scheduled` row**, so a push to `main` and a tag wait on it: forge
+**This subset runs on Firefox and WebKit as `test:browser:cross-engine`, a `push` row**, so a push to `main` and a tag wait on it: forge
 ships the UI an application signs off against there. For an application those engines run every spec
 ([`TESTING.md`](../warden/canon/apps/TESTING.md#6e-one-tier-per-moment) §6e).
 

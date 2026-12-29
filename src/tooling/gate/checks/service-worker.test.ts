@@ -116,7 +116,7 @@ describe("checkServiceWorker", () => {
     { tier: "static", ok: true, findings: [], summary: "service worker: no recorded build, nothing to verify" },
     { tier: "unit", ok: false, findings: UNRECORDED, summary: "service worker: no recorded build" },
     { tier: "runtime", ok: false, findings: UNRECORDED, summary: "service worker: no recorded build" },
-    { tier: "scheduled", ok: false, findings: UNRECORDED, summary: "service worker: no recorded build" },
+    { tier: "push", ok: false, findings: UNRECORDED, summary: "service worker: no recorded build" },
   ] as const;
   for (const { tier, ok, findings, summary } of noRecord) {
     it(`${ok ? "passes" : "fails"} an unbuilt tree in a ${tier} run`, async () => {

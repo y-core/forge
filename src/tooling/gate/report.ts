@@ -170,12 +170,12 @@ export function formatReceiptStuck(path: string, style: Colorize = stylePlain): 
   return `${style.red("✗")} the receipt could not be withdrawn — \`--reuse\` may answer from an earlier green run until \`${path}\` is removed`;
 }
 
-/** Formats the line naming the commit a `scheduled` pass cleared for a push. */
+/** Formats the line naming the commit a `push` pass cleared for a push. */
 export function formatCommitCleared(commit: string, style: Colorize = stylePlain): string {
   return `${style.green("✓")} ${commit} may be pushed`;
 }
 
-/** Formats the line a `scheduled` pass over uncommitted changes prints, since no commit holds what it judged. */
+/** Formats the line a `push` pass over uncommitted changes prints, since no commit holds what it judged. */
 export function formatCommitUncleared(style: Colorize = stylePlain): string {
   return `${style.yellow("○")} this run judged uncommitted changes, so it cleared no commit for a push`;
 }
@@ -185,9 +185,9 @@ export function formatCommitUnrecorded(commit: string, style: Colorize = stylePl
   return `${style.red("✗")} ${commit} passed, but its record could not be written, so a push of it is refused`;
 }
 
-/** Formats the line `forge release` prints when its own gate did not judge exactly the commit it tagged, whole, at `scheduled`. */
+/** Formats the line `forge release` prints when its own gate did not judge exactly the commit it tagged, whole, at `push`. */
 export function formatReleaseUncleared(commit: string, style: Colorize = stylePlain): string {
-  return `${style.yellow("○")} this release did not clear ${commit}, because its gate did not pass at \`--tier scheduled\` on exactly what that commit holds — run \`bun run verify:push\` on a clean checkout of it before you push`;
+  return `${style.yellow("○")} this release did not clear ${commit}, because its gate did not pass at \`--tier push\` on exactly what that commit holds — run \`bun run verify:push\` on a clean checkout of it before you push`;
 }
 
 /** Formats the line a red run prints when its commit stays cleared for a push because the record could not be removed. */

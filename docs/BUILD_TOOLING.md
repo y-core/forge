@@ -115,7 +115,7 @@ run. `validate-reachable-files` stays an option because the app must name what i
 adopting it first writes a baseline or clears its unused exports.
 
 The `static` rows `validate-secrets-config`, `validate-stray-secret-files` and `validate-secrets-boundary` hold an app's secrets to its
-`defineSecrets` declaration, and `validate-dev-bundle` repeats the boundary on the bundle at `scheduled`.
+`defineSecrets` declaration, and `validate-dev-bundle` repeats the boundary on the bundle at `push`.
 
 - <!-- rule:forge-env-optional-not-a-var --> An `optional` name types a var an operator sets in the dashboard, and a top-level `vars` entry of that
   name overwrites the value on every deploy.

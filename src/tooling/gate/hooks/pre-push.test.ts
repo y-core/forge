@@ -9,7 +9,7 @@ import { cloneWorktree, worktreeFixture } from "../../cli/worktree.fixture";
 import { recordVerifiedCommit } from "../verified-commit";
 
 const hookPath = join(import.meta.dir, "pre-push.sh");
-const GATED = `${JSON.stringify({ name: "app", scripts: { "verify:push": "forge verify --tier scheduled" } })}\n`;
+const GATED = `${JSON.stringify({ name: "app", scripts: { "verify:push": "forge verify --tier push" } })}\n`;
 const FORMERLY_GATED = `${JSON.stringify({ name: "app", scripts: { "verify:scheduled": "forge verify --tier scheduled" } })}\n`;
 const UNGATED = `${JSON.stringify({ name: "lib", scripts: { test: "bun test" } })}\n`;
 

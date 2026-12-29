@@ -122,7 +122,7 @@ describe("checkAssetManifest", () => {
 
     for (const tier of ["unit", "runtime"] as const) expect((await run(tier)).ok).toBe(false);
 
-    const result = await run("scheduled");
+    const result = await run("push");
 
     expect(result.ok).toBe(false);
     expect(result.findings.map((f) => f.message)).toEqual([

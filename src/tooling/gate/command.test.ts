@@ -82,7 +82,7 @@ function isStepRows(table: readonly Step[] | StepTiers): table is readonly Step[
 }
 
 function ladder(statics: readonly Step[], runtime: readonly Step[] = []): StepTiers {
-  return { static: statics, unit: [createTierRef("static")], runtime: [createTierRef("unit"), ...runtime], scheduled: [createTierRef("runtime")] };
+  return { static: statics, unit: [createTierRef("static")], runtime: [createTierRef("unit"), ...runtime], push: [createTierRef("runtime")] };
 }
 
 const forgeDigest = installedForgeDigest();
@@ -134,9 +134,9 @@ describe("createGateCommand() — the tier reaches a check", () => {
 
   it("hands a check the tier of the run, which a check may vary its strictness on", async () => {
     seen.length = 0;
-    for (const runTier of ["static", "unit", "runtime", "scheduled"]) await run([recording], { tier: runTier });
+    for (const runTier of ["static", "unit", "runtime", "push"]) await run([recording], { tier: runTier });
 
-    expect(seen).toEqual(["static", "unit", "runtime", "scheduled"]);
+    expect(seen).toEqual(["static", "unit", "runtime", "push"]);
   });
 
   it("resolves a bare run to runtime, so `verify` is the run a task closes on", async () => {
@@ -173,17 +173,25 @@ describe("createGateCommand() — resolving the tier", () => {
     const recording: Step = { label: "alpha", run: () => (called.push("alpha"), createCheckResult([], "")) };
     const { logs, code } = await run([recording], { tier: "deploy" });
 
-    expect({ logs, code, called }).toEqual({
-      logs: ['Unknown --tier: "deploy". Known tiers: static, unit, runtime, scheduled.'],
-      code: 1,
-      called: [],
-    });
+    expect({ logs, code, called }).toEqual({ logs: ['Unknown --tier: "deploy". Known tiers: static, unit, runtime, push.'], code: 1, called: [] });
   });
 
   it("refuses `--tier release` as an unknown tier, aliasing it to no other", async () => {
     const { logs, code } = await run([trivial], { tier: "release" });
 
-    expect({ logs, code }).toEqual({ logs: ['Unknown --tier: "release". Known tiers: static, unit, runtime, scheduled.'], code: 1 });
+    expect({ logs, code }).toEqual({ logs: ['Unknown --tier: "release". Known tiers: static, unit, runtime, push.'], code: 1 });
+  });
+
+  it("refuses `--tier scheduled`, naming `push` as what it is now called and running nothing", async () => {
+    const called: string[] = [];
+    const recording: Step = { label: "alpha", run: () => (called.push("alpha"), createCheckResult([], "")) };
+    const { logs, code } = await run([recording], { tier: "scheduled" });
+
+    expect({ logs, code, called }).toEqual({
+      logs: ['Unknown --tier: "scheduled". Known tiers: static, unit, runtime, push. `scheduled` is now `push` — rename it.'],
+      code: 1,
+      called: [],
+    });
   });
 
   it("refuses a run tier neither the table nor any tier below it declares, naming the key to add", async () => {
@@ -204,11 +212,11 @@ describe("createGateCommand() — resolving the tier", () => {
   it("refuses a label the resolved table holds twice, in any tier, before any step runs", async () => {
     const called: string[] = [];
     const recording: Step = { label: "alpha", run: () => (called.push("alpha"), createCheckResult([], "")) };
-    const { logs, code } = await run({ static: [recording], scheduled: [createTierRef("static"), passing("alpha")] }, { tier: "static" });
+    const { logs, code } = await run({ static: [recording], push: [createTierRef("static"), passing("alpha")] }, { tier: "static" });
 
     expect({ logs, code, called }).toEqual({
       logs: [
-        "Duplicate step label in the scheduled tier: alpha. A label is the `--only` token and the name reported on failure, so it must name exactly one step.",
+        "Duplicate step label in the push tier: alpha. A label is the `--only` token and the name reported on failure, so it must name exactly one step.",
       ],
       code: 1,
       called: [],
@@ -224,7 +232,7 @@ describe("createGateCommand() — resolving the tier", () => {
     expect((await run([trivial], { tier: "static", list: true })).logs).toEqual(["verify --tier static — 1 step\n  alpha"]);
     expect((await run([trivial], { list: true })).logs).toEqual(["verify — 1 step\n  alpha"]);
     expect((await run([trivial], { tier: "runtime", list: true })).logs).toEqual(["verify — 1 step\n  alpha"]);
-    expect((await run([trivial], { tier: "scheduled", list: true })).logs).toEqual(["verify --tier scheduled — 1 step\n  alpha"]);
+    expect((await run([trivial], { tier: "push", list: true })).logs).toEqual(["verify --tier push — 1 step\n  alpha"]);
   });
 });
 
@@ -260,7 +268,7 @@ describe("createGateCommand() — a step whose dependency is absent", () => {
   });
 
   it("fails it from the runtime tier up, which promise that a runtime ran", async () => {
-    for (const runTier of ["runtime", "scheduled"]) {
+    for (const runTier of ["runtime", "push"]) {
       const { logs, code } = await run([passing("alpha"), passing("delta", ABSENT)], { tier: runTier });
 
       expect(logs).toContain("✗ delta — tailwindcss not found; run `bun add -d tailwindcss`");
@@ -322,7 +330,7 @@ describe("createGateCommand() — a step whose dependency is absent", () => {
     expect(skips.every((line) => line.includes("the server runs Playwright 1.64"))).toBe(true);
   });
 
-  it("runs it when the probe finds the dependency, in a static run as much as a scheduled one", async () => {
+  it("runs it when the probe finds the dependency, in a static run as much as a push one", async () => {
     const { logs, code } = await run([passing("delta", PRESENT)]);
 
     expect(logs.some((line) => line.startsWith("✓ delta"))).toBe(true);
@@ -330,10 +338,10 @@ describe("createGateCommand() — a step whose dependency is absent", () => {
     expect(code).toBeUndefined();
   });
 
-  it("fails the scheduled gate rather than skipping, since `--tier scheduled` is what a publish is checked by", async () => {
-    const { logs, code } = await run([passing("alpha"), passing("delta", ABSENT)], { tier: "scheduled" });
+  it("fails the push gate rather than skipping, since `--tier push` is what a publish is checked by", async () => {
+    const { logs, code } = await run([passing("alpha"), passing("delta", ABSENT)], { tier: "push" });
 
-    expect(logs.at(-1)?.startsWith("✗ verify --tier scheduled — failed at `delta` (step 2 of 2")).toBe(true);
+    expect(logs.at(-1)?.startsWith("✗ verify --tier push — failed at `delta` (step 2 of 2")).toBe(true);
     expect(code).toBe(1);
   });
 
@@ -375,7 +383,7 @@ describe("createGateCommand() — a step whose dependency is absent", () => {
         expect(logs.at(-1)?.startsWith(`○ verify --tier ${runTier} — 1 step passed, 1 step skipped`)).toBe(true);
         expect(code).toBe(1);
       }
-      for (const runTier of ["runtime", "scheduled"]) {
+      for (const runTier of ["runtime", "push"]) {
         const { logs, code } = await run([passing("alpha"), passing("delta", [CARGO, SERVER])], { tier: runTier });
 
         expect(logs).toContain("✗ delta — Playwright server not found; start the sidecar");
@@ -391,11 +399,11 @@ describe("createGateCommand() — a step whose dependency is absent", () => {
       expect(code).toBeUndefined();
     });
 
-    it("fails the preset's integration row on scheduled, naming the app's absent dependency, once the server answers", async () => {
+    it("fails the preset's integration row on push, naming the app's absent dependency, once the server answers", async () => {
       const checkout = { tool: "auth-forge checkout", probe: () => false, hint: "clone auth-forge beside this repository" };
-      const row = createCloudflareWorkerSteps({ root: fixtureRoot(), integration: { requires: checkout } }).scheduled?.at(-1);
+      const row = createCloudflareWorkerSteps({ root: fixtureRoot(), integration: { requires: checkout } }).push?.at(-1);
       const [, ...own] = row === undefined || "tier" in row ? [] : listRequirements(row);
-      const { logs, code } = await run([passing("test:integration", [{ ...SERVER, probe: () => true }, ...own])], { tier: "scheduled" });
+      const { logs, code } = await run([passing("test:integration", [{ ...SERVER, probe: () => true }, ...own])], { tier: "push" });
 
       expect(logs).toContain("✗ test:integration — auth-forge checkout not found; clone auth-forge beside this repository");
       expect(code).toBe(1);
@@ -438,7 +446,7 @@ describe("createGateCommand() — --fix", () => {
     expect(code).toBe(1);
   });
 
-  it("asks the fixer question before the dependency question, even at the scheduled tier", async () => {
+  it("asks the fixer question before the dependency question, even at the push tier", async () => {
     const probed: string[] = [];
     const check: Step = {
       label: "validate-thing",
@@ -452,10 +460,10 @@ describe("createGateCommand() — --fix", () => {
         hint: "run `bun add -d tailwindcss`",
       },
     };
-    const { logs, code } = await run([check], { fix: true, tier: "scheduled" });
+    const { logs, code } = await run([check], { fix: true, tier: "push" });
 
     expect(probed).toEqual([]);
-    expect(logs.at(-1)).toBe("0 fixed, 1 without a fixer — re-run `bun run verify --tier scheduled` to confirm.");
+    expect(logs.at(-1)).toBe("0 fixed, 1 without a fixer — re-run `bun run verify --tier push` to confirm.");
     expect(code).toBeUndefined();
   });
 
@@ -559,10 +567,10 @@ describe("createGateCommand() — --list", () => {
     expect([at("validate-asset-manifest") + 1 === at("validate-service-worker"), at("validate-service-worker") < at("test")]).toEqual([true, true]);
   });
 
-  it("states the dependency as required at the scheduled tier, where its absence is a failure", async () => {
-    const { logs } = await run([exploding], { list: true, tier: "scheduled" });
+  it("states the dependency as required at the push tier, where its absence is a failure", async () => {
+    const { logs } = await run([exploding], { list: true, tier: "push" });
 
-    expect(logs).toEqual(["verify --tier scheduled — 1 step\n  validate-class-groups (requires tailwindcss)"]);
+    expect(logs).toEqual(["verify --tier push — 1 step\n  validate-class-groups (requires tailwindcss)"]);
   });
 });
 
@@ -700,7 +708,7 @@ describe("createGateCommand() — the receipt a passing run records", () => {
     expect(readReceipt(root)).toBeUndefined();
   });
 
-  it("lets a scheduled receipt answer a runtime --reuse, and refuses a unit one", async () => {
+  it("lets a push receipt answer a runtime --reuse, and refuses a unit one", async () => {
     const root = worktreeClone();
     const tree = worktreeHash(root) ?? "";
     const { calls, step } = counting();
@@ -712,10 +720,10 @@ describe("createGateCommand() — the receipt a passing run records", () => {
 
     withdrawReceipt(root);
     calls.length = 0;
-    recordReceipt(root, { tree, tier: "scheduled", ...placeOf(steps, root), base: "0".repeat(40), labels: ["alpha"] });
+    recordReceipt(root, { tree, tier: "push", ...placeOf(steps, root), base: "0".repeat(40), labels: ["alpha"] });
     const { logs } = await run(steps, { reuse: true }, { cwd: root });
     expect(calls).toEqual([]);
-    expect(logs).toEqual([`✓ verify — reused the passing scheduled run of tree ${tree}; no step ran`]);
+    expect(logs).toEqual([`✓ verify — reused the passing push run of tree ${tree}; no step ran`]);
   });
 
   it("refuses a runtime receipt recorded against another HEAD, and reuses one recorded against this one", async () => {
@@ -738,7 +746,7 @@ describe("createGateCommand() — the receipt a passing run records", () => {
     const { calls, step } = counting();
     const steps = [{ ...step("alpha"), judgesChange: true as const }];
     const stand = (): void =>
-      recordReceipt(root, { tree: worktreeHash(root) ?? "", tier: "scheduled", ...placeOf(steps, root), base: "0".repeat(40), labels: ["alpha"] });
+      recordReceipt(root, { tree: worktreeHash(root) ?? "", tier: "push", ...placeOf(steps, root), base: "0".repeat(40), labels: ["alpha"] });
 
     stand();
     await run(steps, { reuse: true }, { cwd: root });
@@ -757,7 +765,7 @@ describe("createGateCommand() — the receipt a passing run records", () => {
     const steps = [step("alpha")];
     writeFileSync(join(root, "changed.txt"), "changed\n");
 
-    recordReceipt(root, { tree: worktreeHash(root) ?? "", tier: "scheduled", ...placeOf(steps, root), base: "0".repeat(40), labels: ["alpha"] });
+    recordReceipt(root, { tree: worktreeHash(root) ?? "", tier: "push", ...placeOf(steps, root), base: "0".repeat(40), labels: ["alpha"] });
     await run(steps, { reuse: true }, { cwd: root });
     expect(calls).toEqual([]);
   });
@@ -848,9 +856,9 @@ describe("createGateCommand() — the receipt a passing run records", () => {
   });
 });
 
-describe("createGateCommand() — the commit a scheduled pass clears for a push", () => {
+describe("createGateCommand() — the commit a pass at `push` clears", () => {
   const TEMPLATE = worktreeRoot({ ".gitignore": "ignored.log\n", "a.txt": "alpha\n", "app/b.txt": "beta\n" });
-  const SCHEDULED = { tier: "scheduled" };
+  const PUSH = { tier: "push" };
   const DIRTY = "○ this run judged uncommitted changes, so it cleared no commit for a push";
 
   function repo(): { root: string; head: string; cleared: () => string[] } {
@@ -869,7 +877,7 @@ describe("createGateCommand() — the commit a scheduled pass clears for a push"
   it("records HEAD with its tree, the forge that judged it and when, and says it may be pushed", async () => {
     const { root, head, cleared } = repo();
     writeFileSync(join(root, "ignored.log"), "noise\n");
-    const { logs, code } = await run([passing("alpha")], SCHEDULED, { cwd: root });
+    const { logs, code } = await run([passing("alpha")], PUSH, { cwd: root });
 
     expect([code, cleared(), logs.at(-1)]).toEqual([undefined, [head], `✓ ${head} may be pushed`]);
     const record = JSON.parse(readFileSync(join(root, ".git/forge-verified", head), "utf-8"));
@@ -880,27 +888,27 @@ describe("createGateCommand() — the commit a scheduled pass clears for a push"
     for (const file of ["a.txt", "new.txt"]) {
       const { root, cleared } = repo();
       writeFileSync(join(root, file), "edited\n");
-      const { logs, code } = await run([passing("alpha")], SCHEDULED, { cwd: root });
+      const { logs, code } = await run([passing("alpha")], PUSH, { cwd: root });
 
       expect([code, cleared(), logs.at(-1)]).toEqual([undefined, [], DIRTY]);
     }
   });
 
-  it("records nothing, and says nothing of a push, below scheduled, scoped, over another table or under a subdirectory", async () => {
+  it("records nothing, and says nothing of a push, below the push tier, scoped, over another table or under a subdirectory", async () => {
     const runs: [Record<string, unknown>, { receipt?: boolean; below?: string }][] = [
       [{ tier: "static" }, {}],
       [{ tier: "unit" }, {}],
       [{ tier: "runtime" }, {}],
-      [{ ...SCHEDULED, only: ["alpha"] }, {}],
-      [{ ...SCHEDULED, affected: true }, {}],
-      [SCHEDULED, { receipt: false }],
-      [SCHEDULED, { below: "app" }],
+      [{ ...PUSH, only: ["alpha"] }, {}],
+      [{ ...PUSH, affected: true }, {}],
+      [PUSH, { receipt: false }],
+      [PUSH, { below: "app" }],
     ];
     for (const [flags, { receipt, below = "" }] of runs) {
       const { root, cleared } = repo();
       const { logs } = await run([passing("alpha")], flags, { cwd: join(root, below), ...(receipt === undefined ? {} : { receipt }) });
 
-      expect([cleared(), logs.filter((line) => line.includes("push"))]).toEqual([[], []]);
+      expect([cleared(), logs.filter((line) => /pushed|a push|push it/.test(line))]).toEqual([[], []]);
     }
   });
 
@@ -913,7 +921,7 @@ describe("createGateCommand() — the commit a scheduled pass clears for a push"
         return createCheckResult([], "");
       },
     };
-    await run([writing], SCHEDULED, { cwd: root });
+    await run([writing], PUSH, { cwd: root });
 
     expect(cleared()).toEqual([]);
   });
@@ -921,7 +929,7 @@ describe("createGateCommand() — the commit a scheduled pass clears for a push"
   it("records nothing when a step was red or never ran", async () => {
     for (const step of [failing("alpha"), passing("alpha", ABSENT)]) {
       const { root, cleared } = repo();
-      const { code } = await run([step], SCHEDULED, { cwd: root });
+      const { code } = await run([step], PUSH, { cwd: root });
 
       expect([code, cleared()]).toEqual([1, []]);
     }
@@ -931,30 +939,30 @@ describe("createGateCommand() — the commit a scheduled pass clears for a push"
     const { root, cleared } = repo();
     const steps = [passing("alpha")];
     writeFileSync(join(root, "a.txt"), "edited\n");
-    await run(steps, SCHEDULED, { cwd: root });
-    const dirty = await run(steps, { ...SCHEDULED, reuse: true }, { cwd: root });
+    await run(steps, PUSH, { cwd: root });
+    const dirty = await run(steps, { ...PUSH, reuse: true }, { cwd: root });
     expect([cleared(), dirty.logs.at(-1)]).toEqual([[], DIRTY]);
 
     commitAll(root);
     const head = worktreeHead(root) ?? "";
     const lower = await run(steps, { reuse: true }, { cwd: root });
     expect([cleared(), lower.logs.length]).toEqual([[], 1]);
-    const { logs } = await run(steps, { ...SCHEDULED, reuse: true }, { cwd: root });
+    const { logs } = await run(steps, { ...PUSH, reuse: true }, { cwd: root });
 
     expect(logs).toEqual([
-      `✓ verify --tier scheduled — reused the passing scheduled run of tree ${worktreeHash(root) ?? ""}; no step ran`,
+      `✓ verify --tier push — reused the passing push run of tree ${worktreeHash(root) ?? ""}; no step ran`,
       `✓ ${head} may be pushed`,
     ]);
     expect(cleared()).toEqual([head]);
   });
 
   it("withdraws HEAD's record on a red unscoped run at any tier, keeping an earlier commit's", async () => {
-    for (const tier of ["static", "scheduled"]) {
+    for (const tier of ["static", "push"]) {
       const { root, head, cleared } = repo();
-      await run([passing("alpha")], SCHEDULED, { cwd: root });
+      await run([passing("alpha")], PUSH, { cwd: root });
       writeFileSync(join(root, "a.txt"), "next\n");
       commitAll(root);
-      await run([passing("alpha")], SCHEDULED, { cwd: root });
+      await run([passing("alpha")], PUSH, { cwd: root });
       expect(cleared()).toHaveLength(2);
 
       await run([failing("alpha")], { tier }, { cwd: root });
@@ -964,12 +972,12 @@ describe("createGateCommand() — the commit a scheduled pass clears for a push"
 
   it("keeps HEAD's record when a red run was scoped, judged uncommitted changes or only skipped a step", async () => {
     const { root, head, cleared } = repo();
-    await run([passing("alpha")], SCHEDULED, { cwd: root });
+    await run([passing("alpha")], PUSH, { cwd: root });
 
     await run([failing("alpha")], { only: ["alpha"] }, { cwd: root });
     await run([passing("alpha"), passing("beta", ABSENT)], { tier: "static" }, { cwd: root });
     writeFileSync(join(root, "a.txt"), "edited\n");
-    await run([failing("alpha")], SCHEDULED, { cwd: root });
+    await run([failing("alpha")], PUSH, { cwd: root });
 
     expect(cleared()).toEqual([head]);
   });
@@ -977,8 +985,8 @@ describe("createGateCommand() — the commit a scheduled pass clears for a push"
   it("says so when the record can be neither written nor withdrawn", async () => {
     const { root, head } = repo();
     mkdirSync(join(root, ".git/forge-verified", head, "held"), { recursive: true });
-    const green = await run([passing("alpha")], SCHEDULED, { cwd: root });
-    const red = await run([failing("alpha")], SCHEDULED, { cwd: root });
+    const green = await run([passing("alpha")], PUSH, { cwd: root });
+    const red = await run([failing("alpha")], PUSH, { cwd: root });
 
     expect(green.logs.at(-1)).toBe(`✗ ${head} passed, but its record could not be written, so a push of it is refused`);
     expect(red.logs).toContain(`✗ ${head} failed, but its record could not be removed — do not push it`);
@@ -1087,9 +1095,9 @@ describe("createGateCommand() — --affected", () => {
     const root = worktreeClone();
     writeFileSync(join(root, "package.json"), '{"name":"x"}\n');
     const { steps } = table();
-    const { logs } = await run(steps, { affected: true, tier: "scheduled" }, { cwd: root });
+    const { logs } = await run(steps, { affected: true, tier: "push" }, { cwd: root });
 
-    expect(logs.at(-1)).toStartWith("✓ verify --tier scheduled --affected — 3 steps passed (");
+    expect(logs.at(-1)).toStartWith("✓ verify --tier push --affected — 3 steps passed (");
     expect(logs.at(-1)).toEndWith("⚠ scoped run (3 of 3 steps) — not the gate");
   });
 
@@ -1187,7 +1195,7 @@ describe("createGateCommand() — the runtime tier's reach", () => {
 
   it("is a gate green on a clean tree whose runtime tier holds only untouched rows, and records a receipt naming none", async () => {
     const root = worktreeClone();
-    const tiers: StepTiers = { static: [], unit: [], runtime: [recording("db", ["db/**"])], scheduled: [createTierRef("runtime")] };
+    const tiers: StepTiers = { static: [], unit: [], runtime: [recording("db", ["db/**"])], push: [createTierRef("runtime")] };
     const { logs, code } = await run(tiers, {}, { cwd: root });
 
     expect([logs.at(-1)?.replace(/, [^)]+\)$/, ")"), code, readReceipt(root)?.labels]).toEqual([
@@ -1243,10 +1251,10 @@ describe("createGateCommand() — the runtime tier's reach", () => {
     expect({ probed, code }).toEqual({ probed: [], code: undefined });
   });
 
-  it("runs every row whole at the scheduled tier, whatever is pending", async () => {
+  it("runs every row whole at the push tier, whatever is pending", async () => {
     const root = worktreeClone();
     writeFileSync(join(root, "docs/A.md"), "edited\n");
-    await run(table(), { tier: "scheduled" }, { cwd: root });
+    await run(table(), { tier: "push" }, { cwd: root });
 
     expect([spawnedWith(root, "browser"), spawnedWith(root, "db")]).toEqual(["whole", "whole"]);
   });
@@ -1394,10 +1402,10 @@ describe("createGateCommand() — a runtime row whose `widen` traces paths its w
     expect({ seen, args: spawned(root) }).toEqual({ seen: [], args: "whole" });
   });
 
-  it("never asks `widen` at the scheduled tier, where every row runs whole", async () => {
+  it("never asks `widen` at the push tier, where every row runs whole", async () => {
     const root = editedClone();
     const seen: string[] = [];
-    await run(ladder([], [tracing((cwd) => (seen.push(cwd), []))]), { tier: "scheduled" }, { cwd: root });
+    await run(ladder([], [tracing((cwd) => (seen.push(cwd), []))]), { tier: "push" }, { cwd: root });
 
     expect({ seen, args: spawned(root) }).toEqual({ seen: [], args: "whole" });
   });
@@ -2387,7 +2395,7 @@ describe("createGateBinCommand() — a table other than config/steps.config.ts",
   const ok = tableOf('{ label: "unit", run: () => ({ ok: true, findings: [], summary: "" }) }');
   const red = tableOf('{ label: "cross-engine", run: () => ({ ok: false, findings: [{ level: "fail", message: "no" }], summary: "" }) }');
 
-  async function runBin(root: string, config?: string): Promise<{ code: number | undefined; errors: string[] }> {
+  async function runBin(root: string, config?: string, tier?: string): Promise<{ code: number | undefined; errors: string[] }> {
     let code: number | undefined;
     const errors: string[] = [];
     const ctx: CliContext = {
@@ -2408,7 +2416,8 @@ describe("createGateBinCommand() — a table other than config/steps.config.ts",
     console.log = () => undefined;
     console.error = (msg: string) => errors.push(msg);
     try {
-      await fixedGate.run?.([], { root, ...(config === undefined ? {} : { config }), list: false, fix: false, only: [] } as never, ctx);
+      const stated = { ...(config === undefined ? {} : { config }), ...(tier === undefined ? {} : { tier }) };
+      await fixedGate.run?.([], { root, ...stated, list: false, fix: false, only: [] } as never, ctx);
     } catch (error) {
       if (code === undefined) throw error;
     } finally {
@@ -2427,6 +2436,25 @@ describe("createGateBinCommand() — a table other than config/steps.config.ts",
     expect(standing?.labels).toEqual(["unit"]);
     expect((await runBin(root, "config/browsers.config.ts")).code).toBe(1);
     expect(readReceipt(root)).toEqual(standing);
+  });
+
+  it("refuses a table that still declares `scheduled` even at `--tier static`, running no step", async () => {
+    const stale = [
+      'import { writeFileSync } from "node:fs";',
+      'const row = { label: "unit", run: () => (writeFileSync(new URL("../ran", import.meta.url), ""), { ok: true, findings: [], summary: "" }) };',
+      "export const stepsConfig = { tiers: { static: [row], scheduled: [row] } };",
+      "",
+    ].join("\n");
+    const root = worktreeFixture({ "config/steps.config.ts": stale });
+    roots.push(root);
+
+    expect(await runBin(root, undefined, "static")).toEqual({
+      code: 1,
+      errors: [
+        'The step table declares an unknown tier: "scheduled". Known tiers: static, unit, runtime, push. `scheduled` is now `push` — rename it.',
+      ],
+    });
+    expect(existsSync(join(root, "ran"))).toBe(false);
   });
 
   it("refuses a module whose `stepsConfig` is an array rather than a defineStepsConfig table", async () => {
