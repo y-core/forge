@@ -245,8 +245,8 @@ revert on `main`, pushed on. `forge cf sync` reports any other production branch
 **`production` takes only a commit that is already on `main` and has its own pass of `verify:push`**, so nothing deploys that the team has not
 been handed. [`BUILD_TOOLING.md`](BUILD_TOOLING.md#2j-the-checkout-and-the-amend-floor) §2j holds the rule for `main` and for version tags. The
 gate runs in the container and the push happens on the host, so the gate leaves a record in the shared git directory and a `pre-push` hook reads
-it. **It is a hook, not a GitHub ruleset**, because a private repository on GitHub Free has no rulesets. It needs only `sh` and git, because the
-host has neither bun nor forge.
+it. **It is a hook, not a GitHub ruleset**, because GitHub Free gives rulesets to public repositories only and an app's is usually private. It needs
+only `sh` and git, because the host has neither bun nor forge.
 
 **The hook is installed per repository, and forge offers no global install**, because the other repositories on the host never agreed to it. Its
 copy and its setting live in that repository's `.git`. The cost is that a new clone is unguarded until `install.sh` runs there. The container can
@@ -254,7 +254,7 @@ write `.git`, so it can change what the hook runs on the host.
 
 **The hook stops a mistake, not a determined person.** `git push --no-verify`, a merge in GitHub's web UI and a machine without the hook all pass it
 by, and any process in the container can write a record. A push that gets past it still meets the `runtime` tier, which the Workers Builds build
-command runs. Where the GitHub plan allows a ruleset, also block force pushes and restrict updates on `main` and `production`.
+command runs. Where the repository can have a ruleset, also block force pushes and restrict updates on `main`, `production` and `v*` tags.
 
 **`warden/claude/settings.json` denies no deploy command.** `validate-deploy-unarmed` and `forge cf sync --check`
 ([`src/tooling/cf/README.md`](../src/tooling/cf/README.md#checking-the-workers-builds-deploy-commands)) judge committed deploys only, and the fleet

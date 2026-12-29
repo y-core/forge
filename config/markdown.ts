@@ -1,7 +1,7 @@
 import type { MarkdownCheckOptions } from "../src/tooling/gate/mod";
 
 export const MARKDOWN = {
-  sources: ["src", "docs", "warden", "README.md", "CLAUDE.md", "AGENTS.md"],
+  sources: ["src", "docs", "warden", "README.md", "SECURITY.md", "CLAUDE.md", "AGENTS.md"],
   // The agent sources are bodies and overlays, fragments of a file; warden's sync test holds the merged agents of both kinds to these rules.
   exclude: ["CHANGELOG.md", "warden/CATALOGUE.md", "warden/claude/agents", ".claude", "tmp"], // warden-allow plain-language-us-spelling-code — names the `warden catalogue` command or its `CATALOGUE.md`
   rules: {

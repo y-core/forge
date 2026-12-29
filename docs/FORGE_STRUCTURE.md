@@ -78,7 +78,10 @@ change is a `major:`, and a migration path is weighed on its merits.
 **Pushing forge's tag to the public remote publishes it** through `.github/workflows/release.yml`. The gate that decides the release ran locally
 before the tag existed ([`BUILD_TOOLING.md`](BUILD_TOOLING.md#2a-createreleasecommand--automated-release-workflow) §2a).
 
-**The job runs in the `release` environment, which protects nothing until its protection rules are configured** under the repository's Settings →
+**Gating, packing and publishing are separate jobs**, so a compromised dependency that `verify` runs reaches neither the tarball nor the token that
+signs it.
+
+**`publish` runs in the `release` environment, which protects nothing until its protection rules are configured** under the repository's Settings →
 Environments. A consumer checks the tarball with `gh attestation verify y-core-forge-<version>.tgz --repo <owner>/<repo>`.
 
 ## 8. Type declarations live in `types.ts`

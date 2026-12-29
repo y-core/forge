@@ -600,6 +600,7 @@
   },
   "files": [
     "README.md",
+    "SECURITY.md",
     "CHANGELOG.md",
     "config/rules.config.ts",
     "docs/",

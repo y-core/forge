@@ -1,8 +1,10 @@
 # Publishes the packed tarball a consumer installs, on every `v*` tag.
 #
 # `forge release` bumps the version, promotes the changelog, commits and tags — it never pushes, so
-# the tag arrives here from whoever pushed it. This workflow is the other half: it packs the tag and
-# attaches the result to a GitHub Release.
+# the tag arrives here from whoever pushed it. This workflow is the other half: it checks the tag,
+# packs it and attaches the result to a GitHub Release.
+#
+# Why the jobs are separate: docs/FORGE_STRUCTURE.md §7a.
 #
 # The tarball is `bun pm pack`, so `files` in package.json is the single manifest deciding what a
 # consumer receives. That is the whole point of releasing an asset rather than pointing consumers at
@@ -21,20 +23,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: publish
+  verify:
+    name: verify
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # Its protection rules (who may approve, which tags may deploy) are a repository setting, not this file.
-    environment: release
     permissions:
-      contents: write
-      id-token: write
-      attestations: write
+      contents: read
     steps:
+      # Whole history, because the tag is checked against `main`.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       # `packageManager` in package.json, not `latest`: a floating runtime makes the gate that guards
       # a release a different gate from the one `forge release` ran locally, and the difference
@@ -43,41 +43,86 @@ jobs:
         with:
           bun-version-file: package.json
 
-      - name: install
-        run: bun install --frozen-lockfile
-
-      # A tag whose tree carries a different version would publish an asset nobody can resolve from
-      # the tag name, so it is refused before anything is built.
-      - name: check version matches tag
+      # Before anything is installed: a tag off `main` ships code no push gate judged, and one that
+      # carries a different version publishes an asset nobody can resolve from the tag name.
+      - name: check the tag
         run: |
-          tag="${GITHUB_REF_NAME#v}"
-          version="$(bun --print 'require("./package.json").version')"
-          if [ "$tag" != "$version" ]; then
-            echo "tag v$tag does not match package.json version $version" >&2
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main; then
+            echo "tag $GITHUB_REF_NAME is on a commit that main does not hold" >&2
             exit 1
           fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+          version="$(bun --print 'require("./package.json").version')"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "tag $GITHUB_REF_NAME does not match package.json version $version" >&2
+            exit 1
+          fi
+
+      - name: install
+        run: bun install --frozen-lockfile
 
       # The warden rg parity tests spawn the real `rg`, which the runner image does not ship.
       - name: install ripgrep
         run: sudo apt-get update && sudo apt-get install -y ripgrep
 
-      # `unit`, not `scheduled`: `forge release` refuses to tag a tree `verify:push` has not passed (TEST_RUNNERS.md §6)
+      # `unit`, not `scheduled`: the expensive suites run locally, before the push (TEST_RUNNERS.md §6)
       - name: verify
         run: bun run verify:review
 
+  pack:
+    name: pack
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # No cache: `verify` shares it and ran dependency code.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+          no-cache: true
+
       - name: pack
-        run: bun pm pack --filename "y-core-forge-${VERSION}.tgz"
+        run: bun pm pack --filename "y-core-forge-${GITHUB_REF_NAME#v}.tgz"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tarball
+          path: y-core-forge-*.tgz
+          if-no-files-found: error
+
+  publish:
+    name: publish
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Its protection rules (who may approve, which tags may deploy) are a repository setting, not this file.
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tarball
 
       - name: attest provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
-          subject-path: y-core-forge-${{ env.VERSION }}.tgz
+          subject-path: y-core-forge-*.tgz
 
+      # No checkout to read the repository from, so `GH_REPO` names it.
       - name: publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "y-core-forge-${VERSION}.tgz" \
+          gh release create "$GITHUB_REF_NAME" "y-core-forge-${GITHUB_REF_NAME#v}.tgz" \
+            --verify-tag \
             --title "$GITHUB_REF_NAME" \
             --generate-notes

@@ -37,6 +37,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `oxc-parser`, a new optional peer. `checkRedProof` is the check on its own.
 - **`forge red-proof --file <path> --remove '<code>' -- <test command>` proves that a test command fails without a piece of code**, on a copy of the
   working tree that it removes afterwards.
+- **`SECURITY.md` says how to report a vulnerability privately**, and that only the latest release receives fixes.
 
 ### Changed
 
@@ -50,6 +51,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   [add both rows](src/tooling/gate/README.md#proving-that-tests-notice-a-change).
 - **`createCloudflareWorkerSteps` warns of each option you leave out that would add rows, and names those rows**, in the new row
   `validate-preset-options`. Pass `false` to decline them, which every such option now accepts.
+- **A release is published only from a tag whose commit is on `main`**, and its tarball is packed and signed in jobs that run no dependency or test
+  code. Verify it as before, with `gh attestation verify`.
 
 ### Fixed
 

@@ -55,6 +55,10 @@ while you write.
 
 The rulings behind each subpath live in [`docs/`](docs/), and the canon every repository shares lives under `warden/canon/`.
 
+## Security
+
+Report a vulnerability privately, as [`SECURITY.md`](SECURITY.md) says.
+
 ## License
 
 MIT: see [LICENSE](LICENSE). It covers everything the package ships, including the design corpus in `src/ui/design/`.
