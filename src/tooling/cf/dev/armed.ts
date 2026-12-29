@@ -1,6 +1,8 @@
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
+import { isBuiltAssetModule, isTypesOnlyAssetModule } from "../../assets/generated";
+
 const ARMED_ROOT = ".forge";
 
 /** The file `forge cf build --dev` writes beside an armed bundle. @public */
@@ -78,6 +80,29 @@ function holdsMarker(dir: string): boolean {
 /** Whether `file` is armed: under `.forge/`, beneath a marker, or carrying the banner. @internal */
 export function isArmedFile(root: string, file: string): boolean {
   return hasArmedSegment(root, file) || markedFrom(root, dirname(file)) || carriesBanner(file);
+}
+
+function readUnarmedGenerated(root: string, projectRoot: string, file: string): string | undefined {
+  const dir = dirname(file);
+  // Directly in `.forge/` only: `forge cf build --dev` writes an armed bundle to a subfolder.
+  const app = [root, projectRoot].find((at) => dir === resolve(at, ARMED_ROOT));
+  if (app === undefined || hasArmedSegment(root, app) || !file.endsWith(".ts") || markedFrom(root, dir)) return undefined;
+  if (!existsSync(file) || !statSync(file).isFile()) return undefined;
+  const source = readFileSync(file, "utf-8");
+  return hasArmedBanner(source) ? undefined : source;
+}
+
+/** Whether a bundled `file` is armed: `isArmedFile`, less an unarmed module forge's asset build wrote directly into the `.forge/` of `root` or of `projectRoot`, the wrangler config's folder. @internal */
+export function isArmedInput(root: string, projectRoot: string, file: string): boolean {
+  if (!isArmedFile(root, file)) return false;
+  const source = readUnarmedGenerated(root, projectRoot, file);
+  return source === undefined || !isBuiltAssetModule(source);
+}
+
+/** Whether a bundled `file` is an unarmed types-only assets module directly in the `.forge/` of `root` or `projectRoot`. @internal */
+export function isTypesOnlyInput(root: string, projectRoot: string, file: string): boolean {
+  const source = readUnarmedGenerated(root, projectRoot, file);
+  return source !== undefined && isTypesOnlyAssetModule(source);
 }
 
 /** Whether `dir` is armed: under `.forge/`, beneath a marker, or holding one. @internal */

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
+import { BUILD_HEADER, FACES_HEADER, TYPES_HEADER } from "../../assets/generated";
 import {
   ARMED_BANNER,
   ARMED_MARKER,
@@ -11,7 +12,9 @@ import {
   hasArmedBanner,
   isArmedDirectory,
   isArmedFile,
+  isArmedInput,
   isInsideArmedRoot,
+  isTypesOnlyInput,
   markArmedOutput,
   withArmedBanner,
 } from "./armed";
@@ -87,17 +90,17 @@ describe("hasArmedBanner", () => {
   }
 });
 
-describe("isArmedFile and isArmedDirectory", () => {
-  function tree(files: Record<string, string>): string {
-    const root = mkdtempSync(join(tmpdir(), "forge-armed-"));
-    roots.push(root);
-    for (const [path, text] of Object.entries(files)) {
-      mkdirSync(join(root, path, ".."), { recursive: true });
-      writeFileSync(join(root, path), text);
-    }
-    return root;
+function tree(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), "forge-armed-"));
+  roots.push(root);
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(root, path, ".."), { recursive: true });
+    writeFileSync(join(root, path), text);
   }
+  return root;
+}
 
+describe("isArmedFile and isArmedDirectory", () => {
   it("holds a file armed under `.forge/`, beneath a marker, or carrying the banner", () => {
     const root = tree({
       ".forge/p/index.js": "x",
@@ -117,6 +120,62 @@ describe("isArmedFile and isArmedDirectory", () => {
   it("holds a directory armed under `.forge/`, beneath a marker, or holding one", () => {
     const root = tree({ [`dist/w/${ARMED_MARKER}`]: "", [`site/${ARMED_MARKER}`]: "", "public/a.txt": "a" });
     expect([".forge/site", "dist", "site/sub", "public"].map((dir) => isArmedDirectory(root, join(root, dir)))).toEqual([true, true, true, false]);
+  });
+});
+
+describe("isArmedInput and isTypesOnlyInput", () => {
+  const BUILT = `${BUILD_HEADER}\nexport const assets = 1;\n`;
+  const FACES = `${FACES_HEADER}\nexport const FACES = [];\n`;
+  const TYPES = `${TYPES_HEADER}\nexport const assets = 1;\n`;
+
+  const cases: {
+    name: string;
+    path?: string;
+    project?: string;
+    source?: string;
+    beside?: Record<string, string>;
+    armed: boolean;
+    typesOnly?: boolean;
+  }[] = [
+    { name: "a built assets module", source: BUILT, armed: false },
+    { name: "a faces module", path: ".forge/faces.ts", source: FACES, armed: false },
+    { name: "a source file outside `.forge/`", path: "src/index.ts", source: "x", armed: false },
+    { name: "a types-only assets module", source: TYPES, armed: true, typesOnly: true },
+    { name: "a types-only module carrying the banner", source: `${TYPES}${ARMED_BANNER}\n`, armed: true },
+    { name: "a hand-written module", source: "export const assets = 1;\n", armed: true },
+    { name: "a header below the first line", source: `\n${BUILT}`, armed: true },
+    { name: "a header with more text on its line", source: BUILT.replace("\n", " x\n"), armed: true },
+    { name: "a built module carrying the banner", source: `${BUILT}${ARMED_BANNER}\n`, armed: true },
+    { name: "a marker in `.forge/`", source: BUILT, beside: { [`.forge/${ARMED_MARKER}`]: "" }, armed: true },
+    { name: "a marker at the root", source: BUILT, beside: { [ARMED_MARKER]: "" }, armed: true },
+    { name: "a `.js` file", path: ".forge/assets.js", source: BUILT, armed: true },
+    { name: "a file in a subfolder of `.forge/`", path: ".forge/prod/assets.ts", source: BUILT, armed: true },
+    { name: "a `.forge/` in a subfolder that is not the config's", path: "packages/a/.forge/assets.ts", source: BUILT, armed: true },
+    { name: "the `.forge/` of a config in a subfolder", path: "packages/a/.forge/assets.ts", project: "packages/a", source: BUILT, armed: false },
+    { name: "the root's `.forge/` under a config in a subfolder", project: "config", source: BUILT, armed: false },
+    {
+      name: "a marker above a config in a subfolder",
+      path: "packages/a/.forge/assets.ts",
+      project: "packages/a",
+      source: BUILT,
+      beside: { [`packages/${ARMED_MARKER}`]: "" },
+      armed: true,
+    },
+    { name: "a config that itself lies under `.forge/`", path: ".forge/p/.forge/assets.ts", project: ".forge/p", source: BUILT, armed: true },
+    { name: "a file that does not exist", armed: true },
+  ];
+
+  for (const { name, path = ".forge/assets.ts", project = ".", source, beside, armed, typesOnly = false } of cases) {
+    it(`${armed ? "refuses" : "accepts"} ${name}`, () => {
+      const root = tree({ ...beside, ...(source === undefined ? {} : { [path]: source }) });
+      const file = join(root, path);
+      expect([isArmedInput(root, join(root, project), file), isTypesOnlyInput(root, join(root, project), file)]).toEqual([armed, typesOnly]);
+    });
+  }
+
+  it("leaves `isArmedFile` holding every file under `.forge/`, so a config pointing there is still refused", () => {
+    const root = tree({ ".forge/assets.ts": BUILT });
+    expect(isArmedFile(root, join(root, ".forge/assets.ts"))).toBe(true);
   });
 });
 

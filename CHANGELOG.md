@@ -18,7 +18,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Fixed
+
+- **`forge cf deploy`, `upload`, `preview` and `apply` no longer refuse an app over its generated assets or faces module**, such as
+  `.forge/assets.ts` or `.forge/faces.ts`. One written to a subfolder of `.forge/` is still refused, and so is a types-only assets module: run
+  `forge assets build --minify` before the deploy.
 
 ---
 

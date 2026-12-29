@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
@@ -7,10 +7,13 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 
+import { renderFacesModule } from "../../src/tooling/assets/font-emit";
+import type { FontEmit, FontPackData } from "../../src/tooling/assets/types";
+import { ARMED_BANNER } from "../../src/tooling/cf/dev/armed";
 import { runDeployVerb } from "../../src/tooling/cf/dev/deploy";
 import type { CliContext, SpawnSync } from "../../src/tooling/cli/types";
 import { stylePlain } from "../../src/tooling/term/color";
-import { runWrangler } from "./cli";
+import { collectCommandOutput, runWrangler } from "./cli";
 
 const CONFIG = {
   name: "upload-probe",
@@ -133,6 +136,82 @@ async function deployThroughForge(root: string): Promise<{ code: number | string
 }
 
 const leftovers = (root: string): string[] => readdirSync(join(root, ".wrangler", "tmp")).filter((name) => name.startsWith("forge-cf-deploy-"));
+
+const forgeRoot = fileURLToPath(new URL("../..", import.meta.url));
+
+const FACE_PACKS: FontPackData[] = [
+  {
+    family: "Inter",
+    faces: [
+      {
+        postScriptName: "Inter-Regular",
+        weight: 400,
+        style: "normal",
+        stretch: 100,
+        sfnt: "inter.ttf",
+        metrics: { unitsPerEm: 1000, ascent: 800, descent: -200, bbox: [0, -200, 1000, 800], advances: {}, glyphs: {}, kerning: {} },
+      },
+    ],
+  },
+];
+
+const FACE_EMIT: FontEmit = { to: ".forge/faces.ts", faces: { Inter: { "400": "body" } }, defaults: { regular: "body", bold: "body" } };
+
+async function writeGeneratedApp(extraImport = ""): Promise<string> {
+  const root = mkdtempSync(join(tmpdir(), "forge-cf-deploy-generated-"));
+  roots.push(root);
+  const files = {
+    "wrangler.jsonc": JSON.stringify({ name: "generated-probe", main: "src/app.ts", compatibility_date: "2026-01-01" }),
+    "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@assets": ["./.forge/assets.ts"], "@faces": ["./.forge/faces.ts"] } } }),
+    "config/assets.config.ts": 'export const assetsConfig = { js: { bundles: [{ entry: "src/client.ts", outdir: "js" }] } };\n',
+    "src/client.ts": 'console.log("client");\n',
+    "src/app.ts": `import { assets } from "@assets";\nimport { FACES } from "@faces";\n${extraImport}export default { fetch: () => new Response(assets.path("js/client.js") + FACES.length) };\n`,
+    ".forge/faces.ts": renderFacesModule(FACE_PACKS, () => new Uint8Array([0, 1, 0, 0]), FACE_EMIT),
+    ".forge/preview/extra.ts": 'console.log("armed");\n',
+  };
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+  mkdirSync(join(root, "node_modules/@y-core"), { recursive: true });
+  symlinkSync(forgeRoot, join(root, "node_modules/@y-core/forge"), "dir");
+  const built = await collectCommandOutput(
+    "bun",
+    ["run", join(forgeRoot, "src/tooling/root/bin.ts"), "assets", "build", "--root", root],
+    forgeRoot,
+  );
+  expect(built.code, built.stderr).toBe(0);
+  return root;
+}
+
+test.describe("forge cf deploy judges the modules forge's asset build writes into .forge/", () => {
+  test.describe.configure({ timeout: 120_000 });
+
+  test("deploys an app importing the assets and faces modules", async () => {
+    const root = await writeGeneratedApp();
+    const { code, calls, err } = await deployThroughForge(root);
+    expect([code, err, calls.length]).toEqual([0, [], 2]);
+    const sent = readFileSync(join(root, "sent.form"), "utf-8");
+    expect([sent.includes("js/client.js"), sent.includes("Inter-Regular")]).toEqual([true, true]);
+  });
+
+  test("refuses that app once it also imports a file from .forge/preview/", async () => {
+    const { code, calls, err } = await deployThroughForge(await writeGeneratedApp('import "../.forge/preview/extra";\n'));
+    expect([code, calls.length, err[0]]).toEqual([
+      "refused to deploy: 1 finding above, so wrangler uploaded nothing",
+      1,
+      "armed artifact in the bundle — `.forge/preview/extra.ts`",
+    ]);
+  });
+
+  test("refuses that app once its assets module carries the armed banner", async () => {
+    const root = await writeGeneratedApp();
+    const assets = join(root, ".forge/assets.ts");
+    writeFileSync(assets, `${readFileSync(assets, "utf-8")}${ARMED_BANNER}\n`);
+    const { code, calls, err } = await deployThroughForge(root);
+    expect([typeof code, calls.length, err[0]]).toEqual(["string", 1, "armed artifact in the bundle — `.forge/assets.ts`"]);
+  });
+});
 
 test.describe("forge cf deploy uploads the build it judged", () => {
   test.describe.configure({ timeout: 120_000 });

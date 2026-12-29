@@ -218,6 +218,10 @@ tier, with no option that removes it. It reads the package scripts, the workflow
 <!-- rule:forge-cf-deploy-through-forge --> **Every committed deploy goes through forge, because only forge judges the bundle wrangler uploads.**
 Each deploy verb builds the Worker in a dry run and refuses any development module, armed file or armed banner before wrangler uploads anything.
 
+**A bundled file under `.forge/` counts as armed, except a module forge's own asset build wrote directly in it**, because `.forge/assets.ts` is
+every app's default. A subfolder stays refused, because `forge cf build --dev` writes its armed bundle to one. Forge knows its own module by the
+header, which stops an accident, not a person who forges it.
+
 <!-- rule:forge-cf-uploads-the-judged-build --> **What forge judged is what goes live, because a second build could differ and nothing would look
 at it.** **`forge cf preview` still builds again to upload**, because `wrangler preview` takes `no_bundle` only from the config, so its judgment
 holds only while that build is deterministic. A `build.command` in the wrangler config also runs again at the upload: it cannot change the judged

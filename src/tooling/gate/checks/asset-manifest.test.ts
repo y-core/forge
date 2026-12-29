@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { BUILD_HEADER, TYPES_HEADER } from "../../assets/pipeline";
+import { BUILD_HEADER, TYPES_HEADER } from "../../assets/generated";
 import { GATE_TIERS } from "../types";
 import type { GateTier } from "../types";
 import { checkAssetManifest } from "./asset-manifest";

@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { BUILD_HEADER, FACES_HEADER, TYPES_HEADER } from "../../assets/generated";
 import { execute } from "../../cli/execute";
 import type { CliIO, SpawnOptions, SpawnOutcome, SpawnSync } from "../../cli/types";
 import { stylePlain } from "../../term/color";
@@ -200,6 +201,24 @@ describe("forge cf deploy — a clean deploy", () => {
     write({ ".env": "WRANGLER_BUILD_CONDITIONS=workerd\n" });
     const { exits, err } = await run([]);
     expect([exits, err, argvs()]).toEqual([[], [], [DRY_RUN, DEPLOY]]);
+  });
+
+  it("passes the modules forge's asset build writes into `.forge/`", async () => {
+    bundle.inputs = { "src/index.ts": 10, ".forge/assets.ts": 4, ".forge/faces.ts": 4 };
+    write({ ".forge/assets.ts": `${BUILD_HEADER}\nx;\n`, ".forge/faces.ts": `${FACES_HEADER}\nx;\n` });
+    const { exits, err } = await run([]);
+    expect([exits, err, argvs()]).toEqual([[], [], [DRY_RUN, DEPLOY]]);
+  });
+
+  it("passes the assets module beside a config in a subfolder, under `forge cf upload --config`", async () => {
+    bundle.inputs = { "src/index.ts": 10, ".forge/assets.ts": 4 };
+    write({
+      "packages/a/wrangler.jsonc": JSON.stringify({ name: "a", main: "src/index.ts" }),
+      "packages/a/src/index.ts": "export default {};\n",
+      "packages/a/.forge/assets.ts": `${BUILD_HEADER}\nx;\n`,
+    });
+    const { exits, err } = await run(["--config", "packages/a/wrangler.jsonc"], createUploadCommand);
+    expect([exits, err, calls().length]).toEqual([[], [], 2]);
   });
 
   it("passes wrangler no --env for an empty --env=", async () => {
@@ -531,6 +550,21 @@ describe("forge cf deploy — refused after the dry run", () => {
       expect([exits, err, argvs(), existsSync(dryRunDir())]).toEqual([[1], [line, `  ${UNARMED_DETAIL}`, refusal(1)], [DRY_RUN], false]);
     });
   }
+
+  it("refuses a types-only assets module, naming the build that replaces it", async () => {
+    bundle.inputs = { ".forge/assets.ts": 4 };
+    write({ ".forge/assets.ts": `${TYPES_HEADER}\nexport const assets = 1;\n` });
+    const { exits, err } = await run([]);
+    expect([exits, err, argvs()]).toEqual([
+      [1],
+      [
+        "types-only assets module in the bundle — `.forge/assets.ts`",
+        "  its paths are unhashed and its viewBoxes empty: run `forge assets build --minify` before the deploy",
+        refusal(1),
+      ],
+      [DRY_RUN],
+    ]);
+  });
 
   it("refuses a dry run that wrote no metafile as an unbundled deploy", async () => {
     bundle.inputs = null;

@@ -13,7 +13,7 @@ import { SECRETS_MODULE_DEFAULT } from "../secrets/fixtures";
 import { loadDeclaredSecrets, readRemoteSecretStatus, resolveSecretsTargets } from "../secrets/remote";
 import { BUILD_DEPLOY_STEP, renderSecretStatus } from "../secrets/status";
 import type { CfCredentialEnv, DeployHazard, ForgeDeployVerb, WranglerConfig } from "../types";
-import { ARMED_MARKER, hasArmedBanner, isArmedFile } from "./armed";
+import { ARMED_MARKER, hasArmedBanner, isArmedInput, isTypesOnlyInput } from "./armed";
 import { baseDirHazards, createBuiltBundle, prepareUpload, removeBuiltBundle, uploadHazards } from "./built-upload";
 import { isDevModule } from "./conditions";
 import { mergeEnvironment } from "./env-file";
@@ -128,7 +128,14 @@ function bundleHazards(root: string, projectRoot: string, outdir: string, meta: 
   const found = [...inputs].flatMap((abs) => {
     const rel = relative(root, abs);
     if (isDevModule(abs)) return [hazard(`development module in the bundle — \`${rel}\``)];
-    return isArmedFile(root, abs) ? [hazard(`armed artifact in the bundle — \`${rel}\``)] : [];
+    if (isTypesOnlyInput(root, projectRoot, abs)) {
+      return [
+        hazard(`types-only assets module in the bundle — \`${rel}\``, [
+          "its paths are unhashed and its viewBoxes empty: run `forge assets build --minify` before the deploy",
+        ]),
+      ];
+    }
+    return isArmedInput(root, projectRoot, abs) ? [hazard(`armed artifact in the bundle — \`${rel}\``)] : [];
   });
   for (const path of readdirSync(outdir, { recursive: true }).sort()) {
     const file = join(outdir, path);
