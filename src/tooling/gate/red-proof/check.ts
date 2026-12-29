@@ -11,16 +11,21 @@ import { isTestSource, resolveSources, unresolvedSourceEntries } from "../checks
 import { createCheckResult, createEmptyScanResult, createFailure, createWarning } from "../finding";
 import type { CheckResult, Finding } from "../types";
 import { findAlterations, runtimeOf } from "./alterations";
+import { openCheckpoint } from "./checkpoint";
 import { judgeAlterations } from "./judge";
 import { findNearestTests, selectTests } from "./nearest";
 import { createTestRunner } from "./run";
 import { withScratch } from "./scratch";
-import type { JudgedAlteration, OxcModule, RedProofCheckOptions } from "./types";
-import { isExempted, plural, validateAdded, validateExemptions, validateVerdicts } from "./verdicts";
+import type { AlterationVerdict, Checkpoint, JudgedAlteration, OxcModule, RedProofCheckOptions, TestRunner } from "./types";
+import { describeAlteration, describeInterrupt, isExempted, plural, validateAdded, validateExemptions, validateVerdicts } from "./verdicts";
 
 const OXC = "oxc-parser";
 
 const DEFAULT_MAX_TESTS = 16;
+
+const SAVE_EVERY_MS = 5_000;
+
+const REPORT_EVERY_MS = 30_000;
 
 const MODULE = /\.tsx?$/;
 
@@ -38,6 +43,47 @@ export function hasOxcParser(peer = OXC): boolean {
 
 function isAltered(file: string): boolean {
   return !file.endsWith(".d.ts") && !isTestSource(file);
+}
+
+/** Gives each of `asked` its verdict, trying only what `checkpoint` does not hold and saving to it as it goes; returns how many it held. @internal */
+export async function settleAlterations(
+  run: TestRunner,
+  asked: readonly JudgedAlteration[],
+  options: {
+    workers: number;
+    signal: AbortSignal;
+    checkpoint: Checkpoint;
+    onProgress?: ((line: string) => void) | undefined;
+    saveEveryMs?: number;
+    reportEveryMs?: number;
+  },
+): Promise<number> {
+  const { workers, signal, checkpoint, onProgress = () => {}, saveEveryMs = SAVE_EVERY_MS, reportEveryMs = REPORT_EVERY_MS } = options;
+  const held = asked.filter((entry) => checkpoint.has(entry));
+  for (const entry of held) entry.verdict = "caught";
+  if (held.length > 0) onProgress(`${plural(held.length, "alteration")} of ${asked.length} noticed in an earlier run of this tree`);
+  const left = asked.filter((entry) => !held.includes(entry));
+  const countLeft = (): number => left.filter(({ verdict }) => verdict === "unreached").length;
+
+  const onVerdict = (entry: JudgedAlteration, verdict: AlterationVerdict, timedOut: boolean): void => {
+    entry.verdict = verdict;
+    // A stalled machine passes a deadline too.
+    if (verdict === "caught" && !timedOut) checkpoint.add(entry);
+    if (verdict === "survived") onProgress(`no test notices ${describeAlteration(entry.alteration)}`);
+  };
+  const timers = [
+    setInterval(() => void checkpoint.save(), saveEveryMs),
+    setInterval(() => onProgress(`${plural(asked.length - countLeft(), "alteration")} of ${asked.length} tried`), reportEveryMs),
+  ];
+  try {
+    await judgeAlterations(run, left, { workers, signal, onVerdict });
+  } finally {
+    for (const timer of timers) clearInterval(timer);
+    await checkpoint.save();
+  }
+  // `withScratch` ends the process before the findings are printed.
+  if (signal.aborted) onProgress(describeInterrupt(countLeft(), asked.length));
+  return held.length;
 }
 
 async function proveBlocks(
@@ -84,15 +130,15 @@ async function proveBlocks(
       };
     });
   const usable = judged.filter(({ verdict }) => verdict === "unreached");
-  await withScratch(async (temp, signal) => {
-    const verdicts = await judgeAlterations(createTestRunner({ root, temp, signal }), usable, { workers, signal });
-    for (const [index, entry] of usable.entries()) entry.verdict = verdicts[index] ?? "unreached";
-  });
+  const checkpoint = await openCheckpoint(root, config.onProgress);
+  const held = await withScratch((temp, signal) =>
+    settleAlterations(createTestRunner({ root, temp, signal }), usable, { workers, signal, checkpoint, onProgress: config.onProgress }),
+  );
 
   const caught = judged.filter(({ verdict }) => verdict === "caught").length;
   return createCheckResult(
     [...validateVerdicts(judged), ...validateAdded(added.filter((file) => !untested.includes(file))), ...findings],
-    `${plural(caught, "alteration")} of ${plural(blocks.size, "changed file")} noticed by a test`,
+    `${plural(caught, "alteration")} of ${plural(blocks.size, "changed file")} noticed by a test${held === 0 ? "" : `, ${held} of them in an earlier run of this tree`}`,
   );
 }
 

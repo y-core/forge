@@ -172,6 +172,17 @@ that is left to you:
 - `not counted` lists code removed from a file that remains, and each alteration that gave no proof, with the reason. Prove a guard among the
   alterations with `forge red-proof`. For removed code, check that you meant to remove it.
 
+**A later run of the same tree skips each alteration that already failed a test**, whether the first one finished, was interrupted or was killed.
+Any change to a file git does not ignore, to forge or to Bun starts from nothing. An edit to such a file during a run stops the saving, as does an
+ignored file added or removed beside one, and the row says so. No other change to an ignored file is seen, such as one to another package in
+`node_modules`: for a full run, delete the record:
+
+```bash
+rm "$(git rev-parse --git-path forge-red-proof.json)"
+```
+
+Progress goes to stderr, or to `onProgress` where you pass it.
+
 **Exclude a source whose altered code could do harm**, such as one that deletes files or runs a `kill` command, with a `!` entry in `sources`.
 Altered code runs with your rights, and only its `process.kill` is held to its own run.
 Where there is no `/proc`, as on macOS, a process may signal only itself, so tests that signal another fail there.

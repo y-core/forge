@@ -1,15 +1,17 @@
 import { afterAll, describe, expect, it } from "bun:test";
-import { readdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { worktreeChanges, worktreeHash } from "../../cli/worktree";
+import { worktreeChanges, worktreeGitPath, worktreeHash } from "../../cli/worktree";
 import { gitIn, worktreeFixture } from "../../cli/worktree.fixture";
 import { gateFixtureRoot } from "../checks/gate.fixture";
 import { formatCheckResult } from "../finding";
-import { checkRedProof, hasOxcParser } from "./check";
-import { GUARD, guardTest } from "./red-proof.fixture";
-import type { RedProofCheckOptions } from "./types";
+import { checkRedProof, hasOxcParser, settleAlterations } from "./check";
+import { openCheckpoint } from "./checkpoint";
+import { alterationOf, GUARD, guardTest } from "./red-proof.fixture";
+import type { JudgedAlteration, RedProofCheckOptions, TestRunner } from "./types";
 
 const roots: string[] = [];
 
@@ -251,6 +253,160 @@ describe("checkRedProof()", () => {
       "tsconfig.json",
       "FAIL: the change cannot be read, because the root is in no git work tree with a commit",
     ]);
+  });
+});
+
+describe("checkRedProof() run again on one tree", () => {
+  const ALL = "3 alterations of 1 changed file noticed by a test";
+
+  // Logs what each run answers, before any test can end the run, and holds one without its guard while `wait` exists.
+  const counted = (log: string, wait: string): string =>
+    `import { appendFileSync, existsSync } from "node:fs";
+${FULL_TEST.replace(
+  'it("answers"',
+  `it("counts", async () => {
+  const said = guard(-1) + guard(1);
+  appendFileSync(${JSON.stringify(log)}, said + "\\n");
+  while (said === "okok" && existsSync(${JSON.stringify(wait)})) await new Promise((settle) => setTimeout(settle, 20));
+});
+it("answers"`,
+)}`;
+
+  it("tries nothing a test already noticed, also once the change is committed, and says so", async () => {
+    const root = changedRepo({ "src/guard.test.ts": FULL_TEST });
+    gitIn(root, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    const first = await report(root);
+    const lines: string[] = [];
+    const again = await report(root, { onProgress: (line) => void lines.push(line) });
+    gitIn(root, ["add", "-A"]);
+    gitIn(root, ["commit", "-qm", "guard"]);
+    const reused = `  ok ${ALL}, 3 of them in an earlier run of this tree`;
+    expect([first, again, await report(root, { since: "pushed" })]).toEqual([`  ok ${ALL}`, reused, reused]);
+    expect(lines).toEqual(["3 alterations of 3 noticed in an earlier run of this tree"]);
+  });
+
+  it("says that it saves nothing where the tests write into the tree", async () => {
+    const writes = 'import { writeFileSync } from "node:fs";\nwriteFileSync("written", "");\n';
+    const root = changedRepo({ "src/guard.test.ts": writes + FULL_TEST });
+    const lines: string[] = [];
+    await check(root, { onProgress: (line) => void lines.push(line) });
+    expect([lines, await report(root)]).toEqual([["saving stopped, because a file was changed, added or removed during the run"], `  ok ${ALL}`]);
+  });
+
+  it("tries again what no test noticed, and fails it every time", async () => {
+    const root = changedRepo({ "src/guard.test.ts": guardTest(1, "ok") });
+    const [first, again] = [await check(root), await check(root)];
+    expect([first.ok, again.findings, again.summary]).toEqual([
+      false,
+      first.findings,
+      "1 alteration of 1 changed file noticed by a test, 1 of them in an earlier run of this tree",
+    ]);
+  });
+
+  it("on an interrupt says what is left and ends by the signal, and the next run tries only that", async () => {
+    const outside = gateFixtureRoot({ wait: "", log: "" });
+    roots.push(outside);
+    const [log, wait] = [join(outside, "log"), join(outside, "wait")];
+    const root = changedRepo({ "src/guard.test.ts": counted(log, wait) });
+    const script = `import { checkRedProof } from ${JSON.stringify(join(import.meta.dir, "check.ts"))};
+await checkRedProof({ root: ${JSON.stringify(root)}, sources: ["src"], workers: 1, onProgress: (line) => console.error(line) });
+console.log("went on");
+`;
+    const child = spawn(process.execPath, ["-e", script], { stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
+    child.stdout?.on("data", (chunk: unknown) => void (output += String(chunk)));
+    child.stderr?.on("data", (chunk: unknown) => void (output += String(chunk)));
+    const ended = new Promise((settle) => child.on("close", settle));
+    const lines = (): string[] => readFileSync(log, "utf-8").split("\n").slice(0, -1);
+    for (const end = Date.now() + 15_000; !lines().includes("okok") && Date.now() < end;) await new Promise((settle) => setTimeout(settle, 20));
+    child.kill("SIGINT");
+    await ended;
+    expect([child.signalCode, output]).toEqual(["SIGINT", "interrupted with 2 alterations of 3 left to try\n"]);
+
+    rmSync(wait);
+    writeFileSync(log, "");
+    expect(await report(root)).toBe(`  ok ${ALL}, 1 of them in an earlier run of this tree`);
+    expect(lines().filter((line) => line === "refusedrefused")).toEqual([]);
+  }, 30_000);
+});
+
+describe("settleAlterations()", () => {
+  const judged = (...texts: string[]): JudgedAlteration[] =>
+    texts.map((text) => ({ alteration: alterationOf("src/guard.ts", GUARD, "n < 0", text), tests: ["t"], loading: 1, verdict: "unreached" }));
+  // Notices the alteration to `true`, and takes `slowMs` over one to `slow`.
+  const runner =
+    (slowMs: number): TestRunner =>
+    async (tests, alteration) => {
+      if (alteration?.text === "slow") await new Promise((settle) => setTimeout(settle, slowMs));
+      return { timedOut: false, ms: 1, outcomes: new Map(tests.map((test) => [test, alteration?.text === "true" ? "failed" : "passed"])) };
+    };
+  const never = new AbortController().signal;
+
+  it("names each alteration no test notices as it is found, and counts what is tried while it runs", async () => {
+    const lines: string[] = [];
+    const checkpoint = await openCheckpoint(changedRepo({}));
+    const asked = judged("true", "false", "slow");
+    const options = { workers: 1, signal: never, checkpoint, onProgress: (line: string) => void lines.push(line), reportEveryMs: 200 };
+    expect(await settleAlterations(runner(500), asked, options)).toBe(0);
+    expect([asked.map(({ verdict }) => verdict), lines[0], lines[1], lines.at(-1)]).toEqual([
+      ["caught", "survived", "survived"],
+      "no test notices src/guard.ts:2 `n < 0` deleted",
+      "2 alterations of 3 tried",
+      "no test notices src/guard.ts:2 `n < 0` deleted",
+    ]);
+    const { length } = lines;
+    await new Promise((settle) => setTimeout(settle, 450));
+    expect(lines).toHaveLength(length);
+  });
+
+  it("keeps what it had saved when it is killed outright", async () => {
+    const root = changedRepo({});
+    const record = worktreeGitPath(root, "forge-red-proof.json") ?? "";
+    const script = `import { settleAlterations } from ${JSON.stringify(join(import.meta.dir, "check.ts"))};
+import { openCheckpoint } from ${JSON.stringify(join(import.meta.dir, "checkpoint.ts"))};
+const run = async (tests, alteration) => {
+  if (alteration?.text === "slow") await new Promise((settle) => setTimeout(settle, 15_000));
+  return { timedOut: false, ms: 1, outcomes: new Map(tests.map((test) => [test, alteration ? "failed" : "passed"])) };
+};
+const checkpoint = await openCheckpoint(${JSON.stringify(root)});
+await settleAlterations(run, ${JSON.stringify(judged("true", "slow"))}, { workers: 1, signal: new AbortController().signal, checkpoint, saveEveryMs: 50 });
+`;
+    const child = spawn(process.execPath, ["-e", script], { stdio: "ignore" });
+    const ended = new Promise((settle) => child.on("close", settle));
+    for (const end = Date.now() + 10_000; !existsSync(record) && Date.now() < end;) await new Promise((settle) => setTimeout(settle, 20));
+    child.kill("SIGKILL");
+    await ended;
+    const asked = judged("true", "false");
+    const reused = await settleAlterations(runner(0), asked, { workers: 1, signal: never, checkpoint: await openCheckpoint(root) });
+    expect([child.signalCode, reused, asked.map(({ verdict }) => verdict)]).toEqual(["SIGKILL", 1, ["caught", "survived"]]);
+  }, 20_000);
+
+  it("tries again an alteration whose run only passed its deadline", async () => {
+    const root = changedRepo({});
+    const stalled: TestRunner = async (tests, alteration, deadlineMs) => ({
+      ...(await runner(0)(tests, alteration, deadlineMs)),
+      timedOut: alteration !== undefined,
+    });
+    const settled: unknown[] = [];
+    for (const run of [stalled, runner(0)]) {
+      const asked = judged("false");
+      const reused = await settleAlterations(run, asked, { workers: 1, signal: never, checkpoint: await openCheckpoint(root) });
+      settled.push([reused, asked[0]?.verdict]);
+    }
+    expect(settled).toEqual([
+      [0, "caught"],
+      [0, "survived"],
+    ]);
+  });
+
+  it("saves what was noticed though a run cannot start", async () => {
+    const root = changedRepo({});
+    const failing: TestRunner = (tests, alteration, deadlineMs) =>
+      alteration?.text === "false" ? Promise.reject(new Error("no")) : runner(0)(tests, alteration, deadlineMs);
+    const options = { workers: 1, signal: never, checkpoint: await openCheckpoint(root) };
+    await expect(settleAlterations(failing, judged("true", "false"), options)).rejects.toThrow("no");
+    const [caught] = judged("true");
+    expect(caught && (await openCheckpoint(root)).has(caught)).toBe(true);
   });
 });
 

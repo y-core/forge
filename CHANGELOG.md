@@ -34,7 +34,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 - **`createRedProofStep` in `tooling/gate` fails when no `bun test` file notices a piece of your uncommitted change being altered, or of your
   unpushed commits under `since: "pushed"`** ([what it leaves to you](src/tooling/gate/README.md#proving-that-tests-notice-a-change)). It needs
-  `oxc-parser`, a new optional peer. `checkRedProof` is the check on its own.
+  `oxc-parser`, a new optional peer. `checkRedProof` is the check on its own. A rerun on an unchanged tree skips what failed a test.
 - **`forge red-proof --file <path> --remove '<code>' -- <test command>` proves that a test command fails without a piece of code**, on a copy of the
   working tree that it removes afterwards.
 - **`SECURITY.md` says how to report a vulnerability privately**, and that only the latest release receives fixes.

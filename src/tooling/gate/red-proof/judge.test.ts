@@ -12,26 +12,29 @@ describe("judgeAlterations()", () => {
   async function judged(
     asked: readonly string[][],
     altered: Outcomes,
-    options: { baseline?: Outcomes; timedOut?: boolean; baselineMs?: number; workers?: number; abortAt?: number } = {},
-  ): Promise<{ verdicts: AlterationVerdict[]; runs: Run[] }> {
+    options: { baseline?: Outcomes; timedOut?: boolean; baselineMs?: number; hangs?: string; workers?: number; abortAt?: number } = {},
+  ): Promise<{ verdicts: AlterationVerdict[]; runs: Run[]; told: [number, AlterationVerdict][] }> {
     const runs: Run[] = [];
+    const told: [number, AlterationVerdict][] = [];
     const stop = new AbortController();
     const run: TestRunner = async (tests, change, deadlineMs) => {
       runs.push({ tests, altered: change !== undefined, deadlineMs });
       if (runs.length === options.abortAt) stop.abort();
       const said = change === undefined ? (options.baseline ?? {}) : altered;
       return {
-        timedOut: change !== undefined && options.timedOut === true,
+        timedOut: change === undefined ? tests.includes(options.hangs ?? "") : options.timedOut === true,
         ms: options.baselineMs ?? 10,
         outcomes: new Map(tests.map((test) => [test, said[test] ?? "passed"])),
       };
     };
-    const verdicts = await judgeAlterations(
-      run,
-      asked.map((tests) => ({ alteration, tests })),
-      { workers: options.workers ?? 1, signal: stop.signal },
-    );
-    return { verdicts, runs };
+    const entries = asked.map((tests) => ({ alteration, tests }));
+    await judgeAlterations(run, entries, {
+      workers: options.workers ?? 1,
+      signal: stop.signal,
+      onVerdict: (entry, verdict) => void told.push([entries.indexOf(entry), verdict]),
+    });
+    const verdicts = entries.map((_entry, index): AlterationVerdict => told.find(([at]) => at === index)?.[1] ?? "unreached");
+    return { verdicts, runs, told };
   }
 
   const alteredRuns = (runs: readonly Run[]): (readonly string[])[] => runs.filter((run) => run.altered).map((run) => run.tests);
@@ -77,6 +80,29 @@ describe("judgeAlterations()", () => {
     const quick = await judged([["a"]], {});
     expect([slow.runs.filter((run) => !run.altered).length, slow.runs.at(-1)?.deadlineMs, quick.runs.at(-1)?.deadlineMs]).toEqual([
       1, 10_000, 5_000,
+    ]);
+  });
+
+  it("gives the unaltered run five minutes, and calls broken what only tests past them could prove", async () => {
+    const alone = await judged([["a"]], { a: "failed" }, { hangs: "a" });
+    const beside = await judged([["a", "b"]], { b: "failed" }, { hangs: "a" });
+    expect([alone.verdicts, alone.runs, beside.verdicts]).toEqual([
+      ["broken"],
+      [{ tests: ["a"], altered: false, deadlineMs: 300_000 }],
+      ["caught"],
+    ]);
+  });
+
+  it("tells each verdict once, as it settles, and never one an abort cut short", async () => {
+    const settled = await judged([["a", "b"], ["c"], ["d"]], { c: "failed", d: "unloaded" });
+    const cut = await judged([["a"], ["a"]], { a: "failed" }, { abortAt: 3 });
+    expect([settled.told, cut.told]).toEqual([
+      [
+        [1, "caught"],
+        [2, "unproved"],
+        [0, "survived"],
+      ],
+      [[0, "caught"]],
     ]);
   });
 

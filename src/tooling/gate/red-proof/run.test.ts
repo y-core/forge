@@ -159,6 +159,12 @@ it("asks a child", () => {
     expect((await run(["guard.test.ts"], loop, 1_000)).timedOut).toBe(true);
   });
 
+  it("stops an unaltered run whose test file never finishes loading at its deadline", async () => {
+    const run = createTestRunner(fixture({ "stuck.test.ts": "await new Promise((settle) => setTimeout(settle, 6_000));\n" }));
+    const { timedOut, outcomes } = await run(["stuck.test.ts"], undefined, 1_000);
+    expect([timedOut, [...outcomes]]).toEqual([true, []]);
+  });
+
   it("tells a process that was killed from one that ran out of time", async () => {
     const at = fixture({ "dies.test.ts": 'import { it } from "bun:test";\nit("dies", () => process.kill(process.pid, "SIGKILL"));\n' });
     const { timedOut, outcomes } = await createTestRunner(at)(["dies.test.ts"], undefined, 20_000);

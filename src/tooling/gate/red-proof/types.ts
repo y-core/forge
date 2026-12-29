@@ -21,6 +21,8 @@ export interface RedProofCheckOptions {
   maxTests?: number;
   /** The most alterations tried at once, each in a `bun test` process of its own. Defaults to one fewer than the cores. */
   workers?: number;
+  /** Takes each line of progress while the check runs: how many alterations an earlier run settled, each that no test noticed, how many are tried, that saving stopped, and what an interrupt left. */
+  onProgress?: (line: string) => void;
 }
 
 /** One replacement in one file, by UTF-16 offsets into its source. @internal */
@@ -86,6 +88,14 @@ export interface CopyProof {
 export interface LoadingTest {
   test: string;
   distance: number;
+}
+
+/** The alterations a test noticed on one exact tree, kept in its git directory so that a later run need not try them again. @internal */
+export interface Checkpoint {
+  has(tried: Pick<JudgedAlteration, "alteration" | "tests">): boolean;
+  add(caught: Pick<JudgedAlteration, "alteration" | "tests">): void;
+  /** Writes what was added, unless the tree was touched since the checkpoint was opened, even if it was put back. */
+  save(): Promise<void>;
 }
 
 /** One alteration, the tests it is run against, how many load its file in all, and what they said. @internal */

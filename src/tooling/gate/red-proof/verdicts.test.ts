@@ -84,8 +84,16 @@ describe("validateVerdicts()", () => {
   it("fails once for each file whose tests fail with nothing altered, and passes an alteration a test noticed", () => {
     const judged = (file: string, verdict: "broken" | "caught") => ({ alteration: { ...alteration, file }, tests: ["t"], loading: 1, verdict });
     expect(validateVerdicts([judged("a.ts", "broken"), judged("b.ts", "broken"), judged("a.ts", "broken"), judged("a.ts", "caught")])).toEqual([
-      { level: "fail", file: "a.ts", message: "the nearest tests fail with nothing altered, so 2 alterations cannot be proved" },
-      { level: "fail", file: "b.ts", message: "the nearest tests fail with nothing altered, so 1 alteration cannot be proved" },
+      {
+        level: "fail",
+        file: "a.ts",
+        message: "the nearest tests fail, or run past 5 minutes, with nothing altered, so 2 alterations cannot be proved",
+      },
+      {
+        level: "fail",
+        file: "b.ts",
+        message: "the nearest tests fail, or run past 5 minutes, with nothing altered, so 1 alteration cannot be proved",
+      },
     ]);
     expect(validateVerdicts([judged("a.ts", "caught")])).toEqual([]);
   });

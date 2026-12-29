@@ -109,6 +109,7 @@ declare module "node:fs" {
     mode: number;
     size: number;
     mtimeMs: number;
+    ctimeMs: number;
     isDirectory(): boolean;
     isFile(): boolean;
     isSymbolicLink(): boolean;
@@ -343,4 +344,5 @@ interface ImportMeta {
 declare module "bun" {
   // The read side of the MCP stdio transport.
   const stdin: { stream(): AsyncIterable<Uint8Array> };
+  const version: string;
 }

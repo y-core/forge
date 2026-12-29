@@ -1,5 +1,6 @@
 import { createFailure, createWarning } from "../finding";
 import type { Finding } from "../types";
+import { BASELINE_DEADLINE_MS } from "./judge";
 import type { Alteration, JudgedAlteration, RedProofExemption } from "./types";
 
 const SHOWN_CODE_LENGTH = 100;
@@ -9,7 +10,8 @@ function quote(code: string): string {
   return `\`${line.length > SHOWN_CODE_LENGTH ? `${line.slice(0, SHOWN_CODE_LENGTH)}…` : line}\``;
 }
 
-function describe({ file, line, code, change }: Alteration): string {
+/** `alteration` in one line: where it is, the code, and what was done to it. @internal */
+export function describeAlteration({ file, line, code, change }: Alteration): string {
   return `${file}:${line} ${quote(code)} ${change}`;
 }
 
@@ -43,6 +45,9 @@ export function validateExemptions(exempt: readonly RedProofExemption[], read: (
   });
 }
 
+/** What an interrupt left untried. @internal */
+export const describeInterrupt = (left: number, total: number): string => `interrupted with ${plural(left, "alteration")} of ${total} left to try`;
+
 /** The findings that `judged` earns, unproved ones gathered into one warning. @internal */
 export function validateVerdicts(judged: readonly JudgedAlteration[]): Finding[] {
   const findings: Finding[] = [];
@@ -68,21 +73,24 @@ export function validateVerdicts(judged: readonly JudgedAlteration[]): Finding[]
   const broken = judged.filter(({ verdict }) => verdict === "broken").map(({ alteration }) => alteration.file);
   for (const file of new Set(broken)) {
     const count = broken.filter((other) => other === file).length;
-    findings.push(createFailure(`the nearest tests fail with nothing altered, so ${plural(count, "alteration")} cannot be proved`, { file }));
+    findings.push(
+      createFailure(
+        `the nearest tests fail, or run past ${BASELINE_DEADLINE_MS / 60_000} minutes, with nothing altered, so ${plural(count, "alteration")} cannot be proved`,
+        { file },
+      ),
+    );
   }
   const left = judged.filter(({ verdict }) => verdict === "unreached");
   if (left.length > 0)
     findings.push(
-      createFailure(`interrupted with ${plural(left.length, "alteration")} of ${judged.length} left to try`, {
-        detail: left.map(({ alteration }) => describe(alteration)),
-      }),
+      createFailure(describeInterrupt(left.length, judged.length), { detail: left.map(({ alteration }) => describeAlteration(alteration)) }),
     );
   const unproved = judged.filter(({ verdict }) => verdict === "unproved");
   if (unproved.length > 0)
     findings.push(
       createWarning(`${plural(unproved.length, "alteration")} not counted, each for the reason beside it`, {
         detail: unproved.map(
-          ({ alteration }) => `${describe(alteration)}: ${alteration.unusable ?? "its module does not load, or its tests were killed"}`,
+          ({ alteration }) => `${describeAlteration(alteration)}: ${alteration.unusable ?? "its module does not load, or its tests were killed"}`,
         ),
       }),
     );

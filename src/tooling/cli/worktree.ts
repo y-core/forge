@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
@@ -79,6 +80,18 @@ export function worktreeHash(cwd: string): string | undefined {
     const written = git(cwd, ["write-tree"], env);
     return written.ok ? written.out.trim() : undefined;
   });
+}
+
+/** Digests the change time of every file of the work tree that holds `cwd`, ignored ones out, and of each folder that holds one; unlike {@link worktreeHash} it also tells an edit that was undone; `undefined` where git cannot list them. @internal */
+export function worktreeChangeTimes(cwd: string): string | undefined {
+  const top = git(cwd, ["rev-parse", "--show-toplevel"]);
+  const root = top.out.replace(/\n$/, "");
+  const files = top.ok ? worktreeFiles(root) : undefined;
+  if (files === undefined) return undefined;
+  const found = new Set(["."]);
+  for (const file of files) for (let path = file; !found.has(path); path = posix.dirname(path)) found.add(path);
+  const times = [...found].map((path) => `${path}\0${lstatSync(join(root, path), { throwIfNoEntry: false })?.ctimeMs}`);
+  return createHash("sha256").update(times.join("\0")).digest("hex");
 }
 
 /** The commit `HEAD` names in the work tree at `cwd`, or `undefined` outside one or before its first commit. */

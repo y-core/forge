@@ -237,7 +237,10 @@ export function createTestStep(
 /** Fails an alteration of the code changed since `HEAD`, or under `since` in a row labeled `red-proof:unpushed` since that commit, that the nearest `bun test` files do not notice, and warns of some of the code it leaves unproved; altered code runs with this user's rights, and only its `process.kill` is held to its own run, not a `kill` command or a deletion. @public */
 export function createRedProofStep(config: RedProofCheckOptions, options: StepOptions = {}): CheckStep {
   const { root, since } = config;
-  const step = createCheckStep(since === undefined ? "red-proof" : "red-proof:unpushed", () => checkRedProof(config), options, {
+  const label = since === undefined ? "red-proof" : "red-proof:unpushed";
+  // To stderr, because `--json` owns stdout.
+  const onProgress = (line: string): void => console.error(`${label}: ${line}`);
+  const step = createCheckStep(label, () => checkRedProof({ onProgress, ...config }), options, {
     requires: { tool: "oxc-parser", probe: hasOxcParser, hint: "run `bun add -d oxc-parser`" },
     watches: deriveSourceWatches(config.sources),
   });

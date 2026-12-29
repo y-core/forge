@@ -234,6 +234,14 @@ README](../src/tooling/gate/README.md#proving-that-tests-notice-a-change)).
 **`red-proof:unpushed` fails when it finds no commit to compare with**, because a pass would vouch for code that nothing altered
 ([gate README](../src/tooling/gate/README.md#proving-that-tests-notice-a-change)).
 
+### 2q. What a red-proof run keeps
+
+**Only an alteration that failed a test is kept, and only for the exact tree it was tried on.** Any other verdict is tried again, one that only
+passed its deadline included, since a busy machine can cause that. An edit during the run ends the keeping, even one that was undone.
+
+Results are not carried over an edit to an unrelated file. A test also reads files by path and starts processes, which the
+import graph does not show, so a carried result could pass code that nothing proves.
+
 ## 3. The compatibility-flag posture every forge app states
 
 <!-- rule:forge-worker-compat-posture --> forge targets the pure Workers surface, so a dependency that reaches for a Node built-in is refused rather

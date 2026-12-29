@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { gateFixtureRoot } from "../gate/checks/gate.fixture";
@@ -32,6 +32,14 @@ export function worktreeFixture(files: Record<string, string> = {}): string {
   gitIn(root, ["add", "-A"]);
   gitIn(root, ["commit", "-q", "--allow-empty", "-m", "fixture"]);
   return root;
+}
+
+/** A folder whose `git` answers in full and then fails where its arguments hold `command`, so a caller that ignores the exit code reads a plausible answer. */
+export function failingGit(command: string): string {
+  const real = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf-8" }).stdout.trim();
+  const bin = gateFixtureRoot({ git: `#!/bin/sh\n"${real}" "$@"\ncode=$?\ncase " $* " in *" ${command} "*) exit 1 ;; esac\nexit $code\n` });
+  chmodSync(join(bin, "git"), 0o755);
+  return bin;
 }
 
 /** Makes `root` a git work tree with nothing committed, writing `ignore` as its `.gitignore` when given and adding each of `track` to the index. */

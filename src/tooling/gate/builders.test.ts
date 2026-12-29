@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -150,6 +150,27 @@ describe("createRedProofStep()", () => {
       [["oxc-parser", "run `bun add -d oxc-parser`"]],
     ]);
     expect((await step.run("unit")).findings[0]?.message).toContain("`sources` matched no module");
+  });
+
+  it("prints progress to stderr, and leaves it to a stated `onProgress`", async () => {
+    const root = worktreeFixture({
+      "src/a.ts": "export const a = (): number => 1;\n",
+      "src/a.test.ts": 'import { it } from "bun:test";\nimport "./a";\nit("a", () => {});\n',
+    });
+    writeFileSync(join(root, "src/a.ts"), "export const a = (): number => 2;\n");
+    const [out, err] = [spyOn(console, "log").mockImplementation(() => {}), spyOn(console, "error").mockImplementation(() => {})];
+    const lines: string[] = [];
+    try {
+      const config = { root, sources: ["src"], workers: 1 };
+      await createRedProofStep(config).run("unit");
+      await createRedProofStep({ ...config, onProgress: (line) => void lines.push(line) }).run("unit");
+      const said = "no test notices src/a.ts:1 `export const a = (): number => 2;` put back to its old text";
+      expect([err.mock.calls, lines, out.mock.calls]).toEqual([[[`red-proof: ${said}`]], [said], []]);
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("is a row of its own under `since`, stamped with the commit it reads against, so a receipt for another base is not reused", async () => {

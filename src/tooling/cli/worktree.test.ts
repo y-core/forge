@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, join } from "node:path";
 
 import { gateFixtureRoot } from "../gate/checks/gate.fixture";
@@ -15,6 +15,7 @@ import {
   worktreeFiles,
   worktreeGitEnv,
   worktreeGitPath,
+  worktreeChangeTimes,
   worktreeHash,
   worktreeHead,
   worktreeSourceAt,
@@ -23,7 +24,7 @@ import {
   worktreeTracked,
   worktreeUnignored,
 } from "./worktree";
-import { cloneWorktree, gitIn, gitWorkTree, worktreeFixture } from "./worktree.fixture";
+import { cloneWorktree, failingGit, gitIn, gitWorkTree, worktreeFixture } from "./worktree.fixture";
 
 const roots: string[] = [];
 
@@ -74,16 +75,19 @@ function withGitEnv<T>(vars: Record<string, string>, run: () => T): T {
 }
 
 function whereGitFails<T>(command: string, read: () => T): T {
-  const real = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf-8" }).stdout.trim();
-  // The stub prints git's whole answer before it fails, so a caller that ignores the exit code reads a plausible one.
-  const stub = `#!/bin/sh\n"${real}" "$@"\ncode=$?\ncase " $* " in *" ${command} "*) exit 1 ;; esac\nexit $code\n`;
-  const bin = fixtureRoot({ git: stub });
-  chmodSync(join(bin, "git"), 0o755);
+  const bin = failingGit(command);
+  roots.push(bin);
   return withGitEnv({ PATH: `${bin}${delimiter}${process.env.PATH ?? ""}` }, read);
 }
 
 describe("a git command that fails", () => {
-  const readers = { worktreeHash, worktreeFiles, worktreeChanges, worktreeSourcesAt: (root: string) => worktreeSourcesAt(root, ["a.txt"]) };
+  const readers = {
+    worktreeHash,
+    worktreeChangeTimes,
+    worktreeFiles,
+    worktreeChanges,
+    worktreeSourcesAt: (root: string) => worktreeSourcesAt(root, ["a.txt"]),
+  };
 
   it.each<[keyof typeof readers, string]>([
     ["worktreeHash", "ls-files -s"],
@@ -91,6 +95,8 @@ describe("a git command that fails", () => {
     ["worktreeHash", "hash-object"],
     ["worktreeHash", "add"],
     ["worktreeHash", "write-tree"],
+    ["worktreeChangeTimes", "--show-toplevel"],
+    ["worktreeChangeTimes", "--others"],
     ["worktreeFiles", "--cached"],
     ["worktreeFiles", "--deleted"],
     ["worktreeChanges", "--show-prefix"],
@@ -809,5 +815,24 @@ describe("under a hook's GIT_DIR and GIT_INDEX_FILE", () => {
       { kind: "listed", paths: [".forge/secrets/provided.json"] },
       SECRETS,
     ]);
+  });
+});
+
+describe("worktreeChangeTimes()", () => {
+  it.each<[string, boolean, (root: string) => void]>([
+    ["nothing", false, () => {}],
+    ["an ignored file rewritten in place", false, (root) => writeFileSync(join(root, "ignored.log"), "new")],
+    ["a nested file rewritten with its own text", true, (root) => writeFileSync(join(root, "src/b.txt"), "beta\n")],
+    ["a file above the folder it is asked from", true, (root) => writeFileSync(join(root, "a.txt"), "alpha\n")],
+    ["a file added to a nested folder and removed", true, (root) => [writeFileSync(join(root, "src/c"), ""), rmSync(join(root, "src/c"))]],
+    ["a file added at the top and removed", true, (root) => [writeFileSync(join(root, "c"), ""), rmSync(join(root, "c"))]],
+  ])("after %s, differs: %p", async (_name, differs, change) => {
+    const root = worktreeClone();
+    writeFileSync(join(root, "ignored.log"), "old");
+    const before = worktreeChangeTimes(join(root, "src"));
+    // A change time moves only as often as the kernel's clock ticks.
+    await new Promise((settle) => setTimeout(settle, 20));
+    change(root);
+    expect(worktreeChangeTimes(join(root, "src")) !== before).toBe(differs);
   });
 });
