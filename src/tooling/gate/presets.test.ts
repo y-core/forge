@@ -11,11 +11,13 @@ import { loadConfig } from "../assets/config";
 import { buildAll } from "../assets/pipeline";
 import { defaultEnvFlags, renderEnvSchema } from "../cf/gen/cf-env-command";
 import type { SpawnSync } from "../cli/types";
+import { gitIn, worktreeFixture } from "../cli/worktree.fixture";
 import { CURATE_FIXTURE_MANIFEST, curateFixtureRepo, curateFixtureTemplate } from "../curate/curate.fixture";
 import { createImportBoundaryStep, createProjectServerRequirement } from "./builders";
 import { gateFixtureRoot } from "./checks/gate.fixture";
 import type { ContrastCheckOptions } from "./checks/types";
 import { createAppContrastConfig, createCloudflareWorkerSteps, createLibrarySteps, generateRuntimeTypes } from "./presets";
+import { GUARD, guardTest } from "./red-proof/red-proof.fixture";
 import { isCheckStep, listRequirements, selectStepRuns } from "./steps";
 import { flattenStepTiers, resolveTiers } from "./tiers";
 import { GATE_TIERS } from "./types";
@@ -117,6 +119,7 @@ function crossingsOf(result: CheckResult): [string | undefined, string][] {
 describe("createCloudflareWorkerSteps() — shape", () => {
   it("emits the fleet's order, minus the optional asset step", () => {
     expect(labelsOf(workerRows())).toEqual([
+      "validate-preset-options",
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
@@ -137,12 +140,15 @@ describe("createCloudflareWorkerSteps() — shape", () => {
       "validate-fake-names",
       "validate-config-files",
       "test",
+      "red-proof",
       "validate-dev-bundle",
+      "red-proof:unpushed",
     ]);
   });
 
   it("inserts types:assets, then the checks that judge what it wrote and the worker built beside it, before the type check", () => {
     expect(labelsOf(workerRows({ assetConfig: "src/assets/config.ts" }))).toEqual([
+      "validate-preset-options",
       "types:cf-runtime",
       "validate-generated-types",
       "types:assets",
@@ -167,7 +173,9 @@ describe("createCloudflareWorkerSteps() — shape", () => {
       "validate-fake-names",
       "validate-config-files",
       "test",
+      "red-proof",
       "validate-dev-bundle",
+      "red-proof:unpushed",
     ]);
   });
 
@@ -189,14 +197,14 @@ describe("createCloudflareWorkerSteps() — shape", () => {
     expect(new Set(labels).size).toBe(labels.length);
   });
 
-  it("holds back only the test row and the bundle proof, so a static run is every other step of the default table", () => {
+  it("holds back only the test row, the red proofs and the bundle proof, so a static run is every other step of the default table", () => {
     const tiers = appSteps({ assetConfig: "src/assets/config.ts" });
 
     expect(Object.keys(tiers)).toEqual(["static", "unit", "runtime", "scheduled"]);
     expect(entriesOf(tiers.static).every((entry) => typeof entry === "string")).toBe(true);
-    expect(entriesOf(tiers.unit)).toEqual([{ tier: "static" }, "test"]);
+    expect(entriesOf(tiers.unit)).toEqual([{ tier: "static" }, "test", "red-proof"]);
     expect(entriesOf(tiers.runtime)).toEqual([{ tier: "unit" }]);
-    expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle"]);
+    expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "red-proof:unpushed"]);
   });
 
   it("adds test:browser to the scheduled tier, not runtime, once the browser opt-in is taken", () => {
@@ -204,7 +212,7 @@ describe("createCloudflareWorkerSteps() — shape", () => {
 
     expect([entriesOf(tiers.runtime), entriesOf(tiers.scheduled)]).toEqual([
       [{ tier: "unit" }],
-      [{ tier: "runtime" }, "validate-dev-bundle", "test:browser"],
+      [{ tier: "runtime" }, "validate-dev-bundle", "red-proof:unpushed", "test:browser"],
     ]);
   });
 
@@ -220,16 +228,19 @@ describe("createCloudflareWorkerSteps() — shape", () => {
 });
 
 describe("createCloudflareWorkerSteps() — the §6c property", () => {
-  it("declares no machine prerequisite on any step of the default table", () => {
+  it("gates only the two red-proof rows of the default table, on an installed package", () => {
     const gated = workerRows({ assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" }).filter(
       (step) => step.requires !== undefined,
     );
 
-    expect(labelsOf(gated)).toEqual([]);
+    expect(gated.map((step) => [step.label, listRequirements(step).map(({ tool }) => tool)])).toEqual([
+      ["red-proof", ["oxc-parser"]],
+      ["red-proof:unpushed", ["oxc-parser"]],
+    ]);
   });
 
-  it("gates only the compiling design rows and the browser row once the opt-ins are taken", () => {
-    const gated = workerRows({ browser: true, design: DESIGN }).filter((step) => step.requires !== undefined);
+  it("adds only the compiling design rows and the browser row once the opt-ins are taken", () => {
+    const gated = workerRows({ browser: true, design: DESIGN, redProof: false }).filter((step) => step.requires !== undefined);
 
     expect(labelsOf(gated)).toEqual(["validate-class-tokens", "validate-css-coverage", "validate-css-tokens", "test:browser"]);
     expect(gated.slice(0, 3).map((step) => listRequirements(step)[0]?.tool)).toEqual(["tailwindcss", "tailwindcss", "tailwindcss"]);
@@ -240,6 +251,7 @@ describe("createCloudflareWorkerSteps() — the §6c property", () => {
 describe("createCloudflareWorkerSteps() — the exposure row", () => {
   it("emits validate-exposure from the worker config alone, with no assets half", () => {
     expect(labelsOf(workerRows({ workerConfig: "wrangler.workers.jsonc" }))).toEqual([
+      "validate-preset-options",
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
@@ -262,14 +274,16 @@ describe("createCloudflareWorkerSteps() — the exposure row", () => {
       "validate-fake-names",
       "validate-config-files",
       "test",
+      "red-proof",
       "validate-dev-bundle",
+      "red-proof:unpushed",
     ]);
   });
 
   it("orders it after validate-asset-root when both halves are configured", () => {
     const labels = labelsOf(workerRows({ assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" }));
 
-    expect(labels.slice(-12)).toEqual([
+    expect(labels.slice(-14)).toEqual([
       "validate-asset-root",
       "validate-exposure",
       "validate-compatibility",
@@ -281,7 +295,9 @@ describe("createCloudflareWorkerSteps() — the exposure row", () => {
       "validate-fake-names",
       "validate-config-files",
       "test",
+      "red-proof",
       "validate-dev-bundle",
+      "red-proof:unpushed",
     ]);
   });
 
@@ -419,7 +435,7 @@ describe("createCloudflareWorkerSteps() — the browser row", () => {
     const browser = flattenStepTiers(tiers).at(-1);
 
     expect(browser?.label).toBe("test:browser");
-    expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "test:browser"]);
+    expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "red-proof:unpushed", "test:browser"]);
     expect((browser === undefined ? [] : listRequirements(browser))[0]?.probe).toBeFunction();
     expect(browser !== undefined && !isCheckStep(browser) ? browser.cmd : undefined).toEqual(["playwright", "test", "--project=chromium"]);
   });
@@ -436,7 +452,7 @@ describe("createCloudflareWorkerSteps() — the workerd row", () => {
     const workerd = flattenStepTiers(tiers).at(-1);
 
     expect(workerd?.label).toBe("test:workerd");
-    expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "test:workerd"]);
+    expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "red-proof:unpushed", "test:workerd"]);
     expect((workerd === undefined ? [] : listRequirements(workerd))[0]?.tool).toBe("workerd");
   });
 
@@ -457,6 +473,7 @@ describe("createCloudflareWorkerSteps() — the workerd row", () => {
     expect(entriesOf(appSteps({ browser: true, workerd: true }).scheduled)).toEqual([
       { tier: "runtime" },
       "validate-dev-bundle",
+      "red-proof:unpushed",
       "test:browser",
       "test:workerd",
     ]);
@@ -472,7 +489,14 @@ describe("createCloudflareWorkerSteps() — the integration row", () => {
   it("puts test:integration on the scheduled tier alone, after the workerd row", () => {
     const tiers = appSteps({ browser: true, workerd: true, integration: true });
 
-    expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "test:browser", "test:workerd", "test:integration"]);
+    expect(entriesOf(tiers.scheduled)).toEqual([
+      { tier: "runtime" },
+      "validate-dev-bundle",
+      "red-proof:unpushed",
+      "test:browser",
+      "test:workerd",
+      "test:integration",
+    ]);
     for (const tier of ["static", "unit", "runtime"] as const) expect(entriesOf(tiers[tier])).not.toContain("test:integration");
   });
 
@@ -548,13 +572,15 @@ describe("createCloudflareWorkerSteps() — the db rows", () => {
   });
 
   it("orders the db rows before the browser and workerd rows", () => {
-    expect(labelsOf(workerRows({ db: true, browser: true, workerd: true })).slice(-8)).toEqual([
+    expect(labelsOf(workerRows({ db: true, browser: true, workerd: true })).slice(-10)).toEqual([
       "db:schema:digests",
       "test",
+      "red-proof",
       "db:lint",
       "db:schema",
       "db:types",
       "validate-dev-bundle",
+      "red-proof:unpushed",
       "test:browser",
       "test:workerd",
     ]);
@@ -571,7 +597,7 @@ describe("createCloudflareWorkerSteps() — the dev-bundle row", () => {
     const tiers = appSteps({ workerConfig: "wrangler.workers.jsonc" });
     const row = flattenStepTiers(tiers).find((step) => step.label === "validate-dev-bundle");
 
-    expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle"]);
+    expect(entriesOf(tiers.scheduled)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "red-proof:unpushed"]);
     expect(row?.requires).toBeUndefined();
   });
 
@@ -693,6 +719,7 @@ describe("createCloudflareWorkerSteps() — the test rows", () => {
     );
 
     expect(labels).toEqual([
+      "validate-preset-options",
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
@@ -714,7 +741,9 @@ describe("createCloudflareWorkerSteps() — the test rows", () => {
       "validate-config-files",
       "test:unit",
       "test:seam",
+      "red-proof",
       "validate-dev-bundle",
+      "red-proof:unpushed",
     ]);
   });
 
@@ -758,6 +787,7 @@ describe("createCloudflareWorkerSteps() — the opt-in check rows", () => {
     const labels = labelsOf(workerRows({ ssrBoundary: SSR_SERVER, importBoundary: IMPORT, vendorDir: VENDOR, contrast: CONTRAST }));
 
     expect(labels).toEqual([
+      "validate-preset-options",
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
@@ -783,7 +813,9 @@ describe("createCloudflareWorkerSteps() — the opt-in check rows", () => {
       "validate-fake-names",
       "validate-config-files",
       "test",
+      "red-proof",
       "validate-dev-bundle",
+      "red-proof:unpushed",
     ]);
   });
 
@@ -1031,6 +1063,7 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
     const labels = labelsOf(workerRows({ design: { stylesheet: "src/assets/tailwind.css" } }));
 
     expect(labels).toEqual([
+      "validate-preset-options",
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
@@ -1055,13 +1088,16 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
       "validate-fake-names",
       "validate-config-files",
       "test",
+      "red-proof",
       "validate-dev-bundle",
+      "red-proof:unpushed",
     ]);
     expect(labels).not.toContain("validate-css-tokens");
   });
 
   it("adds validate-css-tokens after the coverage row when a cssDir is given", () => {
     expect(labelsOf(workerRows({ design: DESIGN }))).toEqual([
+      "validate-preset-options",
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
@@ -1087,7 +1123,9 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
       "validate-fake-names",
       "validate-config-files",
       "test",
+      "red-proof",
       "validate-dev-bundle",
+      "red-proof:unpushed",
     ]);
   });
 
@@ -1095,6 +1133,7 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
     const labels = labelsOf(workerRows({ assetConfig: "src/assets/config.ts" }));
 
     expect(labels).toEqual([
+      "validate-preset-options",
       "types:cf-runtime",
       "validate-generated-types",
       "types:assets",
@@ -1119,7 +1158,9 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
       "validate-fake-names",
       "validate-config-files",
       "test",
+      "red-proof",
       "validate-dev-bundle",
+      "red-proof:unpushed",
     ]);
   });
 
@@ -1518,6 +1559,7 @@ describe("createCloudflareWorkerSteps() — the markdown row", () => {
 
     expect(entriesOf(appSteps({ markdown: { sources: ["docs"] } }).static)).toContain("validate-markdown");
     expect(labelsOf(steps)).toEqual([
+      "validate-preset-options",
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
@@ -1539,7 +1581,9 @@ describe("createCloudflareWorkerSteps() — the markdown row", () => {
       "validate-fake-names",
       "validate-config-files",
       "test",
+      "red-proof",
       "validate-dev-bundle",
+      "red-proof:unpushed",
     ]);
   });
 
@@ -1563,6 +1607,7 @@ describe("createCloudflareWorkerSteps() — the warden step", () => {
     expect(warden?.cmd).toEqual(["warden", "sync", "--check"]);
     expect(fixerOf(warden)).toEqual(["warden", "sync"]);
     expect(labelsOf(steps)).toEqual([
+      "validate-preset-options",
       "types:cf-runtime",
       "validate-generated-types",
       "validate-env-schema",
@@ -1584,7 +1629,9 @@ describe("createCloudflareWorkerSteps() — the warden step", () => {
       "validate-fake-names",
       "validate-config-files",
       "test",
+      "red-proof",
       "validate-dev-bundle",
+      "red-proof:unpushed",
     ]);
   });
 
@@ -1799,7 +1846,7 @@ describe("createCloudflareWorkerSteps() — the env-schema row", () => {
   const placements = [
     { name: "the generated-types check", options: {}, expected: ["validate-generated-types", "validate-secrets-config"] },
     { name: "the asset rows", options: { assetConfig: "src/assets/config.ts" }, expected: ["validate-service-worker", "validate-secrets-config"] },
-    { name: "nothing", options: { wranglerTypes: false }, expected: [undefined, "validate-secrets-config"] },
+    { name: "the options row", options: { wranglerTypes: false }, expected: ["validate-preset-options", "validate-secrets-config"] },
   ];
   for (const { name, options, expected } of placements) {
     it(`sits after ${name} and immediately before the secrets rows`, () => {
@@ -1846,6 +1893,7 @@ describe("createCloudflareWorkerSteps() — watches", () => {
     const undeclared = steps.filter((step) => step.watches === undefined).map((step) => step.label);
 
     expect(undeclared).toEqual([
+      "validate-preset-options",
       "types:cf-runtime",
       "validate-generated-types",
       "types:assets",
@@ -2372,5 +2420,112 @@ describe("createCloudflareWorkerSteps() — the dead-code rows", () => {
       ["lib", "lib/**", ".oxlintrc.json"],
       ["lib", "lib/**", "package.json"],
     ]);
+  });
+});
+
+describe("createCloudflareWorkerSteps() — the red-proof rows", () => {
+  it("puts one after the tests in unit and one for the unpushed commits in scheduled, and `redProof: false` drops both", () => {
+    const tiers = appSteps({ redProof: false });
+    expect([entriesOf(appSteps().unit), entriesOf(appSteps().scheduled)]).toEqual([
+      [{ tier: "static" }, "test", "red-proof"],
+      [{ tier: "runtime" }, "validate-dev-bundle", "red-proof:unpushed"],
+    ]);
+    expect([entriesOf(tiers.unit), entriesOf(tiers.scheduled)]).toEqual([
+      [{ tier: "static" }, "test"],
+      [{ tier: "runtime" }, "validate-dev-bundle"],
+    ]);
+  });
+
+  it("fails a committed guard no test notices in the scheduled row, on the preset's own sources and test sets", async () => {
+    const root = worktreeFixture({ "package.json": '{ "name": "app", "type": "module" }\n', "src/guard.ts": "export const other = 1;\n" });
+    try {
+      gitIn(root, ["tag", "v1.0.0"]);
+      mkdirSync(join(root, "spec"));
+      writeFileSync(join(root, "src/guard.ts"), GUARD);
+      writeFileSync(join(root, "spec/guard.test.ts"), guardTest(1, "ok").replace("./guard", "../src/guard"));
+      gitIn(root, ["add", "-A"]);
+      gitIn(root, ["commit", "-qm", "guard"]);
+      const steps = workerRows({ root, sources: ["src/"], testSets: [{ label: "test:unit", sources: ["spec/"] }], redProof: { workers: 1 } });
+
+      expect((await runRow(steps, "red-proof")).ok).toBe(true);
+      expect(crossingsOf(await runRow(steps, "red-proof:unpushed"))).toContainEqual(["src/guard.ts", "no test fails with `n < 0` forced to false"]);
+      const since = workerRows({ root, sources: ["src/"], tests: ["spec/"], redProof: { workers: 1, since: "HEAD" } });
+      expect((await runRow(since, "red-proof:unpushed")).ok).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("createCloudflareWorkerSteps() — the rows an omitted option leaves out", () => {
+  const SSR = { clientDirs: ["src/ui/client"], sources: ["src/"], entryPoints: ["mount.ts"] };
+  const EVERY: CloudflareWorkerStepOptions = { ...EVERY_OPTION, integration: true, unusedExports: {}, reachableFiles: {} };
+  const DECLINED: CloudflareWorkerStepOptions = {
+    assetConfig: false,
+    workerConfig: false,
+    warden: false,
+    jsx: false,
+    markdown: false,
+    design: false,
+    ssrBoundary: false,
+    importBoundary: false,
+    vendorDir: false,
+    contrast: false,
+    unusedExports: false,
+    reachableFiles: false,
+    db: false,
+    browser: false,
+    workerd: false,
+    integration: false,
+  };
+
+  async function omitted(options?: CloudflareWorkerStepOptions): Promise<string[]> {
+    const result = await runRow(workerRows(options), "validate-preset-options");
+    expect([result.ok, result.findings.every(({ level }) => level === "warn")]).toEqual([true, true]);
+    return result.findings.map(({ message }) => message);
+  }
+
+  const quoted = (messages: readonly string[]): string[][] =>
+    messages.map((message) => [...message.matchAll(/`([^`]+)`/g)].map(([, name]) => name ?? ""));
+
+  it("names every option an app left out, each with the rows a table that sets it gains", async () => {
+    const named = quoted(await omitted());
+    const every = labelsOf(workerRows(EVERY));
+    const absent = every.filter((label) => !labelsOf(workerRows()).includes(label));
+
+    expect(named.map(([option]) => option).sort()).toEqual(Object.keys(DECLINED).sort());
+    expect([...new Set(named.flatMap(([, ...rows]) => rows))].sort()).toEqual([...absent].sort());
+  });
+
+  it("names under each option exactly the rows it adds to a table that sets every other", async () => {
+    const every = labelsOf(workerRows(EVERY));
+    for (const option of Object.keys(DECLINED)) {
+      const without = { ...EVERY, [option]: undefined };
+      const lost = every.filter((label) => !labelsOf(workerRows(without)).includes(label));
+      expect((await omitted(without).then(quoted)).map(([name, ...rows]) => [name, rows.sort()])).toEqual([[option, lost.sort()]]);
+    }
+  });
+
+  it("leaves out a row that needs two options where the other is declined", async () => {
+    const named = async (option: string, options: CloudflareWorkerStepOptions) =>
+      quoted(await omitted({ ...EVERY, ...options, [option]: undefined })).flat();
+    expect(await named("assetConfig", { workerConfig: false })).not.toContain("validate-asset-root");
+    expect(await named("workerConfig", { assetConfig: false })).toEqual(["workerConfig", "validate-exposure", "validate-compatibility"]);
+  });
+
+  it("says nothing of an option that is set, or declined with `false`, which emits no row either", async () => {
+    expect([await omitted(EVERY), await omitted(DECLINED)]).toEqual([[], []]);
+    expect(labelsOf(workerRows(DECLINED))).toEqual(labelsOf(workerRows()));
+  });
+
+  it("names the rows a nested option leaves out, until that is `false`", async () => {
+    const bare = { ...EVERY, ssrBoundary: SSR, design: { stylesheet: DESIGN.stylesheet } };
+    expect(quoted(await omitted(bare))).toEqual([
+      ["design.cssDir", "validate-css-tokens"],
+      ["ssrBoundary.serverDirs", "validate-client-boundary"],
+    ]);
+    const declined = { ...EVERY, ssrBoundary: { ...SSR, serverDirs: false as const }, design: { ...DESIGN, cssDir: false as const } };
+    expect(await omitted(declined)).toEqual([]);
+    expect(labelsOf(workerRows(declined))).toEqual(labelsOf(workerRows(bare)));
   });
 });

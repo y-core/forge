@@ -7,6 +7,8 @@ import { gateFixtureRoot } from "../gate/checks/gate.fixture";
 import {
   worktreeChangedBlocks,
   worktreeChanges,
+  worktreeCommit,
+  worktreePushedBase,
   worktreeCopyFiles,
   isWorktreeRoot,
   worktreeCommonGitPath,
@@ -21,7 +23,7 @@ import {
   worktreeTracked,
   worktreeUnignored,
 } from "./worktree";
-import { cloneWorktree, gitWorkTree, worktreeFixture } from "./worktree.fixture";
+import { cloneWorktree, gitIn, gitWorkTree, worktreeFixture } from "./worktree.fixture";
 
 const roots: string[] = [];
 
@@ -48,10 +50,6 @@ function worktreeClone(): string {
   const root = cloneWorktree(template);
   roots.push(root);
   return root;
-}
-
-function gitIn(root: string, args: string[]): void {
-  spawnSync("git", args, { cwd: root, stdio: "ignore" });
 }
 
 function headTree(root: string): string {
@@ -420,6 +418,69 @@ describe("worktreeChanges()", () => {
 
   it("is undefined outside a git work tree", () => {
     expect(worktreeChanges(fixtureRoot())).toBeUndefined();
+  });
+
+  it("reads against the commit it is given, a committed change and a hidden edit included, and is undefined where that names no commit", () => {
+    const root = worktreeClone();
+    const base = headOf(root);
+    writeFileSync(join(root, "a.txt"), "committed\n");
+    gitIn(root, ["commit", "-qam", "change"]);
+    gitIn(root, ["update-index", "--assume-unchanged", "src/b.txt"]);
+    writeFileSync(join(root, "src/b.txt"), "hidden\n");
+
+    expect([worktreeChanges(root), worktreeChanges(root, base), worktreeChanges(root, "gone"), worktreeChanges(root, "src")]).toEqual([
+      ["src/b.txt"],
+      ["a.txt", "src/b.txt"],
+      undefined,
+      undefined,
+    ]);
+  });
+});
+
+const headOf = (root: string): string | undefined => worktreeCommit(root, "HEAD");
+
+function commitIn(root: string, text: string): string | undefined {
+  writeFileSync(join(root, "a.txt"), `${text}\n`);
+  gitIn(root, ["commit", "-qam", text]);
+  return headOf(root);
+}
+
+const pushedTo = (root: string, commit: string | undefined): void => gitIn(root, ["update-ref", "refs/remotes/origin/main", commit ?? ""]);
+
+describe("worktreePushedBase()", () => {
+  it("is where HEAD left origin/main, also once origin/main moved on elsewhere", () => {
+    const root = worktreeClone();
+    const fork = headOf(root);
+    pushedTo(root, commitIn(root, "theirs"));
+    gitIn(root, ["reset", "-q", "--hard", fork ?? ""]);
+    commitIn(root, "ours");
+
+    expect(worktreePushedBase(root)).toBe(fork);
+  });
+
+  it("is the last release tag before HEAD once origin/main holds HEAD, never HEAD's own tag or one of another shape", () => {
+    const root = worktreeClone();
+    const released = commitIn(root, "released");
+    gitIn(root, ["-c", "tag.gpgsign=false", "tag", "-a", "-m", "release", "v1.0.0"]);
+    commitIn(root, "after");
+    gitIn(root, ["tag", "vendor-drop"]);
+    const head = commitIn(root, "head");
+    gitIn(root, ["tag", "v1.1.0"]);
+
+    pushedTo(root, head);
+    expect(worktreePushedBase(root)).toBe(released);
+    pushedTo(root, commitIn(root, "later"));
+    gitIn(root, ["reset", "-q", "--hard", head ?? ""]);
+    expect(worktreePushedBase(root)).toBe(released);
+  });
+
+  it("is that tag where there is no origin/main, and undefined with no tag either, or outside a work tree", () => {
+    const root = worktreeClone();
+    const first = headOf(root);
+    commitIn(root, "second");
+    expect([worktreePushedBase(root), worktreePushedBase(fixtureRoot())]).toEqual([undefined, undefined]);
+    gitIn(root, ["tag", "v0.1.0", first ?? ""]);
+    expect(worktreePushedBase(root)).toBe(first);
   });
 });
 

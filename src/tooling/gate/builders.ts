@@ -98,7 +98,7 @@ import type { DeclaredGraph } from "./checks/types";
 import { checkUnusedExports, measureUnusedExports, readUnusedExportsBaseline, tightenUnusedExportsBaseline } from "./checks/unused-exports";
 import { hasWorkerd } from "./checks/workerd";
 import { PLAYWRIGHT_RESULTS } from "./playwright-results";
-import { checkRedProof, hasOxcParser } from "./red-proof/check";
+import { checkRedProof, hasOxcParser, resolveSince } from "./red-proof/check";
 import type { RedProofCheckOptions } from "./red-proof/types";
 import { digestSecretFiles } from "./secret-file-stamp";
 import type { BrowserProbes, CheckStep, CommandStep, Step, StepRequirement } from "./types";
@@ -234,13 +234,15 @@ export function createTestStep(
   };
 }
 
-/** Fails an alteration of the code changed since `HEAD` that the nearest `bun test` files do not notice, and warns of some of the code it leaves unproved; altered code runs with this user's rights, and only its `process.kill` is held to its own run, not a `kill` command or a deletion. @public */
+/** Fails an alteration of the code changed since `HEAD`, or under `since` in a row labeled `red-proof:unpushed` since that commit, that the nearest `bun test` files do not notice, and warns of some of the code it leaves unproved; altered code runs with this user's rights, and only its `process.kill` is held to its own run, not a `kill` command or a deletion. @public */
 export function createRedProofStep(config: RedProofCheckOptions, options: StepOptions = {}): CheckStep {
-  const step = createCheckStep("red-proof", () => checkRedProof(config), options, {
+  const { root, since } = config;
+  const step = createCheckStep(since === undefined ? "red-proof" : "red-proof:unpushed", () => checkRedProof(config), options, {
     requires: { tool: "oxc-parser", probe: hasOxcParser, hint: "run `bun add -d oxc-parser`" },
     watches: deriveSourceWatches(config.sources),
   });
-  return { ...step, judgesChange: true };
+  // The commit it reads against lies outside the tree a receipt names, so the stamp puts it in the receipt.
+  return since === undefined ? { ...step, judgesChange: true } : { ...step, stamp: () => resolveSince(root, since) ?? "none" };
 }
 
 function playwrightClientVersion(): string {

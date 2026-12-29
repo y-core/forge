@@ -105,11 +105,11 @@ describe("createWardenAppSteps()", () => {
     ]);
   });
 
-  it("merges onto the Cloudflare preset into a table that resolves, the index rows after `test`", () => {
+  it("merges onto the Cloudflare preset into a table that resolves, the index rows after the tests and their red proof", () => {
     const merged = resolveTiers(mergeTiers(createCloudflareWorkerSteps({ root: options.root }), createWardenAppSteps(options)));
 
     if (!merged.ok) throw new Error(merged.error);
-    expect(merged.data.unit?.steps.map((step) => step.label).slice(-3)).toEqual(["test", "warden:index", "warden:duplicates"]);
+    expect(merged.data.unit?.steps.map((step) => step.label).slice(-4)).toEqual(["test", "red-proof", "warden:index", "warden:duplicates"]);
     expect(merged.data.static?.steps.map((step) => step.label)).toContain("validate-docs");
   });
 

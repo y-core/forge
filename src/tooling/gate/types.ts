@@ -18,6 +18,7 @@ import type {
   SsrBoundaryCheckOptions,
   UnusedExportsCheckOptions,
 } from "./checks/types";
+import type { RedProofCheckOptions } from "./red-proof/types";
 
 export type { ImportBoundaryCheckOptions } from "./checks/types";
 
@@ -126,23 +127,23 @@ export interface CheckResult {
 export interface CloudflareWorkerDesignOptions {
   /** The stylesheet the design system compiles from. */
   stylesheet: string;
-  /** Directory of stylesheets the token check reads; omit to skip `validate-css-tokens`. */
-  cssDir?: string;
+  /** Directory of stylesheets the token check reads; omit, or pass `false`, to skip `validate-css-tokens`. */
+  cssDir?: string | false;
   /** Sources the class rules scan, independent of the table's `sources`. Defaults to `["src/"]`. */
   sources?: readonly string[];
   /** Platform-CSS findings this app defers. Defaults to `[]`, never forge's own list. */
   deferred?: readonly DeferredFinding[];
 }
 
-/** What `createCloudflareWorkerSteps` builds a Worker's table from. @public */
+/** What `createCloudflareWorkerSteps` builds a Worker's table from; `validate-preset-options` warns of each option that would add rows and is omitted, and `false` declines it. @public */
 export interface CloudflareWorkerStepOptions {
   /** Directories and files linted and type-checked. Defaults to `["src/", "tests/"]`. */
   sources?: readonly string[];
   /** Test paths passed to `bun test`. Defaults to `["tests/"]`, and is ignored when `testSets` is set. */
   tests?: readonly string[];
   testSets?: readonly { label: string; sources: readonly string[] }[];
-  /** Asset config path; omit to skip the asset-types step entirely. */
-  assetConfig?: string;
+  /** Asset config path; omit, or pass `false`, to emit none of the asset rows. */
+  assetConfig?: string | false;
   /** What the consumer-css-sources row scans; omit to scan `["src"]`; read only when `assetConfig` is set. */
   consumerCssSources?: Omit<ConsumerCssSourcesCheckOptions, "root" | "assetConfig" | "packageName">;
   /** Where the asset-types emitter writes. Defaults to `.forge/assets.ts`. */
@@ -153,8 +154,8 @@ export interface CloudflareWorkerStepOptions {
   envSchema?: false | { out?: string; config?: string };
   /** `false` to emit no secrets rows; otherwise which module declares the app's secrets, `src/app/secrets.ts` by default. */
   secrets?: false | { module?: string };
-  /** The wrangler config every row that reads one is pointed at, `--config` on `types:cf-runtime` included. */
-  workerConfig?: string;
+  /** The wrangler config every row that reads one is pointed at, `--config` on `types:cf-runtime` included; omit, or pass `false`, to emit no exposure or compatibility row. */
+  workerConfig?: string | false;
   /** How the exposure row judges each deployment; omit to take `require: "stated"`; read only when `workerConfig` is set. */
   exposure?: Omit<ExposureCheckOptions, "root" | "workerConfig">;
   /** Overrides the flag set the compatibility row demands, and names Worker configs judged beside `workerConfig`; read only when `workerConfig` is set. */
@@ -180,27 +181,31 @@ export interface CloudflareWorkerStepOptions {
         /** The suite's own dependencies, probed after the Playwright server, so an absent one fails the row from `runtime` up; give each a distinct `tool`, which the gate probes once per run. */
         requires?: StepRequirement | readonly StepRequirement[];
       };
-  /** Omit to emit no JSX-pragma row. */
-  jsx?: Omit<Partial<JsxCheckOptions>, "root">;
-  /** Omit to emit no SSR-boundary row: which directories are browser-only is a repository's own rule. */
-  ssrBoundary?: Omit<SsrBoundaryCheckOptions, "root"> & {
-    /** Omit to emit no client-boundary row; nothing under `clientDirs` may import these at value. */
-    serverDirs?: readonly string[];
-  };
-  /** The import-boundary row's trees, none when omitted; `features: true` also reads `config/features.config.ts`. */
-  importBoundary?: Omit<ImportBoundaryCheckOptions, "root" | "features"> & { features?: boolean };
-  /** Omit to emit no vendor-boundary row; its modules may import nothing beside it under its parent directory. */
-  vendorDir?: string;
-  /** Omit to emit no contrast row; `createAppContrastConfig` builds the usual one. */
-  contrast?: Omit<ContrastCheckOptions, "root">;
-  /** The design rows' options; omit to emit none. */
-  design?: CloudflareWorkerDesignOptions;
-  /** The markdown conventions to hold prose to; omit to emit no row. */
-  markdown?: Omit<MarkdownCheckOptions, "root">;
-  /** Omit to emit no unused-exports row; `sources` defaults to the preset's own and `config/`, and `exports` to none. */
-  unusedExports?: Omit<Partial<UnusedExportsCheckOptions>, "root">;
-  /** Omit to emit no reachable-files row; `sources` defaults to the preset's own and `config/`. */
-  reachableFiles?: Omit<Partial<ReachableFilesCheckOptions>, "root">;
+  /** Omit, or pass `false`, to emit no JSX-pragma row. */
+  jsx?: false | Omit<Partial<JsxCheckOptions>, "root">;
+  /** Omit, or pass `false`, to emit no SSR-boundary row: which directories are browser-only is a repository's own rule. */
+  ssrBoundary?:
+    | false
+    | (Omit<SsrBoundaryCheckOptions, "root"> & {
+        /** Omit, or pass `false`, to emit no client-boundary row; nothing under `clientDirs` may import these at value. */
+        serverDirs?: readonly string[] | false;
+      });
+  /** The import-boundary row's trees, none when omitted or `false`; `features: true` also reads `config/features.config.ts`. */
+  importBoundary?: false | (Omit<ImportBoundaryCheckOptions, "root" | "features"> & { features?: boolean });
+  /** Omit, or pass `false`, to emit no vendor-boundary row; its modules may import nothing beside it under its parent directory. */
+  vendorDir?: string | false;
+  /** Omit, or pass `false`, to emit no contrast row; `createAppContrastConfig` builds the usual one. */
+  contrast?: false | Omit<ContrastCheckOptions, "root">;
+  /** The design rows' options; omit, or pass `false`, to emit none. */
+  design?: CloudflareWorkerDesignOptions | false;
+  /** The markdown conventions to hold prose to; omit, or pass `false`, to emit no row. */
+  markdown?: false | Omit<MarkdownCheckOptions, "root">;
+  /** Omit, or pass `false`, to emit no unused-exports row; `sources` defaults to the preset's own and `config/`, and `exports` to none. */
+  unusedExports?: false | Omit<Partial<UnusedExportsCheckOptions>, "root">;
+  /** Omit, or pass `false`, to emit no reachable-files row; `sources` defaults to the preset's own and `config/`. */
+  reachableFiles?: false | Omit<Partial<ReachableFilesCheckOptions>, "root">;
+  /** Options of the red-proof rows, `sources` defaulting to the preset's own and its tests, and `since` read by `red-proof:unpushed` alone, `pushed` by default; `false` to emit neither. */
+  redProof?: false | Omit<Partial<RedProofCheckOptions>, "root">;
 }
 
 /** The fields `createLibrarySteps` reads from the consuming package's `package.json`. @public */

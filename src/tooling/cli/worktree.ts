@@ -87,6 +87,21 @@ export function worktreeHead(cwd: string): string | undefined {
   return head.ok ? head.out.trim() : undefined;
 }
 
+/** The commit `ref` names in the work tree at `cwd`, or `undefined` where it names none. @internal */
+export function worktreeCommit(cwd: string, ref: string): string | undefined {
+  const commit = git(cwd, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}`]);
+  return commit.ok ? commit.out.trim() : undefined;
+}
+
+/** The commit an unpushed change is read against: where `HEAD` left `origin/main` or, once `origin/main` holds `HEAD`, the last release tag before it; `undefined` with neither. @internal */
+export function worktreePushedBase(cwd: string): string | undefined {
+  const fork = git(cwd, ["merge-base", "HEAD", "refs/remotes/origin/main"]);
+  if (fork.ok && fork.out.trim() !== worktreeHead(cwd)) return fork.out.trim();
+  // From the parent, because the release commit under judgment carries its own tag.
+  const tag = git(cwd, ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD^"]);
+  return worktreeCommit(cwd, `refs/tags/${tag.out.trim()}`);
+}
+
 function parseCatFileBatch(bytes: Uint8Array, count: number): (string | null)[] | undefined {
   const decoder = new TextDecoder();
   const contents: (string | null)[] = [];
@@ -176,15 +191,15 @@ function hiddenChanges(cwd: string): string[] | undefined {
   });
 }
 
-/** Lists every path the working tree at `cwd` changes against `HEAD`, untracked files and ones marked skip-worktree or assume-unchanged in and ignored ones out, relative to `cwd`. */
-export function worktreeChanges(cwd: string): readonly string[] | undefined {
+/** Lists every path the working tree at `cwd` changes against commit `ref`, untracked files and ones marked skip-worktree or assume-unchanged in and ignored ones out, relative to `cwd`; `undefined` outside a work tree or where `ref` names no commit. */
+export function worktreeChanges(cwd: string, ref = "HEAD"): readonly string[] | undefined {
   const prefix = git(cwd, ["rev-parse", "--show-prefix"]);
   if (!prefix.ok) return undefined;
   const headless = !git(cwd, ["rev-parse", "--verify", "--quiet", "HEAD"]).ok;
   const listings = headless
     ? [git(cwd, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--full-name", ":/"])]
     : [
-        git(cwd, ["diff", "--name-only", "--no-renames", "-z", "HEAD"]),
+        git(cwd, ["diff", "--name-only", "--no-renames", "-z", ref, "--"]),
         git(cwd, ["ls-files", "-z", "--others", "--exclude-standard", "--full-name", ":/"]),
       ];
   const hidden = headless ? [] : hiddenChanges(cwd);

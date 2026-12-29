@@ -229,6 +229,11 @@ process its user owns. The plugin that serves the alteration also holds `process
 that plugin from being altered. Nothing else is held back ([gate
 README](../src/tooling/gate/README.md#proving-that-tests-notice-a-change)).
 
+### 2p. Red proof of committed code
+
+**`red-proof:unpushed` fails when it finds no commit to compare with**, because a pass would vouch for code that nothing altered
+([gate README](../src/tooling/gate/README.md#proving-that-tests-notice-a-change)).
+
 ## 3. The compatibility-flag posture every forge app states
 
 <!-- rule:forge-worker-compat-posture --> forge targets the pure Workers surface, so a dependency that reaches for a Node built-in is refused rather

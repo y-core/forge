@@ -4,6 +4,8 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 
+import { worktreeCommit } from "../cli/worktree";
+import { gitIn, worktreeFixture } from "../cli/worktree.fixture";
 import {
   createAssetManifestStep,
   createChangelogCoverageStep,
@@ -148,6 +150,21 @@ describe("createRedProofStep()", () => {
       [["oxc-parser", "run `bun add -d oxc-parser`"]],
     ]);
     expect((await step.run("unit")).findings[0]?.message).toContain("`sources` matched no module");
+  });
+
+  it("is a row of its own under `since`, stamped with the commit it reads against, so a receipt for another base is not reused", async () => {
+    const root = worktreeFixture({ "src/a.ts": "export const a = 1;\n" });
+    try {
+      const step = createRedProofStep({ root, sources: ["src"], since: "pushed" });
+      const stamps = [await step.stamp?.(root)];
+      gitIn(root, ["tag", "v1.0.0"]);
+      gitIn(root, ["commit", "-q", "--allow-empty", "-m", "next"]);
+      stamps.push(await step.stamp?.(root));
+      expect([step.label, step.judgesChange, stamps]).toEqual(["red-proof:unpushed", undefined, ["none", worktreeCommit(root, "v1.0.0")]]);
+      expect(createRedProofStep({ root, sources: ["src"] }).stamp).toBeUndefined();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

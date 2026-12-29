@@ -83,7 +83,8 @@ assigns its argument to a variable declared at the top of the test block, reset 
 
 <!-- rule:code-rules-failing-test-first --> A test written after the code tends to assert what the code does, and a test never seen to fail has not
 shown that it can. This holds for a feature as for a fix, and a fix's test fails for the reported reason. The `red-proof` gate step fails an
-alteration of changed code that no test notices. No step sees which came first, so the red proof an author returns shows the order.
+alteration of changed code that no test notices, and `red-proof:unpushed` does so for commits not yet pushed. No step sees which came first, so
+the red proof an author returns shows the order.
 
 A failure for another reason, such as a missing import, proves nothing yet. Declare a new symbol with its planned signature and a body that throws,
 so that the test fails at the missing behavior.

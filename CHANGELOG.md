@@ -26,12 +26,15 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   with `readD1Backup` gets a `malformed` error, so deploy the upgrade before the next backup.
 - **`forge db reset --allow-unbacked` is now `--skip-backup-check`**, and `ResetOptions.allowUnbacked` is `skipBackupCheck`. What it does is
   unchanged: it removes a local database without a dump that proves its rows recoverable. Rename it in your scripts.
+- **`createCloudflareWorkerSteps` now runs `red-proof` and `red-proof:unpushed`; `redProof: false` leaves both out.** Install `oxc-parser`, fetch
+  full history and tags where `scheduled` runs ([why](src/tooling/gate/README.md#proving-that-tests-notice-a-change)), and move the options of a
+  `createRedProofStep` you added yourself to `redProof`, or the gate refuses the duplicate label.
 
 ### Added
 
-- **`createRedProofStep` in `tooling/gate` fails when no `bun test` file notices a piece of your uncommitted change being altered**
-  ([what it leaves to you](src/tooling/gate/README.md#proving-that-tests-notice-a-change)). It needs `oxc-parser`, a new optional peer.
-  `checkRedProof` is the check on its own, and `RedProofCheckOptions` and `RedProofExemption` type its options.
+- **`createRedProofStep` in `tooling/gate` fails when no `bun test` file notices a piece of your uncommitted change being altered, or of your
+  unpushed commits under `since: "pushed"`** ([what it leaves to you](src/tooling/gate/README.md#proving-that-tests-notice-a-change)). It needs
+  `oxc-parser`, a new optional peer. `checkRedProof` is the check on its own.
 - **`forge red-proof --file <path> --remove '<code>' -- <test command>` proves that a test command fails without a piece of code**, on a copy of the
   working tree that it removes afterwards.
 
@@ -42,8 +45,11 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **Agents now write a failing test before the code of a feature, not only of a fix**, so `cc-test` runs before `cc-dev`
   ([the rule](warden/canon/shared/CODE_RULES.md#4c-a-change-starts-from-a-failing-test)). A review blocks a behavior with no such test. Run
   `warden sync`, and in an existing `CLAUDE.md` change the order of agents to `cc-plan` → `cc-test` → `cc-dev`.
-- **A gate that runs `createRulesStep` now fails until it also lists `createRedProofStep`**, because the new rule `code-rules-failing-test-first`
-  names that step. Install `oxc-parser` and add the step after your test step.
+- **A gate that runs `createRulesStep` now fails until it lists both `red-proof` and `red-proof:unpushed`**, which the new rule
+  `code-rules-failing-test-first` names. `createCloudflareWorkerSteps` lists them for you; in any other table, install `oxc-parser` and
+  [add both rows](src/tooling/gate/README.md#proving-that-tests-notice-a-change).
+- **`createCloudflareWorkerSteps` warns of each option you leave out that would add rows, and names those rows**, in the new row
+  `validate-preset-options`. Pass `false` to decline them, which every such option now accepts.
 
 ### Fixed
 

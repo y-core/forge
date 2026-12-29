@@ -113,6 +113,8 @@ const typeAwareLint = createTypeAwareLintStep({ sources: LINT_SOURCES });
 
 const CORPUS_WATCHES = ["**/*.md", "warden/**"];
 
+const RED_PROOF = { root: repoRoot, sources: ["src", "warden/src", ...RED_PROOF_EXCLUDED], exempt: RED_PROOF_EXEMPT };
+
 const STYLESHEET = `${CSS_DIR}/tailwind.css`;
 
 const CONSUMER_TSCONFIG = "tests/fixtures/workers-consumer/tsconfig.json";
@@ -474,10 +476,16 @@ const TIERS: StepTiers = {
   unit: [
     createTierRef("static"),
     createTestStep({ sources: ["src/", "warden/src/"], leavesNoTemp: true, parallel: true, timeoutMs: 30_000 }),
-    createRedProofStep({ root: repoRoot, sources: ["src", "warden/src", ...RED_PROOF_EXCLUDED], exempt: RED_PROOF_EXEMPT }),
+    createRedProofStep(RED_PROOF),
   ],
   runtime: [createTierRef("unit"), ...dbSteps.runtime],
-  scheduled: [createTierRef("runtime"), createBrowserStep(), createWorkerdStep({ leavesNoTemp: true }), createCrossEngineStep()],
+  scheduled: [
+    createTierRef("runtime"),
+    createRedProofStep({ ...RED_PROOF, since: "pushed" }),
+    createBrowserStep(),
+    createWorkerdStep({ leavesNoTemp: true }),
+    createCrossEngineStep(),
+  ],
 };
 
 export const stepsConfig = defineStepsConfig({

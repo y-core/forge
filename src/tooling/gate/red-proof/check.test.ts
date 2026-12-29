@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { worktreeChanges, worktreeHash } from "../../cli/worktree";
-import { worktreeFixture } from "../../cli/worktree.fixture";
+import { gitIn, worktreeFixture } from "../../cli/worktree.fixture";
 import { gateFixtureRoot } from "../checks/gate.fixture";
 import { formatCheckResult } from "../finding";
 import { checkRedProof, hasOxcParser } from "./check";
@@ -193,6 +193,46 @@ describe("checkRedProof()", () => {
     roots.push(root);
     expect(await report(root)).toBe("  ok no changed source to alter");
     expect((await check(root, { exempt: [{ file: "src/none.ts", code: "x", reason: "r" }] })).ok).toBe(false);
+  });
+
+  function committedGuard(test: string): string {
+    const root = changedRepo({ "src/guard.test.ts": test });
+    gitIn(root, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    gitIn(root, ["add", "-A"]);
+    gitIn(root, ["commit", "-qm", "guard"]);
+    return root;
+  }
+
+  it("judges the commits not yet pushed on a clean checkout under `since: pushed`, where the default finds nothing to alter", async () => {
+    const untested = committedGuard(guardTest(1, "ok"));
+    expect([worktreeChanges(untested), await report(untested)]).toEqual([[], "  ok no changed source to alter"]);
+    expect(await report(untested, { since: "pushed" })).toContain("FAIL src/guard.ts:2: no test fails with `n < 0` forced to false");
+    expect(await report(committedGuard(FULL_TEST), { since: "pushed" })).toBe("  ok 3 alterations of 1 changed file noticed by a test");
+  });
+
+  it("judges since a commit named in `since`, and refuses one that names none", async () => {
+    const root = committedGuard(FULL_TEST);
+    expect([await report(root, { since: "HEAD^" }), await report(root, { since: "gone" })]).toEqual([
+      "  ok 3 alterations of 1 changed file noticed by a test",
+      "FAIL: the change cannot be read, because `gone` in `since` names no commit",
+    ]);
+  });
+
+  it("reports a stale exemption beside a `since` that names no commit", async () => {
+    const exempt = [{ file: "src/none.ts", code: "x", reason: "r" }];
+    const { findings } = await check(committedGuard(FULL_TEST), { since: "gone", exempt });
+    expect(findings.map(({ message }) => message)).toEqual([
+      "a red-proof exemption quotes `x`, which the file does not hold — delete the entry",
+      "the change cannot be read, because `gone` in `since` names no commit",
+    ]);
+  });
+
+  it("fails under `since: pushed` with nothing pushed and no release tag, rather than pass unjudged", async () => {
+    const root = changedRepo({ "src/guard.test.ts": FULL_TEST });
+    expect((await report(root, { since: "pushed" })).split("\n")).toEqual([
+      "FAIL: there is no commit to read the change against: `origin/main` is missing or already holds `HEAD`, and no release tag comes before it",
+      "    fetch `main` with its full history and tags, or name a commit in `since`",
+    ]);
   });
 
   it("refuses sources that match nothing, a source that does not exist, a broken import map and a root outside git", async () => {

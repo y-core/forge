@@ -49,6 +49,9 @@ export const stepsConfig = defineStepsConfig({ tiers: { ...preset, static: [mySt
 `exports` map. Each option of the Worker preset turns on the rows for one thing your repository has: `CloudflareWorkerStepOptions` names
 each option and the rows it turns on, in its TSDoc.
 
+**The row `validate-preset-options` warns of each such option you leave out, and names the rows your gate lacks.** Set the option, or pass `false`
+where your repository has no use for those rows. A warning does not fail the gate.
+
 The documentation, changelog and design rows come from `createWardenAppSteps` in `@y-core/forge/warden/steps`; merge them onto your table.
 
 Some rows have no opt-out, such as `validate-dev-boundary`: name the app's dev-only code `*.dev.ts`, and put code the shared path calls behind
@@ -128,16 +131,31 @@ from `tooling/release`, `tooling/curate` and `tooling/cf`. If a test loads a fil
 
 ## Proving that tests notice a change
 
-Install `oxc-parser`, and list `createRedProofStep` after your test step:
+Install `oxc-parser`. `createCloudflareWorkerSteps` then runs two rows, which `redProof` configures and `redProof: false` leaves out:
+
+| Row | Tier | Reads the change since |
+| --- | --- | --- |
+| `red-proof` | `unit` | `HEAD`, so only what you have not committed |
+| `red-proof:unpushed` | `scheduled` | where `HEAD` left `origin/main` or, once that holds `HEAD`, the last release tag before it, such as `v1.2.0` |
+
+The second row proves what is already committed, where the first has nothing to alter. It fails when it finds neither commit, as in a shallow
+clone: fetch `main` with its full history and tags, or name a commit in `redProof: { since }`.
+
+In a table you write yourself, list both, each after your test step:
 
 ```ts
 // config/steps.config.ts
-import { createRedProofStep, createTestStep } from "@y-core/forge/tooling/gate";
+import { createRedProofStep, createTestStep, createTierRef } from "@y-core/forge/tooling/gate";
 
-const unit = [createTestStep({ sources: ["src"] }), createRedProofStep({ root: process.cwd(), sources: ["src"] })];
+const redProof = { root: process.cwd(), sources: ["src"] };
+
+const tiers = {
+  unit: [createTestStep({ sources: ["src"] }), createRedProofStep(redProof)],
+  scheduled: [createTierRef("unit"), createRedProofStep({ ...redProof, since: "pushed" })],
+};
 ```
 
-The step alters the code changed since `HEAD`, one piece at a time, and runs the nearest `bun test` files against each piece. It forces
+Each row alters the changed code, one piece at a time, and runs the nearest `bun test` files against each piece. It forces
 conditions, drops the operands of `&&` and `||`, and deletes throws, early returns and expression statements. In an existing file it also puts each
 changed block back to its old text. A finding names the line no test noticed: add a test that fails without it. If nothing observable changes, add
 an entry to `exempt` with the file, the exact code and a reason. Where the file repeats that code, also give `within`, a longer quote that the file
@@ -222,6 +240,7 @@ An app's deploy steps are the [`tooling/cf` README][cf-live]'s.
 
 The gate prints `✓ <sha> may be pushed` when it clears the commit. It clears none when you have uncommitted changes, or under `--only`,
 `--affected` or a `--config` of your own. If you ran it just before committing, `bun run verify:push --reuse` clears the new commit at once.
+Where `origin/main` already held `HEAD` before that commit, it runs the gate again, because `red-proof:unpushed` then compares with another commit.
 
 `git push --no-verify` skips the hook. Keep it for an emergency, because nothing then proves the gate passed.
 

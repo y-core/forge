@@ -11,8 +11,9 @@ export interface RedProofExemption {
 
 /** What `checkRedProof` alters and which tests it runs. @public */
 export interface RedProofCheckOptions {
-  /** Repository root; the changes are read against its `HEAD`. */
   root: string;
+  /** What the change is read against: `HEAD` when omitted; `pushed` for where `HEAD` left `origin/main`, or, once that holds `HEAD`, the last tag before it that starts with `v` and a digit; or any other commit git can name. */
+  since?: string;
   /** Directories whose changed `.ts` and `.tsx` files are altered, and whose tests are run. */
   sources: readonly string[];
   exempt?: readonly RedProofExemption[];

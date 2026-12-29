@@ -5,8 +5,16 @@ import { join } from "node:path";
 import { gateFixtureRoot } from "../gate/checks/gate.fixture";
 import { worktreeGitEnv } from "./worktree";
 
-function gitIn(root: string, args: string[]): void {
-  const result = spawnSync("git", args, { cwd: root, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], env: worktreeGitEnv() });
+const IDENTITY = ["-c", "user.name=gate", "-c", "user.email=gate@fixture.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"];
+
+/** Runs git in `root` under a fixture identity, throwing what it printed when it fails. */
+export function gitIn(root: string, args: string[]): void {
+  const result = spawnSync("git", [...IDENTITY, ...args], {
+    cwd: root,
+    encoding: "utf-8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: worktreeGitEnv(),
+  });
   if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed in ${root}: ${result.stderr ?? ""}`);
 }
 
@@ -22,19 +30,7 @@ export function worktreeFixture(files: Record<string, string> = {}): string {
   const root = gateFixtureRoot(files, "forge-worktree-");
   initIn(root);
   gitIn(root, ["add", "-A"]);
-  gitIn(root, [
-    "-c",
-    "user.name=gate",
-    "-c",
-    "user.email=gate@fixture.invalid",
-    "-c",
-    "commit.gpgsign=false",
-    "commit",
-    "-q",
-    "--allow-empty",
-    "-m",
-    "fixture",
-  ]);
+  gitIn(root, ["commit", "-q", "--allow-empty", "-m", "fixture"]);
   return root;
 }
 

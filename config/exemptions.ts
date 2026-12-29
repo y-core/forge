@@ -124,6 +124,16 @@ export const RED_PROOF_EXCLUDED: readonly string[] = ["!src/testing/auth-stores-
 /** Changed code the red proof lets no test notice, each entry quoting it exactly and saying why nothing observable changes. */
 export const RED_PROOF_EXEMPT: readonly RedProofExemption[] = [
   {
+    file: "src/tooling/assets/font-emit.ts",
+    code: `const HEADER = [FACES_HEADER, "// Each face carries its own subset bytes, so a Worker embeds a document's faces without a fetch."].join("\\n");`,
+    reason: "it moved the first line into a shared constant, so the header it prints is the same text",
+  },
+  {
+    file: "src/tooling/assets/pipeline.ts",
+    code: "const typesOnly = isTypesOnlyAssetModule(module);",
+    reason: "it moved the comparison into a shared function, which gives the same answer",
+  },
+  {
     file: "src/tooling/cli/worktree.ts",
     code: "!diff.ok",
     reason: "git fails here only where the repository breaks between two calls, because the calls before it answered",

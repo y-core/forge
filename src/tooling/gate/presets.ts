@@ -44,6 +44,7 @@ import {
   createPlaywrightProjectStep,
   createProjectServerRequirement,
   createReachableFilesStep,
+  createRedProofStep,
   createSecretsBoundaryStep,
   createSecretsConfigStep,
   createServiceWorkerStep,
@@ -58,7 +59,7 @@ import {
 import { checkImportBoundary } from "./checks/import-boundary";
 import { isTestSource } from "./checks/source-scan";
 import type { ContrastCheckOptions } from "./checks/types";
-import { createCheckResult, createFailure } from "./finding";
+import { createCheckResult, createFailure, createWarning } from "./finding";
 import { createTierRef } from "./tiers";
 import type { CheckResult, CommandStep, Step, StepTiers } from "./types";
 import type { AppContrastOptions, CloudflareWorkerStepOptions, LibraryStepOptions } from "./types";
@@ -191,14 +192,63 @@ function resolveIntegrationProject(
   };
 }
 
+const OPTION_ROWS = {
+  assetConfig: ["types:assets", "validate-asset-manifest", "validate-service-worker", "validate-consumer-css-sources", "validate-asset-root"],
+  workerConfig: ["validate-exposure", "validate-compatibility", "validate-asset-root"],
+  jsx: ["validate-jsx"],
+  markdown: ["validate-markdown"],
+  warden: ["warden"],
+  design: ["validate-modern-css", "validate-class-order", "validate-class-tokens", "validate-css-coverage", "validate-css-tokens"],
+  ssrBoundary: ["validate-ssr-boundary", "validate-client-boundary"],
+  importBoundary: ["validate-import-boundary"],
+  vendorDir: ["validate-vendor-boundary"],
+  contrast: ["validate-contrast"],
+  unusedExports: ["validate-unused-exports"],
+  reachableFiles: ["validate-reachable-files"],
+  db: ["db:schema:digests", "db:lint", "db:schema", "db:types"],
+  browser: ["test:browser"],
+  workerd: ["test:workerd"],
+  integration: ["test:integration"],
+} satisfies { [Option in keyof CloudflareWorkerStepOptions]?: readonly string[] };
+
+type RowOption = keyof typeof OPTION_ROWS;
+
+type GivenOptions = Omit<CloudflareWorkerStepOptions, RowOption> & {
+  [Option in RowOption]?: Exclude<CloudflareWorkerStepOptions[Option], false | undefined>;
+};
+
+function dropDeclined(options: CloudflareWorkerStepOptions): GivenOptions {
+  return Object.fromEntries(Object.entries(options).filter(([option, value]) => value !== false || !(option in OPTION_ROWS))) as GivenOptions;
+}
+
+function checkPresetOptions(options: CloudflareWorkerStepOptions): CheckResult {
+  const { design, ssrBoundary } = options;
+  // The one row that needs two options: declining either declines it.
+  const declined = options.assetConfig === false || options.workerConfig === false ? "validate-asset-root" : undefined;
+  const omitted = Object.entries(OPTION_ROWS)
+    .filter(([option]) => options[option as RowOption] === undefined)
+    .map(([option, rows]): [string, readonly string[]] => [option, rows.filter((row) => row !== declined)]);
+  if (design && design.cssDir === undefined) omitted.push(["design.cssDir", ["validate-css-tokens"]]);
+  if (ssrBoundary && ssrBoundary.serverDirs === undefined) omitted.push(["ssrBoundary.serverDirs", ["validate-client-boundary"]]);
+  return createCheckResult(
+    omitted.map(([option, rows]) =>
+      createWarning(`\`${option}\` is not set, so this gate leaves out ${rows.map((row) => `\`${row}\``).join(", ")}`, {
+        detail: ["set it, or pass `false` to leave them out on purpose"],
+      }),
+    ),
+    "every optional row is set or declined",
+  );
+}
+
 /** The step table every Cloudflare Worker app in this fleet shares, by tier. @public */
-export function createCloudflareWorkerSteps(options: CloudflareWorkerStepOptions = {}): StepTiers {
+export function createCloudflareWorkerSteps(stated: CloudflareWorkerStepOptions = {}): StepTiers {
+  const options = dropDeclined(stated);
   const sources = options.sources ?? ["src/", "tests/"];
   const tests = options.tests ?? ["tests/"];
   const assetOut = options.assetOut ?? ".forge/assets.ts";
   const root = resolveAppRoot(options.root);
 
-  const steps: Step[] = [];
+  const steps: Step[] = [createCheckStep("validate-preset-options", () => checkPresetOptions(stated), {})];
 
   if (options.wranglerTypes !== false) {
     steps.push(createCheckStep("types:cf-runtime", () => generateRuntimeTypes(root, options.workerConfig), {}));
@@ -272,7 +322,7 @@ export function createCloudflareWorkerSteps(options: CloudflareWorkerStepOptions
       createClassTokensStep({ root, sources: designSources, stylesheet: design.stylesheet }),
       createCssCoverageStep({ root, sources: designSources, stylesheet: design.stylesheet }),
     );
-    if (design.cssDir !== undefined) {
+    if (design.cssDir) {
       steps.push(createCssTokensStep({ root, stylesheet: design.stylesheet, cssDir: design.cssDir }));
     }
   }
@@ -280,7 +330,7 @@ export function createCloudflareWorkerSteps(options: CloudflareWorkerStepOptions
   if (options.ssrBoundary !== undefined) {
     const { serverDirs, ...ssrBoundary } = options.ssrBoundary;
     steps.push(createSsrBoundaryStep({ root, ...ssrBoundary }));
-    if (serverDirs !== undefined) {
+    if (serverDirs) {
       steps.push({
         ...createImportBoundaryStep({ root, guarded: serverDirs, sources: ssrBoundary.clientDirs }),
         label: "validate-client-boundary",
@@ -375,14 +425,18 @@ export function createCloudflareWorkerSteps(options: CloudflareWorkerStepOptions
       ? [createTestStep({ sources: tests })]
       : options.testSets.map((set) => createTestStep({ label: set.label, sources: set.sources }));
 
+  const { since = "pushed", ...redProof } = { root, sources: [...new Set([...sources, ...testSources])], ...options.redProof };
+  const proofs = options.redProof === false ? [] : [createRedProofStep(redProof), createRedProofStep({ ...redProof, since })];
+
   const db = options.db ? createDbSteps({ root }) : undefined;
   return {
     static: [...steps, ...(db?.static ?? [])],
-    unit: [createTierRef("static"), ...testRows],
+    unit: [createTierRef("static"), ...testRows, ...proofs.slice(0, 1)],
     runtime: [createTierRef("unit"), ...(db?.runtime ?? [])],
     scheduled: [
       createTierRef("runtime"),
       createDevBundleStep(devTrees),
+      ...proofs.slice(1),
       ...(options.browser === true ? [createBrowserStep()] : []),
       ...(options.workerd ? [createWorkerdStep()] : []),
       ...(integration === undefined ? [] : [createPlaywrightProjectStep(integration)]),
