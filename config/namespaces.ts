@@ -174,6 +174,7 @@ export const EDGES: Record<string, Record<string, EdgeKind>> = {
   "tooling/curate": { "tooling/cli": "value", "tooling/term": "value" },
   "tooling/db": { "storage/backup": "value", "storage/db": "value", "tooling/cf": "value", "tooling/cli": "value", "tooling/term": "value" },
   "tooling/gate": {
+    "testing/d1": "value",
     "tooling/assets": "value",
     "tooling/cf": "value",
     "tooling/cli": "value",

@@ -9,6 +9,7 @@ defers:
   - src/storage/db/README.md
   - src/storage/kv/README.md
   - src/storage/r2/README.md
+  - src/testing/README.md
 ---
 
 # Storage bindings
@@ -142,6 +143,10 @@ nothing sent. A table wider than `D1_LIMITS.columns` is refused by `forge db lin
 <!-- rule:forge-sql-in-loop --> `json_each` reads the list inside the statement, whatever its length, so it stays one atomic statement with its
 `ORDER BY` and `LIMIT` over the whole list. A list spelled as one `?` per value is how a statement reaches `D1_LIMITS.boundParams`. The TEXT-key and
 BLOB-key forms are in [`src/storage/db/README.md`](../src/storage/db/README.md#querying-with-a-long-list-of-values).
+
+**`forge/sql-in-loop` judges the syntax of one file and never follows a call into a repository method**, because the client call it looks for sits
+in another file. The `repeat` and `round-trips` rules of a query budget count the calls D1 receives, so they catch such a loop in every operation
+the app declares ([`src/testing/README.md`](../src/testing/README.md#holding-each-operation-to-a-query-budget)).
 
 **A bulk write stays under the per-invocation query cap: 1,000 queries per Worker invocation on a paid plan, 50 on the free plan.** No batching
 keeps one `UPDATE` or `DELETE` across a very large table inside D1's execution limits

@@ -47,6 +47,7 @@ import {
   createNamespaceGraphStep,
   createNodeExportsStep,
   createPackagingStep,
+  createQueryBudgetStep,
   createReachableFilesStep,
   createRedProofStep,
   createSecretsBoundaryStep,
@@ -61,6 +62,7 @@ import {
 } from "../src/tooling/gate/builders";
 import { BUNDLE_FIXER, listNodeBundles } from "../src/tooling/gate/checks/bundle";
 import { MODERN_CSS_DEFERRED } from "../src/tooling/gate/checks/modern-css-deferred";
+import { DEFAULT_QUERY_BUDGET_MODULE } from "../src/tooling/gate/checks/query-budget";
 import { resolveSources } from "../src/tooling/gate/checks/source-scan";
 import type { ExportsMap, NodeManifest } from "../src/tooling/gate/checks/types";
 import { DEFAULT_STEPS_CONFIG } from "../src/tooling/gate/command";
@@ -90,6 +92,7 @@ import {
   CN_FIXTURE_SPECS,
   CO_LOCATION_EXEMPT,
   DESIGN_CORPUS_EXCLUDED,
+  DEV_BOUNDARY_EXCLUDED,
   DOC_SYMBOL_NON_EXPORTS,
   LICENSE_HEADERS,
   RED_PROOF_EXCLUDED,
@@ -295,7 +298,7 @@ const TIERS: StepTiers = {
     }),
     createDevBoundaryStep({
       root: repoRoot,
-      sources: ["src"],
+      sources: ["src", ...DEV_BOUNDARY_EXCLUDED],
       workerConfig: null,
       devOnlyDirs: ["src/relax", "src/services/mail/dev", "src/testing"],
     }),
@@ -330,6 +333,7 @@ const TIERS: StepTiers = {
         DEFAULT_RELEASE_CONFIG,
         DEFAULT_ASSETS_CONFIG,
         DEFAULT_DB_CONFIG,
+        DEFAULT_QUERY_BUDGET_MODULE,
         DB_LAYOUT.types,
         DEFAULT_FEATURE_MANIFEST,
         DEFAULT_COMMANDS_CONFIG,
@@ -478,7 +482,7 @@ const TIERS: StepTiers = {
     createTestStep({ sources: ["src/", "warden/src/"], leavesNoTemp: true, parallel: true, timeoutMs: 30_000 }),
     createRedProofStep(RED_PROOF),
   ],
-  runtime: [createTierRef("unit"), ...dbSteps.runtime],
+  runtime: [createTierRef("unit"), ...dbSteps.runtime, createQueryBudgetStep({ root: repoRoot })],
   push: [
     createTierRef("runtime"),
     createRedProofStep({ ...RED_PROOF, since: "pushed" }),

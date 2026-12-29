@@ -264,3 +264,8 @@ forge's request keys, so it could read none of a request the source chain set up
 **`coverageComponents` is off the barrel because reading it imports every UI component barrel**, a cost wasted on a suite wanting one fake. The
 set is a hand-kept list in `src/testing/coverage/components.ts`, and its test holds it equal to what the component barrels publish. So a
 component forge adds fails forge's gate until it is listed, and then fails a consumer's catalog test until it is demonstrated.
+
+### 7j. `ctx.storage.sql` queries have no budget
+
+**The `db:queries` step judges D1 alone, so a query on a Durable Object's `ctx.storage.sql` passes the gate unseen.** That storage exists only
+inside the object, which the step never starts, and the step records through a D1 binding it opens itself.

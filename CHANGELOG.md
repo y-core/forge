@@ -37,6 +37,15 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`createRedProofStep` in `tooling/gate` fails when no `bun test` file notices a piece of your uncommitted change being altered, or of your
   unpushed commits under `since: "pushed"`** ([what it leaves to you](src/tooling/gate/README.md#proving-that-tests-notice-a-change)). It needs
   `oxc-parser`, a new optional peer. `checkRedProof` is the check on its own. A rerun on an unchanged tree skips what failed a test.
+- **The gate step `db:queries` fails a D1 operation that scans, sends a call per item or returns an unbounded list.** Declare your operations in
+  `tests/query-budget.ts` ([how](src/testing/README.md#holding-each-operation-to-a-query-budget)), then set `queryBudget: true` in
+  `createCloudflareWorkerSteps`.
+- **`createQueryBudgetStep` in `tooling/gate` adds that row to a table you write yourself**, and `checkQueryBudget` runs the check alone. Both take
+  `QueryBudgetCheckOptions`, whose `module` defaults to `DEFAULT_QUERY_BUDGET_MODULE`.
+- **`testing/d1` exports `defineQueryBudgets`, and `measureQueryBudgets` to run a declaration in a spec.** Their types are `QueryBudgetDeclaration`,
+  `QueryOperation`, `QueryOperationRun`, `QueryBudget` and `QueryAllowance`.
+- **`testing/d1` also exports `createQueryRecorder`, which keeps each statement a binding sends, and `evaluateQueryBudget`, which judges recordings of
+  your own.** Their types are `QueryRecorder`, `QueryRecording`, `RecordedStatement`, `OperationRuns` and `QueryBudgetCase`.
 - **`forge red-proof --file <path> --remove '<code>' -- <test command>` proves that a test command fails without a piece of code**, on a copy of the
   working tree that it removes afterwards.
 - **`SECURITY.md` says how to report a vulnerability privately**, and that only the latest release receives fixes.
@@ -53,6 +62,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   [add both rows](src/tooling/gate/README.md#proving-that-tests-notice-a-change).
 - **`createCloudflareWorkerSteps` warns of each option you leave out that would add rows, and names those rows**, in the new row
   `validate-preset-options`. Pass `false` to decline them, which every such option now accepts.
+- **`createCloudflareWorkerSteps` also warns until you set `queryBudget`.** Pass `true` once your operations are declared, or `false` for an app with
+  no D1 database.
 - **A release is published only from a tag whose commit is on `main`**, and its tarball is packed and signed in jobs that run no dependency or test
   code. Verify it as before, with `gh attestation verify`.
 
@@ -73,6 +84,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`forge cf deploy`, `upload`, `preview` and `apply` no longer refuse an app over its generated assets or faces module**, such as
   `.forge/assets.ts` or `.forge/faces.ts`. One written to a subfolder of `.forge/` is still refused, and so is a types-only assets module: run
   `forge assets build --minify` before the deploy.
+- **`openTestD1` stops handling `SIGINT`, `SIGTERM` and `SIGHUP` once its last handle is disposed.** Before, an interrupt later in the same process
+  ended it at once, skipping the cleanup of whatever was running.
+- **`createDevBoundaryStep` leaves out what a `!` entry in `sources` names.** Before, it ignored the entry and judged the file.
+- **Importing `testing/d1` no longer loads `wrangler`.** `openTestD1` loads it when it opens a database.
+- **An interrupt while an `openTestD1` handle is open no longer leaves its `forge-test-d1-*` folder in the temporary directory.** Delete the ones
+  already there while no test runs.
 
 ---
 

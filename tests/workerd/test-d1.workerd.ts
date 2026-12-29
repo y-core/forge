@@ -1,5 +1,6 @@
 // `openTestD1` as a consumer meets it: real migrations on wrangler's local D1, with nothing faked.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -90,6 +91,26 @@ test("gives two handles over the same migrations two databases", async () => {
     expect([await other.rows("SELECT id FROM users"), await db.rows("SELECT id FROM users")]).toEqual([[{ id: 7 }], [{ id: 8 }]]);
   } finally {
     await other.dispose();
+  }
+});
+
+test("an interrupt while a handle is open leaves no database folder behind", async () => {
+  const temp = mkdtempSync(join(tmpdir(), "forge-test-d1-interrupt-"));
+  const listFolders = (): string[] => readdirSync(temp).filter((name) => name.startsWith("forge-test-d1-"));
+  const source = JSON.stringify(new URL("../../src/testing/d1/open.ts", import.meta.url).href);
+  const script = `const { openTestD1 } = await import(${source}); await openTestD1({ root: ${JSON.stringify(root)} }); console.log("opened");`;
+  const child = spawn("bun", ["-e", script], { env: { ...process.env, TMPDIR: temp } });
+  try {
+    let during: string[] = [];
+    child.stdout.on("data", (chunk: unknown) => {
+      if (!String(chunk).includes("opened")) return;
+      during = listFolders();
+      child.kill("SIGINT");
+    });
+    const code = await new Promise((settle) => child.on("close", settle));
+    expect([code, during.length, listFolders()]).toEqual([130, 1, []]);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
   }
 });
 

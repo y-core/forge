@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { ok } from "../../result/result";
+import type { D1Queryable } from "../../storage/db/types";
 import { openBunD1 } from "./bun";
 import type * as D1Module from "./mod";
 import { explainPlan, hasTableScan, hasIndexLookup } from "./mod";
@@ -41,5 +43,18 @@ describe("the node bundle of testing/d1", () => {
     const fromSource = await verdicts(explainPlan);
     const fromBundle = await verdicts(node.explainPlan);
     expect([fromBundle.keyed, fromBundle.unkeyed, fromBundle.plans]).toEqual([true, true, fromSource.plans]);
+  });
+
+  it("measures an operation's budget as the source does: a keyed read passes, an unkeyed one is named a scan", async () => {
+    const reads = (name: string, text: string) => ({ name, run: async (at: { db: D1Queryable }) => ok(await at.db.prepare(text).bind(7).all()) });
+    const verdict = await (
+      await bundled()
+    ).measureQueryBudgets({
+      maxBytes: 1_000,
+      operations: [reads("keyed", "SELECT id FROM posts WHERE user_id = ?"), reads("unkeyed", "SELECT id FROM posts WHERE title = ?")],
+      seed: async () => {},
+      open: () => openBunD1({ root, migrations: "migrations" }),
+    });
+    expect(verdict).toEqual(["unkeyed — scan:posts: SCAN posts — in: SELECT id FROM posts WHERE title = ?"]);
   });
 });

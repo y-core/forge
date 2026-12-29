@@ -114,7 +114,7 @@ export interface DevOnlyManifest {
 export interface DevBoundaryCheckOptions {
   /** Repository root; every reported path is relative to it. */
   root: string;
-  /** Directories walked for source files, relative to `root`. Defaults to `["src"]`. */
+  /** Directories walked for source files, relative to `root`; a `!` entry leaves out what it names. Defaults to `["src"]`. */
   sources?: readonly string[];
   /** Worker config read for `main`. Defaults to `wrangler.jsonc`; omit the `main` rule by passing `null`. */
   workerConfig?: string | null;
@@ -1341,6 +1341,14 @@ export interface DevBundleCheckOptions {
   packages?: readonly string[];
   /** Replaces the esbuild run. */
   bundler?: WorkerBundler;
+}
+
+/** Where the query-budget check finds the operations to measure. @public */
+export interface QueryBudgetCheckOptions {
+  /** Application root; the module resolves against it, and `openTestD1` opens over it where the declaration opens no database. */
+  root: string;
+  /** The module exporting `queryBudgets`, relative to `root`. Defaults to `tests/query-budget.ts`. */
+  module?: string;
 }
 
 /** What the app-barrels check walks. @public */

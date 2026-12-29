@@ -108,6 +108,31 @@ An application passes `unusedExports: { packageName, baseline }` to `createCloud
 Write the first baseline with `bun run verify --only validate-unused-exports --fix`. If a tool reads an export by path and nothing imports
 it, put `/* dead-code-allow: unused-export — <reason> */` on its line ([`FORGE_STRUCTURE.md`][fs-11a] §11a).
 
+## Gating what each operation's queries cost
+
+Declare your app's D1 operations in `tests/query-budget.ts` ([how, and what each rule fails][testing-budget]), then set `queryBudget`:
+
+```ts
+// config/steps.config.ts
+import { createCloudflareWorkerSteps } from "@y-core/forge/tooling/gate";
+
+createCloudflareWorkerSteps({ db: true, queryBudget: true });
+```
+
+The `runtime` tier then ends with the row `db:queries`, which runs each operation on a local D1 and needs `wrangler` installed.
+
+| `queryBudget` | What the preset does |
+| --- | --- |
+| `true` | Reads `tests/query-budget.ts` |
+| `{ module, watches }` | Reads `module` in its place, and runs the row under `--affected` for the globs in `watches`; both are optional |
+| `false` | Leaves the row out, for an app with no D1 database |
+
+By default the row watches `sources`, `tests/**` and the module. A migration under `config/` also runs it, as a gate-wide input. If yours are
+elsewhere, list them in `watches` with the default globs, which your list replaces.
+
+In a table you write yourself, add `createQueryBudgetStep({ root, module })` to `runtime`. It watches `src/**` in place of `sources`.
+`checkQueryBudget` is the check on its own.
+
 ## Holding each barrel to its own files
 
 List `createBarrelDisciplineStep({ root, packageName, exports, sources })` in your `static` tier. Each finding names its fix, and
@@ -410,5 +435,6 @@ const result = promoteUnreleased(source, {
 [release-readme]: ../release/README.md
 [t-apps-6a]: ../../../warden/canon/apps/TESTING.md#6a-one-command-nested-tiers
 [t-apps-6e]: ../../../warden/canon/apps/TESTING.md#6e-one-tier-per-moment
+[testing-budget]: ../../testing/README.md#holding-each-operation-to-a-query-budget
 [tr-6]: ../../../docs/TEST_RUNNERS.md#6-the-verification-gate
 [tr-7f]: ../../../docs/TEST_RUNNERS.md#7f-subpaths-that-are-not-on-the-barrel

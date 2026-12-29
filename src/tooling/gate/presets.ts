@@ -43,6 +43,7 @@ import {
   createModernCssStep,
   createPlaywrightProjectStep,
   createProjectServerRequirement,
+  createQueryBudgetStep,
   createReachableFilesStep,
   createRedProofStep,
   createSecretsBoundaryStep,
@@ -55,8 +56,11 @@ import {
   createTypecheckStep,
   createUnusedExportsStep,
   createWorkerdStep,
+  deriveQueryBudgetWatches,
+  deriveSourceWatches,
 } from "./builders";
 import { checkImportBoundary } from "./checks/import-boundary";
+import { DEFAULT_QUERY_BUDGET_MODULE } from "./checks/query-budget";
 import { isTestSource } from "./checks/source-scan";
 import type { ContrastCheckOptions } from "./checks/types";
 import { createCheckResult, createFailure, createWarning } from "./finding";
@@ -206,6 +210,7 @@ const OPTION_ROWS = {
   unusedExports: ["validate-unused-exports"],
   reachableFiles: ["validate-reachable-files"],
   db: ["db:schema:digests", "db:lint", "db:schema", "db:types"],
+  queryBudget: ["db:queries"],
   browser: ["test:browser"],
   workerd: ["test:workerd"],
   integration: ["test:integration"],
@@ -238,6 +243,14 @@ function checkPresetOptions(options: CloudflareWorkerStepOptions): CheckResult {
     ),
     "every optional row is set or declined",
   );
+}
+
+function queryBudgetRow(root: string, sources: readonly string[], stated: true | { module?: string; watches?: readonly string[] }): Step {
+  const { module = DEFAULT_QUERY_BUDGET_MODULE, watches = deriveQueryBudgetWatches(deriveSourceWatches(sources), module) } = stated as Exclude<
+    typeof stated,
+    true
+  >;
+  return createQueryBudgetStep({ root, module }, { watches });
 }
 
 /** The step table every Cloudflare Worker app in this fleet shares, by tier. @public */
@@ -432,7 +445,7 @@ export function createCloudflareWorkerSteps(stated: CloudflareWorkerStepOptions 
   return {
     static: [...steps, ...(db?.static ?? [])],
     unit: [createTierRef("static"), ...testRows, ...proofs.slice(0, 1)],
-    runtime: [createTierRef("unit"), ...(db?.runtime ?? [])],
+    runtime: [createTierRef("unit"), ...(db?.runtime ?? []), ...(options.queryBudget ? [queryBudgetRow(root, sources, options.queryBudget)] : [])],
     push: [
       createTierRef("runtime"),
       createDevBundleStep(devTrees),

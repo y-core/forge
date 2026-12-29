@@ -158,6 +158,112 @@ expect(hasIndexScan(plan, "posts_user")).toBe(false);
 expect(hasTableScan(plan, "posts")).toBe(false);
 ```
 
+## Holding each operation to a query budget
+
+A query budget fails an operation whose D1 work grows with your data, such as a scan, a call per item or a list with no limit. Declare each
+operation in `tests/query-budget.ts`, where the gate's `db:queries` row looks ([turning it on][gate-queries]):
+
+```ts
+// tests/query-budget.ts
+import { err } from "@y-core/forge/result";
+import { defineQueryBudgets } from "@y-core/forge/testing/d1";
+
+import { createPostStore } from "../src/posts/store";
+
+export const queryBudgets = defineQueryBudgets({
+  maxBytes: 20_000,
+  wideColumns: ["body"],
+  async seed(db, size) {
+    const each = { small: 5, large: 50 }[size];
+    const post = db.prepare("INSERT INTO posts (id, user_id, title, body) VALUES (?, ?, ?, ?)");
+    await db.batch([
+      db.prepare("INSERT INTO users (id, email) VALUES (1, 'ada@example.com'), (2, 'bob@example.com')"),
+      ...Array.from({ length: each * 2 }, (_, at) => post.bind(at + 1, (at % 2) + 1, `Post ${at}`, "Text")),
+    ]);
+  },
+  operations: [
+    {
+      name: "posts.find",
+      run: async ({ db }) => {
+        const found = await createPostStore(db).find(1);
+        return found.ok && found.data === null ? err("post 1 was not found") : found;
+      },
+    },
+    { name: "posts.firstPage", budget: { maxRowsRead: 20 }, run: ({ db }) => createPostStore(db).listPage(1) },
+    {
+      name: "posts.export",
+      budget: { maxRowsRead: 50, allow: { unbounded: "A user downloads all of their own posts." } },
+      run: ({ db }) => createPostStore(db).listAll(1),
+    },
+    {
+      name: "posts.publish",
+      items: { few: 2, many: 20 },
+      budget: { maxRowsRead: 60, maxRowsWritten: 20 },
+      run: ({ db, items }) => createPostStore(db).publish(Array.from({ length: items }, (_, at) => at + 1)),
+    },
+  ],
+});
+```
+
+Each operation runs once over the `small` seed and once over the `large` one, each time on a database emptied and seeded again. In `large`, grow
+both the rows the operation asks for and everybody else's, because a cost shows only where the two sizes differ.
+
+Give `items` only to an operation that takes a list. It then runs a third time, over `large` with `many` items in place of `few`, so `many`
+must be the larger. Without `items`, `run` receives 0.
+
+Each finding opens with the operation and the rule it broke:
+
+| Rule | Fails when | To accept it, declare |
+| --- | --- | --- |
+| `scan:<name>` | the plan reads a whole table or index, unless the statement filters nothing and an outer `LIMIT` kept the rows read to the rows returned | `allow`, with the name the query gives the table, such as its alias |
+| `sort` | SQLite builds a temporary B-tree to sort, group or remove duplicates | `allow` |
+| `round-trips` | the number of calls to D1 grows with the rows stored or the items sent | `allow` |
+| `repeat` | one statement text goes out in two or more calls of a run; a `batch` is one call | `allow` |
+| `unbounded` | a statement with no outer `LIMIT` returns more rows from the larger seed | `allow` |
+| `fields` | a statement selects `*` | `allow` |
+| `fields:<column>` | a result of two or more rows carries a column that `wideColumns` names | `allow` |
+| `rows-read`, `rows-written` | a run's total grows with the rows stored or the items sent, or passes its cap | `maxRowsRead`, `maxRowsWritten` |
+| `bytes` | a run returns more than `maxBytes` | `maxBytes` in the operation's `budget` |
+| `refused` | `run` answers an `err` or throws | nothing: seed what the operation needs to succeed |
+| `items` | `many` is not above `few`, so the third run could show no growth | nothing: raise `many` |
+| `silent` | a run sends no statement | nothing: make `run` reach D1 |
+
+Each `allow` entry holds the reason you accept it, and a blank reason fails. A declaration the operation does not need fails too, so remove it when
+the query improves:
+
+- an `allow` entry that nothing violates
+- a `maxRowsRead` or `maxRowsWritten` on a cost that does not grow
+- a `maxBytes` raised over the declaration's, when the result fits without it
+
+For a cap, leave it out at first and start from the total the finding reports.
+
+**Answer `err` yourself where a store reports a refusal as a success**, as `posts.find` does above. A lookup that finds nothing is otherwise
+measured as though it had worked.
+
+**Measure on `openTestD1`, which the declaration opens by default.** On `openBunD1`, a count that reads more rows as the table grows
+passes ([why][bun-rows-read]). Set `open` when `openTestD1` needs options, such as another migrations folder.
+
+To run the declaration in a spec, assert that `await measureQueryBudgets(queryBudgets)` equals `[]`. To judge calls you record yourself, wrap the
+binding in `createQueryRecorder` and pass `evaluateQueryBudget` a plan for each statement:
+
+```ts
+import { createQueryRecorder, explainPlan, evaluateQueryBudget, type PlanStep } from "@y-core/forge/testing/d1";
+
+async function record(size: "small" | "large") {
+  await db.reset();
+  await queryBudgets.seed(db.binding, size);
+  const recorder = createQueryRecorder(db.binding);
+  await app.request("/posts", {}, { ...TEST_ENV, DB: recorder.binding });
+  return recorder.recording();
+}
+
+const runs = { small: await record("small"), large: await record("large") };
+const plans = new Map<string, PlanStep[]>();
+for (const { text, params } of [...runs.small.statements, ...runs.large.statements]) plans.set(text, await explainPlan(db, text, params));
+
+expect(evaluateQueryBudget({ operation: "GET /posts", budget: { maxRowsRead: 20 }, maxBytes: 20_000, runs, plans })).toEqual([]);
+```
+
 ## Seeding an account for an auth test
 
 `createFakeAuthD1` is `createFakeD1` with forge's auth schema modeled. Only `id` and `email` are required; every other field defaults to a
@@ -446,6 +552,8 @@ Every program references `./testing/bun`, and `tests/` references `./testing/nod
 [config-fixtures]: ../config/README.md#giving-tests-a-value-for-each-secret
 [core-captcha]: ../ui/core/README.md#put-a-captcha-on-a-form
 [db-host-config]: ../tooling/db/README.md#declaring-what-forge-reads
+[bun-rows-read]: #running-queries-against-real-d1-in-tests
+[gate-queries]: ../tooling/gate/README.md#gating-what-each-operations-queries-cost
 [relying-readme]: ../auth/relying/README.md
 [sl-3d]: ../../docs/STRUCTURED_LOGGING.md#3d-forges-own-records-follow-the-request-logger
 [t-3a]: ../../warden/canon/libs/TESTING.md#3a-assert-the-escaped-form

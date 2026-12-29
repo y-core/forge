@@ -76,6 +76,7 @@ for a prose copy to disagree with. Where such a check commits its derived table,
 | Which documents warden reads as the governed corpus | `warden/src/corpus/source.ts` |
 | The `warden` command surface — every command, its flags, and what each writes | `warden/src/cli/commands.ts` |
 | Which modern-CSS findings fail, warn, or are deferred, as _enforced_ | `src/tooling/gate/checks/modern-css.ts` + `src/tooling/gate/checks/modern-css-deferred.ts` |
+| What breaks a query budget, and what an allowance or a cap accepts, as _enforced_ | `src/testing/d1/query-budget.ts` |
 | Every SQL migration lint rule — its id, level, matcher and what it excepts, as _enforced_ | `src/tooling/db/migrate/lint.ts` |
 
 ### 2c. Files that decide Cloudflare reconciliation

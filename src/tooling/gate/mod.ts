@@ -47,6 +47,7 @@ export {
   createNoBuildStep,
   createPackagingStep,
   createPlaywrightProjectStep,
+  createQueryBudgetStep,
   createReachableFilesStep,
   createRedProofStep,
   createSecretsBoundaryStep,
@@ -194,6 +195,8 @@ export type { DeclaredImportsCheckOptions } from "./checks/types";
 export { checkDeclaredImports } from "./checks/declared-imports";
 export type { RedProofCheckOptions, RedProofExemption } from "./red-proof/types";
 export { checkRedProof } from "./red-proof/check";
+export type { QueryBudgetCheckOptions } from "./checks/types";
+export { checkQueryBudget, DEFAULT_QUERY_BUDGET_MODULE } from "./checks/query-budget";
 export type { ReachableFilesCheckOptions } from "./checks/types";
 export { checkReachableFiles } from "./checks/reachable-files";
 export type { UnusedExportsCheckOptions } from "./checks/types";

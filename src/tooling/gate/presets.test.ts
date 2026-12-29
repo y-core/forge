@@ -102,6 +102,7 @@ const EVERY_OPTION = {
   vendorDir: "src/vendor",
   contrast: { cssDir: "src/assets", tokenFiles: [], mappingFile: "src/assets/theme.css", pairs: [], criteria: {} },
   db: true,
+  queryBudget: true,
   browser: true,
   workerd: true,
 };
@@ -589,6 +590,70 @@ describe("createCloudflareWorkerSteps() — the db rows", () => {
   it("omits every db row for an app with no database", () => {
     expect(labelsOf(workerRows()).filter((label) => label.startsWith("db:"))).toEqual([]);
     expect(labelsOf(workerRows({ db: false })).filter((label) => label.startsWith("db:"))).toEqual([]);
+  });
+});
+
+describe("createCloudflareWorkerSteps() — the query-budget row", () => {
+  const rowOf = (options: CloudflareWorkerStepOptions): Step | undefined => workerRows(options).find((step) => step.label === "db:queries");
+
+  it("closes the runtime tier behind the installed runtime, after the `forge db` rows where the app has them", () => {
+    const row = rowOf({ queryBudget: true });
+
+    expect(entriesOf(appSteps({ db: true, queryBudget: true }).runtime)).toEqual([
+      { tier: "unit" },
+      "db:lint",
+      "db:schema",
+      "db:types",
+      "db:queries",
+    ]);
+    expect(entriesOf(appSteps({ queryBudget: true }).runtime)).toEqual([{ tier: "unit" }, "db:queries"]);
+    expect((row === undefined ? [] : listRequirements(row)).map(({ tool }) => tool)).toEqual(["workerd"]);
+  });
+
+  it("emits no row where the option is unset or declined", () => {
+    expect([rowOf({ db: true }), rowOf({ db: true, queryBudget: false })]).toEqual([undefined, undefined]);
+  });
+
+  it.each([
+    ["the default module", true, "tests/query-budget.ts"],
+    ["the default module under an options object", {}, "tests/query-budget.ts"],
+    ["the module the option names", { module: "scripts/budgets.ts" }, "scripts/budgets.ts"],
+  ] as const)("judges %s, under the app's root", async (_label, queryBudget, module) => {
+    const root = gateFixtureRoot({ [module]: "export const other = 1;\n" }, "forge-presets-");
+    try {
+      expect(crossingsOf(await runRow(workerRows({ root, queryBudget }), "db:queries"))).toEqual([
+        [
+          module,
+          `\`${module}\` has no \`queryBudgets\` export — a query budget declaration module must export the value it holds as \`queryBudgets\`.`,
+        ],
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("runs whole for a change to the app's sources, its tests, its declaration or its migrations, and stays untouched for any other", () => {
+    const files = [
+      "app/worker.ts",
+      "src/outside.ts",
+      "tests/worker.test.ts",
+      "scripts/budgets.ts",
+      "scripts/other.ts",
+      "config/db/migrations/0001_a.sql",
+      "README.md",
+    ];
+    const tiers = resolved(appSteps({ sources: ["app/"], queryBudget: { module: "scripts/budgets.ts" } }));
+    const reached = files.filter((path) => {
+      const selection = selectStepRuns(tiers, { tier: "runtime", files, pending: [path] });
+      if (!selection.ok) throw new Error(selection.error);
+      return selection.data.reach["db:queries"] === "whole";
+    });
+
+    expect(reached).toEqual(["app/worker.ts", "tests/worker.test.ts", "scripts/budgets.ts", "config/db/migrations/0001_a.sql"]);
+  });
+
+  it("takes the watches the option names in place of the derived ones", () => {
+    expect(rowOf({ queryBudget: { watches: ["db/**"] } })?.watches).toEqual(["db/**"]);
   });
 });
 
@@ -2474,6 +2539,7 @@ describe("createCloudflareWorkerSteps() — the rows an omitted option leaves ou
     unusedExports: false,
     reachableFiles: false,
     db: false,
+    queryBudget: false,
     browser: false,
     workerd: false,
     integration: false,

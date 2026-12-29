@@ -729,6 +729,13 @@ describe("checkDevBoundary — the derivation", () => {
     expect(result.findings[0]?.message).toBe("`src` matched no source — refusing to report a green dev-boundary gate that scanned nothing");
   });
 
+  it("leaves out a file a `!` entry names, and still judges its neighbor", () => {
+    const importing = 'import { fake } from "../testing/fakes";\nexport const a = fake;\n';
+    const files = { "src/gate/check.ts": importing, "src/gate/other.ts": importing, "src/testing/fakes.ts": "export const fake = 1;\n" };
+    const result = checkDevBoundary(project(files, { workerConfig: null, sources: ["src", "!src/gate/check.ts"], devOnlyDirs: ["src/testing"] }));
+    expect(result.findings.map((finding) => finding.file)).toEqual(["src/gate/other.ts"]);
+  });
+
   it("fails on a `sources` entry naming no directory, even beside one that finds files", () => {
     const result = checkDevBoundary(project({ "src/a.ts": "export const a = 1;\n" }, { workerConfig: null, sources: ["src", "srcc"] }));
 

@@ -168,6 +168,8 @@ export interface CloudflareWorkerStepOptions {
   root?: string;
   /** Whether to emit the `forge db` rows: the digests in `static`, the lint, the replay and the types check in `runtime`. Defaults to `false`. */
   db?: boolean;
+  /** Whether to emit the `runtime`-tier `db:queries` row, and which module declares the operations, `tests/query-budget.ts` by default; `watches` replaces the globs derived from `sources`. Defaults to `false`. */
+  queryBudget?: boolean | { module?: string; watches?: readonly string[] };
   /** Whether to emit the `push`-tier `test:browser` row on Chromium. Defaults to `false`. */
   browser?: boolean;
   /** Whether to emit the `push`-tier `test:workerd` row. Defaults to `false`. */

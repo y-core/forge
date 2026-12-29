@@ -52,6 +52,7 @@ import {
   deriveNamespaceWatches,
   createPackagingStep,
   createPlaywrightProjectStep,
+  createQueryBudgetStep,
   PRIMARY_SERVER,
   createSecretsBoundaryStep,
   deriveSourceWatches,
@@ -698,6 +699,7 @@ describe("builders — tier", () => {
       createDevBundleStep({ root: "/nowhere" }),
       createDeployUnarmedStep({ root: "/nowhere" }),
       createConfigFileStep({ root: "/nowhere" }),
+      createQueryBudgetStep({ root: "/nowhere" }),
       ...createDbSteps().static,
       ...createDbSteps().runtime,
     ];
@@ -1108,6 +1110,51 @@ describe("builders — derived watches", () => {
       "bun x db schema check --replay --root app",
       "bun x db types --check --root app",
     ]);
+  });
+});
+
+describe("createQueryBudgetStep()", () => {
+  const WATCHES = ["src/**", "tests/**"];
+
+  it("labels the row `db:queries` and requires the installed runtime, as the `forge db` rows do", () => {
+    const step = createQueryBudgetStep({ root: "/nowhere" });
+
+    expect(step.label).toBe("db:queries");
+    expect(listRequirements(step)).toEqual(listRequirements(createDbSteps().runtime[0]));
+    expect(listRequirements(step)[0]?.probe).toBe(hasWorkerd);
+  });
+
+  it("watches the source and the tests, and the declaration where neither holds it", () => {
+    const watchesOf = (module?: string) => createQueryBudgetStep({ root: "/nowhere", ...(module === undefined ? {} : { module }) }).watches;
+
+    expect(watchesOf()).toEqual(WATCHES);
+    expect(watchesOf("src/db/budgets.ts")).toEqual(WATCHES);
+    expect(watchesOf("scripts/budgets.ts")).toEqual([...WATCHES, "scripts/budgets.ts"]);
+  });
+
+  it("takes the caller's watches and requirement, and drops either on null", () => {
+    const requires = { tool: "mine", hint: "install it", probe: () => true };
+    const replaced = createQueryBudgetStep({ root: "/nowhere" }, { watches: ["x/**"], requires });
+    const dropped = createQueryBudgetStep({ root: "/nowhere" }, { watches: null, requires: null });
+
+    expect([replaced.watches, listRequirements(replaced)]).toEqual([["x/**"], [requires]]);
+    expect([Object.hasOwn(dropped, "watches"), Object.hasOwn(dropped, "requires")]).toEqual([false, false]);
+  });
+
+  it("judges the declaration its config names, under the config's root", async () => {
+    const root = gateFixtureRoot({ "scripts/budgets.ts": "export const other = 1;\n" });
+    const result = await createQueryBudgetStep({ root, module: "scripts/budgets.ts" }).run("runtime");
+
+    expect([result.ok, result.findings.map(({ file, message }) => [file, message])]).toEqual([
+      false,
+      [
+        [
+          "scripts/budgets.ts",
+          "`scripts/budgets.ts` has no `queryBudgets` export — a query budget declaration module must export the value it holds as `queryBudgets`.",
+        ],
+      ],
+    ]);
+    rmSync(root, { recursive: true, force: true });
   });
 });
 

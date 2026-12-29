@@ -9,7 +9,7 @@ import { resolveModuleResolution } from "./module-resolution";
 import { parseImports, parseSpecifierPath } from "./namespace-graph-parse";
 import { deployPackageTarget, deployTarget, importsCondition } from "./package-imports";
 import { judgeDevExportShapes, judgeStrictImport, relaxPair } from "./relax-pair";
-import { collectFiles, isTestSource, misnamedPathEntry, resolveModuleFile, unresolvedSourceEntries } from "./source-scan";
+import { isTestSource, misnamedPathEntry, resolveModuleFile, resolveSources, unresolvedSourceEntries } from "./source-scan";
 import { pathAliasTargets } from "./tsconfig-paths";
 import type { DevBoundaryCheckOptions, DevOnlyManifest, PackageImports, TsconfigPaths } from "./types";
 import { readWorkerConfig } from "./worker-config";
@@ -186,7 +186,7 @@ function judgeDevOnlyImport(
 /** Fails when a production module imports a `*.dev.ts` module, a dev-only one or the relaxation's strict file by path, when `main` is a development module, or when a relaxation's dev export is not typed as its strict twin. @public */
 export function checkDevBoundary(config: DevBoundaryCheckOptions): CheckResult {
   const sources = config.sources ?? ["src"];
-  const files = sources.flatMap((dir) => collectFiles(config.root, dir, isScannedSource));
+  const files = resolveSources(config.root, sources, isScannedSource);
   if (files.length === 0) return createEmptyScanResult(`\`${sources.join("`, `")}\` matched no source`, "dev-boundary");
   const unresolved = unresolvedSourceEntries(config.root, sources);
   if (unresolved.length > 0) return createCheckResult(unresolved, "");

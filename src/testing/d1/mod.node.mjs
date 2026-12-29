@@ -1,16 +1,32 @@
 // Generated from src/testing/d1/mod.ts by `bun run gen:bundles` — do not edit.
 
-// src/testing/d1/open.ts
+// src/testing/d1/home.ts
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join as join3 } from "node:path";
-import process2 from "node:process";
-import { getPlatformProxy } from "wrangler";
+import { join } from "node:path";
+import process from "node:process";
+async function openInHome(config, open2) {
+  const home = mkdtempSync(join(tmpdir(), "forge-test-d1-"));
+  const removeHome = () => {
+    process.off("exit", removeHome);
+    rmSync(home, { recursive: true, force: true });
+  };
+  process.on("exit", removeHome);
+  const configPath = join(home, "wrangler.jsonc");
+  try {
+    writeFileSync(configPath, config);
+    const { binding, dispose } = await open2(configPath, join(home, "state"));
+    return { binding, dispose: () => dispose().finally(removeHome) };
+  } catch (error) {
+    removeHome();
+    throw error;
+  }
+}
 
 // src/testing/d1/migrations.ts
 import { existsSync as existsSync2, readdirSync, readFileSync } from "node:fs";
-import { join as join2, resolve as resolve3 } from "node:path";
-import process from "node:process";
+import { join as join3, resolve as resolve3 } from "node:path";
+import process2 from "node:process";
 
 // src/storage/db/schema.ts
 var PLATFORM_TABLE_PREFIXES = ["sqlite_", "_cf_"];
@@ -47,22 +63,22 @@ function opensTrigger(lead) {
   return create === "CREATE" && (second === "TRIGGER" || (second === "TEMP" || second === "TEMPORARY") && third === "TRIGGER");
 }
 function scanTrigger() {
-  const open = [];
+  const open2 = [];
   let parens = 0;
   let wantsOperand = false;
   let afterDot = false;
   let afterSemicolon = false;
   const closes = () => {
-    const top = open.at(-1);
+    const top = open2.at(-1);
     return top?.kind === "BEGIN" ? afterSemicolon : top?.kind === "CASE" && top.parens === parens && !wantsOperand;
   };
   return {
     word(word) {
       const bare = !afterDot;
       const next = bare && (WANTS_OPERAND.has(word) || OPERATOR_NAMES.has(word) && !wantsOperand);
-      if (bare && word === "CASE") open.push({ kind: "CASE", parens });
-      else if (bare && word === "BEGIN" && open.length === 0 && !wantsOperand) open.push({ kind: "BEGIN", parens });
-      else if (bare && word === "END" && closes()) open.pop();
+      if (bare && word === "CASE") open2.push({ kind: "CASE", parens });
+      else if (bare && word === "BEGIN" && open2.length === 0 && !wantsOperand) open2.push({ kind: "BEGIN", parens });
+      else if (bare && word === "END" && closes()) open2.pop();
       wantsOperand = next;
       afterDot = false;
       afterSemicolon = false;
@@ -70,13 +86,13 @@ function scanTrigger() {
     mark(char) {
       if (char === "(") parens += 1;
       else if (char === ")") parens -= 1;
-      else if (char === ";") while (open.at(-1)?.kind === "CASE") open.pop();
+      else if (char === ";") while (open2.at(-1)?.kind === "CASE") open2.pop();
       if (char === ";") parens = 0;
       wantsOperand = char !== ")" && char !== "" && !/[0-9]/.test(char);
       afterDot = char === ".";
       afterSemicolon = char === ";";
     },
-    inside: () => open.length > 0
+    inside: () => open2.length > 0
   };
 }
 function sqlStatementSpans(sql) {
@@ -133,7 +149,7 @@ function cutSqlStatements(sql) {
 
 // src/tooling/db/declared.ts
 import { createRequire as createRequire2 } from "node:module";
-import { dirname, isAbsolute, join, relative, resolve as resolve2 } from "node:path";
+import { dirname, isAbsolute, join as join2, relative, resolve as resolve2 } from "node:path";
 
 // src/validation/validation.ts
 import * as v from "valibot";
@@ -226,7 +242,7 @@ async function loadHostConfig(root, path, explicit, option) {
 function declaredPath(root, declared) {
   if (!declared.startsWith("@")) return { path: isAbsolute(declared) ? declared : resolve2(root, declared), declared };
   try {
-    return { path: createRequire2(join(root, "package.json")).resolve(declared), declared };
+    return { path: createRequire2(join2(root, "package.json")).resolve(declared), declared };
   } catch {
     throw new CliError(
       "invalid-args",
@@ -244,13 +260,13 @@ function quoteSqlIdentifier(name) {
 
 // src/testing/d1/migrations.ts
 async function readTestMigrations(options, caller) {
-  const root = resolve3(options.root ?? process.cwd());
+  const root = resolve3(options.root ?? process2.cwd());
   const { hostConfig } = options;
   const host = options.migrations === void 0 ? await loadHostConfig(root, hostConfig ?? DEFAULT_DB_CONFIG, hostConfig !== void 0, "`hostConfig`") : {};
   const directory = declaredPath(root, options.migrations ?? host.migrations ?? DB_LAYOUT.migrations).path;
   if (!existsSync2(directory)) throw new Error(`${caller}: no migrations directory at ${directory}`);
   return inMigrationOrder(
-    readdirSync(directory).filter(isMigrationFileName).map((name) => ({ name, sql: readFileSync(join2(directory, name), "utf-8") }))
+    readdirSync(directory).filter(isMigrationFileName).map((name) => ({ name, sql: readFileSync(join3(directory, name), "utf-8") }))
   );
 }
 async function applyTestMigrations(db, migrations, caller) {
@@ -298,35 +314,40 @@ async function dropAppObjects(db) {
 }
 
 // src/testing/d1/signal.ts
+import process3 from "node:process";
 var SIGNAL_NUMBERS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 };
+var signals = Object.keys(SIGNAL_NUMBERS);
+var open = /* @__PURE__ */ new Set();
 function signalExitStatus(signal) {
   return 128 + SIGNAL_NUMBERS[signal];
+}
+var handlers = signals.map((signal) => ({ signal, handler: () => disposeAndExit(signal) }));
+function stopHandling() {
+  for (const { signal, handler } of handlers) process3.off(signal, handler);
+}
+function disposeAndExit(signal) {
+  stopHandling();
+  void Promise.allSettled([...open].map((dispose) => dispose())).then(() => process3.exit(signalExitStatus(signal)));
+}
+function disposeOnSignal(dispose) {
+  let disposing;
+  const disposeOnce = () => {
+    disposing ??= dispose().finally(() => {
+      open.delete(disposeOnce);
+      if (open.size === 0) stopHandling();
+    });
+    return disposing;
+  };
+  if (open.size === 0) for (const { signal, handler } of handlers) process3.on(signal, handler);
+  open.add(disposeOnce);
+  return disposeOnce;
 }
 
 // src/testing/d1/open.ts
 async function openPlatformD1(configPath, persistPath) {
+  const { getPlatformProxy } = await import("wrangler");
   const proxy = await getPlatformProxy({ configPath, persist: { path: persistPath }, remoteBindings: false, envFiles: [] });
-  let open = true;
-  const dispose = async () => {
-    if (!open) return;
-    open = false;
-    live.delete(dispose);
-    await proxy.dispose();
-  };
-  live.add(dispose);
-  sweepOnSignal();
-  return { binding: proxy.env.DB, dispose };
-}
-var live = /* @__PURE__ */ new Set();
-var bound = false;
-function sweepOnSignal() {
-  if (bound) return;
-  bound = true;
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
-    process2.once(signal, () => {
-      void Promise.allSettled([...live].map((dispose) => dispose())).then(() => process2.exit(signalExitStatus(signal)));
-    });
-  }
+  return { binding: proxy.env.DB, dispose: disposeOnSignal(() => proxy.dispose()) };
 }
 function testD1Config() {
   return `${JSON.stringify(
@@ -342,17 +363,7 @@ function testD1Config() {
 }
 async function openTestD1(options = {}) {
   const migrations = await readTestMigrations(options, "openTestD1");
-  const home = mkdtempSync(join3(tmpdir(), "forge-test-d1-"));
-  writeFileSync(join3(home, "wrangler.jsonc"), testD1Config());
-  const platform = await openPlatformD1(join3(home, "wrangler.jsonc"), join3(home, "state")).catch((error) => {
-    rmSync(home, { recursive: true, force: true });
-    throw error;
-  });
-  const db = platform.binding;
-  const dispose = async () => {
-    await platform.dispose();
-    rmSync(home, { recursive: true, force: true });
-  };
+  const { binding: db, dispose } = await openInHome(testD1Config(), openPlatformD1);
   try {
     await applyTestMigrations(db, migrations, "openTestD1");
   } catch (error) {
@@ -388,10 +399,319 @@ function hasTableScan(plan, name) {
   const pattern = new RegExp(`^SCAN ${quoted(name)}(?: LEFT-JOIN)?$`);
   return plan.some((step) => pattern.test(step.detail));
 }
+
+// src/testing/d1/query-budget.ts
+var COST_RULES = [
+  { rule: "rows-read", meta: "rows_read", cap: "maxRowsRead", noun: "rows read", verb: "read" },
+  { rule: "rows-written", meta: "rows_written", cap: "maxRowsWritten", noun: "rows written", verb: "wrote" }
+];
+var PROSE = /'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g;
+var SELECTS_EVERY_COLUMN = /\b(?:SELECT|RETURNING)\s+(?:DISTINCT\s+|ALL\s+)?\*|[A-Za-z_]\w*\s*\.\s*\*|,\s*\*/i;
+var FILTERS_ROWS = /\b(?:WHERE|HAVING)\b/i;
+var SCAN_TARGET = /^SCAN (?!(?:\d+ )?CONSTANT ROWS?$|\d+-ROW VALUES CLAUSE$)(?!\()(\S+)(?= |$)(?! VIRTUAL TABLE)/;
+var PLAIN_SCAN = /^SCAN \S+(?: LEFT-JOIN)?$/;
+var DERIVED_ROWS = /^(?:CO-ROUTINE|MATERIALIZE) (\S+)$/;
+var CTE_NAMES = /\b(\w+)\s*(?:\([^()]*\)\s*)?AS\s*(?:(?:NOT\s+)?MATERIALIZED\s*)?\(/gi;
+var ALIASES = /\b(\w+)(?=\s+(?:AS\s+)?(\w+)\b)/gi;
+var encoder = new TextEncoder();
+var bareSql = (text) => text.replace(PROSE, (prose) => /^(?:--|\/\*)/.test(prose) ? " " : "q");
+function hasOuterLimit(text) {
+  let depth = 0;
+  for (const [token] of bareSql(text).matchAll(/[()]|\bLIMIT\b(?!\s*-)/gi)) {
+    if (token === "(") depth += 1;
+    else if (token === ")") depth -= 1;
+    else if (depth === 0) return true;
+  }
+  return false;
+}
+var listRecordings = ({ small, large, manyItems }) => [
+  small,
+  large,
+  ...manyItems === void 0 ? [] : [manyItems]
+];
+var listStatements = (runs) => listRecordings(runs).flatMap(({ statements }) => statements);
+var listDistinctStatements = (runs) => [
+  ...new Map(listStatements(runs).map((statement) => [statement.text, statement])).values()
+];
+function readCost({ text, meta }, cost) {
+  const count = meta[cost];
+  if (count === void 0) throw new Error(`the engine reported no ${cost} for: ${text}`);
+  return count;
+}
+function describeGrowths({ small, large, manyItems }, count, noun) {
+  const describe = (before, after, cause) => after > before ? [`${before} ${noun} became ${after} with ${cause}`] : [];
+  return [
+    ...describe(count(small), count(large), "more rows stored"),
+    ...manyItems === void 0 ? [] : describe(count(large), count(manyItems), "more items sent")
+  ];
+}
+function readPlans({ runs, plans }) {
+  return listDistinctStatements(runs).map(({ text }) => {
+    const plan = plans.get(text);
+    if (plan === void 0) throw new Error(`no plan was read for: ${text}`);
+    return { statement: text, plan };
+  });
+}
+function isFullPage(runs, text) {
+  if (FILTERS_ROWS.test(bareSql(text))) return false;
+  const sent = listStatements(runs).filter((statement) => statement.text === text);
+  return hasOuterLimit(text) && sent.every((statement) => readCost(statement, "rows_read") <= statement.rows.length);
+}
+function isInside(plan, step, outer) {
+  for (let at = step; at !== void 0; at = plan.find(({ id }) => id === at?.parent)) {
+    if (at.id === outer.id) return true;
+    if (at.detail === "RECURSIVE STEP") return false;
+  }
+  return false;
+}
+function readsDerivedRows(plan, scan, target, text) {
+  if (!PLAIN_SCAN.test(scan.detail)) return false;
+  const read = target.toLowerCase();
+  const sql = bareSql(text).toLowerCase();
+  const ctes = new Set([...sql.matchAll(CTE_NAMES)].map(([, name]) => name));
+  const aliases = new Set([...sql.matchAll(ALIASES)].map(([, name, alias]) => `${name} ${alias}`));
+  return plan.some((step) => {
+    const name = DERIVED_ROWS.exec(step.detail)?.[1]?.toLowerCase() ?? "";
+    if (name !== read && !aliases.has(`${name} ${read}`)) return false;
+    return ctes.has(name) ? !isInside(plan, scan, step) : scan.parent === step.parent;
+  });
+}
+function findScans(judged) {
+  return readPlans(judged).flatMap(({ statement, plan }) => {
+    const scans = plan.flatMap((step) => {
+      const target = SCAN_TARGET.exec(step.detail)?.[1];
+      if (target === void 0 || readsDerivedRows(plan, step, target, statement)) return [];
+      return [{ allowance: `scan:${target}`, statement, detail: step.detail }];
+    });
+    return isFullPage(judged.runs, statement) ? [] : scans;
+  });
+}
+function findSorts(judged) {
+  return readPlans(judged).flatMap(
+    ({ statement, plan }) => plan.filter(({ detail }) => detail.startsWith("USE TEMP B-TREE")).map(({ detail }) => ({ allowance: "sort", statement, detail }))
+  );
+}
+function findGrowingCalls({ runs }) {
+  return describeGrowths(runs, ({ calls }) => calls, "calls").map((detail) => ({ allowance: "round-trips", detail }));
+}
+function findRepeats({ runs }) {
+  const countCalls = ({ statements }, text) => new Set(statements.filter((statement) => statement.text === text).map(({ call }) => call)).size;
+  return listDistinctStatements(runs).flatMap(({ text }) => {
+    const most = Math.max(...listRecordings(runs).map((recording) => countCalls(recording, text)));
+    return most > 1 ? [{ allowance: "repeat", statement: text, detail: `sent in ${most} calls of one run` }] : [];
+  });
+}
+function findUnboundedRows({ runs }) {
+  const mostRows = ({ statements }, text) => Math.max(0, ...statements.filter((statement) => statement.text === text).map(({ rows }) => rows.length));
+  return [...new Set(runs.large.statements.map(({ text }) => text))].filter((text) => !hasOuterLimit(text)).flatMap((statement) => {
+    const [before, after] = [mostRows(runs.small, statement), mostRows(runs.large, statement)];
+    return after > before ? [{ allowance: "unbounded", statement, detail: `${before} rows became ${after} with more rows stored, and no outer LIMIT` }] : [];
+  });
+}
+function findWideFields({ runs, wideColumns = [] }) {
+  const starred = listDistinctStatements(runs).filter(({ text }) => SELECTS_EVERY_COLUMN.test(bareSql(text))).map(({ text }) => ({ allowance: "fields", statement: text, detail: "selects *" }));
+  const carried = /* @__PURE__ */ new Map();
+  for (const { text, rows } of listStatements(runs)) {
+    if (rows.length < 2) continue;
+    for (const column of wideColumns) {
+      if (!Object.hasOwn(rows[0], column)) continue;
+      carried.set(`${column}
+${text}`, { allowance: `fields:${column}`, statement: text, detail: `carries \`${column}\` on every row of a list` });
+    }
+  }
+  return [...starred, ...carried.values()];
+}
+var FINDERS = [
+  findScans,
+  findSorts,
+  findGrowingCalls,
+  findRepeats,
+  findUnboundedRows,
+  findWideFields
+];
+function judgeCost(runs, budget, { rule, meta, cap, noun, verb }) {
+  const total = ({ statements }) => statements.reduce((sum, statement) => sum + readCost(statement, meta), 0);
+  const growths = describeGrowths(runs, total, noun);
+  const allowed = budget[cap];
+  if (allowed === void 0) return growths.map((growth) => `${rule}: ${growth} \u2014 declare \`${cap}\``);
+  if (growths.length === 0) return [`${rule}: does not grow, so it needs no cap \u2014 remove \`${cap}\``];
+  const most = Math.max(...listRecordings(runs).map(total));
+  return most > allowed ? [`${rule}: ${verb} ${most} rows, over its ${allowed}`] : [];
+}
+function judgeBytes(runs, declared, allowed = declared) {
+  const sizeOf = ({ statements }) => statements.reduce((total, { rows }) => total + encoder.encode(JSON.stringify(rows)).length, 0);
+  const largest = Math.max(...listRecordings(runs).map(sizeOf));
+  if (largest > allowed) return [`bytes: returned ${largest} bytes, over its ${allowed}`];
+  return allowed > declared && largest <= declared ? [`bytes: returned ${largest} bytes, within the declaration's ${declared}, so it needs no cap \u2014 remove \`maxBytes\``] : [];
+}
+function judgeSilence(runs) {
+  return listRecordings(runs).some(({ statements }) => statements.length === 0) ? ["silent: a run sent no statement"] : [];
+}
+var oneLine = (text) => text.replace(/\s+/g, " ").trim();
+function evaluateQueryBudget(judged) {
+  const { operation, budget, runs, maxBytes } = judged;
+  const allow = budget.allow ?? {};
+  const violations = FINDERS.flatMap((find) => find(judged));
+  const violated = new Set(violations.map(({ allowance }) => allowance));
+  const undeclared = violations.filter(({ allowance }) => allow[allowance] === void 0).map(({ allowance, statement, detail }) => `${allowance}: ${detail}${statement === void 0 ? "" : ` \u2014 in: ${oneLine(statement)}`}`);
+  const unexplained = Object.entries(allow).filter(([allowance, reason]) => violated.has(allowance) && reason?.trim() === "").map(([allowance]) => `${allowance}: allowed with no reason \u2014 say why the violation stands`);
+  const stale = Object.keys(allow).filter((allowance) => !violated.has(allowance)).map((allowance) => `${allowance}: allowed, but nothing violates it \u2014 remove the allowance`);
+  return [
+    ...judgeSilence(runs),
+    ...undeclared,
+    ...unexplained,
+    ...judgeBytes(runs, maxBytes, budget.maxBytes),
+    ...COST_RULES.flatMap((cost) => judgeCost(runs, budget, cost)),
+    ...stale
+  ].map((message) => `${operation} \u2014 ${message}`);
+}
+
+// src/result/result.ts
+var UNCONVERTIBLE_MESSAGE = "a thrown value with no string form";
+function convertToError(thrown) {
+  if (thrown instanceof Error) return thrown;
+  try {
+    return new Error(String(thrown));
+  } catch {
+    return new Error(UNCONVERTIBLE_MESSAGE, { cause: thrown });
+  }
+}
+function ok(data) {
+  return { ok: true, data };
+}
+function err(error) {
+  return { ok: false, error };
+}
+function captureResult(arg) {
+  if (typeof arg === "function") {
+    let val;
+    try {
+      val = arg();
+    } catch (thrown) {
+      return { ok: false, error: convertToError(thrown) };
+    }
+    if (val instanceof Promise) {
+      return val.then(
+        (data) => ({ ok: true, data }),
+        (thrown) => ({ ok: false, error: convertToError(thrown) })
+      );
+    }
+    return { ok: true, data: val };
+  }
+  return arg.then(
+    (data) => ({ ok: true, data }),
+    (thrown) => ({ ok: false, error: convertToError(thrown) })
+  );
+}
+
+// src/testing/d1/query-recorder.ts
+function createQueryRecorder(target) {
+  const sources = /* @__PURE__ */ new WeakMap();
+  const statements = [];
+  let calls = 0;
+  const keep = ({ text, params }, call, result) => {
+    statements.push({ text, params, call, rows: result.results, meta: result.meta });
+  };
+  const track = (source) => {
+    const send = async (run) => {
+      calls += 1;
+      const call = calls;
+      const result = await run();
+      keep(source, call, result);
+      return result;
+    };
+    const tracked = {
+      bind: (...values) => track({ ...source, original: source.original.bind(...values), params: values }),
+      run: () => send(() => source.original.run()),
+      all: () => send(() => source.original.all())
+    };
+    sources.set(tracked, source);
+    return tracked;
+  };
+  const sourceOf = (statement) => {
+    const source = sources.get(statement);
+    if (source === void 0) throw new TypeError("a recorded batch takes only statements its own binding prepared");
+    return source;
+  };
+  return {
+    binding: {
+      prepare: (text) => track({ original: target.prepare(text), text, params: [] }),
+      async batch(batched) {
+        const sent = batched.map(sourceOf);
+        calls += 1;
+        const call = calls;
+        const results = await target.batch(sent.map((source) => source.original));
+        for (const [index, result] of results.entries()) keep(sent[index], call, result);
+        return results;
+      }
+    },
+    recording: () => ({ calls, statements: [...statements] })
+  };
+}
+
+// src/testing/d1/query-measure.ts
+function defineQueryBudgets(declaration) {
+  return declaration;
+}
+function describeRefusal(error) {
+  const message = error?.message;
+  return typeof message === "string" ? message : JSON.stringify(error) ?? String(error);
+}
+async function recordRun(d1, declaration, operation, { size, items }) {
+  await d1.reset();
+  await declaration.seed(d1.binding, size);
+  const recorder = createQueryRecorder(d1.binding);
+  const ran = await captureResult(async () => operation.run({ db: recorder.binding, size, items }));
+  const answer = ran.ok ? ran.data : ran;
+  return answer.ok ? ok(recorder.recording()) : err(describeRefusal(answer.error));
+}
+async function recordRuns(d1, declaration, operation) {
+  const { items } = operation;
+  const planned = [
+    { size: "small", items: items?.few ?? 0 },
+    { size: "large", items: items?.few ?? 0 },
+    ...items === void 0 ? [] : [{ size: "large", items: items.many }]
+  ];
+  const recordings = [];
+  for (const at of planned) {
+    const recorded = await recordRun(d1, declaration, operation, at);
+    if (!recorded.ok) return recorded;
+    recordings.push(recorded.data);
+  }
+  const [small, large, manyItems] = recordings;
+  return ok({ small, large, manyItems });
+}
+async function measureOperation(d1, declaration, operation) {
+  const { name, items } = operation;
+  if (items !== void 0 && items.many <= items.few) {
+    return [`${name} \u2014 items: \`many\` is ${items.many} and \`few\` is ${items.few}, so no growth with the items can show \u2014 raise \`many\``];
+  }
+  const recorded = await recordRuns(d1, declaration, operation);
+  if (!recorded.ok) return [`${operation.name} \u2014 refused: ${recorded.error}`];
+  const plans = /* @__PURE__ */ new Map();
+  for (const { text, params } of listDistinctStatements(recorded.data)) plans.set(text, await explainPlan(d1, text, params));
+  const { maxBytes, wideColumns = [] } = declaration;
+  return evaluateQueryBudget({ operation: operation.name, budget: operation.budget ?? {}, maxBytes, runs: recorded.data, plans, wideColumns });
+}
+async function measureQueryBudgets(declaration, options = {}) {
+  if (declaration.operations.length === 0) return ["the declaration declares no operation"];
+  const d1 = await (declaration.open?.() ?? openTestD1(options));
+  try {
+    const messages = [];
+    for (const operation of declaration.operations) messages.push(...await measureOperation(d1, declaration, operation));
+    return messages;
+  } finally {
+    await d1.dispose();
+  }
+}
 export {
+  createQueryRecorder,
+  defineQueryBudgets,
+  evaluateQueryBudget,
   explainPlan,
   hasIndexLookup,
   hasIndexScan,
   hasTableScan,
+  measureQueryBudgets,
   openTestD1
 };

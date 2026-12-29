@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, matchesGlob, resolve } from "node:path";
 
 import { importClosure } from "../assets/closure";
 import { checkAppBarrels } from "./checks/app-barrels";
@@ -48,6 +48,7 @@ import { checkNamespaceGraph } from "./checks/namespace-graph";
 import { checkNoBuild } from "./checks/no-build";
 import { checkPackaging } from "./checks/packaging";
 import { playwrightServerStatus } from "./checks/playwright-server";
+import { checkQueryBudget, DEFAULT_QUERY_BUDGET_MODULE } from "./checks/query-budget";
 import { checkReachableFiles } from "./checks/reachable-files";
 import { checkSecretsBoundary } from "./checks/secrets-boundary";
 import { checkSecretsConfig } from "./checks/secrets-config";
@@ -92,6 +93,7 @@ import type { SourceConventionCheckOptions, StubGlobalsCheckOptions, TestImports
 import type { ModernCssCheckOptions } from "./checks/types";
 import type { PackagingCheckOptions } from "./checks/types";
 import type { NamespaceGraphCheckOptions } from "./checks/types";
+import type { QueryBudgetCheckOptions } from "./checks/types";
 import type { SsrBoundaryCheckOptions } from "./checks/types";
 import type { SecretsBoundaryCheckOptions, SecretsCheckOptions } from "./checks/types";
 import type { DeclaredGraph } from "./checks/types";
@@ -525,6 +527,20 @@ export function createDbSteps(
       },
     ],
   };
+}
+
+/** `sourceWatches` with the tests, and with the declaration `module` where no other glob covers it. */
+export function deriveQueryBudgetWatches(sourceWatches: readonly string[], module: string): string[] {
+  const watches = [...new Set([...sourceWatches, "tests/**"])];
+  return watches.some((glob) => matchesGlob(module, glob)) ? watches : [...watches, module];
+}
+
+/** Measures each operation the declaration module names on a local D1, behind the installed runtime, and fails what breaks its query budget. @public */
+export function createQueryBudgetStep(config: QueryBudgetCheckOptions, options: StepOptions = {}): CheckStep {
+  return createCheckStep("db:queries", () => checkQueryBudget(config), options, {
+    requires: { tool: "workerd", probe: hasWorkerd, hint: "run `bun install` — `wrangler` brings the workerd runtime with it" },
+    watches: deriveQueryBudgetWatches(["src/**"], config.module ?? DEFAULT_QUERY_BUDGET_MODULE),
+  });
 }
 
 /** Audits the `exports` map against what is on disk and what is published. @public */

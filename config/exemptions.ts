@@ -118,6 +118,9 @@ export const DOC_SYMBOL_NON_EXPORTS: ReadonlyMap<string, string> = new Map([
   ["createTestHarness", "wrangler's API, which the runtime suites and `testing/harness` run on"],
 ]);
 
+/** Sources that import a dev-only module and that no Worker reaches: the gate check measures D1 through `testing/d1`, and `validate-import-boundary` keeps `src/tooling` out of a Worker. */
+export const DEV_BOUNDARY_EXCLUDED: readonly string[] = ["!src/tooling/gate/checks/query-budget.ts"];
+
 /** Sources the in-memory red proof cannot judge: assertions kept outside a `.test.ts` file, and the plugin that serves the alterations, loaded before it could alter itself. */
 export const RED_PROOF_EXCLUDED: readonly string[] = ["!src/testing/auth-stores-rules.ts", "!src/tooling/gate/red-proof/preload.ts"];
 
