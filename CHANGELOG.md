@@ -56,6 +56,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Fixed
 
+- **A request canceled while an `env` resolver runs no longer fails every later request in that isolate.** They run it again. `memoizePerEnv`,
+  `resolveAuthServices`, `createKeyRingResolver` and `cors` origins were affected.
+- **`forge cf deploy`, `upload` and `preview` refuse a `*.dev.ts` module that only re-exports code the bundle holds.** It passed unseen. One
+  still passes where production code imports the same file and the build metadata omits the re-export; `validate-dev-boundary` refuses that import.
 - **An R2 object stored with a `Content-Encoding` is no longer compressed twice when a middleware, `definePage` or `onError` adds headers to the
   response.** Browsers received a gzip body inside another one. If a cache stores these responses, purge it after you deploy.
 - **`forge db backup` reports a row whose `INSERT` is over D1's 100,000-byte statement limit. `--keep` then prunes nothing, and

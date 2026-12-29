@@ -551,6 +551,77 @@ describe("forge cf deploy — refused after the dry run", () => {
     });
   }
 
+  const UNUSED = "  remove its import if nothing uses it: the build metadata cannot tell";
+
+  it.each<[string, Record<string, number>, Record<string, string[]>, string[]]>([
+    ["directly", { "src/x.dev.ts": 0, "src/loose.ts": 4 }, { "src/index.ts": ["src/x.dev.ts"], "src/x.dev.ts": ["src/loose.ts"] }, []],
+    [
+      "through another re-export, past a cycle and a module of no file",
+      { "src/x.dev.ts": 0, "src/mid.ts": 0, "src/loose.ts": 4 },
+      { "src/index.ts": ["src/x.dev.ts"], "src/x.dev.ts": ["cloudflare:workers", "src/mid.ts"], "src/mid.ts": ["src/x.dev.ts", "src/loose.ts"] },
+      [],
+    ],
+    [
+      "though no output lists it",
+      { "src/loose.ts": 4 },
+      { "src/index.ts": ["src/a.ts", "src/x.dev.ts"], "src/x.dev.ts": ["src/a.ts", "src/loose.ts"] },
+      [],
+    ],
+    [
+      "where production code imports the same file",
+      { "src/x.dev.ts": 0, "src/a.ts": 4, "src/loose.ts": 4 },
+      { "src/index.ts": ["src/a.ts", "src/x.dev.ts"], "src/a.ts": ["src/loose.ts"], "src/x.dev.ts": ["src/loose.ts"] },
+      [UNUSED],
+    ],
+  ])("refuses a development module that adds no byte itself but re-exports one that does, %s", async (_name, inputs, imports, advice) => {
+    bundle.inputs = { "src/index.ts": 10, ...inputs };
+    bundle.imports = imports;
+    const { exits, err } = await run([]);
+    expect([exits, err, argvs()]).toEqual([
+      [1],
+      [
+        "development module in the bundle — `src/x.dev.ts`",
+        "  it leads to `src/loose.ts`, which the bundle holds",
+        ...advice,
+        `  ${UNARMED_DETAIL}`,
+        refusal(1),
+      ],
+      [DRY_RUN],
+    ]);
+  });
+
+  it("names a development module with bytes once, whatever it imports", async () => {
+    bundle.inputs = { "src/index.ts": 10, "src/x.dev.ts": 4, "src/loose.ts": 4 };
+    bundle.imports = { "src/index.ts": ["src/x.dev.ts"], "src/x.dev.ts": ["src/loose.ts"] };
+    const { err } = await run([]);
+    expect(err).toEqual(["development module in the bundle — `src/x.dev.ts`", `  ${UNARMED_DETAIL}`, refusal(1)]);
+  });
+
+  it("passes a development module dropped whole, though production code imports what it imports", async () => {
+    bundle.inputs = { "src/index.ts": 10, "src/a.ts": 4, "src/util.ts": 4 };
+    bundle.imports = { "src/index.ts": ["src/a.ts", "src/x.dev.ts"], "src/a.ts": ["src/util.ts"], "src/x.dev.ts": ["src/util.ts"] };
+    const { exits, err } = await run([]);
+    expect([exits, err]).toEqual([[], []]);
+  });
+
+  it("passes a module esbuild names by a namespace, which is no file", async () => {
+    bundle.inputs = { "src/index.ts": 10, "virtual:x.dev.ts": 4, "src/loose.ts": 4 };
+    bundle.imports = { "src/index.ts": ["virtual:x.dev.ts"], "virtual:x.dev.ts": ["src/loose.ts"] };
+    const { exits, err } = await run([]);
+    expect([exits, err]).toEqual([[], []]);
+  });
+
+  it("passes a development module whose imports were all shaken out, and one only a dropped module leads on from", async () => {
+    bundle.inputs = { "src/index.ts": 10, "src/x.dev.ts": 0, "src/none.ts": 0, "src/used.ts": 4 };
+    bundle.imports = {
+      "src/index.ts": ["src/x.dev.ts", "src/used.ts"],
+      "src/x.dev.ts": ["src/none.ts", "src/gone.ts"],
+      "src/gone.ts": ["src/used.ts"],
+    };
+    const { exits, err } = await run([]);
+    expect([exits, err, argvs()]).toEqual([[], [], [DRY_RUN, DEPLOY]]);
+  });
+
   it("refuses a types-only assets module, naming the build that replaces it", async () => {
     bundle.inputs = { ".forge/assets.ts": 4 };
     write({ ".forge/assets.ts": `${TYPES_HEADER}\nexport const assets = 1;\n` });

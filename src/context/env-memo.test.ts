@@ -1,8 +1,8 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 
 import { RequestContext } from "@remix-run/fetch-router";
 
-import { cachePendingUntilRejected, memoizePerEnv } from "./env-memo";
+import { buildEnvMemo, cachePendingUntilRejected, memoizePerEnv } from "./env-memo";
 import { EnvKey } from "./types";
 
 function contextUnder(env?: object): RequestContext {
@@ -122,6 +122,74 @@ describe("memoizePerEnv() — the env compute is handed", () => {
     const memo = memoizePerEnv((env: unknown) => seen.push(env));
     await memo(contextUnder());
     expect(seen).toEqual([undefined]);
+  });
+});
+
+describe("buildEnvMemo() — a compute whose request ended", () => {
+  const never = new Promise<never>(() => {});
+
+  it("computes again once for every request that waited on it, and keeps that value", async () => {
+    let calls = 0;
+    const memo = buildEnvMemo(() => (++calls === 1 ? never : Promise.resolve(calls)), 40);
+    const env = {};
+    void memo(contextUnder(env));
+    const waiting = await Promise.all([memo(contextUnder(env)), memo(contextUnder(env)), memo(contextUnder(env))]);
+    expect([waiting, await memo(contextUnder(env)), calls]).toEqual([[2, 2, 2], 2, 2]);
+  });
+
+  it("waits out only what is left of the first compute's time", async () => {
+    let calls = 0;
+    const memo = buildEnvMemo(() => (++calls === 1 ? never : Promise.resolve(calls)), 60_000);
+    const env = {};
+    void memo(contextUnder(env));
+    const later = Date.now() + 60_000;
+    const clock = spyOn(Date, "now").mockImplementation(() => later);
+    try {
+      expect(await memo(contextUnder(env))).toBe(2);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("goes on past a second compute that never settles either", async () => {
+    let calls = 0;
+    const memo = buildEnvMemo(() => (++calls <= 2 ? never : Promise.resolve(calls)), 40);
+    const env = {};
+    void memo(contextUnder(env));
+    // Whichever stops waiting first owns the second compute, and only the other goes on.
+    expect(await Promise.race([memo(contextUnder(env)), memo(contextUnder(env))])).toBe(3);
+  });
+
+  it("computes once more when the compute it waited on rejects, and passes on a second rejection", async () => {
+    const run = async (failures: number): Promise<unknown[]> => {
+      let calls = 0;
+      const memo = buildEnvMemo(async () => {
+        const call = ++calls;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        if (call <= failures) throw new Error(`failed ${call}`);
+        return call;
+      }, 1_000);
+      const env = {};
+      const settled = await Promise.allSettled([memo(contextUnder(env)), memo(contextUnder(env)), memo(contextUnder(env))]);
+      return [...settled.map((one) => (one.status === "fulfilled" ? one.value : (one.reason as Error).message)), calls];
+    };
+    expect([await run(1), await run(9)]).toEqual([
+      ["failed 1", 2, 2, 2],
+      ["failed 1", "failed 2", "failed 2", 2],
+    ]);
+  });
+
+  it("holds an undefined value, and starts no timer to read a settled one", async () => {
+    let calls = 0;
+    const memo = buildEnvMemo(() => void calls++, 40);
+    const env = {};
+    await memo(contextUnder(env));
+    const timer = spyOn(globalThis, "setTimeout");
+    try {
+      expect([await memo(contextUnder(env)), calls, timer.mock.calls.length]).toEqual([undefined, 1, 0]);
+    } finally {
+      timer.mockRestore();
+    }
   });
 });
 

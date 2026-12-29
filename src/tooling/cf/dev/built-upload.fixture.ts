@@ -3,6 +3,8 @@ import { dirname, join } from "node:path";
 
 /** What a faked `wrangler deploy --dry-run` leaves behind, each part defaulting to a one-module Worker's. */
 export interface FakeBuild {
+  /** What each input imports, by input. */
+  readonly imports?: Readonly<Record<string, readonly string[]>>;
   /** The files wrangler emits, by path within its outdir. */
   readonly files?: Readonly<Record<string, string>>;
   /** Each source input with the bytes it kept in the output; null writes no metafile, as an unbundled run does. */
@@ -39,9 +41,12 @@ export function createFakeBuild(args: readonly string[], build: FakeBuild = {}):
   if (build.inputs !== null) {
     const kept = Object.entries(build.inputs ?? { "src/index.ts": 10 });
     const inputs = Object.fromEntries(kept.map(([input, bytesInOutput]) => [input, { bytesInOutput }]));
+    const imported = Object.fromEntries(
+      Object.entries(build.imports ?? {}).map(([input, paths]) => [input, { imports: paths.map((path) => ({ path, kind: "import-statement" })) }]),
+    );
     const entry = build.entryPoint === null ? {} : { entryPoint: build.entryPoint ?? "src/index.ts" };
     const outputs = { [join(outdir, "index.js.map")]: { inputs: {} }, [join(outdir, "index.js")]: { ...entry, inputs } };
-    writeFileSync(flagValue(args, "--metafile"), JSON.stringify({ inputs: {}, outputs }));
+    writeFileSync(flagValue(args, "--metafile"), JSON.stringify({ inputs: imported, outputs }));
   }
   const modules = { "index.js": "application/javascript+module", ...build.modules };
   writeFileSync(flagValue(args, "--outfile"), encodeForm(build.metadata ?? { main_module: "index.js" }, modules));

@@ -1,7 +1,6 @@
 import type { RequestContext } from "@remix-run/fetch-router";
 
-import { cachePendingUntilRejected } from "../../context/env-memo";
-import { EnvKey } from "../../context/types";
+import { memoizePerEnv } from "../../context/env-memo";
 import { assertUnwrappedKeyRing } from "../../crypto/keyring/resolver";
 import { importKeyRingUnder, keyRingKeyId, lookupKeyRingKey } from "../../crypto/keyring/ring";
 import type { KeyRing, KeyRingDomain } from "../../crypto/keyring/types";
@@ -15,8 +14,8 @@ import type { AuthOptions, AuthServices } from "./types";
 /** The labels every auth key id and subkey is derived under. @internal */
 export const AUTH_KEY_DOMAIN: KeyRingDomain = { keyIdLabel: "y-core/forge/auth/kid", subkeyLabel: "y-core/forge/auth/v1" };
 
-// warden-allow code-rules-module-state — keyed on the env and the options, so two mounts with different `AuthOptions` never share a ring
-const servicesCache = new WeakMap<object, WeakMap<object, Promise<AuthServices>>>();
+// warden-allow code-rules-module-state — keyed on the options, each memo on the env, so two mounts with different `AuthOptions` never share a ring
+const servicesMemos = new WeakMap<object, (context: RequestContext) => Promise<AuthServices>>();
 
 /** Derives the id a key is known by from its material. @public */
 export function deriveAuthKeyId(key: Uint8Array<ArrayBuffer>): Promise<string> {
@@ -62,11 +61,10 @@ function assertRingUsable(ring: KeyRing): void {
   }
 }
 
-// eslint-disable-next-line typescript/no-explicit-any -- bindings are irrelevant to key resolution
-async function buildAuthServices<Bindings>(context: RequestContext<any, any>, options: AuthOptions<Bindings>): Promise<AuthServices> {
+async function buildAuthServices<Bindings>(env: Bindings, options: AuthOptions<Bindings>): Promise<AuthServices> {
   const algorithms = resolvePasskeyAlgorithms("resolveAuthServices", options.algorithms);
   await assertAlgorithmsAvailable(algorithms);
-  const keys = await Promise.resolve(options.ring(context.get(EnvKey) as Bindings));
+  const keys = await options.ring(env);
   assertRingUsable(keys);
   return { algorithms, keys };
 }
@@ -78,13 +76,10 @@ export async function resolveAuthServices<Bindings = Record<string, unknown>>(
   options: AuthOptions<Bindings>,
 ): Promise<AuthServices> {
   assertUnwrappedKeyRing("resolveAuthServices", options.ring);
-  const envObj = context.get(EnvKey);
-  const cacheKey = envObj && typeof envObj === "object" ? envObj : null;
-  if (!cacheKey) return buildAuthServices(context, options);
-  let perEnv = servicesCache.get(cacheKey);
-  if (!perEnv) {
-    perEnv = new WeakMap<object, Promise<AuthServices>>();
-    servicesCache.set(cacheKey, perEnv);
+  let memo = servicesMemos.get(options);
+  if (memo === undefined) {
+    memo = memoizePerEnv((env: Bindings) => buildAuthServices(env, options));
+    servicesMemos.set(options, memo);
   }
-  return perEnv.get(options) ?? cachePendingUntilRejected(perEnv, options, buildAuthServices(context, options));
+  return memo(context);
 }

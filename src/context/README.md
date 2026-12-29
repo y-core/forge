@@ -108,6 +108,7 @@ const catalog = await resolveCatalog(c); // inside a handler
 
 - If a unit test hands a handler a bare `RequestContext`, `getAppContext` throws. Build it with `createTestContext` from
   [`src/testing/README.md`][testing-readme].
+- If the request that started `compute` is canceled, later requests under that `env` wait up to ten seconds from its start, then compute again.
 - If `compute` needs the request, it does not belong in `memoizePerEnv`: the value is shared by every later request.
 
 ## See also

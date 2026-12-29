@@ -80,6 +80,7 @@ function localEnvironmentHazards(file: string, env: string | undefined): DeployH
 }
 
 interface Metafile {
+  inputs?: Record<string, { imports?: readonly { path: string }[] }>;
   outputs: Record<string, { entryPoint?: string; inputs?: Record<string, { bytesInOutput?: number }> }>;
 }
 
@@ -109,6 +110,32 @@ function findBuiltEntry(meta: Metafile, main: string | undefined): BuiltEntry {
   return { kind: "script", file: basename(path) };
 }
 
+function reachableFrom(meta: Metafile, starts: readonly string[], follows: (path: string) => boolean): Set<string> {
+  const seen = new Set(starts);
+  // A set visits what is added while it is walked.
+  for (const module of seen) {
+    for (const { path } of meta.inputs?.[module]?.imports ?? []) if (follows(path)) seen.add(path);
+  }
+  return seen;
+}
+
+function reexportHazards(meta: Metafile, bytes: ReadonlyMap<string, number>, show: (input: string) => string): DeployHazard[] {
+  const ships = (module: string): boolean => (bytes.get(module) ?? 0) > 0;
+  const entries = Object.values(meta.outputs).flatMap(({ entryPoint }) => entryPoint ?? []);
+  const production = reachableFrom(meta, entries, (path) => !isDevModule(path));
+  const silent = Object.keys(meta.inputs ?? {}).filter((input) => isDevModule(input) && !NAMESPACED_INPUT.test(input) && !ships(input));
+  return silent.flatMap((input) => {
+    const own = [...reachableFrom(meta, [input], () => true)].find((module) => ships(module) && !production.has(module));
+    // A module esbuild lists nowhere was either dropped or re-exports what is used, and the metafile does not say which.
+    const shared = bytes.has(input) ? [...reachableFrom(meta, [input], (path) => bytes.has(path))].find(ships) : undefined;
+    const target = own ?? shared;
+    if (target === undefined) return [];
+    const advice = own === undefined ? ["remove its import if nothing uses it: the build metadata cannot tell"] : [];
+    const detail = [`it leads to \`${show(target)}\`, which the bundle holds`, ...advice, UNARMED_DETAIL];
+    return [hazard(`development module in the bundle — \`${show(input)}\``, detail)];
+  });
+}
+
 function bundleHazards(root: string, projectRoot: string, outdir: string, meta: Metafile | undefined): DeployHazard[] {
   if (meta === undefined) {
     return [
@@ -118,13 +145,13 @@ function bundleHazards(root: string, projectRoot: string, outdir: string, meta: 
       ),
     ];
   }
-  const inputs = new Set(
-    Object.values(meta.outputs).flatMap((output) =>
-      Object.entries(output.inputs ?? {})
-        .filter(([input, { bytesInOutput }]) => (bytesInOutput ?? 0) > 0 && !NAMESPACED_INPUT.test(input))
-        .map(([input]) => resolve(projectRoot, input)),
-    ),
-  );
+  const bytes = new Map<string, number>();
+  for (const { inputs = {} } of Object.values(meta.outputs)) {
+    for (const [input, { bytesInOutput = 0 }] of Object.entries(inputs)) {
+      if (!NAMESPACED_INPUT.test(input)) bytes.set(input, (bytes.get(input) ?? 0) + bytesInOutput);
+    }
+  }
+  const inputs = new Set([...bytes].filter(([, count]) => count > 0).map(([input]) => resolve(projectRoot, input)));
   const found = [...inputs].flatMap((abs) => {
     const rel = relative(root, abs);
     if (isDevModule(abs)) return [hazard(`development module in the bundle — \`${rel}\``)];
@@ -137,6 +164,7 @@ function bundleHazards(root: string, projectRoot: string, outdir: string, meta: 
     }
     return isArmedInput(root, projectRoot, abs) ? [hazard(`armed artifact in the bundle — \`${rel}\``)] : [];
   });
+  found.push(...reexportHazards(meta, bytes, (input) => relative(root, resolve(projectRoot, input))));
   for (const path of readdirSync(outdir, { recursive: true }).sort()) {
     const file = join(outdir, path);
     if (basename(path) === ARMED_MARKER) found.push(hazard(`armed marker in the bundle — \`${path}\``));
