@@ -18,10 +18,7 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-### Added
-
-- **`tooling/gate` exports `RedProofCheckOptions` and `RedProofExemption`**, which type the options of `checkRedProof` and one entry of their
-  `exempt` list.
+_Nothing yet._
 
 ---
 
@@ -58,6 +55,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **`forge red-proof --file <path> --remove '<code>' -- <test command>` proves that a test command fails without a piece of code**, on a copy of the
   working tree that it removes afterwards.
 - **`SECURITY.md` says how to report a vulnerability privately**, and that only the latest release receives fixes.
+- **`tooling/gate` exports `RedProofCheckOptions` and `RedProofExemption`**, which type the options of `checkRedProof` and one entry of their
+  `exempt` list.
 
 ### Changed
 
