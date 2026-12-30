@@ -101,7 +101,7 @@ import type { DeclaredGraph } from "./checks/types";
 import { checkUnusedExports, measureUnusedExports, readUnusedExportsBaseline, tightenUnusedExportsBaseline } from "./checks/unused-exports";
 import { hasWorkerd } from "./checks/workerd";
 import { PLAYWRIGHT_RESULTS } from "./playwright-results";
-import { checkRedProof, hasOxcParser, resolveSince } from "./red-proof/check";
+import { checkRedProof, hasOxcParser } from "./red-proof/check";
 import type { RedProofCheckOptions } from "./red-proof/types";
 import { digestSecretFiles } from "./secret-file-stamp";
 import type { BrowserProbes, CheckStep, CommandStep, EveryRunCheckStep, Step, StepRequirement } from "./types";
@@ -263,21 +263,16 @@ export function createTestStep(
   };
 }
 
-/** Fails an alteration of the code changed since `HEAD`, or under `since` in a row labeled `red-proof:unpushed` since that commit, that the nearest `bun test` files do not notice, and warns of some of the code it leaves unproved; altered code runs with this user's rights, and only its `process.kill` is held to its own run, not a `kill` command or a deletion. @public */
+/** Fails an alteration of the code changed since the nearest commit already proved that the nearest `bun test` files do not notice, and warns of some of the code it leaves unproved; altered code runs with this user's rights, and only its `process.kill` is held to its own run, not a `kill` command or a deletion. @public */
 export function createRedProofStep(config: RedProofCheckOptions, options: StepOptions = {}): CheckStep {
-  const { root, since } = config;
-  const label = since === undefined ? "red-proof" : "red-proof:unpushed";
   // To stderr, because `--json` owns stdout.
-  const onProgress = (line: string): void => console.error(`${label}: ${line}`);
-  const marked = { ...options, releaseCarries: options.releaseCarries ?? since !== undefined };
-  const step = createCheckStep(label, () => checkRedProof({ onProgress, ...config }), marked, {
+  const onProgress = (line: string): void => console.error(`red-proof: ${line}`);
+  const marked = { ...options, releaseCarries: options.releaseCarries ?? true };
+  const step = createCheckStep("red-proof", () => checkRedProof({ onProgress, ...config }), marked, {
     requires: { tool: "oxc-parser", probe: hasOxcParser, hint: "run `bun add -d oxc-parser`" },
     watches: deriveSourceWatches(config.sources),
   });
-  if (since === undefined) return { ...step, judgesChange: true };
-  // The commit it reads against lies outside the tree a receipt names, so the stamp puts it in the receipt; a push alone moves it.
-  const carries = step.releaseCarries === true ? { releaseCarries: "restamped" as const } : {};
-  return { ...step, ...carries, stamp: () => resolveSince(root, since) ?? "none" };
+  return { ...step, judgesChange: true };
 }
 
 function playwrightClientVersion(): string {

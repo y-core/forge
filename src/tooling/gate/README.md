@@ -156,31 +156,27 @@ from `tooling/release`, `tooling/curate` and `tooling/cf`. If a test loads a fil
 
 ## Proving that tests notice a change
 
-Install `oxc-parser`. `createCloudflareWorkerSteps` then runs two rows, which `redProof` configures and `redProof: false` leaves out:
+Install `oxc-parser`. `createCloudflareWorkerSteps` then runs the row `red-proof` in the `unit` tier. `redProof` configures it, and
+`redProof: false` leaves it out.
 
-| Row | Tier | Reads the change since |
-| --- | --- | --- |
-| `red-proof` | `unit` | `HEAD`, so only what you have not committed |
-| `red-proof:unpushed` | `push` | where `HEAD` left `origin/main` or, once that holds `HEAD`, the last release tag before it, such as `v1.2.0` |
+**The row proves each change once.** It judges everything since the nearest commit already proved: one whose files a green run judged, or that a
+green `verify:push` cleared. That is usually `HEAD`, so only what you have not committed. A commit made without the gate is judged by the next run.
 
-The second row proves what is already committed, where the first has nothing to alter. It fails when it finds neither commit, as in a shallow
-clone: fetch `main` with its full history and tags, or name a commit in `redProof: { since }`.
+Where no commit is proved yet, it starts where `HEAD` left `origin/main`. In a fresh clone, or without an `origin/main`, it judges only what you
+have not committed, and warns.
 
-In a table you write yourself, list both, each after your test step:
+In a table you write yourself, list it after your test step:
 
 ```ts
 // config/steps.config.ts
-import { createRedProofStep, createTestStep, createTierRef } from "@y-core/forge/tooling/gate";
-
-const redProof = { root: process.cwd(), sources: ["src"] };
+import { createRedProofStep, createTestStep } from "@y-core/forge/tooling/gate";
 
 const tiers = {
-  unit: [createTestStep({ sources: ["src"] }), createRedProofStep(redProof)],
-  push: [createTierRef("unit"), createRedProofStep({ ...redProof, since: "pushed" })],
+  unit: [createTestStep({ sources: ["src"] }), createRedProofStep({ root: process.cwd(), sources: ["src"] })],
 };
 ```
 
-Each row alters the changed code, one piece at a time, and runs the nearest `bun test` files against each piece. It forces
+The row alters the changed code, one piece at a time, and runs the nearest `bun test` files against each piece. It forces
 conditions, drops the operands of `&&` and `||`, and deletes throws, early returns and expression statements. In an existing file it also puts each
 changed block back to its old text. A finding names the line no test noticed: add a test that fails without it. If nothing observable changes, add
 an entry to `exempt` with the file, the exact code and a reason. Where the file repeats that code, also give `within`, a longer quote that the file
@@ -197,13 +193,16 @@ that is left to you:
 - `not counted` lists code removed from a file that remains, and each alteration that gave no proof, with the reason. Prove a guard among the
   alterations with `forge red-proof`. For removed code, check that you meant to remove it.
 
-**A later run of the same tree skips each alteration that already failed a test**, whether the first one finished, was interrupted or was killed.
-Any change to a file git does not ignore, to forge or to Bun starts from nothing. An edit to such a file during a run stops the saving, as does an
-ignored file added or removed beside one, and the row says so. No other change to an ignored file is seen, such as one to another package in
-`node_modules`: for a full run, delete the record:
+**A later run keeps each alteration that failed a test, while its source file and that test file are unchanged**, whether the first run finished,
+was interrupted or was killed. After an edit to either file, it runs that one test first, and the nearest test files only if that test
+passes. An edit during a run stops the saving, and the row says so.
+
+It does not see a change to a helper the test loads, or to an ignored file. To try every alteration again, delete the record and run the gate
+afresh. A commit that `verify:push` cleared stays proved:
 
 ```bash
 rm "$(git rev-parse --git-path forge-red-proof.json)"
+forge verify --fresh
 ```
 
 Progress goes to stderr, or to `onProgress` where you pass it.
@@ -302,7 +301,7 @@ commit.
 ### Carrying a pass into a release
 
 `forge release` changes the version and the changelog, then runs `verify:push`. When `verify:push` passed on `HEAD`, only the steps that
-can read those files run, and one line counts the steps carried over. The unit suite, the Playwright steps and `red-proof:unpushed` always carry
+can read those files run, and one line counts the steps carried over. The unit suite, the Playwright steps and `red-proof` always carry
 over. To run one at every release, opt its row out:
 
 ```ts
@@ -311,7 +310,7 @@ import { createTestStep } from "@y-core/forge/tooling/gate";
 createTestStep({ releaseCarries: false });
 ```
 
-A row whose `stamp` changed runs again, except `red-proof:unpushed`, whose stamp names a commit that a push moves.
+A row whose `stamp` changed runs again.
 
 Set `releaseCarries: true` on a slow step of your own whose verdict cannot depend on the version or the changelog. Without it, a step that
 declares no `watches` runs at every release. [The release README][release-gate] lists what makes the whole gate run.

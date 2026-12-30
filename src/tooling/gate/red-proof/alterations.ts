@@ -23,7 +23,8 @@ const RUNTIME_TS = new Set([
   "TSParameterProperty",
 ]);
 
-type Edit = Pick<Alteration, "start" | "end" | "text" | "change"> & Partial<Pick<Alteration, "code" | "unusable">> & { quoted?: SyntaxNode };
+type Edit = Pick<Alteration, "start" | "end" | "text" | "change"> &
+  Partial<Pick<Alteration, "code" | "unusable" | "coveredBy">> & { quoted?: SyntaxNode };
 
 function isNode(value: unknown): value is SyntaxNode {
   return typeof value === "object" && value !== null && typeof (value as { type?: unknown }).type === "string";
@@ -42,6 +43,24 @@ function isPassedOver(node: SyntaxNode): boolean {
 function operandsOf(node: SyntaxNode): SyntaxNode[] {
   const left = node.left as SyntaxNode;
   return [...(left.operator === node.operator ? operandsOf(left) : [left]), node.right as SyntaxNode];
+}
+
+function mixesOperators(node: SyntaxNode, operator: unknown): boolean {
+  const isMixed = node.type === "LogicalExpression" && node.operator !== operator;
+  return isMixed || childrenOf(node).some(({ child }) => mixesOperators(child, operator));
+}
+
+function dropOf(operands: readonly SyntaxNode[], index: number): Pick<Alteration, "start" | "end"> {
+  const [first, second] = operands as [SyntaxNode, SyntaxNode];
+  const [before, operand] = [operands[index - 1], operands[index] as SyntaxNode];
+  return before === undefined ? { start: first.start, end: second.start } : { start: before.end, end: operand.end };
+}
+
+function coverOf(test: SyntaxNode, operator: "&&" | "||"): Pick<Alteration, "coveredBy"> {
+  if (test.operator !== operator || mixesOperators(test, operator)) return {};
+  const operands = operandsOf(test);
+  // Only the last: dropping an earlier one can throw, which a test notices for another reason.
+  return { coveredBy: dropOf(operands, operands.length - 1).start };
 }
 
 function isSuperCall(node: SyntaxNode): boolean {
@@ -70,18 +89,16 @@ function findEdits(program: SyntaxNode, isChanged: (start: number, end: number) 
     const test = node.type === "IfStatement" || node.type === "ConditionalExpression" || LOOPS.has(node.type) ? node.test : undefined;
     if (isNode(test) && test.type !== "Literal" && isChanged(test.start, test.end)) {
       const { start, end } = test;
-      if (!LOOPS.has(node.type)) edits.push({ start, end, text: "true", change: "forced to true" });
-      edits.push({ start, end, text: "false", change: "forced to false" });
+      const isLoop = LOOPS.has(node.type);
+      if (!isLoop) edits.push({ start, end, text: "true", change: "forced to true", ...coverOf(test, "&&") });
+      edits.push({ start, end, text: "false", change: "forced to false", ...(isLoop ? {} : coverOf(test, "||")) });
     }
 
     if (node.operator === "&&" || node.operator === "||") {
       const operands = operandsOf(node);
       for (const [index, operand] of operands.entries()) {
         if (!isChanged(operand.start, operand.end)) continue;
-        const [first, second = operand] = operands;
-        const start = operand === first ? operand.start : (operands[index - 1] ?? operand).end;
-        const end = operand === first ? second.start : operand.end;
-        edits.push({ start, end, text: "", change: `dropped from its \`${node.operator}\``, quoted: operand });
+        edits.push({ ...dropOf(operands, index), text: "", change: `dropped from its \`${node.operator}\``, quoted: operand });
       }
     }
 
@@ -220,4 +237,10 @@ export function findAlterations(oxc: OxcModule, file: string, source: string, bl
       return undeclared.length === 0 ? [alteration] : refuse(`leaves \`${undeclared.join("`, `")}\` undeclared`);
     })
     .sort((a, b) => a.line - b.line);
+}
+
+/** The `alterations` of one file without each forced condition that a dropped operand among them covers, because a test that notices the drop notices the forcing too. @internal */
+export function dropCovered(alterations: readonly Alteration[]): Alteration[] {
+  const tried = new Set<number | undefined>(alterations.filter(({ unusable }) => unusable === undefined).map(({ start }) => start));
+  return alterations.filter(({ coveredBy }) => !tried.has(coveredBy));
 }

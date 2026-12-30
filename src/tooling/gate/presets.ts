@@ -439,18 +439,16 @@ export function createCloudflareWorkerSteps(stated: CloudflareWorkerStepOptions 
       ? [createTestStep({ sources: tests })]
       : options.testSets.map((set) => createTestStep({ label: set.label, sources: set.sources }));
 
-  const { since = "pushed", ...redProof } = { root, sources: [...new Set([...sources, ...testSources])], ...options.redProof };
-  const proofs = options.redProof === false ? [] : [createRedProofStep(redProof), createRedProofStep({ ...redProof, since })];
+  const redProof = { root, sources: [...new Set([...sources, ...testSources])], ...options.redProof };
 
   const db = options.db ? createDbSteps({ root }) : undefined;
   return {
     static: [...steps, ...(db?.static ?? [])],
-    unit: [createTierRef("static"), ...testRows, ...proofs.slice(0, 1)],
+    unit: [createTierRef("static"), ...testRows, ...(options.redProof === false ? [] : [createRedProofStep(redProof)])],
     runtime: [createTierRef("unit"), ...(db?.runtime ?? []), ...(options.queryBudget ? [queryBudgetRow(root, sources, options.queryBudget)] : [])],
     push: [
       createTierRef("runtime"),
       createDevBundleStep(devTrees),
-      ...proofs.slice(1),
       ...(options.browser === true ? [createBrowserStep()] : []),
       ...(options.workerd ? [createWorkerdStep()] : []),
       ...(integration === undefined ? [] : [createPlaywrightProjectStep(integration)]),

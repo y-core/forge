@@ -237,10 +237,9 @@ async function findStanding(cwd: string, tier: GateTier, key: ReceiptKey, steps:
   return { byLabel, headTree };
 }
 
-async function stillStands(step: Step, standing: StandingPass | undefined, now: PassReadings, cwd: string): Promise<boolean> {
-  if (standing?.carriedFromHead === true && step.releaseCarries === "restamped") return true;
+async function stillStands(step: Step, pass: StepPass | undefined, now: PassReadings, cwd: string): Promise<boolean> {
   // An earlier step of this run may have rewritten the input the stamp names.
-  return holdsPass(step, standing?.pass, { ...now, stamps: await stampSteps([step], cwd, undefined) });
+  return holdsPass(step, pass, { ...now, stamps: await stampSteps([step], cwd, undefined) });
 }
 
 async function readPass(step: Step, cwd: string): Promise<StepPass | undefined> {
@@ -510,7 +509,7 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
 
       for (const [index, step] of steps.entries()) {
         if (reach[step.label] === "reused") {
-          if (await stillStands(step, onRecord.get(step.label), now, cwd)) {
+          if (await stillStands(step, onRecord.get(step.label)?.pass, now, cwd)) {
             reused++;
             continue;
           }

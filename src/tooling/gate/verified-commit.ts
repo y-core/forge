@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { worktreeCommonGitPath } from "../cli/worktree";
@@ -22,6 +22,16 @@ export function recordVerifiedCommit(cwd: string, commit: string, record: Verifi
     return false;
   }
   return writeRecord(path, record);
+}
+
+/** The commits that hold a record of {@link recordVerifiedCommit}. @internal */
+export function readVerifiedCommits(cwd: string): ReadonlySet<string> {
+  try {
+    return new Set(readdirSync(worktreeCommonGitPath(cwd, VERIFIED_DIR) ?? ""));
+  } catch {
+    // No push gate has passed here yet, or `cwd` is in no work tree.
+    return new Set();
+  }
 }
 
 /** Withdraws the record of `commit`, leaving every other commit's; `false` when it may still stand. */

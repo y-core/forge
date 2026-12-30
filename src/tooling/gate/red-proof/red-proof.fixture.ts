@@ -1,4 +1,11 @@
+import { worktreeHead } from "../../cli/worktree";
+import { recordVerifiedCommit } from "../verified-commit";
 import type { Alteration } from "./types";
+
+/** Records that the push gate passed on `HEAD`, so the red proof reads the change from there. */
+export function proveHead(root: string): void {
+  recordVerifiedCommit(root, worktreeHead(root) ?? "", { tree: "a".repeat(40), forge: "b".repeat(64), passedAt: "2026-01-01T00:00:00.000Z" });
+}
 
 /** An alteration of `file` that puts `text` where its only `code` stands in `source`. */
 export function alterationOf(file: string, source: string, code: string, text = ""): Alteration {

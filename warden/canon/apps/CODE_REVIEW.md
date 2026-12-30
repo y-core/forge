@@ -136,8 +136,8 @@ visitor or set a cookie?_ ([`BOUNDARIES.md` §6a](./BOUNDARIES.md#6a-a-per-visit
 one?_ ([`WORKERS_PLATFORM.md` §2c](./WORKERS_PLATFORM.md#2c-cover-every-started-promise))
 
 **Test sufficiency.** For each new test: _if the mechanism it names were deleted, would it still pass?_
-([`TESTING.md` §5b](./TESTING.md#5b-one-test-per-rejection-path)) Where the task's resolution gives no red proof, remove the code with
-`forge red-proof` and see.
+([`TESTING.md` §5b](./TESTING.md#5b-one-test-per-rejection-path)) Where the task's resolution gives no red proof, get one as
+[`CODE_RULES.md` §4c](../shared/CODE_RULES.md#4c-a-change-starts-from-a-failing-test) says.
 
 **Test derivation.** For each new test: _would one rename applied to the test and its source together turn anything red?_ If not, it pins
 agreement between two files, not behavior ([`TESTING.md` §3e](./TESTING.md#3e-assert-the-contract-not-the-implementation-restated)).

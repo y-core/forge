@@ -141,6 +141,67 @@ it("asks a child", () => {
     expect([whole.timedOut, whole.ms > 0, readFileSync(join(at.root, "guard.ts"), "utf-8")]).toEqual([false, true, GUARD]);
   });
 
+  it("names the test that failed, and runs it alone by that name, its `describe`s and any character included", async () => {
+    const nested = `import { appendFileSync } from "node:fs";
+import { describe, expect, it } from "bun:test";
+import { guard } from "./guard";
+const logs = (line: string): void => appendFileSync(import.meta.dir + "/log", line + ";");
+describe('guard() & "co" <n>', () => {
+  describe("closed before it", () => {
+    it("passes", () => logs("earlier"));
+  });
+  describe("[a|b]+", () => {
+    it("refuses n < 0, it's $1.50 (x)?\\t\\n\\r!", () => {
+      logs("named");
+      expect(guard(-1)).toBe("refused");
+    });
+    it("refuses n < 0, it's $1.50 (x)?\\t\\n\\r! twice", () => logs("longer"));
+  });
+});
+describe('outer guard() & "co" <n>', () => {
+  describe("[a|b]+", () => {
+    it("refuses n < 0, it's $1.50 (x)?\\t\\n\\r!", () => logs("deeper"));
+  });
+});
+`;
+    const at = fixture({ ...FILES, "guard.test.ts": nested });
+    const run = createTestRunner(at);
+    const { failed } = await run(["guard.test.ts"], removal);
+    const takeLog = (): string => {
+      const text = readFileSync(join(at.root, "log"), "utf-8");
+      rmSync(join(at.root, "log"));
+      return text;
+    };
+    takeLog();
+    const alone = await run(["guard.test.ts"], undefined, undefined, failed?.name);
+    const unaltered = takeLog();
+    const altered = await run(["guard.test.ts"], removal, undefined, failed?.name);
+    expect([failed?.test, typeof failed?.name, unaltered, takeLog()]).toEqual(["guard.test.ts", "string", "named;", "named;"]);
+    expect([[...alone.outcomes], alone.failed, [...altered.outcomes], altered.failed]).toEqual([
+      [["guard.test.ts", "passed"]],
+      undefined,
+      [["guard.test.ts", "failed"]],
+      failed,
+    ]);
+  });
+
+  it("names the file alone where a hook failed and no test did", async () => {
+    const hook = `import { afterAll, it } from "bun:test";
+import { guard } from "./guard";
+afterAll(() => {
+  if (guard(-1) !== "refused") throw new Error("let through");
+});
+it("passes", () => {});
+`;
+    const { outcomes, failed } = await createTestRunner(fixture({ ...FILES, "guard.test.ts": hook }))(["guard.test.ts"], removal);
+    expect([[...outcomes], failed]).toEqual([[["guard.test.ts", "failed"]], { test: "guard.test.ts" }]);
+  });
+
+  it("gives no file an outcome where no test has the name it was given", async () => {
+    const { outcomes, failed } = await createTestRunner(fixture(FILES))(["guard.test.ts"], removal, undefined, "answer");
+    expect([[...outcomes], failed]).toEqual([[], undefined]);
+  });
+
   it("reports a module that no longer links as unloaded, never as failed", async () => {
     const run = createTestRunner(fixture(FILES));
     const { outcomes } = await run(["guard.test.ts"], alterationOf("guard.ts", GUARD, "export "));

@@ -31,8 +31,8 @@ have not read**; if nothing governs, follow the neighboring tests. The gate hold
   copied-literal check**: would one rename applied to the test and its source together turn anything red? If not, it pins agreement, not
   behavior.
 - **See every test fail before its code exists** (`CODE_RULES.md` §4c). Declare a planned symbol with its signature and a body that throws, and
-  write nothing else of the implementation. Where the code is already written, remove the mechanism with
-  `forge red-proof --file <path> --remove '<code>' -- <test command>`.
+  write nothing else of the implementation. Where the code is already written, the `red-proof` step alters what `bun test` loads; for code its
+  warnings leave to you, remove the mechanism with `forge red-proof --file <path> --remove '<code>' -- <test command>`.
 - **A test is the home of behavior** (`AGENT_GUIDE.md` §8). Where a doc, README or comment in scope states behavior no test asserts, add the
   test and flag the prose for deletion. Pin a claim the diff deletes from prose unless a test already does (`CODE_RULES.md` §5e).
 - **The test name is the documentation** (`CODE_RULES.md` §5d): no Arrange/Act/Assert narration, no suite banner; a malformed fixture may carry one

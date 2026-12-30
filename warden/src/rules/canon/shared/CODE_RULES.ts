@@ -4,7 +4,7 @@ export const rules = defineRules([
   {
     id: "code-rules-failing-test-first",
     statement: "An author shall see a test fail for the lack of each behavior a change adds or alters before writing the code that supplies it.",
-    detectors: [{ kind: "step", label: "red-proof" }, { kind: "step", label: "red-proof:unpushed" }, { kind: "review" }],
+    detectors: [{ kind: "step", label: "red-proof" }, { kind: "review" }],
   },
   {
     id: "code-rules-comment-budget",

@@ -151,6 +151,7 @@ export const RED_PROOF_EXEMPT: readonly RedProofExemption[] = [
     code: "tree === undefined",
     reason: "where HEAD names no tree, `committed` is undefined too, so this only tells the type",
   },
+  { file: "src/tooling/gate/carry.ts", code: "pass === undefined", reason: "`holdsPass` refuses a missing pass too, so this only tells the type" },
   {
     file: "src/tooling/gate/command.ts",
     code: `const clash = [flags.fix === true && "fix", flags.list === true && "list", flags.affected === true && "affected"].find(
@@ -158,6 +159,17 @@ export const RED_PROOF_EXEMPT: readonly RedProofExemption[] = [
         );`,
     reason: "the old text differs only in reading the deleted `--reuse` flag, which the parser now refuses",
   },
+  {
+    file: "src/tooling/gate/presets.ts",
+    code: "const redProof = { root, sources: [...new Set([...sources, ...testSources])], ...options.redProof };",
+    reason: "the old text only took out `since`, an option that is gone",
+  },
+  {
+    file: "src/tooling/gate/red-proof/alterations.ts",
+    code: 'edits.push({ ...dropOf(operands, index), text: "", change: `dropped from its \\`${node.operator}\\``, quoted: operand });',
+    reason: "it moved the offsets into a shared function, which gives the same answer",
+  },
+  { file: "src/tooling/gate/red-proof/checkpoint.ts", code: "return undefined;", reason: "without it the function still returns `undefined`" },
   {
     file: "src/tooling/gate/red-proof/scratch.ts",
     code: "return false;",

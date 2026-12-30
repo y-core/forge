@@ -145,20 +145,12 @@ describe("planCarry() — which steps it carries", () => {
       carried: false,
     },
     {
-      name: '`releaseCarries: "restamped"` and a different stamp',
-      step: row("s", { releaseCarries: "restamped" }),
-      pass: STAMPED,
-      stamps: { recorded: { s: "2" } },
-      carried: true,
-    },
-    {
       name: "`releaseCarries` and `watches` matching a release file",
       step: row("s", { releaseCarries: true, watches: ["CHANGELOG.md"] }),
       carried: true,
     },
     { name: "`everyRun`", step: row("s", { everyRun: true, watches: ["src/**"] }), carried: false },
     { name: "`everyRun` and `releaseCarries`", step: row("s", { everyRun: true, releaseCarries: true }), carried: false },
-    { name: '`everyRun` and `releaseCarries: "restamped"`', step: row("s", { everyRun: true, releaseCarries: "restamped" }), carried: false },
   ];
   it.each(released)("over a release's changes, says $carried to carrying a step with $name", async ({ step, pass = {}, stamps, carried }) => {
     const { root, wanted } = passedHead({ passed: { s: pass, suite: {} } });
@@ -169,12 +161,12 @@ describe("planCarry() — which steps it carries", () => {
     expect(carriedLabels(plan)).toEqual(carried ? ["s", "suite"] : ["suite"]);
   });
 
-  it('over no change at all, carries a step whose stamp differs only under `releaseCarries: "restamped"`', async () => {
-    const { root, wanted } = passedHead({ passed: { bare: {}, stamped: { stamp: "1" }, suite: { stamp: "1" }, pushed: { stamp: "1" } } });
-    const steps = [row("bare"), row("stamped"), suiteRow, row("pushed", { releaseCarries: "restamped" })];
-    const recorded = { stamped: "2", suite: "2", pushed: "2" };
+  it("over no change at all, carries no step whose stamp differs, `releaseCarries` included", async () => {
+    const { root, wanted } = passedHead({ passed: { bare: {}, stamped: { stamp: "1" }, suite: { stamp: "1" } } });
+    const steps = [row("bare"), row("stamped"), suiteRow];
+    const recorded = { stamped: "2", suite: "2" };
 
-    expect(carriedLabels(await planCarry(root, wanted({ steps, stamps: readings({ recorded }) })))).toEqual(["bare", "pushed"]);
+    expect(carriedLabels(await planCarry(root, wanted({ steps, stamps: readings({ recorded }) })))).toEqual(["bare"]);
   });
 
   it("carries over a release that changes the version alone", async () => {
@@ -212,8 +204,7 @@ describe("planCarry() — what a carried pass records", () => {
     const { root, tree, wanted } = passedHead({ passed: { suite: { stamp: "1", carriedFrom: EARLIER }, source: { stamp: "1" } } });
     writeRelease(root);
 
-    const steps = [row("suite", { releaseCarries: "restamped" }), sourceRow];
-    expect(passesOf(await planCarry(root, wanted({ steps, stamps: readings({ recorded: { suite: "2", source: "1" } }) })))).toEqual({
+    expect(passesOf(await planCarry(root, wanted({ stamps: readings({ recorded: { suite: "1", source: "1" } }) })))).toEqual({
       suite: { stamp: "1", carriedFrom: EARLIER },
       source: { stamp: "1", carriedFrom: tree },
     });

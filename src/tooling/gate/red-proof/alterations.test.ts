@@ -2,8 +2,8 @@ import { describe, expect, it } from "bun:test";
 
 import * as oxc from "oxc-parser";
 
-import { findAlterations, runtimeOf } from "./alterations";
-import type { OxcModule } from "./types";
+import { dropCovered, findAlterations, runtimeOf } from "./alterations";
+import type { Alteration, OxcModule } from "./types";
 
 const parser = oxc as unknown as OxcModule;
 
@@ -78,6 +78,64 @@ describe("findAlterations() — what it alters", () => {
 
   it("refuses a file it cannot parse", () => {
     expect(() => alter("const = ;")).toThrow("oxc-parser cannot parse a.ts");
+  });
+});
+
+describe("dropCovered()", () => {
+  const isForced = ({ change }: Alteration): boolean => change.startsWith("forced");
+  const forced = (
+    source: string,
+    blocks: Parameters<typeof findAlterations>[3] = null,
+    keep: (tried: Alteration) => boolean = () => true,
+  ): string[] =>
+    dropCovered(findAlterations(parser, "a.ts", source, blocks).filter(keep))
+      .filter(isForced)
+      .map(({ change }) => change);
+  const BOTH = ["forced to true", "forced to false"];
+
+  it.each([
+    ["an `&&` in an `if`", "if (a && b) go();", ["forced to false"]],
+    ["a longer `&&` in a ternary", "export const c = a && b && c ? 1 : 2;", ["forced to false"]],
+    ["an `||` in an `if`", "if (a || b) go();", ["forced to true"]],
+    ["a longer `||` in a ternary", "export const c = a || b || c ? 1 : 2;", ["forced to true"]],
+    ["a condition with one operand", "if (a) go();", BOTH],
+    ["an `&&` that holds an `||`", "if (a && (b || c)) go();", BOTH],
+    ["an `||` that holds an `&&`", "if (a || b && c) go();", BOTH],
+    ["an `||` in a call an `&&` makes", "if (a && f(b || c)) go();", BOTH],
+    ["a `??` in an `&&`", "if (a && (b ?? c)) go();", BOTH],
+    ["a `??` in a function an `||` calls", "if (a || f(() => b ?? c)) go();", BOTH],
+    ["an `||` in a `while`", "while (a || b) go();", ["forced to false"]],
+    ["an `||` in a `do`", "do go(); while (a || b);", ["forced to false"]],
+    ["an `||` in a `for`", "for (; a || b; ) go();", ["forced to false"]],
+    ["an `&&` whose last operand repeats the first", "if (a && a) go();", BOTH],
+  ])("of %s, leaves what no dropped operand covers", (_name, source, expected) => {
+    expect(forced(source)).toEqual(expected);
+  });
+
+  it("takes out nothing else, and keeps the order", () => {
+    const found = findAlterations(parser, "a.ts", "if (a && b) go();\nif (c || d) go();\n", null);
+    const lines = (kept: readonly Alteration[]): string[] => kept.map(({ line, code, change }) => `${line} ${code} ${change}`);
+    expect(lines(dropCovered(found))).toEqual(
+      lines(found).filter((line) => !["1 a && b forced to true", "2 c || d forced to false"].includes(line)),
+    );
+  });
+
+  it("covers only by the last operand, and only where that one changed", () => {
+    const source = "if (\n  a &&\n  b\n) go();\n";
+    expect([forced(source, [{ line: 2, count: 1, old: "  z &&\n" }]), forced(source, [{ line: 3, count: 1, old: "  z\n" }])]).toEqual([
+      BOTH,
+      ["forced to false"],
+    ]);
+  });
+
+  it("covers by no alteration that is exempted or cannot be a proof", () => {
+    const source = "if (a && b) go();";
+    const isLast = ({ code }: Alteration): boolean => code === "b";
+    const marked = findAlterations(parser, "a.ts", source, null).map((tried) => (isLast(tried) ? { ...tried, unusable: "does not parse" } : tried));
+    const changes = dropCovered(marked)
+      .filter(isForced)
+      .map(({ change }) => change);
+    expect([forced(source, null, (tried) => !isLast(tried)), changes]).toEqual([BOTH, BOTH]);
   });
 });
 

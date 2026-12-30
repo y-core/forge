@@ -4,7 +4,6 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 
-import { worktreeCommit } from "../cli/worktree";
 import { gitIn, worktreeFixture } from "../cli/worktree.fixture";
 import {
   createAssetManifestStep,
@@ -76,6 +75,7 @@ import { gateFixtureRoot } from "./checks/gate.fixture";
 import type { PlaywrightServerStatus } from "./checks/types";
 import { hasWorkerd } from "./checks/workerd";
 import { createCheckResult } from "./finding";
+import { proveHead } from "./red-proof/red-proof.fixture";
 import { isCheckStep, listRequirements, selectStepRuns } from "./steps";
 import { resolveTiers } from "./tiers";
 import type { Step, StepOptions } from "./types";
@@ -145,11 +145,12 @@ describe("createReachableFilesStep()", () => {
 });
 
 describe("createRedProofStep()", () => {
-  it("needs the parser, watches its sources, and runs the check it is given", async () => {
+  it("needs the parser, watches its sources, names no stamp, and runs the check it is given", async () => {
     const step = createRedProofStep({ root: "/nowhere", sources: ["src", "!src/gen"] });
-    expect([step.label, step.judgesChange, step.watches, listRequirements(step).map(({ tool, hint }) => [tool, hint])]).toEqual([
+    expect([step.label, step.judgesChange, step.stamp, step.watches, listRequirements(step).map(({ tool, hint }) => [tool, hint])]).toEqual([
       "red-proof",
       true,
+      undefined,
       ["src", "src/**"],
       [["oxc-parser", "run `bun add -d oxc-parser`"]],
     ]);
@@ -161,6 +162,7 @@ describe("createRedProofStep()", () => {
       "src/a.ts": "export const a = (): number => 1;\n",
       "src/a.test.ts": 'import { it } from "bun:test";\nimport "./a";\nit("a", () => {});\n',
     });
+    proveHead(root);
     writeFileSync(join(root, "src/a.ts"), "export const a = (): number => 2;\n");
     const [out, err] = [spyOn(console, "log").mockImplementation(() => {}), spyOn(console, "error").mockImplementation(() => {})];
     const lines: string[] = [];
@@ -173,21 +175,6 @@ describe("createRedProofStep()", () => {
     } finally {
       out.mockRestore();
       err.mockRestore();
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  it("is a row of its own under `since`, stamped with the commit it reads against, so a receipt for another base is not reused", async () => {
-    const root = worktreeFixture({ "src/a.ts": "export const a = 1;\n" });
-    try {
-      const step = createRedProofStep({ root, sources: ["src"], since: "pushed" });
-      const stamps = [await step.stamp?.(root)];
-      gitIn(root, ["tag", "v1.0.0"]);
-      gitIn(root, ["commit", "-q", "--allow-empty", "-m", "next"]);
-      stamps.push(await step.stamp?.(root));
-      expect([step.label, step.judgesChange, stamps]).toEqual(["red-proof:unpushed", undefined, ["none", worktreeCommit(root, "v1.0.0")]]);
-      expect(createRedProofStep({ root, sources: ["src"] }).stamp).toBeUndefined();
-    } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
@@ -512,9 +499,9 @@ describe("createPlaywrightProjectStep()", () => {
 });
 
 describe("builders — what a release carries over", () => {
-  const redProof = { root: "/nowhere", sources: ["src"], since: "pushed" };
   const suites: [string, (options: StepOptions) => Step][] = [
     ["createTestStep", createTestStep],
+    ["createRedProofStep", (options) => createRedProofStep({ root: "/nowhere", sources: ["src"] }, options)],
     ["createBrowserStep", createBrowserStep],
     ["createCrossEngineStep", createCrossEngineStep],
     ["createWorkerdStep", createWorkerdStep],
@@ -525,13 +512,6 @@ describe("builders — what a release carries over", () => {
     expect(Object.hasOwn(build({ releaseCarries: false }), "releaseCarries")).toBe(false);
   });
 
-  it("createRedProofStep under `since` carries whatever its stamp says, since a push moves the commit it names, unless told not to", () => {
-    const build = (options: StepOptions): Step => createRedProofStep(redProof, options);
-
-    expect([build({}).releaseCarries, build({ releaseCarries: true }).releaseCarries]).toEqual(["restamped", "restamped"]);
-    expect(Object.hasOwn(build({ releaseCarries: false }), "releaseCarries")).toBe(false);
-  });
-
   const root = "/nowhere";
   const others: [string, (options: StepOptions) => Step][] = [
     ["createCheckStep", (options) => createCheckStep("validate-thing", () => createCheckResult([], ""), options)],
@@ -539,7 +519,6 @@ describe("builders — what a release carries over", () => {
     ["createLintStep", createLintStep],
     ["createFormatStep", createFormatStep],
     ["createTypeAwareLintStep", createTypeAwareLintStep],
-    ["createRedProofStep with no `since`", (options) => createRedProofStep({ root, sources: ["src"] }, options)],
     ["createChangelogCoverageStep", (options) => createChangelogCoverageStep({ root, packageName: "@acme/kit" }, options)],
     ["createDeployUnarmedStep", (options) => createDeployUnarmedStep({ root }, options)],
     ["createStraySecretFilesStep", (options) => createStraySecretFilesStep({ root }, options)],

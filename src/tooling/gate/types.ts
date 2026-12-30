@@ -208,7 +208,7 @@ export interface CloudflareWorkerStepOptions {
   unusedExports?: false | Omit<Partial<UnusedExportsCheckOptions>, "root">;
   /** Omit, or pass `false`, to emit no reachable-files row; `sources` defaults to the preset's own and `config/`. */
   reachableFiles?: false | Omit<Partial<ReachableFilesCheckOptions>, "root">;
-  /** Options of the red-proof rows, `sources` defaulting to the preset's own and its tests, and `since` read by `red-proof:unpushed` alone, `pushed` by default; `false` to emit neither. */
+  /** Options of the red-proof row, `sources` defaulting to the preset's own and its tests; `false` to emit none. */
   redProof?: false | Omit<Partial<RedProofCheckOptions>, "root">;
 }
 
@@ -471,10 +471,10 @@ export interface StepBase {
   widen?: (cwd: string) => readonly string[] | Promise<readonly string[]>;
   /** Names an input outside the work tree, such as an installed package's version, whose change runs the step whole; `undefined` leaves it to `watches`. */
   stamp?: (cwd: string) => string | undefined | Promise<string | undefined>;
-  /** Judges only the change since `HEAD`, so while there is one its pass answers only under the same `HEAD`. */
+  /** Judges only a change, read against `HEAD` or a commit before it, so while there is an uncommitted one its pass answers only under the same `HEAD`. */
   judgesChange?: true;
-  /** A `push` run over a release's edits to a commit that holds this step's pass keeps it, whatever its `watches` say; `"restamped"` keeps it whatever its `stamp` says too, which a push alone can move. */
-  releaseCarries?: true | "restamped";
+  /** A `push` run over a release's edits to a commit that holds this step's pass keeps it, whatever its `watches` say. */
+  releaseCarries?: true;
   /** Runs in every run and keeps no pass, because it reads its tier, or reads or writes a file git ignores that no `stamp` names. */
   everyRun?: true;
 }

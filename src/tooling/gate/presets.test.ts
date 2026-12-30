@@ -143,7 +143,6 @@ describe("createCloudflareWorkerSteps() — shape", () => {
       "test",
       "red-proof",
       "validate-dev-bundle",
-      "red-proof:unpushed",
     ]);
   });
 
@@ -176,7 +175,6 @@ describe("createCloudflareWorkerSteps() — shape", () => {
       "test",
       "red-proof",
       "validate-dev-bundle",
-      "red-proof:unpushed",
     ]);
   });
 
@@ -198,14 +196,14 @@ describe("createCloudflareWorkerSteps() — shape", () => {
     expect(new Set(labels).size).toBe(labels.length);
   });
 
-  it("holds back only the test row, the red proofs and the bundle proof, so a static run is every other step of the default table", () => {
+  it("holds back only the test row, the red proof and the bundle proof, so a static run is every other step of the default table", () => {
     const tiers = appSteps({ assetConfig: "src/assets/config.ts" });
 
     expect(Object.keys(tiers)).toEqual(["static", "unit", "runtime", "push"]);
     expect(entriesOf(tiers.static).every((entry) => typeof entry === "string")).toBe(true);
     expect(entriesOf(tiers.unit)).toEqual([{ tier: "static" }, "test", "red-proof"]);
     expect(entriesOf(tiers.runtime)).toEqual([{ tier: "unit" }]);
-    expect(entriesOf(tiers.push)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "red-proof:unpushed"]);
+    expect(entriesOf(tiers.push)).toEqual([{ tier: "runtime" }, "validate-dev-bundle"]);
   });
 
   it("adds test:browser to the push tier, not runtime, once the browser opt-in is taken", () => {
@@ -213,7 +211,7 @@ describe("createCloudflareWorkerSteps() — shape", () => {
 
     expect([entriesOf(tiers.runtime), entriesOf(tiers.push)]).toEqual([
       [{ tier: "unit" }],
-      [{ tier: "runtime" }, "validate-dev-bundle", "red-proof:unpushed", "test:browser"],
+      [{ tier: "runtime" }, "validate-dev-bundle", "test:browser"],
     ]);
   });
 
@@ -229,15 +227,12 @@ describe("createCloudflareWorkerSteps() — shape", () => {
 });
 
 describe("createCloudflareWorkerSteps() — the §6c property", () => {
-  it("gates only the two red-proof rows of the default table, on an installed package", () => {
+  it("gates only the red-proof row of the default table, on an installed package", () => {
     const gated = workerRows({ assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" }).filter(
       (step) => step.requires !== undefined,
     );
 
-    expect(gated.map((step) => [step.label, listRequirements(step).map(({ tool }) => tool)])).toEqual([
-      ["red-proof", ["oxc-parser"]],
-      ["red-proof:unpushed", ["oxc-parser"]],
-    ]);
+    expect(gated.map((step) => [step.label, listRequirements(step).map(({ tool }) => tool)])).toEqual([["red-proof", ["oxc-parser"]]]);
   });
 
   it("adds only the compiling design rows and the browser row once the opt-ins are taken", () => {
@@ -277,14 +272,13 @@ describe("createCloudflareWorkerSteps() — the exposure row", () => {
       "test",
       "red-proof",
       "validate-dev-bundle",
-      "red-proof:unpushed",
     ]);
   });
 
   it("orders it after validate-asset-root when both halves are configured", () => {
     const labels = labelsOf(workerRows({ assetConfig: "src/assets/config.ts", workerConfig: "wrangler.workers.jsonc" }));
 
-    expect(labels.slice(-14)).toEqual([
+    expect(labels.slice(-13)).toEqual([
       "validate-asset-root",
       "validate-exposure",
       "validate-compatibility",
@@ -298,7 +292,6 @@ describe("createCloudflareWorkerSteps() — the exposure row", () => {
       "test",
       "red-proof",
       "validate-dev-bundle",
-      "red-proof:unpushed",
     ]);
   });
 
@@ -436,7 +429,7 @@ describe("createCloudflareWorkerSteps() — the browser row", () => {
     const browser = flattenStepTiers(tiers).at(-1);
 
     expect(browser?.label).toBe("test:browser");
-    expect(entriesOf(tiers.push)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "red-proof:unpushed", "test:browser"]);
+    expect(entriesOf(tiers.push)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "test:browser"]);
     expect((browser === undefined ? [] : listRequirements(browser))[0]?.probe).toBeFunction();
     expect(browser !== undefined && !isCheckStep(browser) ? browser.cmd : undefined).toEqual(["playwright", "test", "--project=chromium"]);
   });
@@ -453,7 +446,7 @@ describe("createCloudflareWorkerSteps() — the workerd row", () => {
     const workerd = flattenStepTiers(tiers).at(-1);
 
     expect(workerd?.label).toBe("test:workerd");
-    expect(entriesOf(tiers.push)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "red-proof:unpushed", "test:workerd"]);
+    expect(entriesOf(tiers.push)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "test:workerd"]);
     expect((workerd === undefined ? [] : listRequirements(workerd))[0]?.tool).toBe("workerd");
   });
 
@@ -474,7 +467,6 @@ describe("createCloudflareWorkerSteps() — the workerd row", () => {
     expect(entriesOf(appSteps({ browser: true, workerd: true }).push)).toEqual([
       { tier: "runtime" },
       "validate-dev-bundle",
-      "red-proof:unpushed",
       "test:browser",
       "test:workerd",
     ]);
@@ -490,14 +482,7 @@ describe("createCloudflareWorkerSteps() — the integration row", () => {
   it("puts test:integration on the push tier alone, after the workerd row", () => {
     const tiers = appSteps({ browser: true, workerd: true, integration: true });
 
-    expect(entriesOf(tiers.push)).toEqual([
-      { tier: "runtime" },
-      "validate-dev-bundle",
-      "red-proof:unpushed",
-      "test:browser",
-      "test:workerd",
-      "test:integration",
-    ]);
+    expect(entriesOf(tiers.push)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "test:browser", "test:workerd", "test:integration"]);
     for (const tier of ["static", "unit", "runtime"] as const) expect(entriesOf(tiers[tier])).not.toContain("test:integration");
   });
 
@@ -573,7 +558,7 @@ describe("createCloudflareWorkerSteps() — the db rows", () => {
   });
 
   it("orders the db rows before the browser and workerd rows", () => {
-    expect(labelsOf(workerRows({ db: true, browser: true, workerd: true })).slice(-10)).toEqual([
+    expect(labelsOf(workerRows({ db: true, browser: true, workerd: true })).slice(-9)).toEqual([
       "db:schema:digests",
       "test",
       "red-proof",
@@ -581,7 +566,6 @@ describe("createCloudflareWorkerSteps() — the db rows", () => {
       "db:schema",
       "db:types",
       "validate-dev-bundle",
-      "red-proof:unpushed",
       "test:browser",
       "test:workerd",
     ]);
@@ -662,7 +646,7 @@ describe("createCloudflareWorkerSteps() — the dev-bundle row", () => {
     const tiers = appSteps({ workerConfig: "wrangler.workers.jsonc" });
     const row = flattenStepTiers(tiers).find((step) => step.label === "validate-dev-bundle");
 
-    expect(entriesOf(tiers.push)).toEqual([{ tier: "runtime" }, "validate-dev-bundle", "red-proof:unpushed"]);
+    expect(entriesOf(tiers.push)).toEqual([{ tier: "runtime" }, "validate-dev-bundle"]);
     expect(row?.requires).toBeUndefined();
   });
 
@@ -808,7 +792,6 @@ describe("createCloudflareWorkerSteps() — the test rows", () => {
       "test:seam",
       "red-proof",
       "validate-dev-bundle",
-      "red-proof:unpushed",
     ]);
   });
 
@@ -880,7 +863,6 @@ describe("createCloudflareWorkerSteps() — the opt-in check rows", () => {
       "test",
       "red-proof",
       "validate-dev-bundle",
-      "red-proof:unpushed",
     ]);
   });
 
@@ -1155,7 +1137,6 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
       "test",
       "red-proof",
       "validate-dev-bundle",
-      "red-proof:unpushed",
     ]);
     expect(labels).not.toContain("validate-css-tokens");
   });
@@ -1190,7 +1171,6 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
       "test",
       "red-proof",
       "validate-dev-bundle",
-      "red-proof:unpushed",
     ]);
   });
 
@@ -1225,7 +1205,6 @@ describe("createCloudflareWorkerSteps() — the design rows", () => {
       "test",
       "red-proof",
       "validate-dev-bundle",
-      "red-proof:unpushed",
     ]);
   });
 
@@ -1659,7 +1638,6 @@ describe("createCloudflareWorkerSteps() — the markdown row", () => {
       "test",
       "red-proof",
       "validate-dev-bundle",
-      "red-proof:unpushed",
     ]);
   });
 
@@ -1707,7 +1685,6 @@ describe("createCloudflareWorkerSteps() — the warden step", () => {
       "test",
       "red-proof",
       "validate-dev-bundle",
-      "red-proof:unpushed",
     ]);
   });
 
@@ -2498,12 +2475,12 @@ describe("createCloudflareWorkerSteps() — the dead-code rows", () => {
   });
 });
 
-describe("createCloudflareWorkerSteps() — the red-proof rows", () => {
-  it("puts one after the tests in unit and one for the unpushed commits in push, and `redProof: false` drops both", () => {
+describe("createCloudflareWorkerSteps() — the red-proof row", () => {
+  it("puts one row after the tests in unit and none in push, and `redProof: false` drops it", () => {
     const tiers = appSteps({ redProof: false });
     expect([entriesOf(appSteps().unit), entriesOf(appSteps().push)]).toEqual([
       [{ tier: "static" }, "test", "red-proof"],
-      [{ tier: "runtime" }, "validate-dev-bundle", "red-proof:unpushed"],
+      [{ tier: "runtime" }, "validate-dev-bundle"],
     ]);
     expect([entriesOf(tiers.unit), entriesOf(tiers.push)]).toEqual([
       [{ tier: "static" }, "test"],
@@ -2511,10 +2488,10 @@ describe("createCloudflareWorkerSteps() — the red-proof rows", () => {
     ]);
   });
 
-  it("fails a committed guard no test notices in the push row, on the preset's own sources and test sets", async () => {
+  it("fails a committed guard no test notices, on the preset's own sources and test sets", async () => {
     const root = worktreeFixture({ "package.json": '{ "name": "app", "type": "module" }\n', "src/guard.ts": "export const other = 1;\n" });
     try {
-      gitIn(root, ["tag", "v1.0.0"]);
+      gitIn(root, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
       mkdirSync(join(root, "spec"));
       writeFileSync(join(root, "src/guard.ts"), GUARD);
       writeFileSync(join(root, "spec/guard.test.ts"), guardTest(1, "ok").replace("./guard", "../src/guard"));
@@ -2522,10 +2499,7 @@ describe("createCloudflareWorkerSteps() — the red-proof rows", () => {
       gitIn(root, ["commit", "-qm", "guard"]);
       const steps = workerRows({ root, sources: ["src/"], testSets: [{ label: "test:unit", sources: ["spec/"] }], redProof: { workers: 1 } });
 
-      expect((await runRow(steps, "red-proof")).ok).toBe(true);
-      expect(crossingsOf(await runRow(steps, "red-proof:unpushed"))).toContainEqual(["src/guard.ts", "no test fails with `n < 0` forced to false"]);
-      const since = workerRows({ root, sources: ["src/"], tests: ["spec/"], redProof: { workers: 1, since: "HEAD" } });
-      expect((await runRow(since, "red-proof:unpushed")).ok).toBe(true);
+      expect(crossingsOf(await runRow(steps, "red-proof"))).toContainEqual(["src/guard.ts", "no test fails with `n < 0` forced to false"]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

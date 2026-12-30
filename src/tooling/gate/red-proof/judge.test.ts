@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { judgeAlterations } from "./judge";
 import { alterationOf, GUARD } from "./red-proof.fixture";
-import type { AlterationVerdict, TestFileOutcome, TestRunner } from "./types";
+import type { AlterationVerdict, NoticingTest, TestFileOutcome, TestRunner } from "./types";
 
 describe("judgeAlterations()", () => {
   const alteration = alterationOf("guard.ts", GUARD, "n < 0");
@@ -13,37 +13,41 @@ describe("judgeAlterations()", () => {
     asked: readonly string[][],
     altered: Outcomes,
     options: { baseline?: Outcomes; timedOut?: boolean; baselineMs?: number; hangs?: string; workers?: number; abortAt?: number } = {},
-  ): Promise<{ verdicts: AlterationVerdict[]; runs: Run[]; told: [number, AlterationVerdict][] }> {
+  ): Promise<{ verdicts: AlterationVerdict[]; runs: Run[]; told: [number, AlterationVerdict][]; by: (string | undefined)[] }> {
     const runs: Run[] = [];
     const told: [number, AlterationVerdict][] = [];
+    const by: (string | undefined)[] = [];
     const stop = new AbortController();
     const run: TestRunner = async (tests, change, deadlineMs) => {
       runs.push({ tests, altered: change !== undefined, deadlineMs });
       if (runs.length === options.abortAt) stop.abort();
       const said = change === undefined ? (options.baseline ?? {}) : altered;
+      const failed = tests.find((test) => said[test] === "failed");
       return {
         timedOut: change === undefined ? tests.includes(options.hangs ?? "") : options.timedOut === true,
         ms: options.baselineMs ?? 10,
         outcomes: new Map(tests.map((test) => [test, said[test] ?? "passed"])),
+        ...(failed === undefined ? {} : { failed: { test: failed, name: "notices" } }),
       };
     };
     const entries = asked.map((tests) => ({ alteration, tests }));
     await judgeAlterations(run, entries, {
       workers: options.workers ?? 1,
       signal: stop.signal,
-      onVerdict: (entry, verdict) => void told.push([entries.indexOf(entry), verdict]),
+      onVerdict: (entry, verdict, noticing) => {
+        told.push([entries.indexOf(entry), verdict]);
+        by.push(noticing && `${noticing.test} ${noticing.name}`);
+      },
     });
     const verdicts = entries.map((_entry, index): AlterationVerdict => told.find(([at]) => at === index)?.[1] ?? "unreached");
-    return { verdicts, runs, told };
+    return { verdicts, runs, told, by };
   }
 
   const alteredRuns = (runs: readonly Run[]): (readonly string[])[] => runs.filter((run) => run.altered).map((run) => run.tests);
 
-  it("is caught by a failing test and by a run past its deadline", async () => {
-    expect([(await judged([["a"]], { a: "failed" })).verdicts, (await judged([["a"]], {}, { timedOut: true })).verdicts]).toEqual([
-      ["caught"],
-      ["caught"],
-    ]);
+  it("is caught by a failing test, which it names, and by a run past its deadline, which names none", async () => {
+    const [failed, late] = [await judged([["a", "b"]], { b: "failed" }), await judged([["a"]], {}, { timedOut: true })];
+    expect([failed.verdicts, failed.by, late.verdicts, late.by]).toEqual([["caught"], ["b notices"], ["caught"], [undefined]]);
   });
 
   it("survives when every test passes, and is unproved when a test file no longer loads", async () => {
@@ -113,5 +117,82 @@ describe("judgeAlterations()", () => {
   it("leaves unreached what an abort cuts short, whatever the cut run reported", async () => {
     const { verdicts, runs } = await judged([["a"], ["a"], ["a"]], { a: "failed" }, { abortAt: 3 });
     expect([verdicts, runs.length]).toEqual([["caught", "unreached", "unreached"], 3]);
+  });
+});
+
+describe("judgeAlterations() with the test that noticed before", () => {
+  const alteration = alterationOf("guard.ts", GUARD, "n < 0");
+  type Said = TestFileOutcome | "no such test" | "late";
+  const before: NoticingTest = { test: "z", name: "refuses" };
+
+  // The run of the test `z` alone answers by `alone`, and the one of the nearest test `a` by `rest` once altered.
+  async function retried(
+    hints: readonly NoticingTest[],
+    alone: { unaltered: Said; altered: Said },
+    options: { rest?: TestFileOutcome; abortAt?: number } = {},
+  ): Promise<{ told: [AlterationVerdict, NoticingTest | undefined][]; runs: string[] }> {
+    const runs: string[] = [];
+    const told: [AlterationVerdict, NoticingTest | undefined][] = [];
+    const stop = new AbortController();
+    const run: TestRunner = async (tests, change, _deadlineMs, name) => {
+      runs.push([...tests, name ?? "whole", ...(change === undefined ? [] : ["altered"])].join(" "));
+      if (runs.length === options.abortAt) stop.abort();
+      const ofAll = change === undefined ? "passed" : (options.rest ?? "passed");
+      const said = tests.includes("z") ? alone[change === undefined ? "unaltered" : "altered"] : ofAll;
+      const outcomes = new Map(said === "no such test" || said === "late" ? [] : tests.map((test) => [test, said] as const));
+      return {
+        timedOut: said === "late",
+        ms: 1,
+        outcomes,
+        ...(said === "failed" ? { failed: { test: tests[0] ?? "", name: name ?? "found" } } : {}),
+      };
+    };
+    await judgeAlterations(
+      run,
+      hints.map((hint) => ({ alteration, tests: ["a"], hint })),
+      { workers: 1, signal: stop.signal, onVerdict: (_entry, verdict, by) => void told.push([verdict, by]) },
+    );
+    return { told, runs };
+  }
+
+  it("is caught by that test alone, which passes with nothing altered, and runs no other", async () => {
+    expect(await retried([before], { unaltered: "passed", altered: "failed" })).toEqual({
+      told: [["caught", before]],
+      runs: ["z refuses", "z refuses altered"],
+    });
+  });
+
+  it("runs the whole file where no one test noticed", async () => {
+    expect(await retried([{ test: "z" }], { unaltered: "passed", altered: "failed" })).toEqual({
+      told: [["caught", { test: "z", name: "found" }]],
+      runs: ["z whole", "z whole altered"],
+    });
+  });
+
+  it.each<[string, { unaltered: Said; altered: Said }, string[]]>([
+    ["no longer notices", { unaltered: "passed", altered: "passed" }, ["z refuses", "z refuses altered"]],
+    ["no longer loads once altered", { unaltered: "passed", altered: "unloaded" }, ["z refuses", "z refuses altered"]],
+    ["only passes its deadline once altered", { unaltered: "passed", altered: "late" }, ["z refuses", "z refuses altered"]],
+    ["fails alone with nothing altered", { unaltered: "failed", altered: "failed" }, ["z refuses"]],
+    ["is no longer there", { unaltered: "no such test", altered: "failed" }, ["z refuses"]],
+    ["passes its deadline with nothing altered", { unaltered: "late", altered: "failed" }, ["z refuses"]],
+  ])("asks the nearest tests, whose answer counts, where that test %s", async (_name, alone, first) => {
+    const runs = [...first, "a whole", "a whole altered"];
+    expect([await retried([before], alone, { rest: "failed" }), await retried([before], alone, { rest: "passed" })]).toEqual([
+      { told: [["caught", { test: "a", name: "found" }]], runs },
+      { told: [["survived", undefined]], runs },
+    ]);
+  });
+
+  it("runs each test unaltered once for all the alterations it noticed, apart from another test of its file", async () => {
+    const { runs } = await retried([before, before, { test: "z", name: "accepts" }], { unaltered: "passed", altered: "failed" });
+    expect([...runs].sort()).toEqual(["z accepts", "z accepts altered", "z refuses", "z refuses altered", "z refuses altered"]);
+  });
+
+  it("leaves unreached what an abort cuts short, whatever the cut run of that test reported", async () => {
+    expect(await retried([before], { unaltered: "passed", altered: "failed" }, { abortAt: 2 })).toEqual({
+      told: [],
+      runs: ["z refuses", "z refuses altered"],
+    });
   });
 });

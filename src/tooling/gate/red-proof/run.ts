@@ -6,11 +6,19 @@ import { fileURLToPath } from "node:url";
 
 import { ALTERATION_VAR, RUN_VAR } from "./preload";
 import { killStrays } from "./scratch";
-import type { AlterationRequest, TestFileOutcome, TestRunner } from "./types";
+import type { AlterationRequest, NoticingTest, TestFileOutcome, TestRunner } from "./types";
 
 const preloadPath = fileURLToPath(new URL("preload.ts", import.meta.url));
 
-const TEST_CASE = /<testcase name="([^"]*)"[^>]*? file="([^"]*)"[^>]*?(?:\/>|>([\s\S]*?)<\/testcase>)/g;
+const SUITE_OR_CASE =
+  /<testsuite name="(?<suite>[^"]*)"|<\/testsuite>|<testcase name="(?<name>[^"]*)"[^>]*? file="(?<file>[^"]*)"[^>]*?(?:\/>|>(?<body>[\s\S]*?)<\/testcase>)/g;
+
+const ERROR_OUTSIDE_A_TEST = "(unhandled error)";
+
+// The second is what Bun calls a hook that failed.
+const NOT_A_TEST = new Set([ERROR_OUTSIDE_A_TEST, "(unnamed)"]);
+
+const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#9": "\t", "#10": "\n", "#13": "\r" };
 
 const TEST_TIMEOUT_MS = 30_000;
 
@@ -57,20 +65,49 @@ export function runGroup(
   });
 }
 
+function decodeXml(text: string): string {
+  return text.replace(/&(#?\w+);/g, (whole, entity: string) => ENTITIES[entity] ?? whole);
+}
+
+interface TestCase {
+  file: string;
+  titles: string[];
+  ended: "passed" | "failed" | "error";
+}
+
+function parseTestCases(xml: string): TestCase[] {
+  const cases: TestCase[] = [];
+  const suites: string[] = [];
+  for (const { groups = {} } of xml.matchAll(SUITE_OR_CASE)) {
+    const { suite, name, file = "", body = "" } = groups;
+    if (suite !== undefined) suites.push(suite);
+    else if (name === undefined) suites.pop();
+    else if (!body.includes("<skipped")) {
+      const ended = name === ERROR_OUTSIDE_A_TEST ? "error" : body.includes("<failure") ? "failed" : "passed";
+      // The outermost suite is the file.
+      cases.push({ file, titles: [...suites.slice(1), name], ended });
+    }
+  }
+  return cases;
+}
+
 /** The outcome of each test file in a `bun test` JUnit report. @internal */
 export function parseTestOutcomes(xml: string): Map<string, TestFileOutcome> {
-  const seen = new Map<string, Set<"passed" | "failed" | "error">>();
-  for (const [, name, file = "", body = ""] of xml.matchAll(TEST_CASE)) {
-    if (body.includes("<skipped")) continue;
-    const cases = seen.get(file) ?? new Set();
-    seen.set(file, cases.add(name === "(unhandled error)" ? "error" : body.includes("<failure") ? "failed" : "passed"));
-  }
+  const seen = new Map<string, Set<TestCase["ended"]>>();
+  for (const { file, ended } of parseTestCases(xml)) seen.set(file, (seen.get(file) ?? new Set()).add(ended));
   return new Map(
     [...seen].map(([file, cases]) => {
       if (!cases.has("error")) return [file, cases.has("failed") ? "failed" : "passed"];
       return [file, cases.size > 1 ? "failed" : "unloaded"];
     }),
   );
+}
+
+function findFailed(xml: string): NoticingTest | undefined {
+  const failed = parseTestCases(xml).find(({ ended }) => ended !== "passed");
+  if (failed === undefined) return undefined;
+  const { file: test, titles } = failed;
+  return NOT_A_TEST.has(titles.at(-1) ?? "") ? { test } : { test, name: titles.map(decodeXml).join(" ") };
 }
 
 /** How a `bun test` run is handed the plugin at `path`: through BUN_OPTIONS, which also reaches the Bun processes a test starts, or as arguments where a space in the path would split it. @internal */
@@ -84,7 +121,7 @@ export function createTestRunner(options: { root: string; temp: string; signal: 
   let runs = 0;
   const preload = preloadThrough(preloadPath, env.BUN_OPTIONS);
 
-  return async (tests, alteration, deadlineMs) => {
+  return async (tests, alteration, deadlineMs, name) => {
     const own = join(options.temp, `run-${++runs}`);
     mkdirSync(own);
     // The closing slash keeps `run-1` from naming `run-10`.
@@ -101,17 +138,20 @@ export function createTestRunner(options: { root: string; temp: string; signal: 
     const args = ["test", "--isolate", "--timeout", String(TEST_TIMEOUT_MS), "--reporter=junit", `--reporter-outfile=${report}`];
     // One failure settles an altered run; an unaltered one must say how every file ends.
     if (request !== undefined) args.push("--bail");
+    if (name !== undefined) args.push("-t", `^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
     const { code, stopped } = await runGroup([process.execPath, ...args, ...preload.args, ...tests.map((test) => `./${test}`)], {
       cwd: options.root,
       env: { ...env, TMPDIR: own, ...preload.env, [RUN_VAR]: run, [ALTERATION_VAR]: JSON.stringify(request) },
       signal: AbortSignal.any(signals),
     });
     if (code === null) killStrays(run);
+    const xml = existsSync(report) ? readFileSync(report, "utf-8") : "";
     return {
       // A crash or the system can end it too, which proves nothing.
       timedOut: stopped,
       ms: Date.now() - started,
-      outcomes: parseTestOutcomes(existsSync(report) ? readFileSync(report, "utf-8") : ""),
+      outcomes: parseTestOutcomes(xml),
+      failed: findFailed(xml),
     };
   };
 }

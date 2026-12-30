@@ -7,6 +7,7 @@ import { gateFixtureRoot } from "../../src/tooling/gate/checks/gate.fixture";
 import { createCloudflareWorkerSteps } from "../../src/tooling/gate/presets";
 import { isCheckStep } from "../../src/tooling/gate/steps";
 import { flattenStepTiers, mergeTiers, resolveTiers } from "../../src/tooling/gate/tiers";
+import { rules } from "./rules/canon/shared/CODE_RULES";
 import {
   listCanonCitableDirs,
   createChangelogStep,
@@ -147,6 +148,14 @@ describe("createWardenAppSteps()", () => {
     if (!merged.ok) throw new Error(merged.error);
     expect(merged.data.unit?.steps.map((step) => step.label).slice(-4)).toEqual(["test", "red-proof", "warden:index", "warden:duplicates"]);
     expect(merged.data.static?.steps.map((step) => step.label)).toContain("validate-docs");
+  });
+
+  it("runs, in the Cloudflare preset's table, the one step that detects a change no test was seen to fail for", () => {
+    const rule = rules.find(({ id }) => id === "code-rules-failing-test-first");
+    const named = rule?.detectors.flatMap((detector) => (detector.kind === "step" ? [detector.label] : []));
+    const run = flattenStepTiers(createCloudflareWorkerSteps({ root: options.root })).map(({ label }) => label);
+
+    expect([named, run.filter((label) => label.startsWith("red-proof"))]).toEqual([["red-proof"], ["red-proof"]]);
   });
 
   it("defaults `citableDirs` to the installed canon's shared and kind trees, addressed from the repository", () => {

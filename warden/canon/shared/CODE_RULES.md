@@ -83,14 +83,15 @@ assigns its argument to a variable declared at the top of the test block, reset 
 
 <!-- rule:code-rules-failing-test-first --> A test written after the code tends to assert what the code does, and a test never seen to fail has not
 shown that it can. This holds for a feature as for a fix, and a fix's test fails for the reported reason. The `red-proof` gate step fails an
-alteration of changed code that no test notices, and `red-proof:unpushed` does so for commits not yet pushed. No step sees which came first, so
+alteration of changed code that no test notices, once per change, a commit made outside the process included. No step sees which came first, so
 the red proof an author returns shows the order.
 
 A failure for another reason, such as a missing import, proves nothing yet. Declare a new symbol with its planned signature and a body that throws,
 so that the test fails at the missing behavior.
 
-Where the code already exists, remove it with `forge red-proof` and see the test fail. The command works on a copy, so no reader of the checkout
-meets the tree without its guard. A change that alters no behavior, such as a refactor or a document, starts from no new test.
+Where the code already exists, the `red-proof` step alters what `bun test` loads. Remove by hand, with `forge red-proof`, only code its warnings
+leave to you, and see the test fail. The command works on a copy, so no reader of the checkout meets the tree without its guard. A change that
+alters no behavior, such as a refactor or a document, starts from no new test.
 
 ## 5. Comment budget rule
 

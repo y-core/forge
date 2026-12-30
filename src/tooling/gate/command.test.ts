@@ -854,19 +854,16 @@ describe("createGateCommand() — a step that passed on these exact bytes is not
     expect(ran).toEqual([["stamped"], [], ["stamped"]]);
   });
 
-  it.each([true, "restamped"] as const)(
-    "runs a `releaseCarries: %p` step too when an earlier step of the run changes its stamp",
-    async (releaseCarries) => {
-      const root = worktreeClone();
-      const { step, take } = worldOf();
-      const { steps, generate } = generatingRow(root, step("reads", { releaseCarries }));
-      await run(steps, {}, { cwd: root });
-      generate("made otherwise");
-      await run(steps, {}, { cwd: root });
+  it("runs a `releaseCarries` step too when an earlier step of the run changes its stamp", async () => {
+    const root = worktreeClone();
+    const { step, take } = worldOf();
+    const { steps, generate } = generatingRow(root, step("reads", { releaseCarries: true }));
+    await run(steps, {}, { cwd: root });
+    generate("made otherwise");
+    await run(steps, {}, { cwd: root });
 
-      expect(take()).toEqual(["reads", "reads"]);
-    },
-  );
+    expect(take()).toEqual(["reads", "reads"]);
+  });
 
   it("takes a red command's earlier pass away", async () => {
     const root = worktreeClone();
@@ -1407,7 +1404,7 @@ describe("createGateCommand() — `push` over a release cut from a commit the pu
     };
     const steps: readonly Step[] = [
       judged("types"),
-      { ...step("suite"), releaseCarries: "restamped", stamp: () => world.suiteStamp, requires: { tool: "browser", probe, hint: "start it" } },
+      { ...step("suite"), releaseCarries: true, stamp: () => world.suiteStamp, requires: { tool: "browser", probe, hint: "start it" } },
       { ...judged("reader"), watches: ["CHANGELOG.md"] },
       { ...step("source"), watches: ["src/**"] },
       { ...judged("stamped"), watches: ["src/**"], stamp: () => world.stamp },
@@ -1515,34 +1512,19 @@ describe("createGateCommand() — `push` over a release cut from a commit the pu
     expect({ code, calls, probes: world.probes }).toEqual({ code: undefined, calls: READING, probes: 0 });
   });
 
-  it('reruns an unmarked step whose stamp is stale and not a `releaseCarries: "restamped"` one, whose old stamp stays on record', async () => {
-    const { root, steps, tree, calls, world, gate } = await passedHead();
+  it("reruns each step whose stamp is stale, `releaseCarries` included, and records its new stamp", async () => {
+    const { root, steps, calls, world, gate } = await passedHead();
     writeRelease(root);
     world.stamp = "2";
     world.suiteStamp = "2";
     await gate();
 
-    expect(calls).toEqual([...READING, "stamped"]);
-    expect(receiptOf(steps, root)?.steps).toMatchObject({ suite: { stamp: "1", carriedFrom: tree }, stamped: { stamp: "2" } });
-    expect(readStamps(root, root)).toEqual({ suite: "1", stamped: "2" });
+    expect(calls).toEqual(["types", "suite", "reader", "stamped"]);
+    expect(receiptOf(steps, root)?.steps).toMatchObject({ suite: { stamp: "2" }, stamped: { stamp: "2" } });
+    expect(readStamps(root, root)).toEqual({ suite: "2", stamped: "2" });
   });
 
-  it('is green over an unchanged commit when only a `releaseCarries: "restamped"` stamp is stale, running nothing and clearing the commit', async () => {
-    const { root, steps, calls, world, tree, head, cleared, standing, gate } = await passedHead();
-    world.suiteStamp = "2";
-    rmSync(join(root, ".git/forge-verified"), { recursive: true });
-    const { logs, code } = await gate();
-
-    expect({ code, calls, cleared: cleared() }).toEqual({ code: undefined, calls: [], cleared: [head] });
-    expect(receiptOf(steps, root)).toEqual({
-      ...keyOf(steps, root),
-      tier: "push",
-      steps: { ...standing?.steps, suite: { stamp: "1", carriedFrom: tree } },
-    });
-    expect(logs.filter((line) => line.includes("skipped"))).toEqual([]);
-  });
-
-  it("runs only the unmarked step whose stamp is stale over an unchanged commit", async () => {
+  it("runs only the step whose stamp is stale over an unchanged commit", async () => {
     const { calls, world, gate } = await passedHead();
     world.stamp = "2";
     await gate();

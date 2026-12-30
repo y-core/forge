@@ -60,8 +60,7 @@ push. The README says [what a failed gate leaves](../src/tooling/release/README.
 **A release carries the passes of `HEAD` over** when it changes only the version, the changelog and its digests, and runs the steps that can read
 those files ([release README](../src/tooling/release/README.md#staging-files-and-choosing-the-gate)). **The suites carry over whatever they
 read**, marked `releaseCarries`: only the version may differ in `package.json`, so its exports and dependencies are the ones they passed on.
-`red-proof:unpushed` carries over even when its stamp moves, because a push alone moves the commit it names. A release whose version is already
-committed carries nothing.
+A release whose version is already committed carries nothing.
 
 **A release refuses when HEAD or the working tree changes while its gate runs.** The gate can run for minutes in a checkout other sessions write to.
 
@@ -245,18 +244,21 @@ process its user owns. The plugin that serves the alteration also holds `process
 that plugin from being altered. Nothing else is held back ([gate
 README](../src/tooling/gate/README.md#proving-that-tests-notice-a-change)).
 
-### 2p. Red proof of committed code
+### 2p. Each change is red-proved once
 
-**`red-proof:unpushed` fails when it finds no commit to compare with**, because a pass would vouch for code that nothing altered
-([gate README](../src/tooling/gate/README.md#proving-that-tests-notice-a-change)).
+**The `red-proof` step judges everything since the nearest commit already proved**, not since `HEAD`. A commit made outside the process is
+therefore judged by the next run, and `push` needs no row of its own.
+
+**Where no commit is proved, the step judges from where `HEAD` left `origin/main`.** Without that point it warns instead of failing, and judges only
+the pending change. A commit on `origin/main` was proved before its push (§2j), and a new repository could otherwise never pass. The release
+workflow, a fresh clone with 30 minutes, would judge the whole release again. **A test weakened in a commit of its own is not judged**, because no
+source changed; review reads for that.
 
 ### 2q. What a red-proof run keeps
 
-**Only an alteration that failed a test is kept, and only for the exact tree it was tried on.** Any other verdict is tried again, one that only
-passed its deadline included, since a busy machine can cause that. An edit during the run ends the keeping, even one that was undone.
-
-Results are not carried over an edit to an unrelated file. A test also reads files by path and starts processes, which the
-import graph does not show, so a carried result could pass code that nothing proves.
+**A caught alteration outlives an edit to any file but its own source and the test that caught it.** A changed helper is not noticed, and forge
+accepts that: the cost is a condition whose test has stopped guarding it, never a failing test that passes. Any other verdict is tried again, one
+that only passed its deadline included, since a busy machine can cause that.
 
 ## 3. The compatibility-flag posture every forge app states
 

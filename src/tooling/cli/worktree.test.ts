@@ -8,6 +8,7 @@ import {
   worktreeChangedBlocks,
   worktreeChanges,
   worktreeCommit,
+  worktreeHistory,
   worktreePushedBase,
   worktreeCopyFiles,
   isWorktreeRoot,
@@ -454,6 +455,34 @@ function commitIn(root: string, text: string): string | undefined {
 
 const pushedTo = (root: string, commit: string | undefined): void => gitIn(root, ["update-ref", "refs/remotes/origin/main", commit ?? ""]);
 
+describe("worktreeHistory()", () => {
+  function datedCommit(root: string, year: number, parents: readonly string[] = []): string {
+    const identity = ["-c", "user.name=gate", "-c", "user.email=gate@fixture.invalid", "-c", "commit.gpgsign=false"];
+    const args = [...identity, "commit-tree", "HEAD^{tree}", "-m", String(year), ...parents.flatMap((parent) => ["-p", parent])];
+    const env = { ...worktreeGitEnv(), GIT_COMMITTER_DATE: `${year}-01-01T00:00:00Z` };
+    return spawnSync("git", args, { cwd: root, encoding: "utf-8", env }).stdout.trim();
+  }
+
+  it("lists every commit before its parents, with the tree each holds, though a clock ran backwards", () => {
+    const root = worktreeClone();
+    const oldest = datedCommit(root, 2030);
+    const [early, late] = [datedCommit(root, 2020, [oldest]), datedCommit(root, 2025, [oldest])];
+    const merge = datedCommit(root, 2031, [early, late]);
+    gitIn(root, ["reset", "-q", "--hard", merge]);
+
+    const history = worktreeHistory(root);
+    const commits = history.map(({ commit }) => commit);
+    expect([commits[0], commits.slice(1, 3).sort(), commits.slice(3)]).toEqual([merge, [early, late].sort(), [oldest]]);
+    expect(new Set(history.map(({ tree }) => tree))).toEqual(new Set([headTree(root)]));
+  });
+
+  it("is empty outside a work tree and before the first commit", () => {
+    const unborn = fixtureRoot();
+    gitWorkTree(unborn);
+    expect([worktreeHistory(fixtureRoot()), worktreeHistory(unborn)]).toEqual([[], []]);
+  });
+});
+
 describe("worktreePushedBase()", () => {
   it("is where HEAD left origin/main, also once origin/main moved on elsewhere", () => {
     const root = worktreeClone();
@@ -465,29 +494,24 @@ describe("worktreePushedBase()", () => {
     expect(worktreePushedBase(root)).toBe(fork);
   });
 
-  it("is the last release tag before HEAD once origin/main holds HEAD, never HEAD's own tag or one of another shape", () => {
+  it("is undefined where origin/main holds HEAD, at it or past it, though a release tag comes before", () => {
     const root = worktreeClone();
-    const released = commitIn(root, "released");
-    gitIn(root, ["-c", "tag.gpgsign=false", "tag", "-a", "-m", "release", "v1.0.0"]);
-    commitIn(root, "after");
-    gitIn(root, ["tag", "vendor-drop"]);
+    gitIn(root, ["tag", "v1.0.0"]);
     const head = commitIn(root, "head");
-    gitIn(root, ["tag", "v1.1.0"]);
-
     pushedTo(root, head);
-    expect(worktreePushedBase(root)).toBe(released);
+    const at = worktreePushedBase(root);
     pushedTo(root, commitIn(root, "later"));
     gitIn(root, ["reset", "-q", "--hard", head ?? ""]);
-    expect(worktreePushedBase(root)).toBe(released);
+
+    expect([at, worktreePushedBase(root)]).toEqual([undefined, undefined]);
   });
 
-  it("is that tag where there is no origin/main, and undefined with no tag either, or outside a work tree", () => {
+  it("is undefined with no origin/main, though a release tag comes before HEAD, and outside a work tree", () => {
     const root = worktreeClone();
-    const first = headOf(root);
+    gitIn(root, ["tag", "v1.0.0"]);
     commitIn(root, "second");
+
     expect([worktreePushedBase(root), worktreePushedBase(fixtureRoot())]).toEqual([undefined, undefined]);
-    gitIn(root, ["tag", "v0.1.0", first ?? ""]);
-    expect(worktreePushedBase(root)).toBe(first);
   });
 });
 

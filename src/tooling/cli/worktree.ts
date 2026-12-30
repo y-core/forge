@@ -112,13 +112,17 @@ export function worktreeTree(cwd: string, ref = "HEAD"): string | undefined {
   return tree.ok ? tree.out.trim() : undefined;
 }
 
-/** The commit an unpushed change is read against: where `HEAD` left `origin/main` or, once `origin/main` holds `HEAD`, the last release tag before it; `undefined` with neither. @internal */
+/** Each commit of `HEAD`'s history and the tree it holds, every commit before its parents; empty outside a work tree or before the first commit. @internal */
+export function worktreeHistory(cwd: string): { commit: string; tree: string }[] {
+  const history = git(cwd, ["rev-list", "--topo-order", "--no-commit-header", "--format=%H %T", "HEAD", "--"]);
+  return [...history.out.matchAll(/^(\S+) (\S+)$/gm)].map(([, commit = "", tree = ""]) => ({ commit, tree }));
+}
+
+/** The commit where `HEAD` left `origin/main`; `undefined` where `origin/main` holds `HEAD` or does not exist. @internal */
 export function worktreePushedBase(cwd: string): string | undefined {
   const fork = git(cwd, ["merge-base", "HEAD", "refs/remotes/origin/main"]);
-  if (fork.ok && fork.out.trim() !== worktreeHead(cwd)) return fork.out.trim();
-  // From the parent, because the release commit under judgment carries its own tag.
-  const tag = git(cwd, ["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD^"]);
-  return worktreeCommit(cwd, `refs/tags/${tag.out.trim()}`);
+  const commit = fork.out.trim();
+  return fork.ok && commit !== worktreeHead(cwd) ? commit : undefined;
 }
 
 function parseCatFileBatch(bytes: Uint8Array, count: number): (string | null)[] | undefined {

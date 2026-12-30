@@ -2421,7 +2421,6 @@ describe("forge release end to end in a real repository", () => {
         join(root, DEFAULT_STEPS_CONFIG),
         [
           'import { appendFileSync, existsSync } from "node:fs";',
-          `import { worktreePushedBase } from ${JSON.stringify(join(TOOLING, "cli/worktree.ts"))};`,
           "const row = (label, options) => ({",
           "  label,",
           "  run: () => {",
@@ -2433,7 +2432,7 @@ describe("forge release end to end in a real repository", () => {
           "export const stepsConfig = {",
           "  tiers: {",
           "    push: [",
-          '      row("suite", { releaseCarries: "restamped", stamp: (cwd) => worktreePushedBase(cwd) ?? "none" }),',
+          '      row("suite", { releaseCarries: true }),',
           '      row("changelog", { watches: ["CHANGELOG.md"] }),',
           '      row("source", { watches: ["src/**"] }),',
           "    ],",
@@ -2459,10 +2458,7 @@ describe("forge release end to end in a real repository", () => {
       if (ran.status !== 0) throw new Error(`verify:push failed: ${ran.stdout}${ran.stderr}`);
     }
 
-    it.each([
-      ["", false],
-      [", though `origin/main` moved the base the carried step is stamped with", true],
-    ] as const)("tags the same commit with no step run when only the tag of a re-cut release was lost%s", async (_when, moved) => {
+    it("tags the same commit with no step run when only the tag of a re-cut release was lost", async () => {
       const fixture = gatedRepo();
       const { root, takeRuns } = fixture;
       try {
@@ -2478,7 +2474,6 @@ describe("forge release end to end in a real repository", () => {
         const recutPaths = git(root, ["diff", "--name-only", `${recut}^`, recut])
           .trim()
           .split("\n");
-        if (moved) git(root, ["update-ref", "refs/remotes/origin/main", `${recut}^`]);
         git(root, ["tag", "-d", "v1.0.1"]);
 
         const logs = await release(root);

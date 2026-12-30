@@ -483,13 +483,7 @@ const TIERS: StepTiers = {
     createRedProofStep(RED_PROOF),
   ],
   runtime: [createTierRef("unit"), ...dbSteps.runtime, createQueryBudgetStep({ root: repoRoot })],
-  push: [
-    createTierRef("runtime"),
-    createRedProofStep({ ...RED_PROOF, since: "pushed" }),
-    createBrowserStep(),
-    createWorkerdStep({ leavesNoTemp: true }),
-    createCrossEngineStep(),
-  ],
+  push: [createTierRef("runtime"), createBrowserStep(), createWorkerdStep({ leavesNoTemp: true }), createCrossEngineStep()],
 };
 
 export const stepsConfig = defineStepsConfig({

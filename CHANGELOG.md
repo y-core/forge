@@ -26,29 +26,6 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 - **Set `everyRun: true` or a `stamp` on a row of your own that reads or writes a file git ignores**, or the gate skips it once it has passed
   ([how to choose](src/tooling/gate/README.md#running-a-passed-step-again)).
 - **`StepReach` gains `"reused"`**, so a `switch` over it needs the case.
-
-### Changed
-
-- **`forge verify` runs no step twice on the same files.** After `verify:review`, `verify:commit` runs only what its tier adds, and so does
-  `verify:push` after that. A run that fails starts again at the failing step.
-- **A green, unscoped run ends its verdict with the tree it speaks for.** Run `warden sync`: the skills and agents now match on that line.
-- **A release after a green `verify:push` runs only the steps that can read the version and the changelog**, and carries every test suite's pass
-  over ([what makes the whole gate run](src/tooling/release/README.md#staging-files-and-choosing-the-gate)).
-- **`StepOptions` and `StepBase` gain `releaseCarries`.** The unit suite, `red-proof:unpushed` and the Playwright steps set it; pass
-  `releaseCarries: false` to run one at every release. A row whose `stamp` changed runs either way.
-- **`tooling/gate/types` gains `StepPass`, `ReceiptKey`, `CarriedPasses`, `StampReadings` and `GateRunRecord`**, internal shapes of the pass record.
-
-### Fixed
-
-- **Recreating a deleted release tag no longer repeats the whole gate.**
-- **`validate-changelog` and `validate-doc-symbols` run again when a git tag they read changes.** Before, `--reuse` answered for them.
-
----
-
-## [0.8.18] — 2026-12-30
-
-### Breaking Changes
-
 - **The gate tier `scheduled` is now `push`.** Rename the key in `config/steps.config.ts` and write `forge verify --tier push` in your `verify:push`
   script. Until you do, `forge verify` fails and names the fix; any other key that names no tier now fails it too.
 - **`requireBearer` requires `scopes`, and an empty list throws when the guard is built.** Without it, a token of any scope passed. List what the
@@ -57,15 +34,14 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   with `readD1Backup` gets a `malformed` error, so deploy the upgrade before the next backup.
 - **`forge db reset --allow-unbacked` is now `--skip-backup-check`**, and `ResetOptions.allowUnbacked` is `skipBackupCheck`. What it does is
   unchanged: it removes a local database without a dump that proves its rows recoverable. Rename it in your scripts.
-- **`createCloudflareWorkerSteps` now runs `red-proof` and `red-proof:unpushed`; `redProof: false` leaves both out.** Install `oxc-parser`, fetch
-  full history and tags where `verify:push` runs ([why](src/tooling/gate/README.md#proving-that-tests-notice-a-change)), and move the options of a
-  `createRedProofStep` you added yourself to `redProof`, or the gate refuses the duplicate label.
+- **`createCloudflareWorkerSteps` now runs `red-proof` in the `unit` tier; `redProof: false` leaves it out.** Install `oxc-parser`, and move the
+  options of a `createRedProofStep` you added yourself to `redProof`, or the gate refuses the duplicate label.
 
 ### Added
 
-- **`createRedProofStep` in `tooling/gate` fails when no `bun test` file notices a piece of your uncommitted change being altered, or of your
-  unpushed commits under `since: "pushed"`** ([what it leaves to you](src/tooling/gate/README.md#proving-that-tests-notice-a-change)). It needs
-  `oxc-parser`, a new optional peer. `checkRedProof` is the check on its own. A rerun on an unchanged tree skips what failed a test.
+- **`createRedProofStep` in `tooling/gate` fails when no `bun test` file notices a piece of your change being altered**, and proves each change once
+  ([what it leaves to you](src/tooling/gate/README.md#proving-that-tests-notice-a-change)). It needs `oxc-parser`, a new optional peer.
+  `checkRedProof` is the check on its own.
 - **The gate step `db:queries` fails a D1 operation that scans, sends a call per item or returns an unbounded list.** Declare your operations in
   `tests/query-budget.ts` ([how](src/testing/README.md#holding-each-operation-to-a-query-budget)), then set `queryBudget: true` in
   `createCloudflareWorkerSteps`.
@@ -83,14 +59,22 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Changed
 
-- **While you have uncommitted changes, `forge verify --reuse` accepts a run made on another commit only if none of its steps judged the change
-  since `HEAD`.** `createRedProofStep` and `createChangelogCoverageStep` judge it; set `judgesChange` on a step of your own that does.
+- **`forge verify` runs no step twice on the same files.** After `verify:review`, `verify:commit` runs only what its tier adds, and so does
+  `verify:push` after that. A run that fails starts again at the failing step.
+- **A green, unscoped run ends its verdict with the tree it speaks for.** Run `warden sync`: the skills and agents now match on that line.
+- **A release after a green `verify:push` runs only the steps that can read the version and the changelog**, and carries every test suite's pass
+  over ([what makes the whole gate run](src/tooling/release/README.md#staging-files-and-choosing-the-gate)).
+- **`StepOptions` and `StepBase` gain `releaseCarries`.** The unit suite, `red-proof` and the Playwright steps set it; pass
+  `releaseCarries: false` to run one at every release. A row whose `stamp` changed runs either way.
+- **`tooling/gate/types` gains `StepPass`, `ReceiptKey`, `CarriedPasses`, `StampReadings` and `GateRunRecord`**, internal shapes of the pass record.
+- **While you have uncommitted changes, a step that judges your change rather than the whole tree runs again once `HEAD` moves.**
+  `createRedProofStep` and `createChangelogCoverageStep` are such steps; set `judgesChange` on a step of your own that is.
 - **Agents now write a failing test before the code of a feature, not only of a fix**, so `cc-test` runs before `cc-dev`
   ([the rule](warden/canon/shared/CODE_RULES.md#4c-a-change-starts-from-a-failing-test)). A review blocks a behavior with no such test. Run
   `warden sync`, and in an existing `CLAUDE.md` change the order of agents to `cc-plan` → `cc-test` → `cc-dev`.
-- **A gate that runs `createRulesStep` now fails until it lists both `red-proof` and `red-proof:unpushed`**, which the new rule
-  `code-rules-failing-test-first` names. `createCloudflareWorkerSteps` lists them for you; in any other table, install `oxc-parser` and
-  [add both rows](src/tooling/gate/README.md#proving-that-tests-notice-a-change).
+- **A gate that runs `createRulesStep` now fails until it lists `red-proof`**, which the new rule `code-rules-failing-test-first` names.
+  `createCloudflareWorkerSteps` lists it for you; in any other table, install `oxc-parser` and
+  [add the row](src/tooling/gate/README.md#proving-that-tests-notice-a-change).
 - **`createCloudflareWorkerSteps` warns of each option you leave out that would add rows, and names those rows**, in the new row
   `validate-preset-options`. Pass `false` to decline them, which every such option now accepts.
 - **`createCloudflareWorkerSteps` also warns until you set `queryBudget`.** Pass `true` once your operations are declared, or `false` for an app with
@@ -100,6 +84,8 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ### Fixed
 
+- **Recreating a deleted release tag no longer repeats the whole gate.**
+- **`validate-changelog` and `validate-doc-symbols` run again when a git tag they read changes.** Before, `--reuse` answered for them.
 - **A request canceled while an `env` resolver runs no longer fails every later request in that isolate.** They run it again. `memoizePerEnv`,
   `resolveAuthServices`, `createKeyRingResolver` and `cors` origins were affected.
 - **`forge cf deploy`, `upload` and `preview` refuse a `*.dev.ts` module that only re-exports code the bundle holds.** It passed unseen. One
@@ -5850,7 +5836,6 @@ symptom of each, and lists which items each consuming app takes.
 - **`forge release` refuses to cut a version over an untagged one** already written or committed, as `version-mismatch`, and names the version
   to finish first.
 
-[0.8.18]: https://github.com/y-core/forge/compare/v0.8.17...v0.8.18
 [0.8.17]: https://github.com/y-core/forge/compare/v0.8.16...v0.8.17
 [0.8.16]: https://github.com/y-core/forge/compare/v0.8.15...v0.8.16
 [0.8.15]: https://github.com/y-core/forge/compare/v0.8.14...v0.8.15

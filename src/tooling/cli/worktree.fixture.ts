@@ -34,10 +34,10 @@ export function worktreeFixture(files: Record<string, string> = {}): string {
   return root;
 }
 
-/** A folder whose `git` answers in full and then fails where its arguments hold `command`, so a caller that ignores the exit code reads a plausible answer. */
-export function failingGit(command: string): string {
+/** A folder whose `git` answers in full and then, where its arguments hold `command`, runs the shell line `then`: by default it fails, so a caller that ignores the exit code reads a plausible answer. */
+export function failingGit(command: string, then = "exit 1"): string {
   const real = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf-8" }).stdout.trim();
-  const bin = gateFixtureRoot({ git: `#!/bin/sh\n"${real}" "$@"\ncode=$?\ncase " $* " in *" ${command} "*) exit 1 ;; esac\nexit $code\n` });
+  const bin = gateFixtureRoot({ git: `#!/bin/sh\n"${real}" "$@"\ncode=$?\ncase " $* " in *" ${command} "*) ${then} ;; esac\nexit $code\n` });
   chmodSync(join(bin, "git"), 0o755);
   return bin;
 }

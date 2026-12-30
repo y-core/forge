@@ -39,8 +39,6 @@ async function outlastsRelease(
   pass: StepPass,
   { changed, cwd, stamps }: { changed: readonly string[]; cwd: string; stamps: StampReadings },
 ): Promise<boolean> {
-  if (step.everyRun === true) return false;
-  if (step.releaseCarries === "restamped") return true;
   // A carried step has no change to judge, whatever base its pass names.
   if (!holdsPass(step, pass, { stamps, base: undefined, changed: false })) return false;
   if (step.releaseCarries === true) return true;

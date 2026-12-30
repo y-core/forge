@@ -20,7 +20,8 @@ type Stamps = Readonly<Record<string, string>>;
 
 type PassRecord = { receipts: readonly GateReceipt[]; stamps: Readonly<Record<string, Stamps>> };
 
-function isFields(value: unknown): value is Record<string, unknown> {
+/** Whether `value`, read from JSON, is an object with fields rather than an array or `null`. @internal */
+export function isFields(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
