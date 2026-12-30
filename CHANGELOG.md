@@ -18,7 +18,10 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Added
+
+- **`tooling/gate` exports `RedProofCheckOptions` and `RedProofExemption`**, which type the options of `checkRedProof` and one entry of their
+  `exempt` list.
 
 ---
 
