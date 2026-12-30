@@ -18,6 +18,12 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
+_Nothing yet._
+
+---
+
+## [0.8.18] — 2026-12-30
+
 ### Breaking Changes
 
 - **The gate tier `scheduled` is now `push`.** Rename the key in `config/steps.config.ts` and write `forge verify --tier push` in your `verify:push`
@@ -5819,6 +5825,7 @@ symptom of each, and lists which items each consuming app takes.
 - **`forge release` refuses to cut a version over an untagged one** already written or committed, as `version-mismatch`, and names the version
   to finish first.
 
+[0.8.18]: https://github.com/y-core/forge/compare/v0.8.17...v0.8.18
 [0.8.17]: https://github.com/y-core/forge/compare/v0.8.16...v0.8.17
 [0.8.16]: https://github.com/y-core/forge/compare/v0.8.15...v0.8.16
 [0.8.15]: https://github.com/y-core/forge/compare/v0.8.14...v0.8.15
