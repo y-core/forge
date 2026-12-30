@@ -13,7 +13,7 @@ export interface CliRun {
   readonly stderr: string;
 }
 
-const MEMORY_WARNING = /^.*\bcgroup working set is at least \d+% of the memory limit \(.*(?:\n|$)/gm;
+const MEMORY_WARNING = /^.*cgroup working set is at least \d+% of the memory limit \(.*(?:\n|$)/gm;
 
 /** `stderr` without the lines workerd writes when its container nears the memory limit, which say nothing of the command that ran. */
 export function dropMemoryWarnings(stderr: string): string {
