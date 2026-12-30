@@ -10,7 +10,7 @@ import { CliError } from "../cli/errors";
 import type { Command } from "../cli/types";
 import { isWorktreeRoot, worktreeCommonGitPath, worktreeChanges, worktreeHash } from "../cli/worktree";
 import { deriveChangelogSectionDigest, formatReleaseDate, parseChangelog, promoteUnreleased, reopenRelease } from "../gate/changelog";
-import { installedForgeDigest, readReceipt } from "../gate/receipt";
+import { installedForgeDigest, readGreenTier } from "../gate/receipt";
 import { formatCommitCleared, formatCommitUnrecorded, formatReleaseUncleared } from "../gate/report";
 import { isGreaterThan, parseSemVer } from "../gate/semver";
 import { GATE_TIERS } from "../gate/types";
@@ -196,8 +196,7 @@ function writeGateRecord(cwd: string, tag: string, record: GateRecord): void {
 }
 
 function gatedTier(cwd: string, tree: string): GateTier | undefined {
-  const receipt = readReceipt(cwd);
-  return receipt !== undefined && receipt.tree === tree && receipt.root === resolve(cwd) && isWorktreeRoot(cwd) ? receipt.tier : undefined;
+  return isWorktreeRoot(cwd) ? readGreenTier(cwd, resolve(cwd), tree) : undefined;
 }
 
 /** Creates the CLI command that bumps the version, promotes the changelog, and creates a git tag. */

@@ -142,6 +142,23 @@ export const RED_PROOF_EXEMPT: readonly RedProofExemption[] = [
     reason: "git fails here only where the repository breaks between two calls, because the calls before it answered",
   },
   {
+    file: "src/tooling/gate/carry.ts",
+    code: "isForgePackage(cwd)",
+    reason: "its test runs a copy of forge read from disk, which holds the unaltered source",
+  },
+  {
+    file: "src/tooling/gate/carry.ts",
+    code: "tree === undefined",
+    reason: "where HEAD names no tree, `committed` is undefined too, so this only tells the type",
+  },
+  {
+    file: "src/tooling/gate/command.ts",
+    code: `const clash = [flags.fix === true && "fix", flags.list === true && "list", flags.affected === true && "affected"].find(
+          (name) => name !== false,
+        );`,
+    reason: "the old text differs only in reading the deleted `--reuse` flag, which the parser now refuses",
+  },
+  {
     file: "src/tooling/gate/red-proof/scratch.ts",
     code: "return false;",
     reason: "without it the function returns `undefined`, which its one caller negates to the same answer",

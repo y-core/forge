@@ -14,7 +14,7 @@ defers:
 ### 1a. Preparing before the review starts
 
 1. **Establish a green baseline**: run the `unit` tier yourself on the tree under review, so a pre-existing failure is not blamed on the change
-   (`AGENT_WORKFLOW.md` §4). A reuse answers only from a receipt for those exact bytes (`TESTING.md` §6d), never from the author's report. Where
+   (`AGENT_WORKFLOW.md` §4). A reused step answers only from a pass on those exact bytes (`TESTING.md` §6e), never from the author's report. Where
    the scope is not the checkout as it stands, say the baseline covers the checkout. The full gate is not the reviewer's to run.
 2. Read the barrels of the affected namespaces; the public surface is where a change does lasting damage.
 3. Work §2, then §3a → §3b → §3c. Verify each finding per §5 and classify it per §4.

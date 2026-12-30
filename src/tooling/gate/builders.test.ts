@@ -9,6 +9,7 @@ import { gitIn, worktreeFixture } from "../cli/worktree.fixture";
 import {
   createAssetManifestStep,
   createChangelogCoverageStep,
+  createCheckStep,
   createDocSymbolsStep,
   createAssetRootStep,
   createBarrelDisciplineStep,
@@ -55,6 +56,7 @@ import {
   createQueryBudgetStep,
   PRIMARY_SERVER,
   createSecretsBoundaryStep,
+  createServiceWorkerStep,
   deriveSourceWatches,
   createSsrBoundaryStep,
   createStraySecretFilesStep,
@@ -73,9 +75,10 @@ import { hasTailwind } from "./checks/design-system";
 import { gateFixtureRoot } from "./checks/gate.fixture";
 import type { PlaywrightServerStatus } from "./checks/types";
 import { hasWorkerd } from "./checks/workerd";
+import { createCheckResult } from "./finding";
 import { isCheckStep, listRequirements, selectStepRuns } from "./steps";
 import { resolveTiers } from "./tiers";
-import type { Step } from "./types";
+import type { Step, StepOptions } from "./types";
 
 const EXPORTS = { ".": "./src/mod.ts" };
 
@@ -150,7 +153,7 @@ describe("createRedProofStep()", () => {
       ["src", "src/**"],
       [["oxc-parser", "run `bun add -d oxc-parser`"]],
     ]);
-    expect((await step.run("unit")).findings[0]?.message).toContain("`sources` matched no module");
+    expect((await step.run()).findings[0]?.message).toContain("`sources` matched no module");
   });
 
   it("prints progress to stderr, and leaves it to a stated `onProgress`", async () => {
@@ -163,8 +166,8 @@ describe("createRedProofStep()", () => {
     const lines: string[] = [];
     try {
       const config = { root, sources: ["src"], workers: 1 };
-      await createRedProofStep(config).run("unit");
-      await createRedProofStep({ ...config, onProgress: (line) => void lines.push(line) }).run("unit");
+      await createRedProofStep(config).run();
+      await createRedProofStep({ ...config, onProgress: (line) => void lines.push(line) }).run();
       const said = "no test notices src/a.ts:1 `export const a = (): number => 2;` put back to its old text";
       expect([err.mock.calls, lines, out.mock.calls]).toEqual([[[`red-proof: ${said}`]], [said], []]);
     } finally {
@@ -208,6 +211,56 @@ describe("createDocSymbolsStep()", () => {
     });
 
     expect(step.watches).toEqual(["package.json", "src/a/mod.ts", "src/testing/harness.ts", "docs/**/*.md", "config", "config/**", "CHANGELOG.md"]);
+  });
+});
+
+describe("createDocSymbolsStep() — the release tag it reads its exports from", () => {
+  const stampAt = async (root: string, options: { releaseTagPrefix?: string } = { releaseTagPrefix: "v" }): Promise<string | undefined> =>
+    createDocSymbolsStep({ root, exports: {}, docs: ["docs"], ...options }).stamp?.(root);
+
+  it("stamps the latest tag's name and commit, which no tree hash sees", async () => {
+    const root = worktreeFixture({ "package.json": "{}\n" });
+    try {
+      const stamps = [await stampAt(root)];
+      for (const args of [
+        ["tag", "v1.0.0"],
+        ["commit", "-q", "--allow-empty", "-m", "second"],
+        ["tag", "v1.0.1"],
+        ["tag", "other"],
+      ]) {
+        gitIn(root, args);
+        stamps.push(await stampAt(root));
+      }
+      const [none, first, untagged, second, other] = stamps;
+      gitIn(root, ["tag", "-d", "v1.0.1"]);
+      const back = await stampAt(root);
+      gitIn(root, ["commit", "-q", "--allow-empty", "-m", "next"]);
+      gitIn(root, ["tag", "-f", "v1.0.0"]);
+      const moved = await stampAt(root);
+
+      expect([none, typeof first, back === first, moved === first]).toEqual(["none", "string", true, false]);
+      expect([untagged === first, second === first, other === second]).toEqual([true, false, true]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("stamps nothing without `releaseTagPrefix`, since it then reads no tag", async () => {
+    expect(await stampAt("/nowhere", {})).toBeUndefined();
+  });
+});
+
+describe("the rows that judge a build git ignores", () => {
+  it("run every time, so each may read its tier", () => {
+    const rows = [
+      createAssetManifestStep({ root: "/nowhere", assetConfig: "assets.config.ts" }),
+      createServiceWorkerStep({ root: "/nowhere", assetConfig: "assets.config.ts" }),
+    ];
+
+    expect(rows.map((step) => [step.label, step.everyRun])).toEqual([
+      ["validate-asset-manifest", true],
+      ["validate-service-worker", true],
+    ]);
   });
 });
 
@@ -456,6 +509,46 @@ describe("createPlaywrightProjectStep()", () => {
       expect(() => createPlaywrightProjectStep({ project })).toThrow("is not a plain identifier");
     });
   }
+});
+
+describe("builders — what a release carries over", () => {
+  const redProof = { root: "/nowhere", sources: ["src"], since: "pushed" };
+  const suites: [string, (options: StepOptions) => Step][] = [
+    ["createTestStep", createTestStep],
+    ["createBrowserStep", createBrowserStep],
+    ["createCrossEngineStep", createCrossEngineStep],
+    ["createWorkerdStep", createWorkerdStep],
+    ["createPlaywrightProjectStep", (options) => createPlaywrightProjectStep({ ...options, project: "integration" })],
+  ];
+  it.each(suites)("%s carries by default, and `releaseCarries: false` leaves the mark off", (_name, build) => {
+    expect([build({}).releaseCarries, build({ releaseCarries: true }).releaseCarries]).toEqual([true, true]);
+    expect(Object.hasOwn(build({ releaseCarries: false }), "releaseCarries")).toBe(false);
+  });
+
+  it("createRedProofStep under `since` carries whatever its stamp says, since a push moves the commit it names, unless told not to", () => {
+    const build = (options: StepOptions): Step => createRedProofStep(redProof, options);
+
+    expect([build({}).releaseCarries, build({ releaseCarries: true }).releaseCarries]).toEqual(["restamped", "restamped"]);
+    expect(Object.hasOwn(build({ releaseCarries: false }), "releaseCarries")).toBe(false);
+  });
+
+  const root = "/nowhere";
+  const others: [string, (options: StepOptions) => Step][] = [
+    ["createCheckStep", (options) => createCheckStep("validate-thing", () => createCheckResult([], ""), options)],
+    ["createTypecheckStep", createTypecheckStep],
+    ["createLintStep", createLintStep],
+    ["createFormatStep", createFormatStep],
+    ["createTypeAwareLintStep", createTypeAwareLintStep],
+    ["createRedProofStep with no `since`", (options) => createRedProofStep({ root, sources: ["src"] }, options)],
+    ["createChangelogCoverageStep", (options) => createChangelogCoverageStep({ root, packageName: "@acme/kit" }, options)],
+    ["createDeployUnarmedStep", (options) => createDeployUnarmedStep({ root }, options)],
+    ["createStraySecretFilesStep", (options) => createStraySecretFilesStep({ root }, options)],
+    ["createPackagingStep", (options) => createPackagingStep({ root, files: [], exports: EXPORTS, entries: [], required: [] }, options)],
+  ];
+  it.each(others)("%s carries only when its options say so", (_name, build) => {
+    expect(build({ releaseCarries: true }).releaseCarries).toBe(true);
+    expect([{}, { releaseCarries: false }].map((options) => Object.hasOwn(build(options), "releaseCarries"))).toEqual([false, false]);
+  });
 });
 
 describe("createBrowserRequirement() — no Playwright server named", () => {
@@ -1143,7 +1236,7 @@ describe("createQueryBudgetStep()", () => {
 
   it("judges the declaration its config names, under the config's root", async () => {
     const root = gateFixtureRoot({ "scripts/budgets.ts": "export const other = 1;\n" });
-    const result = await createQueryBudgetStep({ root, module: "scripts/budgets.ts" }).run("runtime");
+    const result = await createQueryBudgetStep({ root, module: "scripts/budgets.ts" }).run();
 
     expect([result.ok, result.findings.map(({ file, message }) => [file, message])]).toEqual([
       false,
@@ -1199,7 +1292,7 @@ describe("createConfigFileStep()", () => {
   it("runs the config-file check over the root it was given", async () => {
     const root = gateFixtureRoot({ "config/x.config.ts": 'import { defineX } from "x";\nexport const x = defineX({});\n' });
 
-    expect(await createConfigFileStep({ root }).run("static")).toEqual(checkConfigFiles({ root }));
+    expect(await createConfigFileStep({ root }).run()).toEqual(checkConfigFiles({ root }));
     rmSync(root, { recursive: true, force: true });
   });
 });
@@ -1222,7 +1315,7 @@ describe("createBundleShadowStep()", () => {
 
   it("runs the shadow check over the root and sources it was given, refusing a reached `.mjs`", async () => {
     const root = gateFixtureRoot({ "src/a.ts": "", "src/a.mjs": "", "src/b.ts": 'import "./a";\n' });
-    const result = await createBundleShadowStep({ root, sources: ["src"] }).run("static");
+    const result = await createBundleShadowStep({ root, sources: ["src"] }).run();
 
     expect([result.ok, result.findings.map((finding) => `${finding.file}:${finding.line}`)]).toEqual([false, ["src/b.ts:1"]]);
     expect(result).toEqual(checkBundleShadows({ root, sources: ["src"] }));
@@ -1286,11 +1379,11 @@ describe("createUnusedExportsStep() — the baseline fixer", () => {
     const root = fixture();
     const built = step(root);
 
-    expect((await built.run("static")).ok).toBe(false);
+    expect((await built.run()).ok).toBe(false);
     await built.fix?.();
 
     expect(JSON.parse(readFileSync(join(root, BASELINE), "utf-8"))).toEqual({ unusedExports: { "src/a.ts": ["lone"] } });
-    expect((await built.run("static")).ok).toBe(true);
+    expect((await built.run()).ok).toBe(true);
     rmSync(root, { recursive: true, force: true });
   });
 

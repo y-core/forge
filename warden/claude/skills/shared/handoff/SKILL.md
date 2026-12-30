@@ -87,16 +87,16 @@ A clean verdict leaves every task of the set recorded `reviewed`, and its block 
    gated, which must be the `tree:` the verdict block named.
 2. If the gate is red, move the task back to `doing`. Fix the cause and hand the task off again from step 1; `cc-tester` runs again only on
    that handoff's clean verdict (`AGENT_WORKFLOW.md` §4).
-3. If the scope is `HEAD~<n>..HEAD`, there is nothing to commit. Run `bun run verify:review --reuse`, and move the task to `done` only when it
-   prints `reused the passing runtime run of tree <hash>` for the `tree:` the reviewer's verdict block named.
+3. If the scope is `HEAD~<n>..HEAD`, there is nothing to commit. Run `bun run verify:commit`, and move the task to `done` only when it is green
+   and its verdict line ends `— tree <hash>` with the `tree:` the reviewer's verdict block named.
 4. Otherwise, ask the user to approve the commit, naming the task, the files it changes and the subject, which is the task's summary. One
    handoff is one commit (`AGENT_WORKFLOW.md` §4b).
 
 ## On the user's approval
 
-1. Run `bun run verify:review --reuse`. Commit only when it prints `reused the passing runtime run of tree <hash>` for the `tree:` the reviewer's
-   last verdict block named, and every task of the set is recorded `reviewed`. If it prints anything else, send the gate to `cc-tester` again
-   (`AGENT_WORKFLOW.md` §5b).
+1. Run `bun run verify:commit`, which repeats no step that passed on these bytes. Commit only when it is green, its verdict line ends
+   `— tree <hash>` with the `tree:` the reviewer's last verdict block named, and every task of the set is recorded `reviewed`. If it is red, move
+   the task back to `doing`; if it names another tree, hand the set off again (`AGENT_WORKFLOW.md` §5b).
 2. Commit with exactly the approved subject.
 3. Move the task to `done`, unless it is a reopened release task, which waits for the release re-run (`AGENT_WORKFLOW.md` §4b).
 4. Do not push. The user pushes from the host.

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
+import { rmSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { gitIn, worktreeFixture } from "../../src/tooling/cli/worktree.fixture";
+import { gateFixtureRoot } from "../../src/tooling/gate/checks/gate.fixture";
 import { createCloudflareWorkerSteps } from "../../src/tooling/gate/presets";
 import { isCheckStep } from "../../src/tooling/gate/steps";
 import { flattenStepTiers, mergeTiers, resolveTiers } from "../../src/tooling/gate/tiers";
@@ -36,7 +39,7 @@ describe("warden steps", () => {
   it("hands the config it was given to the check, rather than capturing one of its own", async () => {
     const step = createChangelogStep({ root: "/nowhere/forge-no-such-root", packageVersion: "1.0.0" });
 
-    const result = await step.run("static");
+    const result = await step.run();
 
     expect(result.ok).toBe(false);
     expect(result.findings.map((finding) => `${finding.file}: ${finding.message}`)).toEqual(["CHANGELOG.md: file does not exist"]);
@@ -73,6 +76,39 @@ describe("warden steps — watches", () => {
     ];
 
     expect(rows.filter((step) => Object.hasOwn(step, "watches")).map((step) => step.label)).toEqual([]);
+  });
+});
+
+describe("createChangelogStep() — the release tags it reads", () => {
+  const stampAt = async (root: string, tagPrefix?: string): Promise<string | undefined> =>
+    createChangelogStep({ root, packageVersion: "1.0.0", ...(tagPrefix === undefined ? {} : { tagPrefix }) }).stamp?.(root);
+
+  it("stamps the released versions, so a new version tag changes it and another tag does not", async () => {
+    const root = worktreeFixture({ "CHANGELOG.md": "# Changelog\n" });
+    try {
+      const untagged = await stampAt(root);
+      gitIn(root, ["tag", "v1.0.0"]);
+      const [released, prefixed] = [await stampAt(root), await stampAt(root, "app-v")];
+      gitIn(root, ["tag", "nightly"]);
+
+      expect([typeof released, released === untagged, prefixed === untagged, (await stampAt(root)) === released]).toEqual([
+        "string",
+        false,
+        true,
+        true,
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('stamps "none" outside a git repository, where no tag can be listed', async () => {
+    const root = gateFixtureRoot({ "CHANGELOG.md": "# Changelog\n" });
+    try {
+      expect(await stampAt(root)).toBe("none");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 

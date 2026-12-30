@@ -1,10 +1,10 @@
 import { describe, expect, it } from "bun:test";
 
 import { createCheckResult } from "./finding";
-import { DEFAULT_GATE_INPUTS, failsWhenAbsent, isCheckStep, selectStepRuns } from "./steps";
+import { DEFAULT_GATE_INPUTS, failsWhenAbsent, holdsPass, isCheckStep, selectStepRuns } from "./steps";
 import { flattenStepTiers, resolveTiers, createTierRef } from "./tiers";
 import { GATE_TIERS } from "./types";
-import type { GateTier, ResolvedTiers, Step, StepTiers } from "./types";
+import type { CheckResult, GateTier, ResolvedTiers, StampReadings, Step, StepPass, StepTiers } from "./types";
 
 function resolved(tiers: StepTiers): ResolvedTiers {
   const result = resolveTiers(tiers);
@@ -67,6 +67,78 @@ describe("isCheckStep()", () => {
     const result = selectStepRuns(ladder({ runtime: [check] }), { tier: "static" });
 
     expect(result.ok).toBe(false);
+  });
+});
+
+describe("a check that reads its tier", () => {
+  it("type-checks only as an `everyRun` step", () => {
+    const run = (tier: GateTier): CheckResult => createCheckResult([], tier);
+    const everyRun: Step = { label: "tiered", run, everyRun: true };
+    // @ts-expect-error a check that may be reused is given no tier to read
+    const reusable: Step = { label: "tiered", run };
+
+    expect([everyRun, reusable].map(isCheckStep)).toEqual([true, true]);
+  });
+});
+
+describe("selectStepRuns() — an `everyRun` step", () => {
+  it("runs whole at runtime though no pending change touches it, unlike the row beside it", () => {
+    const row = (label: string): Step => ({ label, tail: 1, cmd: [label], watches: ["db/**"] });
+    const table = resolved({ static: [], unit: [], runtime: [{ ...row("writes"), everyRun: true }, row("reads")] });
+    const reach = [[], ["docs/A.md"]].map((pending) => {
+      const selection = selectStepRuns(table, { tier: "runtime", pending });
+      return selection.ok ? selection.data.reach : selection.error;
+    });
+
+    expect(reach).toEqual([
+      { writes: "whole", reads: "untouched" },
+      { writes: "whole", reads: "untouched" },
+    ]);
+  });
+});
+
+describe("holdsPass()", () => {
+  const BASE = "a".repeat(40);
+  const OTHER = "b".repeat(40);
+  const plain: Step = { label: "s", tail: 1, cmd: ["s"] };
+  const stamped: Step = { ...plain, stamp: () => "unread" };
+  const judging: Step = { ...plain, judgesChange: true };
+  const readings = (over: Partial<StampReadings> = {}): StampReadings => ({ recorded: {}, stale: new Set(), unreadable: new Set(), ...over });
+
+  const cases: {
+    name: string;
+    step: Step;
+    pass: StepPass | undefined;
+    stamps?: Partial<StampReadings>;
+    base?: string;
+    changed?: boolean;
+    expected: boolean;
+  }[] = [
+    { name: "a pass and nothing to compare", step: plain, pass: {}, expected: true },
+    { name: "no pass", step: plain, pass: undefined, expected: false },
+    { name: "a pass a release carried", step: plain, pass: { carriedFrom: OTHER }, expected: true },
+    { name: "`everyRun` and a pass", step: { ...plain, everyRun: true }, pass: {}, expected: false },
+    { name: "an equal stamp", step: stamped, pass: { stamp: "1" }, stamps: { recorded: { s: "1" } }, expected: true },
+    {
+      name: "an equal stamp that another tree's pass has since replaced",
+      step: stamped,
+      pass: { stamp: "1" },
+      stamps: { recorded: { s: "1" }, stale: new Set(["s"]) },
+      expected: true,
+    },
+    { name: "a different stamp", step: stamped, pass: { stamp: "1" }, stamps: { recorded: { s: "2" } }, expected: false },
+    { name: "a stamp the pass never recorded", step: stamped, pass: {}, stamps: { recorded: { s: "1" } }, expected: false },
+    { name: "a recorded stamp that no longer names anything", step: stamped, pass: { stamp: "1" }, expected: false },
+    { name: "a stamp that names nothing, then and now", step: stamped, pass: {}, expected: true },
+    { name: "a stamp that throws, then and now", step: stamped, pass: {}, stamps: { unreadable: new Set(["s"]) }, expected: false },
+    { name: "another step's stamp that throws", step: stamped, pass: {}, stamps: { unreadable: new Set(["t"]) }, expected: true },
+    { name: "a change judged against the same base", step: judging, pass: { base: BASE }, base: BASE, changed: true, expected: true },
+    { name: "a change judged against another base", step: judging, pass: { base: OTHER }, base: BASE, changed: true, expected: false },
+    { name: "another base and no change to judge", step: judging, pass: { base: OTHER }, base: BASE, changed: false, expected: true },
+    { name: "another base and a change it does not judge", step: plain, pass: { base: OTHER }, base: BASE, changed: true, expected: true },
+  ];
+  it.each(cases)("is $expected for $name", ({ step, pass, stamps, base, changed = false, expected }) => {
+    expect(holdsPass(step, pass, { stamps: readings(stamps), base, changed })).toBe(expected);
   });
 });
 

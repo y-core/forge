@@ -149,12 +149,12 @@ describe("createRatchetStep()", () => {
     const root = fixture(files);
     const built = step(root);
 
-    expect((await built.run("unit")).ok).toBe(false);
+    expect((await built.run()).ok).toBe(false);
     await built.fix?.();
 
     const written = readFileSync(join(root, "config/rules-baseline.json"), "utf-8");
     expect(JSON.parse(written)).toEqual({ rules: { total: 1, reviewOnly: 1 } });
-    expect((await built.run("unit")).ok).toBe(true);
+    expect((await built.run()).ok).toBe(true);
   });
 
   it("writes the baseline in the layout the repository's formatter leaves unchanged", async () => {

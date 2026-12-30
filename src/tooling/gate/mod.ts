@@ -293,7 +293,18 @@ export type { CheckResult, Finding, FindingLevel } from "./types";
 export { createCheckResult, createFailure, formatCheckResult, formatFinding, reportCheck, createEmptyScanResult, createWarning } from "./finding";
 export type { AppContrastOptions, CloudflareWorkerDesignOptions, CloudflareWorkerStepOptions, GatePackage, LibraryStepOptions } from "./types";
 export { createAppContrastConfig, createCloudflareWorkerSteps, createLibrarySteps } from "./presets";
-export type { CheckStep, CommandStep, GateTier, SelectionPlan, Step, StepBase, StepReach, StepRequirement, StepResults } from "./types";
+export type {
+  CheckStep,
+  CommandStep,
+  EveryRunCheckStep,
+  GateTier,
+  SelectionPlan,
+  Step,
+  StepBase,
+  StepReach,
+  StepRequirement,
+  StepResults,
+} from "./types";
 export type { GateFailure, GateRunReport, StepReport, StepStatus, TestFailure } from "./types";
 export { DEFAULT_GATE_INPUTS, isCheckStep, selectStepRuns } from "./steps";
 export { flattenStepTiers, defineStepsConfig, isStepsConfig, mergeTiers, resolveTiers, createTierRef } from "./tiers";

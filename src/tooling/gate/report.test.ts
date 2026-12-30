@@ -9,6 +9,7 @@ import {
   formatCommitUnrecorded,
   parseCommandFailures,
   mapFindingFailures,
+  formatCarried,
   formatDuration,
   formatFailureExcerpt,
   formatFindingBlock,
@@ -21,8 +22,6 @@ import {
   formatReceiptStuck,
   formatReleaseUncleared,
   formatReceiptWithheld,
-  formatReused,
-  formatReuseMiss,
   listLabel,
   formatScopedBanner,
   formatStepLine,
@@ -166,6 +165,57 @@ describe("formatSummary()", () => {
     );
   });
 
+  const TREE = "0123456789abcdef0123456789abcdef01234567";
+  const run = { gate: "verify", skipped: 0, selected: 67, total: 67, scoped: false, ms: 12_340 };
+
+  it("counts the reused steps beside the passed ones, and ends a green line with the tree", () => {
+    expect([
+      formatSummary({ ...run, passed: 4, reused: 63, tree: TREE }),
+      formatSummary({ ...run, passed: 1, reused: 66, tree: TREE }),
+      formatSummary({ ...run, passed: 67, reused: 0, tree: TREE }),
+    ]).toEqual([
+      `✓ verify — 4 steps passed, 63 reused (12.3s) — tree ${TREE}`,
+      `✓ verify — 1 step passed, 66 reused (12.3s) — tree ${TREE}`,
+      `✓ verify — 67 steps passed (12.3s) — tree ${TREE}`,
+    ]);
+  });
+
+  it("says that no step ran when every one was reused, beside untouched ones or not", () => {
+    expect([
+      formatSummary({ ...run, passed: 0, reused: 67, tree: TREE }),
+      formatSummary({ ...run, passed: 0, reused: 66, untouched: 1, tree: TREE }),
+      formatSummary({ ...run, passed: 0, reused: 67 }),
+    ]).toEqual([
+      `✓ verify — no step ran, 67 reused (12.3s) — tree ${TREE}`,
+      `✓ verify — no step ran, 66 reused (12.3s) — tree ${TREE}`,
+      "✓ verify — no step ran, 67 reused (12.3s)",
+    ]);
+  });
+
+  it("ends the green line of a run whose every step was untouched with the tree too", () => {
+    expect(formatSummary({ ...run, passed: 0, untouched: 67, tree: TREE })).toBe(
+      `✓ verify — every step untouched by the pending changes (0 of 67 ran, 12.3s) — tree ${TREE}`,
+    );
+  });
+
+  it("counts the reused steps in a failure line, and names no tree there", () => {
+    expect(formatSummary({ ...run, passed: 2, reused: 60, failedAt: { label: "format", at: 65 }, tree: TREE })).toBe(
+      "✗ verify — failed at `format` (step 65 of 67, 60 reused, 12.3s)",
+    );
+  });
+
+  it("is not green, and names no tree, when a step was skipped beside reused ones", () => {
+    const some = formatSummary({ ...run, passed: 1, skipped: 1, reused: 65, tree: TREE });
+    const none = formatSummary({ ...run, passed: 0, skipped: 1, reused: 66, tree: TREE });
+
+    expect(some).toStartWith("○ verify — 1 step passed, 1 step skipped, 65 reused (");
+    expect(none).toStartWith("○ verify — 0 steps passed, 1 step skipped, 66 reused (");
+    expect([some, none].map((line) => [line.startsWith("✓"), line.includes(TREE)])).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+  });
+
   it("uses the gate verb verbatim, so `check` and `verify` stay distinguishable", () => {
     expect(formatSummary({ gate: "verify", passed: 8, skipped: 0, selected: 8, total: 8, scoped: false, ms: 4200 })).toBe(
       "✓ verify — 8 steps passed (4.2s)",
@@ -297,31 +347,6 @@ describe("formatFindingBlock()", () => {
   });
 });
 
-describe("formatReused()", () => {
-  const tree = "0123456789abcdef0123456789abcdef01234567";
-
-  it("names the tier and the full hash of the run it stands on, and says no step ran", () => {
-    expect(formatReused("verify", { tree, tier: "push", root: "/repo", table: "d".repeat(64), forge: "e".repeat(64), labels: ["lint"] })).toBe(
-      `✓ verify — reused the passing push run of tree ${tree}; no step ran`,
-    );
-  });
-});
-
-describe("formatReuseMiss()", () => {
-  it("says the tree has no passing run on record at the requested tier", () => {
-    expect(formatReuseMiss({ tree: "abc123", tier: "runtime" })).toBe(
-      "○ no passing run of tree abc123 on record at runtime or above; running the gate",
-    );
-  });
-
-  it("says there is no work tree when the hash is undefined", () => {
-    expect(formatReuseMiss({ tree: undefined, tier: "runtime" })).toBe("○ not a git work tree — no receipt to reuse; running the gate");
-    expect(formatReuseMiss({ tree: "abc123", tier: "runtime", recorded: false })).toBe(
-      "○ this step table keeps no receipt — no receipt to reuse; running the gate",
-    );
-  });
-});
-
 describe("formatUntouched()", () => {
   it("says how many pending changes left the step with nothing to run", () => {
     expect(formatUntouched("test:workerd", 3)).toBe("○ test:workerd — untouched by 3 changes");
@@ -329,17 +354,42 @@ describe("formatUntouched()", () => {
   });
 });
 
+describe("formatCarried()", () => {
+  it("counts the steps and names the tree their passes come from, claiming no whole push run", () => {
+    const tree = "0123456789abcdef0123456789abcdef01234567";
+    const lines = [formatCarried(71, tree), formatCarried(1, tree)];
+
+    expect(lines.map((line) => [/\b(\d+) steps?\b/.exec(line)?.[0], line.includes(tree), line.includes("push run")])).toEqual([
+      ["71 steps", true, false],
+      ["1 step", true, false],
+    ]);
+  });
+});
+
+describe("listLabel() — a step that runs nothing", () => {
+  it("names how the step is reached", () => {
+    const step: Step = { label: "db", tail: 1, cmd: ["db"] };
+
+    expect((["whole", "untouched", "reused"] as const).map((reach) => listLabel(step, "push", reach))).toEqual([
+      "db",
+      "db (untouched)",
+      "db (reused)",
+    ]);
+  });
+});
+
 describe("formatReceiptStuck()", () => {
-  it("names the receipt file a red run could not withdraw, and what `--reuse` would do meanwhile", () => {
-    expect(formatReceiptStuck("/repo/.git/worktrees/feature/forge-verify-receipt.json")).toBe(
-      "✗ the receipt could not be withdrawn — `--reuse` may answer from an earlier green run until `/repo/.git/worktrees/feature/forge-verify-receipt.json` is removed",
-    );
+  it("names the file to remove, and no flag that is gone", () => {
+    const path = "/repo/.git/worktrees/feature/forge-verify-receipt.json";
+    const line = formatReceiptStuck(path);
+
+    expect([line.startsWith("✗ "), line.includes(`\`${path}\``), line.includes("--reuse")]).toEqual([true, true, false]);
   });
 });
 
 describe("formatReceiptWithheld()", () => {
-  it("says the tree moved under the run, so nothing was recorded", () => {
-    expect(formatReceiptWithheld()).toBe("○ the tree changed during the run — no receipt written");
+  it("says that the tree moved under the run, so no pass was recorded", () => {
+    expect(formatReceiptWithheld()).toBe("○ the tree changed during the run — no pass recorded");
   });
 });
 

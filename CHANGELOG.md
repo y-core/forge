@@ -18,7 +18,30 @@ All notable changes to `@y-core/forge` are documented here. The format follows
 
 ## [Unreleased]
 
-_Nothing yet._
+### Breaking Changes
+
+- **`forge verify --reuse` is gone, because every run now reuses.** Delete the flag from your scripts. `--fresh` runs every step.
+- **A check no longer receives its tier unless its row sets `everyRun: true`.** A row that reads the tier fails to compile until it does, and its type
+  is then `EveryRunCheckStep` instead of `CheckStep`. `createAssetManifestStep` and `createServiceWorkerStep` now return that type.
+- **Set `everyRun: true` or a `stamp` on a row of your own that reads or writes a file git ignores**, or the gate skips it once it has passed
+  ([how to choose](src/tooling/gate/README.md#running-a-passed-step-again)).
+- **`StepReach` gains `"reused"`**, so a `switch` over it needs the case.
+
+### Changed
+
+- **`forge verify` runs no step twice on the same files.** After `verify:review`, `verify:commit` runs only what its tier adds, and so does
+  `verify:push` after that. A run that fails starts again at the failing step.
+- **A green, unscoped run ends its verdict with the tree it speaks for.** Run `warden sync`: the skills and agents now match on that line.
+- **A release after a green `verify:push` runs only the steps that can read the version and the changelog**, and carries every test suite's pass
+  over ([what makes the whole gate run](src/tooling/release/README.md#staging-files-and-choosing-the-gate)).
+- **`StepOptions` and `StepBase` gain `releaseCarries`.** The unit suite, `red-proof:unpushed` and the Playwright steps set it; pass
+  `releaseCarries: false` to run one at every release. A row whose `stamp` changed runs either way.
+- **`tooling/gate/types` gains `StepPass`, `ReceiptKey`, `CarriedPasses`, `StampReadings` and `GateRunRecord`**, internal shapes of the pass record.
+
+### Fixed
+
+- **Recreating a deleted release tag no longer repeats the whole gate.**
+- **`validate-changelog` and `validate-doc-symbols` run again when a git tag they read changes.** Before, `--reuse` answered for them.
 
 ---
 

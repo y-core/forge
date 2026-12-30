@@ -380,8 +380,8 @@ const TIERS: StepTiers = {
     }),
     {
       ...workerFences,
-      run: async (gateTier) => {
-        const passes = [await workerFences.run(gateTier), await nodeFences.run(gateTier)];
+      run: async () => {
+        const passes = [await workerFences.run(), await nodeFences.run()];
         const misowned = checkFenceOwners(
           sourceReadmes,
           [uiReadmes, NODE_README_FENCES, readmeFences],

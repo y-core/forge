@@ -264,7 +264,7 @@ export function createCloudflareWorkerSteps(stated: CloudflareWorkerStepOptions 
   const steps: Step[] = [createCheckStep("validate-preset-options", () => checkPresetOptions(stated), {})];
 
   if (options.wranglerTypes !== false) {
-    steps.push(createCheckStep("types:cf-runtime", () => generateRuntimeTypes(root, options.workerConfig), {}));
+    steps.push({ ...createCheckStep("types:cf-runtime", () => generateRuntimeTypes(root, options.workerConfig), {}), everyRun: true });
     steps.push({
       ...createCheckStep("validate-generated-types", () => checkGeneratedTypes(root), {}),
       stamp: () =>
@@ -279,6 +279,7 @@ export function createCloudflareWorkerSteps(stated: CloudflareWorkerStepOptions 
       label: "types:assets",
       tail: 20,
       cmd: ["forge", "assets", "gen", "types", "--config", options.assetConfig, "--out", assetOut, "--root", root],
+      everyRun: true,
     });
     steps.push(createAssetManifestStep({ root, assetConfig: options.assetConfig, assetsPath: assetOut }));
     steps.push(createServiceWorkerStep({ root, assetConfig: options.assetConfig, assetsPath: assetOut }));

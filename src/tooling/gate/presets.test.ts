@@ -1268,6 +1268,17 @@ async function classOrderResult(options: Parameters<typeof appSteps>[0]): Promis
 }
 
 describe("createCloudflareWorkerSteps() — the generated-type commands", () => {
+  it("runs the rows that write or judge a gitignored build every time, and no other", () => {
+    const rows = workerRows(EVERY_OPTION).filter((step) => step.everyRun === true);
+
+    expect(rows.map((step) => step.label).sort()).toEqual([
+      "types:assets",
+      "types:cf-runtime",
+      "validate-asset-manifest",
+      "validate-service-worker",
+    ]);
+  });
+
   it("stamps validate-generated-types by its verdict, so a stray file in the gitignored `.types/` changes the stamp", async () => {
     const root = gateFixtureRoot();
     try {
@@ -1722,7 +1733,8 @@ function envRoot(files: Record<string, string>): string {
 
 function envSchemaRow(options: CloudflareWorkerStepOptions): CheckStep {
   const row = workerRows(options).find((step) => step.label === "validate-env-schema");
-  if (row === undefined || !isCheckStep(row) || row.fix === undefined) throw new Error("no fixable validate-env-schema row");
+  if (row === undefined || !isCheckStep(row) || row.everyRun === true || row.fix === undefined)
+    throw new Error("no fixable validate-env-schema row");
   return row;
 }
 
@@ -1737,9 +1749,9 @@ describe("createCloudflareWorkerSteps() — the env-schema row", () => {
     await row.fix?.();
     writeFileSync(join(root, "wrangler.jsonc"), SECRETS_WRANGLER.replace("BASE_URL", "SITE_URL"));
 
-    expect(fileAndCommand(await row.run("static"))).toEqual([false, [["src/app/env.schema.ts", "run `forge cf gen env`"]]]);
+    expect(fileAndCommand(await row.run())).toEqual([false, [["src/app/env.schema.ts", "run `forge cf gen env`"]]]);
     await row.fix?.();
-    expect(fileAndCommand(await row.run("static"))).toEqual([true, []]);
+    expect(fileAndCommand(await row.run())).toEqual([true, []]);
   });
 
   it("fails a ratelimits period changed in wrangler.jsonc without regenerating, naming the schema file, and passes after its fix", async () => {
@@ -1753,9 +1765,9 @@ describe("createCloudflareWorkerSteps() — the env-schema row", () => {
     await row.fix?.();
     writeFileSync(join(root, "wrangler.jsonc"), limited(10));
 
-    expect(fileAndCommand(await row.run("static"))).toEqual([false, [["src/app/env.schema.ts", "run `forge cf gen env`"]]]);
+    expect(fileAndCommand(await row.run())).toEqual([false, [["src/app/env.schema.ts", "run `forge cf gen env`"]]]);
     await row.fix?.();
-    expect(fileAndCommand(await row.run("static"))).toEqual([true, []]);
+    expect(fileAndCommand(await row.run())).toEqual([true, []]);
   });
 
   const LIMITER = `{ "name": "LOGIN_LIMITER", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } }`;
@@ -1780,7 +1792,7 @@ describe("createCloudflareWorkerSteps() — the env-schema row", () => {
       const row = envSchemaRow({ root });
       await row.fix?.();
       writeFileSync(join(root, "wrangler.jsonc"), wrangler);
-      const result = await row.run("static");
+      const result = await row.run();
 
       expect(fileAndCommand(result)).toEqual([false, [["wrangler.jsonc", "run `forge cf gen env`"]]]);
       expect(names.filter((fragment) => !result.findings[0]?.message.includes(fragment))).toEqual([]);
@@ -1797,7 +1809,7 @@ describe("createCloudflareWorkerSteps() — the env-schema row", () => {
       limited(`, "env": { "dev": { "ratelimits": [${LIMITER.replace('"limit": 5', '"limit": 500')}] } }`),
     );
 
-    expect(fileAndCommand(await row.run("static"))).toEqual([true, []]);
+    expect(fileAndCommand(await row.run())).toEqual([true, []]);
   });
 
   it("passes on the schema its own fix writes", async () => {
@@ -1805,14 +1817,14 @@ describe("createCloudflareWorkerSteps() — the env-schema row", () => {
     const row = envSchemaRow({ root });
     await row.fix?.();
 
-    expect((await row.run("static")).ok).toBe(true);
+    expect((await row.run()).ok).toBe(true);
   });
 
   it("passes on the schema the command's renderer produces, so the row and `forge cf gen env` agree", async () => {
     const root = envRoot({ "wrangler.jsonc": SECRETS_WRANGLER });
     writeFileSync(join(root, "src/app/env.schema.ts"), (await renderEnvSchema(root, defaultEnvFlags())).text);
 
-    expect((await envSchemaRow({ root }).run("static")).ok).toBe(true);
+    expect((await envSchemaRow({ root }).run()).ok).toBe(true);
   });
 
   it("names the first line that differs, as committed and as freshly rendered", async () => {
@@ -1821,15 +1833,13 @@ describe("createCloudflareWorkerSteps() — the env-schema row", () => {
     await row.fix?.();
     writeFileSync(join(root, "wrangler.jsonc"), SECRETS_WRANGLER.replace("BASE_URL", "SITE_URL"));
 
-    expect((await row.run("static")).findings[0]?.detail?.[0]).toBe(
-      "line 10: committed `  BASE_URL: v.string(),`, fresh `  SITE_URL: v.string(),`",
-    );
+    expect((await row.run()).findings[0]?.detail?.[0]).toBe("line 10: committed `  BASE_URL: v.string(),`, fresh `  SITE_URL: v.string(),`");
   });
 
   it("fails a missing schema file, naming the file and the regenerate command", async () => {
     const root = envRoot({ "wrangler.jsonc": SECRETS_WRANGLER });
 
-    expect(fileAndCommand(await envSchemaRow({ root }).run("static"))).toEqual([false, [["src/app/env.schema.ts", "run `forge cf gen env`"]]]);
+    expect(fileAndCommand(await envSchemaRow({ root }).run())).toEqual([false, [["src/app/env.schema.ts", "run `forge cf gen env`"]]]);
   });
 
   const unloadable = [
@@ -1842,7 +1852,7 @@ describe("createCloudflareWorkerSteps() — the env-schema row", () => {
     it(`reports ${name} as a finding on the wrangler file rather than throwing`, async () => {
       const root = envRoot(files);
 
-      expect(fileAndCommand(await envSchemaRow({ root }).run("static"))).toEqual([false, [["wrangler.jsonc", "run `forge cf gen env`"]]]);
+      expect(fileAndCommand(await envSchemaRow({ root }).run())).toEqual([false, [["wrangler.jsonc", "run `forge cf gen env`"]]]);
     });
   }
 
@@ -1853,7 +1863,7 @@ describe("createCloudflareWorkerSteps() — the env-schema row", () => {
   it("names a moved `envSchema.out` in the regenerate command", async () => {
     const root = envRoot({ "wrangler.jsonc": SECRETS_WRANGLER });
 
-    expect(fileAndCommand(await envSchemaRow({ root, envSchema: { out: "src/app/env-schema.ts" } }).run("static"))).toEqual([
+    expect(fileAndCommand(await envSchemaRow({ root, envSchema: { out: "src/app/env-schema.ts" } }).run())).toEqual([
       false,
       [["src/app/env-schema.ts", "run `forge cf gen env --out src/app/env-schema.ts`"]],
     ]);
@@ -1864,7 +1874,7 @@ describe("createCloudflareWorkerSteps() — the env-schema row", () => {
     const row = envSchemaRow({ root, envSchema: { out: "src/app/env-schema.ts" } });
     await row.fix?.();
     const header = readFileSync(join(root, "src/app/env-schema.ts"), "utf-8").split("\n")[0];
-    const passed = (await row.run("static")).ok;
+    const passed = (await row.run()).ok;
     writeFileSync(join(root, "src/app/env-schema.ts"), "export {};\n");
 
     expect([header, passed, existsSync(join(root, "src/app/env.schema.ts"))]).toEqual([
@@ -1872,13 +1882,13 @@ describe("createCloudflareWorkerSteps() — the env-schema row", () => {
       true,
       false,
     ]);
-    expect(fileAndCommand(await row.run("static"))[1].map(([file]) => file)).toEqual(["src/app/env-schema.ts"]);
+    expect(fileAndCommand(await row.run())[1].map(([file]) => file)).toEqual(["src/app/env-schema.ts"]);
   });
 
   it("names a moved `envSchema.config` in the regenerate command", async () => {
     const root = envRoot({ "wrangler.jsonc": SECRETS_WRANGLER });
 
-    expect(fileAndCommand(await envSchemaRow({ root, envSchema: { config: "config/app.env.ts" } }).run("static"))[1]).toEqual([
+    expect(fileAndCommand(await envSchemaRow({ root, envSchema: { config: "config/app.env.ts" } }).run())[1]).toEqual([
       ["src/app/env.schema.ts", "run `forge cf gen env --config config/app.env.ts`"],
     ]);
   });
@@ -1897,11 +1907,11 @@ describe("createCloudflareWorkerSteps() — the env-schema row", () => {
   it("reads the worker config `workerConfig` names, and passes it as `--wrangler`", async () => {
     const root = envRoot({ "wrangler.workers.jsonc": SECRETS_WRANGLER });
     const row = envSchemaRow({ root, workerConfig: "wrangler.workers.jsonc" });
-    const before = fileAndCommand(await row.run("static"));
+    const before = fileAndCommand(await row.run());
     await row.fix?.();
 
     expect(before).toEqual([false, [["src/app/env.schema.ts", "run `forge cf gen env --wrangler wrangler.workers.jsonc`"]]]);
-    expect((await row.run("static")).ok).toBe(true);
+    expect((await row.run()).ok).toBe(true);
   });
 
   it("declares no watches", () => {

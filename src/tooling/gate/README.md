@@ -250,6 +250,25 @@ export const stepsConfig = defineStepsConfig({
 });
 ```
 
+## Running a passed step again
+
+The gate remembers each step that passed on the current files and does not run it again, at any tier. After `verify:review`, `verify:commit` runs
+only the steps `runtime` adds. A green run ends with the tree it speaks for:
+
+```text
+✓ verify — 4 steps passed, 63 reused (12.3s) — tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904
+```
+
+A changed file, step table, forge or Bun version makes every step run again. `--only` and `--affected` neither use nor record a pass.
+
+**Pass `--fresh` after you change something the gate cannot see**: a `node_modules` that disagrees with the lockfile, a browser server rebuilt at
+the same version, or an ignored file your tests read. For a row of your own that reads such an input every time, declare one of these:
+
+| The row | Declare |
+| --- | --- |
+| Reads or writes a file git ignores, or reads its tier | `everyRun: true`, and it runs every time |
+| Reads an input you can name in a string, such as a tool's version | `stamp`, and it runs when the string changes |
+
 ## Clearing a commit for a push
 
 A green `bun run verify:push` on a clean checkout clears that commit, and a `pre-push` hook on your host refuses a guarded push of any other
@@ -275,10 +294,27 @@ Push by the name of a remote. The hook reads `main` from the remote's tracking r
 An app's deploy steps are the [`tooling/cf` README][cf-live]'s.
 
 The gate prints `✓ <sha> may be pushed` when it clears the commit. It clears none when you have uncommitted changes, or under `--only`,
-`--affected` or a `--config` of your own. If you ran it just before committing, `bun run verify:push --reuse` clears the new commit at once.
-Where `origin/main` already held `HEAD` before that commit, it runs the gate again, because `red-proof:unpushed` then compares with another commit.
+`--affected` or a `--config` of your own. If you ran it just before committing, run it again: it repeats no step that passed, and clears the new
+commit.
 
 `git push --no-verify` skips the hook. Keep it for an emergency, because nothing then proves the gate passed.
+
+### Carrying a pass into a release
+
+`forge release` changes the version and the changelog, then runs `verify:push`. When `verify:push` passed on `HEAD`, only the steps that
+can read those files run, and one line counts the steps carried over. The unit suite, the Playwright steps and `red-proof:unpushed` always carry
+over. To run one at every release, opt its row out:
+
+```ts
+import { createTestStep } from "@y-core/forge/tooling/gate";
+
+createTestStep({ releaseCarries: false });
+```
+
+A row whose `stamp` changed runs again, except `red-proof:unpushed`, whose stamp names a commit that a push moves.
+
+Set `releaseCarries: true` on a slow step of your own whose verdict cannot depend on the version or the changelog. Without it, a step that
+declares no `watches` runs at every release. [The release README][release-gate] lists what makes the whole gate run.
 
 ### Installing the hook on the host
 
@@ -357,7 +393,8 @@ export function checkBindings(config: { root: string; sources: readonly string[]
 process.exit(reportCheck(checkBindings({ root, sources: ["src"] })));
 ```
 
-`createCheckStep(label, run, options)` wraps it as a row, and the gate hands `run` the run's tier.
+`createCheckStep(label, run, options)` wraps it as a row. A check whose answer depends on the tier is an `EveryRunCheckStep`: set
+`everyRun: true` on the row, and the gate hands `run` the tier ([why](#running-a-passed-step-again)).
 `createWarning` reports a finding that does not fail. [`BUILD_TOOLING.md`][bt-2i] §2i owns the naming vocabulary for check functions.
 
 ## Testing your own step table
@@ -432,6 +469,7 @@ const result = promoteUnreleased(source, {
 [lint-readme]: ../lint/README.md
 [playwright-readme]: ../playwright/README.md
 [relax-readme]: ../../relax/README.md
+[release-gate]: ../release/README.md#staging-files-and-choosing-the-gate
 [release-readme]: ../release/README.md
 [t-apps-6a]: ../../../warden/canon/apps/TESTING.md#6a-one-command-nested-tiers
 [t-apps-6e]: ../../../warden/canon/apps/TESTING.md#6e-one-tier-per-moment

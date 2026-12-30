@@ -87,6 +87,19 @@ export const releaseConfig = defineReleaseConfig({
 });
 ```
 
+**Run `bun run verify:push` on the commit first, and the release is short.** The default gate is `bun run verify:push`, which repeats no
+step that already passed:
+
+| Since the last green `verify:push` | The release runs |
+| --- | --- |
+| Nothing changed, as when you recreate a deleted tag | only a step marked `everyRun`, or one whose `stamp` changed, such as `validate-changelog`, which reads the tags |
+| Only the release's own edits: the version, `CHANGELOG.md` and `config/changelog-sections.json` | the steps that can read those files; every test suite's pass carries over |
+| The changelog alone, as when you release a version again after fixing its notes | the whole gate |
+| Anything else, including a file `stageFiles` adds or a changelog at another path | the whole gate |
+
+After you rebuild a browser server or edit `node_modules`, run `bun run verify:push --fresh` before the release, because the gate sees neither. To
+make a suite run at every release, set `releaseCarries: false` on its step ([`@y-core/forge/tooling/gate`][gate-production]).
+
 The default gate also clears the release commit for a push ([`@y-core/forge/tooling/gate`][gate-production]). The release clears nothing, and
 says so, under `--allow-unverified`, under a gate below `--tier push`, or when the commit does not hold exactly what the gate judged. Run
 `bun run verify:push` on the commit before you push it.

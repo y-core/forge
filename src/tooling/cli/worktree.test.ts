@@ -22,6 +22,7 @@ import {
   worktreeSourcesAt,
   worktreeLatestTag,
   worktreeTracked,
+  worktreeTree,
   worktreeUnignored,
 } from "./worktree";
 import { cloneWorktree, failingGit, gitIn, gitWorkTree, worktreeFixture } from "./worktree.fixture";
@@ -538,6 +539,33 @@ describe("worktreeHead()", () => {
 
     expect(worktreeHead(root)).toBeUndefined();
     expect(worktreeHead(fixtureRoot())).toBeUndefined();
+  });
+});
+
+describe("worktreeTree()", () => {
+  it("names the tree HEAD's commit holds, whatever the working tree holds", () => {
+    const root = worktreeClone();
+    writeFileSync(join(root, "a.txt"), "edited\n");
+
+    expect(worktreeTree(root)).toBe(headTree(root));
+  });
+
+  it("reads at another ref, and is undefined for a ref that names no commit", () => {
+    const root = worktreeClone();
+    const first = headTree(root);
+    gitIn(root, ["tag", "v1"]);
+    writeFileSync(join(root, "a.txt"), "second\n");
+    gitIn(root, ["commit", "-qam", "second"]);
+
+    expect([worktreeTree(root, "v1"), worktreeTree(root), worktreeTree(root, "v9")]).toEqual([first, headTree(root), undefined]);
+    expect(headTree(root)).not.toBe(first);
+  });
+
+  it("is undefined in a repository with no commit yet, and outside a work tree", () => {
+    const root = fixtureRoot(FILES, "forge-worktree-");
+    gitIn(root, ["init", "-q"]);
+
+    expect([worktreeTree(root), worktreeTree(fixtureRoot())]).toEqual([undefined, undefined]);
   });
 });
 

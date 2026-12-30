@@ -16,7 +16,7 @@ defers:
 ### 1a. Preparing before the review starts
 
 1. **Run the `unit` tier yourself on the tree under review** (`AGENT_WORKFLOW.md` §4), so a pre-existing failure is not blamed on the change.
-   Neither the author's report of a green check nor a reuse without a receipt for these exact bytes stands in for it. Where the scope is not
+   Neither the author's report of a green check nor a reuse without a pass on these exact bytes stands in for it. Where the scope is not
    the checkout as it stands, say so. The full gate is not the reviewer's to run.
 2. **Read the route map, then the controller binding.** Together they say which routes exist and what guards each, the question most findings
    turn on. Skipping this produces the most common false positive: a "missing" guard that sits in the route's middleware list.

@@ -57,7 +57,13 @@ by running it again. The README teaches the [sequence](../src/tooling/release/RE
 **A release writes its files, then gates, then commits**, so the gate judges the exact bytes the tag names and its pass can clear the commit for a
 push. The README says [what a failed gate leaves](../src/tooling/release/README.md#finishing-a-release-over-several-runs).
 
-**A release refuses when HEAD or the working tree changes while its gate runs.** The gate runs for minutes in a checkout other sessions write to.
+**A release carries the passes of `HEAD` over** when it changes only the version, the changelog and its digests, and runs the steps that can read
+those files ([release README](../src/tooling/release/README.md#staging-files-and-choosing-the-gate)). **The suites carry over whatever they
+read**, marked `releaseCarries`: only the version may differ in `package.json`, so its exports and dependencies are the ones they passed on.
+`red-proof:unpushed` carries over even when its stamp moves, because a push alone moves the commit it names. A release whose version is already
+committed carries nothing.
+
+**A release refuses when HEAD or the working tree changes while its gate runs.** The gate can run for minutes in a checkout other sessions write to.
 
 ### 2c. Git and manifest internals
 
@@ -95,11 +101,20 @@ the check cannot read.
 not the table.** A tier includes a lower one through `createTierRef()`, and nothing sorts a tier, so each preset tier above `static` leads with its
 reference.
 
-**The formatters in `src/tooling/gate/report.ts` stay unpublished**, so gate lines are not frozen fleet-wide. **The `--reuse` receipt lives in the
-git directory**, because in the working tree it would need every consumer's `.gitignore` and would change the tree hash it records. A reviewer's
-baseline rests on that receipt, never on an author's report
-([`CODE_REVIEW.md`](../warden/canon/libs/CODE_REVIEW.md#1a-preparing-before-the-review-starts) §1a). **A commit cleared for a push has
-its own record** ([`CLOUDFLARE_TOOLING.md`](CLOUDFLARE_TOOLING.md) §2), because the next run replaces the one receipt.
+**The formatters in `src/tooling/gate/report.ts` stay unpublished**, so gate lines are not frozen fleet-wide.
+
+**A pass is keyed by the tree, root, step table, forge and Bun version, and by the step's stamp**, and by `HEAD` too where the step judges only the
+pending change. [`TESTING.md`](../warden/canon/libs/TESTING.md#6e-what-the-runner-promises) §6e owns when it answers, and the
+[gate README](../src/tooling/gate/README.md#running-a-passed-step-again) what it cannot see.
+
+- **A step keeps its pass when a later one fails**, so the next run starts at the failure. A red step loses its own, and no pass from another tree
+  answers for it until it passes on these bytes.
+- **A scoped run gives no pass because it may skip a step that writes what a later one reads.**
+
+**The passes live in the git directory**, because in the working tree they would need every consumer's `.gitignore` and would change the tree
+hash that keys them. A reviewer's baseline rests on them, never on an author's report
+([`CODE_REVIEW.md`](../warden/canon/libs/CODE_REVIEW.md#1a-preparing-before-the-review-starts) §1a). **A commit cleared for a push has its own
+record** ([`CLOUDFLARE_TOOLING.md`](CLOUDFLARE_TOOLING.md) §2), because the hook that reads it runs on a host with no Bun.
 
 ### 2g. createCloudflareWorkerSteps — the fleet preset
 
@@ -201,7 +216,8 @@ disagrees with the lockfile on purpose; a plain `bun i` restores the pinned tag.
 
 **The release gate is `verify:push`, which reads nothing outside this checkout**, so no consumer can block a forge release. Component coverage
 is the demonstrator's check; run it after `dev:forge` (§2k) to see it ahead of a release. `verify:push` holds the cross-engine row, so a
-machine without both Playwright servers cannot cut a release ([`TEST_RUNNERS.md`](TEST_RUNNERS.md#1g-the-cross-engine-subset) §1g).
+machine without both Playwright servers can cut a release only from a commit whose pass carries over (§2a,
+[`TEST_RUNNERS.md`](TEST_RUNNERS.md#1g-the-cross-engine-subset) §1g).
 
 **`engines.bun`'s floor is `packageManager`'s version**, and the release workflow installs that version, so the release gate runs on exactly the
 floor. Raise both in one change; `validate-packaging` fails while they differ.

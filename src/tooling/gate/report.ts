@@ -3,7 +3,7 @@ import type { Colorize } from "../term/types";
 import { formatFinding } from "./finding";
 import { failsWhenAbsent, listRequirements } from "./steps";
 import type { Finding, GateFailure } from "./types";
-import type { GateReceipt, GateTier, Step, StepReach } from "./types";
+import type { GateTier, Step, StepReach } from "./types";
 import type { SummaryInput } from "./types";
 
 /** Formats a duration for a step line, rendering sub-50ms as `<0.1s`. */
@@ -72,27 +72,33 @@ export function formatScopedBanner(selected: number, total: number, style: Color
   return `${style.yellow("⚠")} scoped run (${selected} of ${total} steps) — not the gate`;
 }
 
-/** Formats the single closing line, naming the failing step when there is one. */
+/** Formats the single closing line, naming the failing step when there is one, and `input.tree` last on a green one. */
 export function formatSummary(input: SummaryInput, style: Colorize = stylePlain): string {
   const scoped = input.scoped ? ` ${formatScopedBanner(input.selected, input.total, style)}` : "";
   const skipped = input.skipped === 0 ? "" : `, ${input.skipped} skipped`;
+  const count = input.reused ?? 0;
+  const reused = count === 0 ? "" : `, ${count} reused`;
   if (input.failedAt !== undefined) {
-    const progress = `step ${input.failedAt.at} of ${input.selected}${skipped}`;
+    const progress = `step ${input.failedAt.at} of ${input.selected}${skipped}${reused}`;
     return `${style.red("✗")} ${input.gate} — failed at \`${input.failedAt.label}\` (${progress}, ${formatDuration(input.ms)})${scoped}`;
   }
-  if (input.passed === 0 && (input.untouched ?? 0) > 0 && input.skipped === 0) {
-    return `${style.green("✓")} ${input.gate} — every step untouched by the pending changes (0 of ${input.selected} ran, ${formatDuration(input.ms)})${scoped}`;
+  const tree = input.tree === undefined ? "" : ` — tree ${input.tree}`;
+  if (input.passed === 0 && count > 0 && input.skipped === 0) {
+    return `${style.green("✓")} ${input.gate} — no step ran${reused} (${formatDuration(input.ms)})${tree}${scoped}`;
   }
-  if (input.passed === 0) {
+  if (input.passed === 0 && (input.untouched ?? 0) > 0 && input.skipped === 0) {
+    return `${style.green("✓")} ${input.gate} — every step untouched by the pending changes (0 of ${input.selected} ran, ${formatDuration(input.ms)})${tree}${scoped}`;
+  }
+  if (input.passed === 0 && count === 0) {
     return `${style.red("✗")} ${input.gate} — every step skipped (0 of ${input.selected} ran, ${formatDuration(input.ms)}) — refusing to report a green gate that ran nothing${scoped}`;
   }
   const plural = input.passed === 1 ? "step" : "steps";
   if (input.skipped > 0) {
     const which = input.skipped === 1 ? "step" : "steps";
-    const head = `${input.passed} ${plural} passed, ${input.skipped} ${which} skipped (${formatDuration(input.ms)})`;
+    const head = `${input.passed} ${plural} passed, ${input.skipped} ${which} skipped${reused} (${formatDuration(input.ms)})`;
     return `${style.yellow("○")} ${input.gate} — ${head} — not green: ${input.skipped} ${which} never ran; install what each skip line above names${scoped}`;
   }
-  return `${style.green("✓")} ${input.gate} — ${input.passed} ${plural} passed (${formatDuration(input.ms)})${scoped}`;
+  return `${style.green("✓")} ${input.gate} — ${input.passed} ${plural} passed${reused} (${formatDuration(input.ms)})${tree}${scoped}`;
 }
 
 /** Formats the `--list` output: the resolved selection, one label per line. */
@@ -109,7 +115,7 @@ export function formatList(
 
 /** The `--list` label of a step: its own, with how it reaches pending changes and the dependency it is conditional on below the `runtime` tier. */
 export function listLabel(step: Step, tier: GateTier, reach: StepReach = "whole"): string {
-  const label = reach === "whole" ? step.label : `${step.label} (untouched)`;
+  const label = reach === "whole" ? step.label : `${step.label} (${reach})`;
   const tools = listRequirements(step)
     .map((required) => required.tool)
     .join(", ");
@@ -120,6 +126,11 @@ export function listLabel(step: Step, tier: GateTier, reach: StepReach = "whole"
 /** Formats the line shown for a step no pending change touches, which the `runtime` tier runs nothing for. */
 export function formatUntouched(label: string, changes: number, style: Colorize = stylePlain): string {
   return `${style.yellow("○")} ${label} — untouched by ${changes} change${changes === 1 ? "" : "s"}`;
+}
+
+/** Formats the one line shown for every step a release carries over from its pass on `tree`, the one `HEAD` holds. */
+export function formatCarried(count: number, tree: string, style: Colorize = stylePlain): string {
+  return `${style.yellow("○")} ${count} step${count === 1 ? "" : "s"} carried over from passes on HEAD's tree ${tree}`;
 }
 
 /** Formats the `--fix` closing line, which always points at the run that confirms it. */
@@ -148,26 +159,14 @@ export function formatLeftInTemp(entries: readonly string[]): string {
   return `left in its TMPDIR: ${entries.join(", ")}`;
 }
 
-/** Formats the verdict of a `--reuse` run answered by a recorded receipt, naming the tier and tree it stands on. */
-export function formatReused(gate: string, receipt: GateReceipt, style: Colorize = stylePlain): string {
-  return `${style.green("✓")} ${gate} — reused the passing ${receipt.tier} run of tree ${receipt.tree}; no step ran`;
-}
-
-/** Formats the line a `--reuse` run prints before running the gate, saying why no receipt answered it. */
-export function formatReuseMiss(miss: { tree: string | undefined; tier: GateTier; recorded?: boolean }, style: Colorize = stylePlain): string {
-  if (miss.tree === undefined) return `${style.yellow("○")} not a git work tree — no receipt to reuse; running the gate`;
-  if (miss.recorded === false) return `${style.yellow("○")} this step table keeps no receipt — no receipt to reuse; running the gate`;
-  return `${style.yellow("○")} no passing run of tree ${miss.tree} on record at ${miss.tier} or above; running the gate`;
-}
-
-/** Formats the line shown when the tree changed during a green run, so no receipt was written. */
+/** Formats the line shown when the tree changed during a run, so no pass was recorded. */
 export function formatReceiptWithheld(style: Colorize = stylePlain): string {
-  return `${style.yellow("○")} the tree changed during the run — no receipt written`;
+  return `${style.yellow("○")} the tree changed during the run — no pass recorded`;
 }
 
-/** Formats the line a red run prints when the receipt an earlier green run recorded could not be withdrawn. */
+/** Formats the line a red run prints when the failed step's earlier pass could not be withdrawn. */
 export function formatReceiptStuck(path: string, style: Colorize = stylePlain): string {
-  return `${style.red("✗")} the receipt could not be withdrawn — \`--reuse\` may answer from an earlier green run until \`${path}\` is removed`;
+  return `${style.red("✗")} the failed step's earlier pass could not be withdrawn, and a later run may reuse it — remove \`${path}\`, or pass \`--fresh\``;
 }
 
 /** Formats the line naming the commit a `push` pass cleared for a push. */

@@ -2403,6 +2403,193 @@ describe("forge release end to end in a real repository", () => {
     }
   });
 
+  describe("over a real push gate, run by the default gate command", () => {
+    const TOOLING = join(import.meta.dir, "..");
+    const WHOLE = ["suite", "changelog", "source"];
+
+    function gatedRepo() {
+      const fixture = releaseRepo();
+      const { root, scratch } = fixture;
+      const [runs, red] = [join(scratch, "steps"), join(scratch, "red")];
+      const verify = `bun ${join(TOOLING, "root/bin.ts")} verify --root . --tier push`;
+      writeFileSync(
+        join(root, "package.json"),
+        `${JSON.stringify({ ...JSON.parse(MANIFEST_1_0_0), scripts: { "verify:push": verify } }, null, 2)}\n`,
+      );
+      rmSync(join(root, DEFAULT_RELEASE_CONFIG));
+      writeFileSync(
+        join(root, DEFAULT_STEPS_CONFIG),
+        [
+          'import { appendFileSync, existsSync } from "node:fs";',
+          `import { worktreePushedBase } from ${JSON.stringify(join(TOOLING, "cli/worktree.ts"))};`,
+          "const row = (label, options) => ({",
+          "  label,",
+          "  run: () => {",
+          `    appendFileSync(${JSON.stringify(runs)}, label + "\\n");`,
+          `    return { ok: !(label === "changelog" && existsSync(${JSON.stringify(red)})), findings: [], summary: "" };`,
+          "  },",
+          "  ...options,",
+          "});",
+          "export const stepsConfig = {",
+          "  tiers: {",
+          "    push: [",
+          '      row("suite", { releaseCarries: "restamped", stamp: (cwd) => worktreePushedBase(cwd) ?? "none" }),',
+          '      row("changelog", { watches: ["CHANGELOG.md"] }),',
+          '      row("source", { watches: ["src/**"] }),',
+          "    ],",
+          "  },",
+          "};",
+          "",
+        ].join("\n"),
+      );
+      git(root, ["add", "-A"]);
+      git(root, ["commit", "-q", "-m", "chore: gate"]);
+      const takeRuns = (): string[] => {
+        const ran = existsSync(runs) ? readFileSync(runs, "utf-8").split("\n").filter(Boolean) : [];
+        rmSync(runs, { force: true });
+        return ran;
+      };
+      return { ...fixture, red, takeRuns };
+    }
+
+    const commitAt = (root: string, ref: string): string => git(root, ["rev-parse", `${ref}^{commit}`]).trim();
+
+    function pushGate(root: string): void {
+      const ran = spawnSync("bun", ["run", "verify:push"], { cwd: root, encoding: "utf-8", env: worktreeGitEnv() });
+      if (ran.status !== 0) throw new Error(`verify:push failed: ${ran.stdout}${ran.stderr}`);
+    }
+
+    it.each([
+      ["", false],
+      [", though `origin/main` moved the base the carried step is stamped with", true],
+    ] as const)("tags the same commit with no step run when only the tag of a re-cut release was lost%s", async (_when, moved) => {
+      const fixture = gatedRepo();
+      const { root, takeRuns } = fixture;
+      try {
+        await release(root);
+        const first = takeRuns();
+        const changelog = join(root, "CHANGELOG.md");
+        writeFileSync(changelog, readFileSync(changelog, "utf-8").replace("_Nothing yet._", "- a late entry"));
+        git(root, ["commit", "-q", "-am", "docs: a late entry"]);
+        git(root, ["tag", "-d", "v1.0.1"]);
+        await release(root);
+        const second = takeRuns();
+        const recut = commitAt(root, "v1.0.1");
+        const recutPaths = git(root, ["diff", "--name-only", `${recut}^`, recut])
+          .trim()
+          .split("\n");
+        if (moved) git(root, ["update-ref", "refs/remotes/origin/main", `${recut}^`]);
+        git(root, ["tag", "-d", "v1.0.1"]);
+
+        const logs = await release(root);
+
+        expect({ first, second, recutPaths }).toEqual({ first: WHOLE, second: WHOLE, recutPaths: ["CHANGELOG.md", SECTIONS_FILE] });
+        expect({
+          gateAsked: logs.some((line) => line.startsWith("\nRunning `bun run verify:push")),
+          third: takeRuns(),
+          tagged: commitAt(root, "v1.0.1"),
+          head: commitAt(root, "HEAD"),
+          cleared: existsSync(join(root, ".git/forge-verified", recut)),
+        }).toEqual({ gateAsked: true, third: [], tagged: recut, head: recut, cleared: true });
+      } finally {
+        cleanup(fixture);
+      }
+    });
+
+    it("runs only the step that reads the changelog over a commit the push gate passed, and clears the release commit", async () => {
+      const fixture = gatedRepo();
+      const { root, takeRuns } = fixture;
+      try {
+        pushGate(root);
+        const passed = takeRuns();
+
+        await release(root);
+
+        expect({
+          passed,
+          released: takeRuns(),
+          subject: git(root, ["log", "-1", "--format=%s", "v1.0.1"]).trim(),
+          cleared: existsSync(join(root, ".git/forge-verified", commitAt(root, "v1.0.1"))),
+        }).toEqual({ passed: WHOLE, released: ["changelog"], subject: "chore: release 1.0.1", cleared: true });
+      } finally {
+        cleanup(fixture);
+      }
+    });
+
+    it("tags nothing when a carried release is red, and carries it again once fixed", async () => {
+      const fixture = gatedRepo();
+      const { root, red, takeRuns } = fixture;
+      try {
+        pushGate(root);
+        takeRuns();
+        writeFileSync(red, "");
+        const thrown = await release(root).catch((error: unknown) => error);
+        const failed = {
+          kind: thrown instanceof ReleaseError ? thrown.kind : String(thrown),
+          ran: takeRuns(),
+          tag: git(root, ["tag", "--list", "v1.0.1"]).trim(),
+          status: git(root, ["status", "--porcelain"]),
+        };
+        rmSync(red);
+
+        await release(root);
+
+        expect(failed).toEqual({ kind: "gate-failed", ran: ["changelog"], tag: "", status: "" });
+        expect({ ran: takeRuns(), tagged: commitAt(root, "v1.0.1") }).toEqual({ ran: ["changelog"], tagged: commitAt(root, "HEAD") });
+      } finally {
+        cleanup(fixture);
+      }
+    });
+  });
+
+  it("clears no commit when the released app sits below the top of the repository, whose rest its gate did not judge", async () => {
+    const fixture = releaseRepo();
+    const { root, scratch } = fixture;
+    try {
+      const app = join(root, "app");
+      mkdirSync(app);
+      for (const entry of ["package.json", "CHANGELOG.md", "config", "src"]) git(root, ["mv", entry, `app/${entry}`]);
+      const verify = `bun ${join(import.meta.dir, "../root/bin.ts")} verify --root . --tier push`;
+      writeFileSync(
+        join(app, "package.json"),
+        `${JSON.stringify({ ...JSON.parse(MANIFEST_1_0_0), scripts: { "verify:push": verify } }, null, 2)}\n`,
+      );
+      writeFileSync(join(app, DEFAULT_RELEASE_CONFIG), "export const releaseConfig = {};\n");
+      writeFileSync(
+        join(app, DEFAULT_STEPS_CONFIG),
+        'export const stepsConfig = { tiers: { push: [{ label: "a", run: () => ({ ok: true, findings: [], summary: "" }) }] } };\n',
+      );
+      git(root, ["add", "-A"]);
+      git(root, ["commit", "-q", "-m", "chore: move"]);
+
+      const logs = await release(app);
+
+      expect(git(root, ["tag", "--list", "v1.0.1"]).trim()).toBe("v1.0.1");
+      expect(existsSync(join(root, ".git/forge-verify-receipt.json"))).toBe(true);
+      expect(logs.filter((line) => line.includes("did not clear"))).toHaveLength(1);
+      expect(existsSync(join(root, ".git/forge-verified"))).toBe(false);
+    } finally {
+      cleanup({ root, scratch });
+    }
+  });
+
+  it("runs a `gateCommand` of the app's own exactly as written, adding no flag", async () => {
+    const fixture = releaseRepo();
+    const { root, scratch } = fixture;
+    try {
+      const args = join(scratch, "args");
+      const gateCommand = ["sh", "-c", `printf '[%s]' "$@" > '${args}'`, "gate", "verify", "--tier", "push"];
+      writeFileSync(join(root, DEFAULT_RELEASE_CONFIG), `export const releaseConfig = { gateCommand: ${JSON.stringify(gateCommand)} };\n`);
+      git(root, ["commit", "-q", "-am", "chore: gate"]);
+
+      await release(root);
+
+      expect(readFileSync(args, "utf-8")).toBe("[verify][--tier][push]");
+    } finally {
+      cleanup(fixture);
+    }
+  });
+
   describe("forge release across linked worktrees", () => {
     const ALLOW_BRANCH = { "allow-branch": true };
 

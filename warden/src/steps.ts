@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
@@ -6,7 +7,7 @@ import { createCheckStep } from "../../src/tooling/gate/builders";
 import { createCheckResult, createFailure, createWarning } from "../../src/tooling/gate/finding";
 import type { StepOptions } from "../../src/tooling/gate/types";
 import type { CheckResult, CheckStep, Finding, StepRequirement, StepTiers } from "../../src/tooling/gate/types";
-import { type ChangelogCheckOptions, checkChangelog } from "./checks/changelog";
+import { type ChangelogCheckOptions, checkChangelog, readReleasedVersions } from "./checks/changelog";
 import { checkDesign, checkDocFences, type DesignCheckOptions, type DocFencesCheckOptions } from "./checks/design";
 import { checkDocs, type DocsCheckOptions } from "./checks/docs";
 import { checkRatchet, type RatchetCheckOptions, readRatchetBaseline, computeRatchetBaseline } from "./checks/ratchet";
@@ -26,11 +27,17 @@ export function createDocsStep(config: DocsCheckOptions, options: StepOptions = 
   return createCheckStep("validate-docs", () => checkDocs(config), options);
 }
 
-/** Checks the changelog's headings against the current package version, and its released sections against their recorded digests. @public */
+/** Checks the changelog's headings against the current package version, and its released sections against their recorded digests, stamped by the release tags it reads. @public */
 export function createChangelogStep(config: ChangelogCheckOptions, options: StepOptions = {}): CheckStep {
-  return createCheckStep("validate-changelog", () => checkChangelog(config), options, {
-    watches: [config.file ?? "CHANGELOG.md", config.sectionsFile ?? "config/changelog-sections.json", "package.json"],
-  });
+  return {
+    ...createCheckStep("validate-changelog", () => checkChangelog(config), options, {
+      watches: [config.file ?? "CHANGELOG.md", config.sectionsFile ?? "config/changelog-sections.json", "package.json"],
+    }),
+    stamp: () => {
+      const released = readReleasedVersions(config.root, config.tagPrefix ?? "v");
+      return released === undefined ? "none" : createHash("sha256").update(JSON.stringify(released)).digest("hex");
+    },
+  };
 }
 
 /** What the design step needs: the check's config, with the Floor named by its file and its statements read from the register when the step runs. @public */

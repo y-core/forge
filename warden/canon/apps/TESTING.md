@@ -197,7 +197,8 @@ dependencies.
 ### 6a. One command, nested tiers
 
 **One gate command runs four nested tiers, `static ⊆ unit ⊆ runtime ⊆ push`, selected with `--tier`.** A bare run is `runtime`, the
-approval gate. The `@y-core/forge/tooling/gate` README teaches the flags, and the app's step table is the only list of its rows.
+approval gate. The gate remembers which steps passed on the current bytes and skips them, except in a run narrowed by `--only` or `--affected`;
+`--fresh` makes it forget. The `@y-core/forge/tooling/gate` README teaches the flags, and the app's step table is the only list of its rows.
 
 **A run passes only when every step it ran reports zero errors**; one lint warning is a failure. Fix type errors first, since they cascade into
 misleading lint and test failures.

@@ -220,7 +220,8 @@ function readSections(config: ChangelogCheckOptions): Result<Record<string, stri
     : ok(sections);
 }
 
-function readReleasedVersions(root: string, prefix: string): string[] | undefined {
+/** The versions the git tags starting with `prefix` name, or `undefined` where git lists none for want of a repository. @internal */
+export function readReleasedVersions(root: string, prefix: string): string[] | undefined {
   const listed = captureStreams("git", ["tag", "--list", `${prefix}*`], { cwd: root });
   if (listed.code !== 0) return undefined;
   return listed.stdout

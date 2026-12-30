@@ -678,7 +678,7 @@ describe("createRulesStep()", () => {
     const step = createRulesStep({ ...config, canonRulesRoot: join(root, "rules"), stepLabels: () => labels });
     labels = ["late"];
 
-    const result = await step.run("static");
+    const result = await step.run();
 
     expect(reported(result)).toEqual([]);
     expect(result.ok).toBe(true);
@@ -688,7 +688,7 @@ describe("createRulesStep()", () => {
     const root = fixture({ "config/rules.config.ts": "export const rules = {};\n" });
     const step = createRulesStep({ ...configFor(root), canonRulesRoot: join(root, "rules"), stepLabels: () => [] });
 
-    const result = await step.run("static");
+    const result = await step.run();
 
     expect(result.ok).toBe(false);
     expect(reported(result)).toEqual([

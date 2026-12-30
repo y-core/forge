@@ -216,7 +216,7 @@ A step's tier follows from what it needs, so it is predictable from the step alo
 | `static` | judges the source and runs nothing |
 | `unit` | runs code in the test process, with nothing installed but the repository's dependencies |
 | `runtime` | needs a Worker runtime or a local database, and runs only when the pending changes reach it |
-| `push` | is heavy, or judges a finished change; every row at this tier runs whole |
+| `push` | is heavy, or judges a finished change; no row at this tier is left out as untouched |
 
 **Cost moves a step only into `push`.** A slow type-aware lint stays in `static`, because a tier chosen by taste is one nobody can predict.
 A step is heavy when any of these holds:
@@ -236,7 +236,7 @@ green. A condition on a prerequisite the machine may lack is not a drop: the cas
 The push hook looks for `verify:push` by name, so a repository without it is unguarded.
 
 Below `push`, a step runs only when the pending changes reach it. Derive its reach from a graph a check already holds, never a hand-kept path
-list; `push` runs every step whole as the backstop. `selectStepRuns` and `resolveTiers` document selection and table expansion.
+list; `push` leaves no step out as untouched, as the backstop. `selectStepRuns` and `resolveTiers` document selection and table expansion.
 
 ### 6d. A scoped run is not a gate run
 
@@ -244,6 +244,9 @@ A narrowed run brands itself scoped, and a selection of zero steps is refused, s
 Leaving untouched rows out at `runtime` is the tier's own definition, not a scoping.
 
 ### 6e. What the runner promises
+
+**A step that passed on these exact bytes is not run again**, at any tier, so moving up a tier costs only what that tier adds. A scoped run
+neither gives nor uses a pass, and `--fresh` runs every step.
 
 The step-list config owns the steps; the gate's `--help` owns the flags. **Every step the run executed passes with zero errors before a task
 closes**; one lint warning is a failure. Fix type failures first, since they cascade into misleading lint and test failures.

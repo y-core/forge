@@ -160,8 +160,8 @@ A format version and the shape it numbers change together and a tool reads them,
 | How a rate limit is declared — the binding by name checked at registration, the window from the generated `RATELIMITS`, the one `RateLimit` type, trust on the chain alone, group versus route placement, the entry points | [`SECURITY_HARDENING.md`](./SECURITY_HARDENING.md#4e-one-declaration-per-rate-limit) §4e |
 | How a guard refuses — one `onRefuse(c, refusal)` hook declared on the chain and overridable per group, plain-text defaults, the media helpers, `Retry-After`, the `security.<guard>.refused` log line, the fixed statuses | [`FORGE_ERRORS.md`](./FORGE_ERRORS.md#3e-one-refusal-contract-for-every-guard) §3e |
 | The verification gate's tiers — what each holds, which moment runs it, and the scoped-run rule | [`TESTING.md`](../warden/canon/libs/TESTING.md#6-the-verification-gate) §6 |
-| forge's gate steps and their runners — the tag's remote `unit` run, writes into the tree under `--reuse`, the `inputs`, and which warnings fail | [`TEST_RUNNERS.md`](./TEST_RUNNERS.md#6-the-verification-gate) §6 |
-| The published gate runner's API — `createGateCommand`, the `forge verify` bin, tier resolution, and the `--reuse` receipt | [`BUILD_TOOLING.md`](./BUILD_TOOLING.md#2f-creategatecommand--the-published-verification-gate) §2f |
+| forge's gate steps and their runners — the tag's remote `unit` run, tests that write into the tree, the `inputs`, and which warnings fail | [`TEST_RUNNERS.md`](./TEST_RUNNERS.md#6-the-verification-gate) §6 |
+| The published gate runner's API — `createGateCommand`, the `forge verify` bin, tier resolution, and the passes it keeps | [`BUILD_TOOLING.md`](./BUILD_TOOLING.md#2f-creategatecommand--the-published-verification-gate) §2f |
 
 **The verification gate has one owner per part**: the gate rows above, and `config/steps.config.ts` for the step list (§2a).
 

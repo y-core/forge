@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, matchesGlob, resolve } from "node:path";
 
 import { importClosure } from "../assets/closure";
+import { worktreeCommit, worktreeLatestTag } from "../cli/worktree";
 import { checkAppBarrels } from "./checks/app-barrels";
 import { checkAssetManifest } from "./checks/asset-manifest";
 import { checkAssetRoot } from "./checks/asset-root";
@@ -103,7 +104,7 @@ import { PLAYWRIGHT_RESULTS } from "./playwright-results";
 import { checkRedProof, hasOxcParser, resolveSince } from "./red-proof/check";
 import type { RedProofCheckOptions } from "./red-proof/types";
 import { digestSecretFiles } from "./secret-file-stamp";
-import type { BrowserProbes, CheckStep, CommandStep, Step, StepRequirement } from "./types";
+import type { BrowserProbes, CheckStep, CommandStep, EveryRunCheckStep, Step, StepRequirement } from "./types";
 import type { PlaywrightStepOptions, SourceStepOptions, StepOptions } from "./types";
 
 function resolveRequires(
@@ -120,6 +121,10 @@ function resolveWatches(
 ): { watches: readonly string[] } | Record<string, never> {
   const resolved = override === undefined ? fallback : (override ?? undefined);
   return resolved === undefined ? {} : { watches: resolved };
+}
+
+function resolveReleaseCarries(override: boolean | undefined, fallback = false): { releaseCarries: true } | Record<string, never> {
+  return (override ?? fallback) ? { releaseCarries: true } : {};
 }
 
 function trimEntries(entries: readonly string[]): string[] {
@@ -157,12 +162,30 @@ export function createCheckStep(
     ...(defaults.fix === undefined ? {} : { fix: defaults.fix }),
     ...resolveRequires(options.requires, defaults.requires),
     ...resolveWatches(options.watches, defaults.watches),
+    ...resolveReleaseCarries(options.releaseCarries),
+  };
+}
+
+function createEveryRunStep(label: string, run: EveryRunCheckStep["run"], options: StepOptions): EveryRunCheckStep {
+  return {
+    label,
+    run,
+    everyRun: true,
+    ...resolveRequires(options.requires),
+    ...resolveWatches(options.watches),
+    ...resolveReleaseCarries(options.releaseCarries),
   };
 }
 
 /** `bun check`. @public */
 export function createTypecheckStep(options: StepOptions = {}): CommandStep {
-  return { label: "typecheck", tail: 20, cmd: ["bun", "check", "--no-script", "--no-pretty"], ...resolveWatches(options.watches) };
+  return {
+    label: "typecheck",
+    tail: 20,
+    cmd: ["bun", "check", "--no-script", "--no-pretty"],
+    ...resolveWatches(options.watches),
+    ...resolveReleaseCarries(options.releaseCarries),
+  };
 }
 
 /** `bun lint` over `sources` (default `src/`), with `--fix` as its fixer. @public */
@@ -175,6 +198,7 @@ export function createLintStep(options: SourceStepOptions = {}): CommandStep {
     cmd: ["bun", "lint", "--no-script", "-c", LINT_CONFIG, "--max-warnings=0", ...sources],
     fix: ["bun", "lint", "--no-script", "-c", LINT_CONFIG, "--fix", ...sources],
     ...resolveWatches(options.watches, [...deriveSourceWatches(sources), ".oxlintrc*", ".eslintignore", ".gitignore"]),
+    ...resolveReleaseCarries(options.releaseCarries),
   };
 }
 
@@ -187,6 +211,7 @@ export function createFormatStep(options: SourceStepOptions = {}): CommandStep {
     cmd: ["bun", "fmt", "--no-script", "--check", ...sources],
     fix: ["bun", "fmt", "--no-script", ...sources],
     ...resolveWatches(options.watches, [...deriveSourceWatches(sources), ".oxfmtrc*", ".prettierignore", ".gitignore"]),
+    ...resolveReleaseCarries(options.releaseCarries),
   };
 }
 
@@ -211,6 +236,7 @@ export function createTypeAwareLintStep(options: SourceStepOptions = {}): Comman
       ...sources,
     ],
     ...resolveWatches(options.watches),
+    ...resolveReleaseCarries(options.releaseCarries),
   };
 }
 
@@ -233,6 +259,7 @@ export function createTestStep(
     ],
     ...(options.leavesNoTemp === true ? { leavesNoTemp: true } : {}),
     ...resolveWatches(options.watches),
+    ...resolveReleaseCarries(options.releaseCarries, true),
   };
 }
 
@@ -242,12 +269,15 @@ export function createRedProofStep(config: RedProofCheckOptions, options: StepOp
   const label = since === undefined ? "red-proof" : "red-proof:unpushed";
   // To stderr, because `--json` owns stdout.
   const onProgress = (line: string): void => console.error(`${label}: ${line}`);
-  const step = createCheckStep(label, () => checkRedProof({ onProgress, ...config }), options, {
+  const marked = { ...options, releaseCarries: options.releaseCarries ?? since !== undefined };
+  const step = createCheckStep(label, () => checkRedProof({ onProgress, ...config }), marked, {
     requires: { tool: "oxc-parser", probe: hasOxcParser, hint: "run `bun add -d oxc-parser`" },
     watches: deriveSourceWatches(config.sources),
   });
-  // The commit it reads against lies outside the tree a receipt names, so the stamp puts it in the receipt.
-  return since === undefined ? { ...step, judgesChange: true } : { ...step, stamp: () => resolveSince(root, since) ?? "none" };
+  if (since === undefined) return { ...step, judgesChange: true };
+  // The commit it reads against lies outside the tree a receipt names, so the stamp puts it in the receipt; a push alone moves it.
+  const carries = step.releaseCarries === true ? { releaseCarries: "restamped" as const } : {};
+  return { ...step, ...carries, stamp: () => resolveSince(root, since) ?? "none" };
 }
 
 function playwrightClientVersion(): string {
@@ -375,6 +405,7 @@ export function createBrowserStep(options: PlaywrightStepOptions = {}): CommandS
     // present, so probing it would pass vacuously and let every spec fail at connect.
     ...resolveRequires(options.requires, options.requires === undefined ? createBrowserRequirement(PRIMARY_SERVER) : undefined),
     results: PLAYWRIGHT_RESULTS,
+    ...resolveReleaseCarries(options.releaseCarries, true),
   };
 }
 
@@ -386,6 +417,7 @@ export function createCrossEngineStep(options: PlaywrightStepOptions = {}): Comm
     cmd: ["playwright", "test", "--project=firefox", "--project=webkit"],
     ...resolveRequires(options.requires, options.requires === undefined ? createBrowserRequirement(COMPAT_SERVER) : undefined),
     results: PLAYWRIGHT_RESULTS,
+    ...resolveReleaseCarries(options.releaseCarries, true),
   };
 }
 
@@ -413,6 +445,7 @@ export function createPlaywrightProjectStep(options: PlaywrightStepOptions & { p
     cmd: ["playwright", "test", `--project=${project}`],
     ...resolveRequires(options.requires, options.requires === undefined ? createProjectServerRequirement() : undefined),
     results: PLAYWRIGHT_RESULTS,
+    ...resolveReleaseCarries(options.releaseCarries, true),
   };
 }
 
@@ -434,6 +467,7 @@ export function createWorkerdStep(
       probe: hasWorkerd,
       hint: options.hint ?? "run `bun install` — `wrangler` brings the workerd runtime with it",
     }),
+    ...resolveReleaseCarries(options.releaseCarries, true),
   };
 }
 
@@ -559,10 +593,10 @@ export function createChangelogCoverageStep(config: ChangelogCoverageCheckOption
   return { ...createCheckStep("validate-changelog-coverage", () => checkChangelogCoverage(config), options), judgesChange: true };
 }
 
-/** Fails each verb-prefixed identifier a document cites that nothing exports, declares or exempts. @public */
+/** Fails each verb-prefixed identifier a document cites that nothing exports, declares or exempts, stamped under `releaseTagPrefix` by the release tag it reads. @public */
 export function createDocSymbolsStep(config: DocSymbolsCheckOptions, options: StepOptions = {}): CheckStep {
   const barrels = Object.values(config.exports).flatMap((entry) => findBarrelTarget(entry)?.replace(/^\.\//, "") ?? []);
-  return createCheckStep("validate-doc-symbols", () => checkDocSymbols(config), options, {
+  const step = createCheckStep("validate-doc-symbols", () => checkDocSymbols(config), options, {
     watches: [
       ...new Set([
         "package.json",
@@ -573,6 +607,15 @@ export function createDocSymbolsStep(config: DocSymbolsCheckOptions, options: St
       ]),
     ],
   });
+  const { root, releaseTagPrefix } = config;
+  if (releaseTagPrefix === undefined) return step;
+  return {
+    ...step,
+    stamp: () => {
+      const tag = worktreeLatestTag(root, releaseTagPrefix);
+      return tag === undefined ? "none" : `${tag} ${worktreeCommit(root, `refs/tags/${tag}`)}`;
+    },
+  };
 }
 
 /** Diffs the observed cross-namespace imports against the declared graph. @public */
@@ -597,14 +640,14 @@ export function createCompatibilityStep(config: CompatibilityCheckOptions, optio
   });
 }
 
-/** Checks every path the emitted assets manifest maps to exists under the served asset directory. @public */
-export function createAssetManifestStep(config: AssetManifestCheckOptions, options: StepOptions = {}): CheckStep {
-  return createCheckStep("validate-asset-manifest", (gateTier) => checkAssetManifest(config, gateTier), options);
+/** Checks every path the emitted assets manifest maps to exists under the served asset directory, in every run, because git ignores both. @public */
+export function createAssetManifestStep(config: AssetManifestCheckOptions, options: StepOptions = {}): EveryRunCheckStep {
+  return createEveryRunStep("validate-asset-manifest", (gateTier) => checkAssetManifest(config, gateTier), options);
 }
 
-/** Checks the built service worker against the inputs its build recorded. @public */
-export function createServiceWorkerStep(config: ServiceWorkerCheckOptions, options: StepOptions = {}): CheckStep {
-  return createCheckStep("validate-service-worker", (gateTier) => checkServiceWorker(config, gateTier), options);
+/** Checks the built service worker against the inputs its build recorded, in every run, because git ignores the build. @public */
+export function createServiceWorkerStep(config: ServiceWorkerCheckOptions, options: StepOptions = {}): EveryRunCheckStep {
+  return createEveryRunStep("validate-service-worker", (gateTier) => checkServiceWorker(config, gateTier), options);
 }
 
 /** Checks every CSS entry of the assets config imports the `sources.css` of each library namespace the app's source imports. @public */

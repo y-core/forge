@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { parseJsoncTree } from "../cli/jsonc";
+import { splitManifestVersion } from "../gate/carry";
 import { deriveChangelogSectionDigest, parseChangelog } from "../gate/changelog";
 import { ReleaseError } from "./types";
 
@@ -115,13 +115,11 @@ export function writeChangelogSections(cwd: string, file: string, source: string
 /** The `package.json` source `raw` becomes with only its top-level `version` value replaced, every other byte kept; throws on JSON that does not parse or that holds no single top-level `version`. */
 export function packageWithVersion(raw: string, version: string): string {
   JSON.parse(raw);
-  const tree = parseJsoncTree(raw);
-  const members = tree.ok && tree.data.kind === "object" ? tree.data.members.filter((member) => member.key === "version") : [];
-  const [member] = members;
-  if (member === undefined || members.length > 1 || member.value.kind !== "string") {
+  const manifest = splitManifestVersion(raw);
+  if (manifest === undefined) {
     throw new ReleaseError("manifest-malformed", "package.json does not hold exactly one top-level string `version`.");
   }
-  return `${raw.slice(0, member.value.start)}${JSON.stringify(version)}${raw.slice(member.value.end)}`;
+  return `${manifest.before}${JSON.stringify(version)}${manifest.after}`;
 }
 
 /** Updates the `version` field in `package.json`, leaving every other byte as it was. */

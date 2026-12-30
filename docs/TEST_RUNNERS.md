@@ -180,11 +180,12 @@ app under test as production does and drives it through `app.request`
 <!-- rule:forge-gate-no-build-step --> A consumer runs forge as written, so a built artifact is one no consumer receives.
 
 **forge's tag runs only `unit` on the remote, because a release is the wrong time to find a fault in the codebase.** The expensive suites run
-locally, before the push: `forge release` refuses to tag a tree `verify:push` has not passed. A tag that gets past the push hook
-([`BUILD_TOOLING.md`](BUILD_TOOLING.md#2j-the-checkout-and-the-amend-floor) §2j) may have met no runtime suite.
+locally, before the push: `forge release` refuses to tag a tree `verify:push` has not passed. After a pass on the commit it is cut from, a release
+carries those suites over ([`BUILD_TOOLING.md`](BUILD_TOOLING.md#2a-createreleasecommand--automated-release-workflow) §2a). A tag that gets
+past the push hook ([`BUILD_TOOLING.md`](BUILD_TOOLING.md#2j-the-checkout-and-the-amend-floor) §2j) may have met no runtime suite.
 
-**A test that writes into the tree costs every later `--reuse` run a whole `unit`**, because a receipt answers only for the bytes it records
-([`TESTING.md`](../warden/canon/libs/TESTING.md#6d-a-scoped-run-is-not-a-gate-run) §6d).
+**A test that writes into the tree costs every later run a whole `unit`**, because a pass answers only for the bytes it was recorded on
+([`TESTING.md`](../warden/canon/libs/TESTING.md#6e-what-the-runner-promises) §6e).
 
 **The `inputs` of `config/steps.config.ts` hold the runner and the check code**, which no builder can derive, so under `--affected` a change to them
 runs every step. A row whose reads no path list bounds stays undeclared and runs on every change.

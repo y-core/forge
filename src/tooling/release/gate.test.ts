@@ -26,11 +26,11 @@ describe("DEFAULT_GATE_COMMAND", () => {
 
 describe("runGate()", () => {
   it("passes when the gate exits 0", () => {
-    expect(runGate(project({ "verify:push": "exit 0" }))).toBe("passed");
+    expect(runGate(project({ "verify:push": "true" }))).toBe("passed");
   });
 
   it("fails when the gate exits non-zero", () => {
-    expect(runGate(project({ "verify:push": "exit 1" }))).toBe("failed");
+    expect(runGate(project({ "verify:push": "false" }))).toBe("failed");
   });
 
   it("runs the command it is given rather than the default", () => {

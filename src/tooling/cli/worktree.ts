@@ -106,6 +106,12 @@ export function worktreeCommit(cwd: string, ref: string): string | undefined {
   return commit.ok ? commit.out.trim() : undefined;
 }
 
+/** The tree id of the commit `ref` names in the work tree at `cwd`, or `undefined` where it names none. @internal */
+export function worktreeTree(cwd: string, ref = "HEAD"): string | undefined {
+  const tree = git(cwd, ["rev-parse", "--verify", "--quiet", "--end-of-options", `${ref}^{commit}^{tree}`]);
+  return tree.ok ? tree.out.trim() : undefined;
+}
+
 /** The commit an unpushed change is read against: where `HEAD` left `origin/main` or, once `origin/main` holds `HEAD`, the last release tag before it; `undefined` with neither. @internal */
 export function worktreePushedBase(cwd: string): string | undefined {
   const fork = git(cwd, ["merge-base", "HEAD", "refs/remotes/origin/main"]);

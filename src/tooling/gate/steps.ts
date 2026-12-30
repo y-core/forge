@@ -3,14 +3,25 @@ import { matchesGlob } from "node:path";
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { splitList } from "../cli/parse";
-import type { CheckStep, GateTier, ResolvedTiers, SelectionPlan, Step, StepReach, StepRequirement } from "./types";
+import type {
+  CheckStep,
+  EveryRunCheckStep,
+  GateTier,
+  ResolvedTiers,
+  SelectionPlan,
+  StampReadings,
+  Step,
+  StepPass,
+  StepReach,
+  StepRequirement,
+} from "./types";
 import { GATE_TIERS } from "./types";
 
 /** Paths every step reads, so a change to one selects the whole table under `--affected`. @public */
 export const DEFAULT_GATE_INPUTS: readonly string[] = ["package.json", "bun.lock", "bunfig.toml", "tsconfig*.json", "config/**", "../**"];
 
 /** Narrows a step to the in-process variant. @public */
-export function isCheckStep(step: Step): step is CheckStep {
+export function isCheckStep(step: Step): step is CheckStep | EveryRunCheckStep {
   return step.run !== undefined;
 }
 
@@ -73,9 +84,22 @@ function findTableError(steps: readonly Step[], files: readonly string[] | undef
   return files === undefined ? undefined : findDeadGlob(steps, files);
 }
 
-function touches(step: Step, changed: readonly string[]): boolean {
+/** Whether `changed` holds a path `step` watches; a step that declares no `watches` is touched by any change. @internal */
+export function isTouchedBy(step: Step, changed: readonly string[]): boolean {
   if (changed.length === 0) return false;
   return step.watches === undefined || step.watches.some((glob) => changed.some((path) => matchesGlob(path, glob)));
+}
+
+/** Whether `pending` holds a path the step's `widen` answers; a rejection counts as one. @internal */
+export async function isWidenedBy(step: Step, pending: readonly string[], cwd: string): Promise<boolean> {
+  const widen = step.widen;
+  if (widen === undefined || pending.length === 0) return false;
+  try {
+    const paths = new Set(await widen(cwd));
+    return pending.some((path) => paths.has(path));
+  } catch {
+    return true;
+  }
 }
 
 function matchesAny(changed: readonly string[], globs: readonly string[]): boolean {
@@ -89,8 +113,8 @@ function resolveReach(
   wide: { gate: boolean; forced: boolean },
   home: GateTier | undefined,
 ): StepReach {
-  if (tier !== "runtime" || pending === undefined || home !== "runtime" || wide.gate || wide.forced) return "whole";
-  return touches(step, pending) ? "whole" : "untouched";
+  if (step.everyRun === true || tier !== "runtime" || pending === undefined || home !== "runtime" || wide.gate || wide.forced) return "whole";
+  return isTouchedBy(step, pending) ? "whole" : "untouched";
 }
 
 /** Resolves which rows of a resolved table run at `tier`, and how each runs, under `--only`, the changed paths and the stale stamps. @public */
@@ -133,7 +157,8 @@ export function selectStepRuns(
   const inputs = [...DEFAULT_GATE_INPUTS, ...(opts.gateInputs ?? [])];
   const changed = opts.changed;
   const stale = new Set(opts.stale);
-  if (changed !== undefined && !matchesAny(changed, inputs)) selected = selected.filter((step) => touches(step, changed) || stale.has(step.label));
+  if (changed !== undefined && !matchesAny(changed, inputs))
+    selected = selected.filter((step) => isTouchedBy(step, changed) || stale.has(step.label));
 
   if (selected.length === 0 && changed === undefined) {
     const scope = only === undefined ? "" : ` from --only "${only.join(" ")}"`;
@@ -150,4 +175,15 @@ export function selectStepRuns(
   );
 
   return ok({ steps: selected, reach, total: inTier.length, scoped: changed !== undefined || selected.length < inTier.length });
+}
+
+/** Whether `pass` still answers for `step`, given what its stamp and the change since `HEAD` say now. @internal */
+export function holdsPass(
+  step: Step,
+  pass: StepPass | undefined,
+  now: { stamps: StampReadings; base: string | undefined; changed: boolean },
+): pass is StepPass {
+  if (pass === undefined || step.everyRun === true || now.stamps.unreadable.has(step.label)) return false;
+  if (pass.stamp !== now.stamps.recorded[step.label]) return false;
+  return step.judgesChange !== true || !now.changed || pass.base === now.base;
 }

@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join, matchesGlob, relative, resolve, sep } from "node:path";
 import { env, exit } from "node:process";
 
+import { version } from "bun";
+
 import { err, ok } from "../../result/result";
 import type { Result } from "../../result/types";
 import { resolveAppRoot } from "../cli/app-root";
@@ -14,19 +16,12 @@ import type { CaptureResult, Command } from "../cli/types";
 import { isWorktreeRoot, worktreeChanges, worktreeFiles, worktreeHash, worktreeHead } from "../cli/worktree";
 import { stylePlain } from "../term/color";
 import type { Colorize } from "../term/types";
-import {
-  installedForgeDigest,
-  readReceipt,
-  readStamps,
-  receiptCovers,
-  recordReceipt,
-  resolveReceiptPath,
-  stepTableDigest,
-  withdrawReceipt,
-} from "./receipt";
+import { planCarry } from "./carry";
+import { findPass, installedForgeDigest, readReceipt, readStamps, recordRun, resolveReceiptPath, stepTableDigest } from "./receipt";
 import {
   parseCommandFailures,
   mapFindingFailures,
+  formatCarried,
   formatCommitCleared,
   formatCommitStuck,
   formatCommitUncleared,
@@ -41,24 +36,26 @@ import {
   formatNothingAffected,
   formatReceiptStuck,
   formatReceiptWithheld,
-  formatReused,
-  formatReuseMiss,
   formatStepLine,
   listLabel,
   formatSummary,
   formatUntouched,
 } from "./report";
-import { failsWhenAbsent, isCheckStep, listRequirements, selectStepRuns } from "./steps";
+import { failsWhenAbsent, holdsPass, isCheckStep, isWidenedBy, listRequirements, selectStepRuns } from "./steps";
 import { defineStepsConfig, describeKnownTiers, isStepsConfig, resolveTiers } from "./tiers";
 import { GATE_TIERS } from "./types";
 import type {
   CheckStep,
   CommandStep,
+  EveryRunCheckStep,
   Finding,
   GateFailure,
   GateRunReport,
   GateTier,
+  ReceiptKey,
+  StampReadings,
   Step,
+  StepPass,
   StepReach,
   StepReport,
   StepRequirement,
@@ -82,7 +79,7 @@ const GATE_FLAGS = {
   },
   list: { type: "boolean" as const, description: "Print the selected steps and exit, running none" },
   fix: { type: "boolean" as const, description: "Run each selected step's fixer instead of the step" },
-  reuse: { type: "boolean" as const, description: "Exit green at once when a passing run of this exact tree is on record at this tier or above" },
+  fresh: { type: "boolean" as const, description: "Run every step of the tier, those that already passed on this exact tree included" },
   affected: { type: "boolean" as const, description: "Run only the steps whose watched paths the working tree's changes touch (a scoped run)" },
   report: { type: "string" as const, description: "Write report.json and every step's whole log into this directory, whatever the verdict" },
   json: { type: "boolean" as const, description: "Print nothing but the failures, as a JSON array of { step, rule, file, line, message }" },
@@ -179,22 +176,10 @@ async function findAbsentRequirement(step: Step, probed: Map<string, boolean>): 
   return undefined;
 }
 
-async function isWidenedBy(step: Step, pending: readonly string[], cwd: string): Promise<boolean> {
-  const widen = step.widen;
-  if (widen === undefined || pending.length === 0) return false;
-  try {
-    const paths = new Set(await widen(cwd));
-    return pending.some((path) => paths.has(path));
-  } catch {
-    return true;
-  }
-}
-
-type Stamped = { readonly recorded: Readonly<Record<string, string>>; readonly stale: ReadonlySet<string> };
-
-async function stampSteps(steps: readonly Step[], cwd: string, standing: Readonly<Record<string, string>> | undefined): Promise<Stamped> {
+async function stampSteps(steps: readonly Step[], cwd: string, standing: Readonly<Record<string, string>> | undefined): Promise<StampReadings> {
   const recorded: Record<string, string> = {};
   const stale = new Set<string>();
+  const unreadable = new Set<string>();
   for (const step of steps) {
     if (step.stamp === undefined) continue;
     try {
@@ -204,17 +189,10 @@ async function stampSteps(steps: readonly Step[], cwd: string, standing: Readonl
       if (standing?.[step.label] !== value) stale.add(step.label);
     } catch {
       stale.add(step.label);
+      unreadable.add(step.label);
     }
   }
-  return { recorded, stale };
-}
-
-function restrictStamps(stamped: Stamped, steps: readonly Step[]): Stamped {
-  const labels = new Set(steps.map((step) => step.label));
-  return {
-    recorded: Object.fromEntries(Object.entries(stamped.recorded).filter(([label]) => labels.has(label))),
-    stale: new Set([...stamped.stale].filter((label) => labels.has(label))),
-  };
+  return { recorded, stale, unreadable };
 }
 
 async function settleReach(
@@ -231,6 +209,46 @@ async function settleReach(
   return settled;
 }
 
+type PassReadings = Parameters<typeof holdsPass>[2];
+
+interface StandingPass {
+  pass: StepPass;
+  carriedFromHead: boolean;
+}
+
+interface StandingPasses {
+  byLabel: Map<string, StandingPass>;
+  headTree: string;
+}
+
+async function findStanding(cwd: string, tier: GateTier, key: ReceiptKey, steps: readonly Step[], now: PassReadings): Promise<StandingPasses> {
+  const receipt = readReceipt(cwd, key);
+  const byLabel = new Map<string, StandingPass>();
+  for (const step of steps) {
+    const pass = findPass(receipt, step.label);
+    if (holdsPass(step, pass, now)) byLabel.set(step.label, { pass, carriedFromHead: false });
+  }
+  // A step last red on these bytes earns its pass here, not from what HEAD's tree gave.
+  const rest = steps.filter((step) => !byLabel.has(step.label) && receipt?.red?.includes(step.label) !== true);
+  const { tree, ...address } = key;
+  const plan = await planCarry(cwd, { tier, key: address, base: now.base, steps: rest, stamps: now.stamps });
+  const { tree: headTree, passes } = plan ?? { tree, passes: {} };
+  for (const [label, pass] of Object.entries(passes)) byLabel.set(label, { pass, carriedFromHead: true });
+  return { byLabel, headTree };
+}
+
+async function stillStands(step: Step, standing: StandingPass | undefined, now: PassReadings, cwd: string): Promise<boolean> {
+  if (standing?.carriedFromHead === true && step.releaseCarries === "restamped") return true;
+  // An earlier step of this run may have rewritten the input the stamp names.
+  return holdsPass(step, standing?.pass, { ...now, stamps: await stampSteps([step], cwd, undefined) });
+}
+
+async function readPass(step: Step, cwd: string): Promise<StepPass | undefined> {
+  const { recorded, unreadable } = await stampSteps([step], cwd, undefined);
+  if (step.everyRun === true || unreadable.size > 0) return undefined;
+  return { base: step.judgesChange === true ? worktreeHead(cwd) : undefined, stamp: recorded[step.label] };
+}
+
 function resolveTier(flag: string | undefined): Result<GateTier, string> {
   if (flag === undefined) return ok(DEFAULT_TIER);
   const named = GATE_TIERS.find((candidate) => candidate === flag);
@@ -245,13 +263,13 @@ function reportFailure(label: string, output: string, tail: number, cwd: string,
 }
 
 async function runCheck(
-  step: CheckStep,
+  step: CheckStep | EveryRunCheckStep,
   tier: GateTier,
   style: Colorize,
 ): Promise<{ ok: boolean; ms: number; report: string; plain: string; findings: readonly Finding[] }> {
   const started = Date.now();
   try {
-    const result = await step.run(tier);
+    const result = await (step.everyRun === true ? step.run(tier) : step.run());
     return {
       ok: result.ok,
       ms: Date.now() - started,
@@ -319,18 +337,16 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
         }
       }
       if (flags.report !== undefined) {
-        const clash = [
-          flags.fix === true && "fix",
-          flags.list === true && "list",
-          flags.reuse === true && "reuse",
-          flags.affected === true && "affected",
-        ].find((name) => name !== false);
+        const clash = [flags.fix === true && "fix", flags.list === true && "list", flags.affected === true && "affected"].find(
+          (name) => name !== false,
+        );
         if (clash !== undefined) {
           console.error(`--report records the steps a run executes, so it takes no --${clash}.`);
           quit(1);
         }
       }
-      if (flags.reuse === true) {
+      const fresh = flags.fresh === true;
+      if (fresh) {
         const clash = [
           (flags.only?.length ?? 0) > 0 && "only",
           flags.fix === true && "fix",
@@ -338,7 +354,7 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
           flags.affected === true && "affected",
         ].find((name) => name !== false);
         if (clash !== undefined) {
-          console.error(`--reuse stands in for a whole gate run, so it takes no --${clash}.`);
+          console.error(`--fresh asks for a whole run, so it takes no --${clash}.`);
           quit(1);
         }
       }
@@ -347,7 +363,7 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
       const invocation = ["verify", ...(tier === DEFAULT_TIER ? [] : ["--tier", tier]), ...(affected ? ["--affected"] : [])].join(" ");
       const banner = from === undefined ? invocation : `${invocation} (as ${from})`;
 
-      const pending = affected || tier === "runtime" ? worktreeChanges(cwd) : undefined;
+      const pending = fresh ? undefined : worktreeChanges(cwd);
       const changed = affected ? pending : undefined;
       if (affected && changed === undefined) {
         console.error("--affected reads its changes from git, and this is not a git work tree.");
@@ -373,17 +389,12 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
 
       const { steps, total, scoped } = selection.data;
       insertPath(binDir);
-      const stamped: Stamped =
-        tierStamped === undefined
-          ? keepsReceipt
-            ? await stampSteps(steps, cwd, standing)
-            : { recorded: {}, stale: new Set() }
-          : restrictStamps(tierStamped, steps);
-      const settle = async (): Promise<Record<string, StepReach>> =>
-        pending === undefined ? { ...selection.data.reach } : settleReach(steps, selection.data.reach, pending, cwd, stamped.stale);
+      const stamps = tierStamped ?? (await stampSteps(keepsReceipt ? steps : [], cwd, standing));
+      const settle = (among: readonly Step[]): Promise<Record<string, StepReach>> =>
+        settleReach(among, selection.data.reach, pending ?? [], cwd, stamps.stale);
 
       if (flags.list) {
-        const reach = await settle();
+        const reach = await settle(steps);
         log(
           formatList(
             banner,
@@ -452,45 +463,35 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
       }
 
       const unscoped = (flags.only?.length ?? 0) === 0 && !affected;
-      const tree = unscoped ? worktreeHash(cwd) : undefined;
-      const base = tree === undefined ? undefined : worktreeHead(cwd);
       const root = resolve(cwd);
-      const digest = stepTableDigest(table.data);
-      const forge = tree === undefined || !keepsReceipt ? undefined : installedForgeDigest();
-      const judged =
-        base !== undefined && tree !== undefined && forge !== undefined && isWorktreeRoot(cwd)
-          ? { commit: base, changes: worktreeChanges(cwd), record: { tree, forge } }
-          : undefined;
-      const judgesChange = (): boolean => steps.some((step) => step.judgesChange === true) && worktreeChanges(cwd)?.length !== 0;
-      const clearCommit = (): void => {
-        if (tier !== "push" || judged?.changes === undefined) return;
-        if (judged.changes.length > 0) {
+      const keyNow = (): ReceiptKey | undefined => {
+        const tree = keepsReceipt ? worktreeHash(cwd) : undefined;
+        return tree === undefined ? undefined : { tree, root, table: stepTableDigest(table.data), forge: installedForgeDigest(), bun: version };
+      };
+      const key = unscoped ? keyNow() : undefined;
+      const base = worktreeHead(cwd);
+      // Read after the tree is hashed, so an edit made in between still counts as a change.
+      const changes = keepsReceipt ? worktreeChanges(cwd) : undefined;
+      const judged = base !== undefined && changes !== undefined && isWorktreeRoot(cwd) ? { commit: base, clean: changes.length === 0 } : undefined;
+      const clearCommit = ({ tree, forge }: ReceiptKey): void => {
+        if (tier !== "push" || judged === undefined) return;
+        if (!judged.clean) {
           log(formatCommitUncleared(style));
           return;
         }
-        const written = recordVerifiedCommit(cwd, judged.commit, { ...judged.record, passedAt: new Date().toISOString() });
+        const written = recordVerifiedCommit(cwd, judged.commit, { tree, forge, passedAt: new Date().toISOString() });
         log(written ? formatCommitCleared(judged.commit, style) : formatCommitUnrecorded(judged.commit, style));
       };
-      if (flags.reuse === true) {
-        const required = steps.filter((step) => selection.data.reach[step.label] !== "untouched").map((step) => step.label);
-        const receipt = tree === undefined || !keepsReceipt ? undefined : readReceipt(cwd);
-        if (
-          receipt !== undefined &&
-          tree !== undefined &&
-          forge !== undefined &&
-          stamped.stale.size === 0 &&
-          receiptCovers(receipt, { tree, tier, root, table: digest, forge, base, labels: required, judgesChange: judgesChange() })
-        ) {
-          log(formatReused(banner, receipt, style));
-          clearCommit();
-          if (flags.json === true) console.log("[]");
-          return;
-        }
-        log(formatReuseMiss({ tree, tier, recorded: keepsReceipt }, style));
-      }
 
-      const reach = await settle();
-      const labels = steps.filter((step) => reach[step.label] !== "untouched").map((step) => step.label);
+      const now: PassReadings = { stamps, base, changed: changes?.length !== 0 };
+      const reuses = key !== undefined && !fresh && flags.report === undefined;
+      const { byLabel: onRecord, headTree }: StandingPasses = reuses
+        ? await findStanding(cwd, tier, key, steps, now)
+        : { byLabel: new Map(), headTree: "" };
+      const passes = new Map([...onRecord].filter(([, { carriedFromHead }]) => carriedFromHead).map(([label, { pass }]) => [label, pass]));
+      if (passes.size > 0) log(formatCarried(passes.size, headTree, style));
+      const reach = await settle(steps.filter((step) => !onRecord.has(step.label)));
+      for (const label of onRecord.keys()) reach[label] = "reused";
 
       const reportDir = flags.report === undefined ? undefined : resolve(cwd, flags.report);
       if (reportDir !== undefined) mkdirSync(reportDir, { recursive: true });
@@ -502,10 +503,20 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
       let passed = 0;
       let skipped = 0;
       let untouched = 0;
+      let reused = 0;
+      let failed: string | undefined;
       let failedAt: { label: string; at: number } | undefined;
       const probed = new Map<string, boolean>();
 
       for (const [index, step] of steps.entries()) {
+        if (reach[step.label] === "reused") {
+          if (await stillStands(step, onRecord.get(step.label), now, cwd)) {
+            reused++;
+            continue;
+          }
+          passes.delete(step.label);
+        }
+
         if (reach[step.label] === "untouched") {
           log(formatUntouched(step.label, pending?.length ?? 0, style));
           records.push({ label: step.label, status: "untouched", durationMs: 0 });
@@ -527,6 +538,9 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
           continue;
         }
 
+        // Read just before the step runs, because an earlier step of this run may write what the stamp names.
+        const pass = key === undefined ? undefined : await readPass(step, cwd);
+
         if (isCheckStep(step)) {
           const { ok: held, ms, report, plain, findings } = await runCheck(step, tier, style);
           log(formatStepLine(step.label, held, ms, style));
@@ -534,10 +548,12 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
           records.push({ label: step.label, status: held ? "passed" : "failed", durationMs: ms, ...logged(step.label, plain) });
           if (!held) {
             failures.push(...mapFindingFailures(step.label, findings));
+            failed = step.label;
             failedAt = { label: step.label, at: index + 1 };
             break;
           }
           passed++;
+          if (pass !== undefined) passes.set(step.label, pass);
           continue;
         }
 
@@ -548,12 +564,16 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
         if (result.code !== 0) {
           reportFailure(step.label, result.output, step.tail, cwd, log);
           failures.push(...parseCommandFailures(step.label, result.output, step.tail));
+          failed = step.label;
           failedAt = { label: step.label, at: index + 1 };
           break;
         }
         passed++;
+        if (pass !== undefined) passes.set(step.label, pass);
       }
 
+      const green = failedAt === undefined && skipped === 0;
+      const held = key !== undefined && worktreeHash(cwd) === key.tree;
       log(
         formatSummary(
           {
@@ -561,23 +581,24 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
             passed,
             skipped,
             untouched,
+            reused,
             selected: steps.length,
             total,
             scoped,
             ms: Date.now() - started,
             ...(failedAt !== undefined ? { failedAt } : {}),
+            ...(held ? { tree: key.tree } : {}),
           },
           style,
         ),
       );
 
-      const green = failedAt === undefined && passed + untouched > 0 && skipped === 0;
       if (reportDir !== undefined) {
         const reached = new Set(records.map((record) => record.label));
         const report: GateRunReport = {
           tier,
-          ...(base === undefined ? includeIfDefined("head", worktreeHead(cwd)) : { head: base }),
-          ...(tree === undefined ? includeIfDefined("tree", worktreeHash(cwd)) : { tree }),
+          ...includeIfDefined("head", base),
+          ...includeIfDefined("tree", key?.tree ?? worktreeHash(cwd)),
           startedAt: new Date(started).toISOString(),
           durationMs: Date.now() - started,
           verdict: green ? "pass" : "fail",
@@ -590,27 +611,16 @@ export function createGateCommand(config: GateCommandOptions): Command<typeof GA
         };
         writeFileSync(join(reportDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`, "utf-8");
       }
-      if (unscoped && tree !== undefined && forge !== undefined) {
-        if (!green) {
-          const stuck = resolveReceiptPath(cwd);
-          if (!withdrawReceipt(cwd) && stuck !== undefined) log(formatReceiptStuck(stuck, style));
-          if (failedAt !== undefined && judged?.changes?.length === 0 && !withdrawVerifiedCommit(cwd, judged.commit))
-            log(formatCommitStuck(judged.commit, style));
-        } else if (worktreeHash(cwd) === tree) {
-          const receipt = {
-            tree,
-            tier,
-            root,
-            table: digest,
-            forge,
-            ...(base === undefined ? {} : { base }),
-            labels,
-            ...(Object.keys(stamped.recorded).length === 0 ? {} : { stamps: stamped.recorded }),
-          };
-          recordReceipt(cwd, receipt, judgesChange());
-          clearCommit();
-        } else log(formatReceiptWithheld(style));
+      if (key !== undefined && !held) log(formatReceiptWithheld(style));
+      if (held || failed !== undefined) {
+        const under = key ?? keyNow();
+        const run = { passed: held ? Object.fromEntries(passes) : {}, failed, tier: green ? tier : undefined };
+        const stuck = under === undefined || recordRun(cwd, under, run) ? undefined : resolveReceiptPath(cwd);
+        if (stuck !== undefined) log(formatReceiptStuck(stuck, style));
       }
+      if (failed !== undefined && judged?.clean === true && !withdrawVerifiedCommit(cwd, judged.commit))
+        log(formatCommitStuck(judged.commit, style));
+      if (green && held) clearCommit(key);
 
       if (flags.json === true) console.log(JSON.stringify(failures, null, 2));
       if (!green) quit(1);

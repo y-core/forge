@@ -28,6 +28,8 @@ export interface StepOptions {
   requires?: StepRequirement | readonly StepRequirement[] | null;
   /** Replaces the step's derived `watches`; `null` drops it, so the step runs on every change. */
   watches?: readonly string[] | null;
+  /** Replaces the builder's default for `StepBase.releaseCarries`; `false` makes the step run at a release. */
+  releaseCarries?: boolean;
 }
 
 /** A Playwright row's options, which take no `watches`. @public */
@@ -95,7 +97,7 @@ export interface GateCommandOptions {
   binDir?: string;
   /** Globs whose change selects every step under `--affected`, appended to `DEFAULT_GATE_INPUTS`. */
   gateInputs?: readonly string[];
-  /** Whether an unscoped run records or clears the verify receipt; `false` for a table whose verdict is not the gate's. Defaults to `true`. */
+  /** Whether the run uses, records and withdraws passes; `false` for a table whose verdict is not the gate's. Defaults to `true`. */
   receipt?: boolean;
 }
 
@@ -248,6 +250,8 @@ export interface SummaryInput {
   skipped: number;
   /** Steps the `runtime` tier left untouched, which ran nothing and fail nothing. */
   untouched?: number;
+  /** Steps that ran nothing because a pass on record answers for them. */
+  reused?: number;
   /** Steps the selection resolved to. */
   selected: number;
   /** Steps the tier holds in total. */
@@ -258,6 +262,8 @@ export interface SummaryInput {
   failedAt?: { label: string; at: number };
   /** Wall-clock duration of the whole run. */
   ms: number;
+  /** The tree a green, unscoped run judged; absent where the run can vouch for none. */
+  tree?: string;
 }
 
 /** The record that clears a commit for a push: the whole `push` gate passed on it, or on the same tree before `forge release` committed it. */
@@ -265,27 +271,67 @@ export interface VerifiedCommit {
   tree: string;
   /** The digest of the forge package that cleared it. */
   forge: string;
-  /** When the gate passed, or `--reuse` answered for it, as an ISO 8601 instant. */
+  /** When the gate passed, its reused steps included, as an ISO 8601 instant. */
   passedAt: string;
 }
 
-/** A passing unscoped run, recorded against the tree it judged. @internal */
-export interface GateReceipt {
+/** One step's pass on the tree of the receipt that holds it. @internal */
+export interface StepPass {
+  /** The `HEAD` commit a `judgesChange` step read its change against. */
+  base?: string | undefined;
+  /** What the step's `stamp` answered when it passed. */
+  stamp?: string | undefined;
+  /** The tree the step ran on, when a release carried the pass over. */
+  carriedFrom?: string;
+}
+
+/** Everything that must be equal for a recorded pass to answer for a run. @internal */
+export interface ReceiptKey {
   /** `git write-tree` over the working tree, untracked files in and ignored ones out. */
   tree: string;
-  tier: GateTier;
-  /** The resolved gate root the run's steps ran in, since one repository can hold several. */
+  /** The resolved gate root the steps ran in, since one repository can hold several. */
   root: string;
-  /** A SHA-256 digest of the whole step table the run selected from, every tier included. */
+  /** A SHA-256 digest of the whole step table, every tier included. */
   table: string;
-  /** A SHA-256 digest of the installed forge the steps ran on, which the tree hash leaves out with `node_modules`. */
+  /** A SHA-256 digest of the installed forge the steps ran on. */
   forge: string;
-  /** The `HEAD` commit the run's pending changes were read against; absent in a repository with no commit. */
-  base?: string;
-  /** Every step the run executed. */
-  labels: readonly string[];
-  /** Each stamped step's stamp, by label; absent when no step recorded one. */
-  stamps?: Readonly<Record<string, string>>;
+  /** The version of Bun the steps ran on. */
+  bun: string;
+}
+
+/** The passes on record for one key. @internal */
+export interface GateReceipt extends ReceiptKey {
+  /** The highest tier a run over this key ended green at. */
+  tier?: GateTier;
+  /** Each passed step's pass, by label. */
+  steps: Readonly<Record<string, StepPass>>;
+  /** Labels last red under this key, whose pass on another tree answers for nothing here. */
+  red?: readonly string[] | undefined;
+}
+
+/** The passes a release keeps from `HEAD`, and the tree they were recorded on. @internal */
+export interface CarriedPasses {
+  tree: string;
+  passes: Readonly<Record<string, StepPass>>;
+}
+
+/** What the steps' stamps answer now, against the last passing ones. @internal */
+export interface StampReadings {
+  /** Each stamp that answered, by label. */
+  recorded: Readonly<Record<string, string>>;
+  /** Labels whose stamp differs from the last passing one, or could not be read. */
+  stale: ReadonlySet<string>;
+  /** Labels whose stamp threw. */
+  unreadable: ReadonlySet<string>;
+}
+
+/** What one run adds to the record, and the step it takes away. @internal */
+export interface GateRunRecord {
+  passed: Readonly<Record<string, StepPass>>;
+  /** The step that ran and was red. */
+  failed?: string | undefined;
+  /** The tier the run ended green at. */
+  tier?: GateTier | undefined;
 }
 
 /** How a step ended in a reported run: `setup` when the suite never reached a test, `skipped` when a dependency absent below `runtime` excused it, `unreached` when an earlier step failed first. @public */
@@ -393,8 +439,8 @@ export interface ResolvedTier {
 /** Every tier a table declares, resolved, and each tier above the lowest declared one that it does not, run as the nearest declared tier below. @public */
 export type ResolvedTiers = { readonly [K in GateTier]?: ResolvedTier };
 
-/** How a selected step runs: its whole command, or not at all because no pending change touches it. @public */
-export type StepReach = "whole" | "untouched";
+/** How a selected step runs: its whole command, or not at all because no pending change touches it or a pass on record answers for it. @public */
+export type StepReach = "whole" | "untouched" | "reused";
 
 /** A dependency a step needs, with the probe that detects it and the remedy to print. @public */
 export interface StepRequirement {
@@ -425,8 +471,12 @@ export interface StepBase {
   widen?: (cwd: string) => readonly string[] | Promise<readonly string[]>;
   /** Names an input outside the work tree, such as an installed package's version, whose change runs the step whole; `undefined` leaves it to `watches`. */
   stamp?: (cwd: string) => string | undefined | Promise<string | undefined>;
-  /** Judges only the change since `HEAD`, so while there is one `--reuse` accepts a receipt recorded against the same `HEAD` alone. */
+  /** Judges only the change since `HEAD`, so while there is one its pass answers only under the same `HEAD`. */
   judgesChange?: true;
+  /** A `push` run over a release's edits to a commit that holds this step's pass keeps it, whatever its `watches` say; `"restamped"` keeps it whatever its `stamp` says too, which a push alone can move. */
+  releaseCarries?: true | "restamped";
+  /** Runs in every run and keeps no pass, because it reads its tier, or reads or writes a file git ignores that no `stamp` names. */
+  everyRun?: true;
 }
 
 /** A step run as an external process, reported from the tail of its captured output. @public */
@@ -458,14 +508,24 @@ export interface StepResults {
 
 /** A step run in-process, reported from the findings it returns rather than from captured text. @public */
 export interface CheckStep extends StepBase {
+  run: () => CheckResult | Promise<CheckResult>;
+  /** Auto-fixing counterpart invoked by `--fix`, called in-process like `run`. */
+  fix?: () => void | Promise<void>;
+  everyRun?: never;
+  cmd?: never;
+}
+
+/** A check that runs in every run, and so may read the tier it runs at. @public */
+export interface EveryRunCheckStep extends StepBase {
   run: (tier: GateTier) => CheckResult | Promise<CheckResult>;
   /** Auto-fixing counterpart invoked by `--fix`, called in-process like `run`. */
   fix?: () => void | Promise<void>;
+  everyRun: true;
   cmd?: never;
 }
 
 /** One gate step: an external command, or a check the runner calls directly. @public */
-export type Step = CommandStep | CheckStep;
+export type Step = CommandStep | CheckStep | EveryRunCheckStep;
 
 /** A resolved run plan: what `selectStepRuns` answers when a run may proceed. @public */
 export interface SelectionPlan {

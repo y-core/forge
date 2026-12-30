@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+
+import { version } from "bun";
 
 import { worktreeGitPath } from "../cli/worktree";
 import { GATE_TIERS } from "./types";
-import type { GateReceipt, GateTier, ResolvedTiers } from "./types";
+import type { GateReceipt, GateRunRecord, GateTier, ReceiptKey, ResolvedTiers, StepPass } from "./types";
 
 const RECEIPT_FILE = "forge-verify-receipt.json";
 
@@ -12,13 +14,32 @@ const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 const DIGEST = /^[0-9a-f]{64}$/;
 
-function isStamps(value: unknown): value is Readonly<Record<string, string>> {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every((stamp) => typeof stamp === "string");
+const RECEIPTS_KEPT = 20;
+
+type Stamps = Readonly<Record<string, string>>;
+
+type PassRecord = { receipts: readonly GateReceipt[]; stamps: Readonly<Record<string, Stamps>> };
+
+function isFields(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isStamps(value: unknown): value is Stamps {
+  return isFields(value) && Object.values(value).every((stamp) => typeof stamp === "string");
+}
+
+function isPass(value: unknown): value is StepPass {
+  if (!isFields(value)) return false;
+  const { base, stamp, carriedFrom } = value;
+  return (
+    (stamp === undefined || typeof stamp === "string") &&
+    [base, carriedFrom].every((id) => id === undefined || (typeof id === "string" && OBJECT_ID.test(id)))
+  );
 }
 
 function isReceipt(value: unknown): value is GateReceipt {
-  if (typeof value !== "object" || value === null) return false;
-  const { tree, tier, root, table, forge, base, labels, stamps } = value as Record<string, unknown>;
+  if (!isFields(value)) return false;
+  const { tree, root, table, forge, bun, tier, steps, red } = value;
   return (
     typeof tree === "string" &&
     OBJECT_ID.test(tree) &&
@@ -28,11 +49,11 @@ function isReceipt(value: unknown): value is GateReceipt {
     DIGEST.test(table) &&
     typeof forge === "string" &&
     DIGEST.test(forge) &&
-    (base === undefined || (typeof base === "string" && OBJECT_ID.test(base))) &&
-    GATE_TIERS.some((known) => known === tier) &&
-    Array.isArray(labels) &&
-    labels.every((label) => typeof label === "string") &&
-    (stamps === undefined || isStamps(stamps))
+    typeof bun === "string" &&
+    (tier === undefined || GATE_TIERS.some((known) => known === tier)) &&
+    isFields(steps) &&
+    Object.values(steps).every(isPass) &&
+    (red === undefined || (Array.isArray(red) && red.every((label) => typeof label === "string")))
   );
 }
 
@@ -46,14 +67,6 @@ export function removeQuietly(path: string): boolean {
   }
 }
 
-function rank(tier: GateTier): number {
-  return GATE_TIERS.indexOf(tier);
-}
-
-function agreesWith(existing: Readonly<Record<string, string>> | undefined, recorded: Readonly<Record<string, string>> | undefined): boolean {
-  return Object.entries(recorded ?? {}).every(([label, stamp]) => existing?.[label] === stamp);
-}
-
 function readRecord(cwd: string): unknown {
   const path = worktreeGitPath(cwd, RECEIPT_FILE);
   if (path === undefined) return undefined;
@@ -64,33 +77,38 @@ function readRecord(cwd: string): unknown {
   }
 }
 
-interface RootStamps {
-  root: string;
-  stamps: Readonly<Record<string, string>>;
-}
-
-function isWithdrawn(value: unknown): value is RootStamps {
-  if (typeof value !== "object" || value === null) return false;
-  const { root, stamps, ...rest } = value as Record<string, unknown>;
-  return typeof root === "string" && root !== "" && isStamps(stamps) && Object.keys(rest).length === 0;
-}
-
-function readRootStamps(cwd: string): RootStamps | undefined {
+function readPasses(cwd: string): PassRecord {
   const parsed = readRecord(cwd);
-  if (!isReceipt(parsed) && !isWithdrawn(parsed)) return undefined;
-  return parsed.stamps === undefined ? undefined : { root: parsed.root, stamps: parsed.stamps };
+  const { receipts, stamps } = isFields(parsed) ? parsed : {};
+  return {
+    receipts: Array.isArray(receipts) ? receipts.filter(isReceipt) : [],
+    stamps: isFields(stamps) ? Object.fromEntries(Object.entries(stamps).filter((entry): entry is [string, Stamps] => isStamps(entry[1]))) : {},
+  };
 }
 
-/** Reads the receipt recorded in the git directory of the work tree at `cwd`, or `undefined` when there is no valid one or it was withdrawn. */
-export function readReceipt(cwd: string): GateReceipt | undefined {
-  const parsed = readRecord(cwd);
-  return isReceipt(parsed) ? parsed : undefined;
+function isUnder({ tree, root, table, forge, bun }: ReceiptKey, key: ReceiptKey): boolean {
+  return tree === key.tree && root === key.root && table === key.table && forge === key.forge && bun === key.bun;
 }
 
-/** Reads the stamps the gate root `root` has on record in the work tree at `cwd`, from a receipt or from one a red run withdrew; `undefined` when neither holds any, or another root recorded them. */
-export function readStamps(cwd: string, root: string): Readonly<Record<string, string>> | undefined {
-  const recorded = readRootStamps(cwd);
-  return recorded?.root === root ? recorded.stamps : undefined;
+/** Reads the passes on record under `key` in the work tree at `cwd`, or `undefined` when there are none. */
+export function readReceipt(cwd: string, key: ReceiptKey): GateReceipt | undefined {
+  return readPasses(cwd).receipts.find((receipt) => isUnder(receipt, key));
+}
+
+/** The pass `receipt` holds for the step labeled `label`, reading its own entries alone, so a label such as `constructor` finds none. @internal */
+export function findPass(receipt: GateReceipt | undefined, label: string): StepPass | undefined {
+  return receipt !== undefined && Object.hasOwn(receipt.steps, label) ? receipt.steps[label] : undefined;
+}
+
+/** The tier the newest receipt for `tree` at the gate root `root`, from this forge and Bun, ended green at; `undefined` when there is none, or its last run with a red step has not gone green since. */
+export function readGreenTier(cwd: string, root: string, tree: string): GateTier | undefined {
+  const forge = installedForgeDigest();
+  return readPasses(cwd).receipts.find((receipt) => isUnder(receipt, { ...receipt, tree, root, forge, bun: version }))?.tier;
+}
+
+/** Reads the stamp each step last passed under at the gate root `root`, on any tree, or `undefined` when that root has none on record. */
+export function readStamps(cwd: string, root: string): Stamps | undefined {
+  return readPasses(cwd).stamps[root];
 }
 
 /** Writes `record` to `path` as one JSON line through a rename, so a reader never sees half of it; `false` when it could not. @internal */
@@ -106,52 +124,43 @@ export function writeRecord(path: string, record: object): boolean {
   }
 }
 
-function mergeStamps(
-  existing: Readonly<Record<string, string>> | undefined,
-  recorded: Readonly<Record<string, string>> | undefined,
-): Readonly<Record<string, string>> | undefined {
-  const stamps = { ...existing, ...recorded };
-  return Object.keys(stamps).length === 0 ? undefined : stamps;
+function higherTier(one: GateTier | undefined, other: GateTier | undefined): GateTier | undefined {
+  return GATE_TIERS.findLast((tier) => tier === one || tier === other);
 }
 
-/** Records `receipt` atomically, carrying forward the stamps its gate root has on record, unless the standing receipt already covers it at a higher tier; `judgesChange` says that a step it ran judged a change since its `base`. */
-export function recordReceipt(cwd: string, receipt: GateReceipt, judgesChange = false): void {
+function omitLabel<T>(entries: Readonly<Record<string, T>>, label: string | undefined): Record<string, T> {
+  return Object.fromEntries(Object.entries(entries).filter(([key]) => key !== label));
+}
+
+function stampsOf(passed: GateRunRecord["passed"]): Record<string, string | undefined> {
+  const ran = Object.entries(passed).filter(([, pass]) => pass.carriedFrom === undefined);
+  return Object.fromEntries(ran.map(([label, pass]) => [label, pass.stamp]));
+}
+
+/** Merges `run` into the receipt under `key`, moved to the front, and into its root's stamps; a red step loses its pass and its stamp and is named until it passes, and the receipt loses its tier. `false` only when that step's earlier pass may still stand. */
+export function recordRun(cwd: string, key: ReceiptKey, run: GateRunRecord): boolean {
   const path = worktreeGitPath(cwd, RECEIPT_FILE);
-  if (path === undefined) return;
-  const existing = readReceipt(cwd);
-  if (
-    existing !== undefined &&
-    rank(existing.tier) > rank(receipt.tier) &&
-    receiptCovers(existing, { ...receipt, judgesChange }) &&
-    agreesWith(existing.stamps, receipt.stamps)
-  )
-    return;
-  const { tree, tier, root, table, forge, base, labels } = receipt;
-  const stamps = mergeStamps(readStamps(cwd, root), receipt.stamps);
-  writeRecord(path, {
-    tree,
-    tier,
-    root,
-    table,
-    forge,
-    ...(base === undefined ? {} : { base }),
-    labels,
-    ...(stamps === undefined ? {} : { stamps }),
-  });
+  if (path === undefined) return true;
+  const { tree, root, table, forge, bun } = key;
+  const { passed, failed } = run;
+  const { receipts, stamps } = readPasses(cwd);
+  const standing = receipts.find((receipt) => isUnder(receipt, key));
+  const tier = failed === undefined ? higherTier(standing?.tier, run.tier) : undefined;
+  const steps = omitLabel({ ...standing?.steps, ...passed }, failed);
+  const stillRed = (standing?.red ?? []).filter((label) => label !== failed && !Object.hasOwn(passed, label));
+  const red = failed === undefined ? stillRed : [...stillRed, failed];
+  const others = receipts.filter((other) => !isUnder(other, key));
+  // A field that is `undefined` is left out of the JSON.
+  const record = {
+    receipts: [{ tree, root, table, forge, bun, tier, steps, red: red.length === 0 ? undefined : red }, ...others].slice(0, RECEIPTS_KEPT),
+    stamps: { ...stamps, [root]: omitLabel({ ...stamps[root], ...stampsOf(passed) }, failed) },
+  };
+  return writeRecord(path, record) || failed === undefined || removeQuietly(path);
 }
 
 /** Where the receipt for the work tree at `cwd` lives, as `git rev-parse --git-path` places it, or `undefined` outside a git work tree. */
 export function resolveReceiptPath(cwd: string): string | undefined {
   return worktreeGitPath(cwd, RECEIPT_FILE);
-}
-
-/** Withdraws the recorded receipt from vouching for any tree, keeping its stamps on record for {@link readStamps} where it can and removing it otherwise; `false` when a receipt may still vouch. */
-export function withdrawReceipt(cwd: string): boolean {
-  const path = worktreeGitPath(cwd, RECEIPT_FILE);
-  if (path === undefined) return true;
-  const recorded = readRootStamps(cwd);
-  if (recorded !== undefined && writeRecord(path, recorded)) return true;
-  return removeQuietly(path);
 }
 
 /** Digests every tier of `tiers`, each step's functions by their source text, so a receipt names the table that ran. */
@@ -166,8 +175,14 @@ const FORGE_SOURCE_DIRS = ["src", "warden", "config"];
 
 const FORGE_DIGESTS = new Map<string, string>();
 
-/** Digests the forge package at `packageRoot` — its manifest and every file of its source directories — once per process, so a receipt names the forge that judged the tree. */
-export function installedForgeDigest(packageRoot: string = forgePackageRoot): string {
+/** Whether `cwd` is the forge package itself, by either path or through a link, rather than an app forge is installed into. @internal */
+export function isForgePackage(cwd: string): boolean {
+  return realpathSync(cwd) === realpathSync(forgePackageRoot);
+}
+
+/** Digests the forge package at `packageRoot` — its manifest and every file of its source directories — once per process, so a receipt names the forge that judged the tree; `overrides` gives a path's contents in place of the file on disk, `null` for none, and is digested afresh. */
+export function installedForgeDigest(packageRoot: string = forgePackageRoot, overrides?: ReadonlyMap<string, string | null>): string {
+  if (overrides !== undefined) return digestPackage(packageRoot, overrides);
   const known = FORGE_DIGESTS.get(packageRoot);
   if (known !== undefined) return known;
   const digest = digestPackage(packageRoot);
@@ -175,8 +190,13 @@ export function installedForgeDigest(packageRoot: string = forgePackageRoot): st
   return digest;
 }
 
-function digestPackage(packageRoot: string): string {
-  const files = FORGE_SOURCE_DIRS.flatMap((dir) => {
+function isDigested(path: string): boolean {
+  const segments = path.split("/");
+  return FORGE_SOURCE_DIRS.some((dir) => dir === segments[0]) && !segments.includes("node_modules");
+}
+
+function digestPackage(packageRoot: string, overrides: ReadonlyMap<string, string | null> = new Map()): string {
+  const onDisk = FORGE_SOURCE_DIRS.flatMap((dir) => {
     try {
       return readdirSync(join(packageRoot, dir), { recursive: true, withFileTypes: true })
         .filter((entry) => entry.isFile() && !relative(packageRoot, entry.parentPath).split("/").includes("node_modules"))
@@ -185,33 +205,16 @@ function digestPackage(packageRoot: string): string {
       return [];
     }
   });
+  const files = [...new Set([...onDisk, ...[...overrides.keys()].filter(isDigested)])].filter((file) => overrides.get(file) !== null);
   const hash = createHash("sha256");
   for (const file of ["package.json", ...files.sort()]) {
     hash.update(`${file}\0`);
+    const override = overrides.get(file);
     try {
-      hash.update(readFileSync(join(packageRoot, file)));
+      hash.update(override === null ? "\0absent" : (override ?? readFileSync(join(packageRoot, file))));
     } catch {
       hash.update("\0absent");
     }
   }
   return hash.digest("hex");
-}
-
-/** Answers whether `receipt` vouches for a run of `wanted.labels` at `wanted.tier` over `wanted.tree`, from the same root, table and installed forge; a `runtime` receipt also needs `wanted.base`, and so does any while `wanted.judgesChange`. */
-export function receiptCovers(
-  receipt: GateReceipt,
-  wanted: {
-    tree: string;
-    tier: GateTier;
-    root: string;
-    table: string;
-    forge: string;
-    base?: string | undefined;
-    labels: readonly string[];
-    judgesChange?: boolean;
-  },
-): boolean {
-  if ((receipt.tier === "runtime" || wanted.judgesChange === true) && receipt.base !== wanted.base) return false;
-  if (receipt.root !== wanted.root || receipt.table !== wanted.table || receipt.forge !== wanted.forge) return false;
-  return receipt.tree === wanted.tree && rank(receipt.tier) >= rank(wanted.tier) && wanted.labels.every((label) => receipt.labels.includes(label));
 }
