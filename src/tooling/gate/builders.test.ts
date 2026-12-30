@@ -52,6 +52,7 @@ import {
   deriveNamespaceWatches,
   createPackagingStep,
   createPlaywrightProjectStep,
+  createPlaywrightSetStep,
   createQueryBudgetStep,
   PRIMARY_SERVER,
   createSecretsBoundaryStep,
@@ -498,6 +499,98 @@ describe("createPlaywrightProjectStep()", () => {
   }
 });
 
+describe("createPlaywrightSetStep()", () => {
+  const toolsOf = (projects: readonly string[]): (string | undefined)[] =>
+    listRequirements(createPlaywrightSetStep({ projects })).map((requirement) => requirement.tool.split(" at ")[0]);
+
+  it("spawns the installed binary once over every named project, in the order given and with no worker count", () => {
+    expect(createPlaywrightSetStep({ projects: ["workerd", "firefox", "webkit"] }).cmd).toEqual([
+      "playwright",
+      "test",
+      "--project=workerd",
+      "--project=firefox",
+      "--project=webkit",
+    ]);
+    expect(createPlaywrightSetStep({ projects: ["webkit", "integration"] }).cmd).toEqual([
+      "playwright",
+      "test",
+      "--project=webkit",
+      "--project=integration",
+    ]);
+  });
+
+  it("labels the row test: and the projects joined by + unless a label is given", () => {
+    const projects = ["workerd", "firefox"];
+
+    expect(createPlaywrightSetStep({ projects }).label).toBe("test:workerd+firefox");
+    expect(createPlaywrightSetStep({ projects, label: "test:rest" }).label).toBe("test:rest");
+  });
+
+  const requirements: { projects: string[]; tools: string[] }[] = [
+    { projects: ["chromium"], tools: ["Playwright server"] },
+    { projects: ["integration"], tools: ["Playwright server"] },
+    { projects: ["firefox"], tools: ["Playwright compat server"] },
+    { projects: ["webkit"], tools: ["Playwright compat server"] },
+    { projects: ["workerd"], tools: ["workerd"] },
+    { projects: ["chromium", "integration"], tools: ["Playwright server"] },
+    { projects: ["firefox", "webkit"], tools: ["Playwright compat server"] },
+    { projects: ["chromium", "firefox"], tools: ["Playwright compat server", "Playwright server"] },
+    { projects: ["chromium", "workerd"], tools: ["Playwright server", "workerd"] },
+    { projects: ["workerd", "firefox", "webkit"], tools: ["Playwright compat server", "workerd"] },
+    { projects: ["chromium", "integration", "firefox", "webkit", "workerd"], tools: ["Playwright compat server", "Playwright server", "workerd"] },
+  ];
+  it.each(requirements)("puts what each project needs behind the row, each once: %j", ({ projects, tools }) => {
+    expect(toolsOf(projects).sort()).toEqual(tools);
+  });
+
+  it("puts Firefox behind the compat server in any letter case, since Playwright matches a project's name without case", () => {
+    expect(toolsOf(["Firefox", "WEBKIT", "Workerd"]).sort()).toEqual(["Playwright compat server", "workerd"]);
+  });
+
+  it("asks for the workerd runtime exactly as createWorkerdStep does", () => {
+    expect(listRequirements(createPlaywrightSetStep({ projects: ["workerd"] }))).toEqual(listRequirements(createWorkerdStep()));
+  });
+
+  it("carries the requirement the caller states over every project's own, and none where the caller states null", () => {
+    const requires = [{ tool: "cargo", hint: "install rustup" }];
+    const projects = ["workerd", "firefox"];
+
+    expect(createPlaywrightSetStep({ projects, requires }).requires).toBe(requires);
+    expect(listRequirements(createPlaywrightSetStep({ projects, requires: null }))).toEqual([]);
+  });
+
+  it("leaves a run's temp leftovers unjudged unless the caller opts in, and keeps Playwright's transform cache by design", () => {
+    const projects = ["workerd", "firefox"];
+    const step = createPlaywrightSetStep({ projects });
+
+    expect([step.leavesNoTemp, step.tempCaches]).toEqual([undefined, ["playwright-transform-cache-*"]]);
+    expect(createPlaywrightSetStep({ projects, leavesNoTemp: true }).leavesNoTemp).toBe(true);
+  });
+
+  it("reports through Playwright's JSON results, keeps a 120-line tail and always runs whole", () => {
+    const step = createPlaywrightSetStep({ projects: ["workerd", "firefox"] });
+
+    expect([step.results, step.tail, step.watches, step.widen]).toEqual([createBrowserStep().results, 120, undefined, undefined]);
+  });
+
+  it("refuses an empty set, which Playwright would run as every project", () => {
+    expect(() => createPlaywrightSetStep({ projects: [] })).toThrow("createPlaywrightSetStep: `projects` is empty");
+  });
+
+  it.each([[["firefox", "webkit", "firefox"]], [["firefox", "Firefox"]], [["integration", "INTEGRATION"]]])(
+    "refuses %j, which names one project twice",
+    (projects) => {
+      expect(() => createPlaywrightSetStep({ projects })).toThrow(/^createPlaywrightSetStep: project "[^"]+" is named twice/);
+    },
+  );
+
+  it.each(["", "1st", "-x", "a b", "a/b", "--project=x", "a_b", "fire*"])("refuses %j beside a sound name, as not a plain identifier", (name) => {
+    expect(() => createPlaywrightSetStep({ projects: ["firefox", name] })).toThrow(
+      `createPlaywrightSetStep: project "${name}" is not a plain identifier`,
+    );
+  });
+});
+
 describe("builders — what a release carries over", () => {
   const suites: [string, (options: StepOptions) => Step][] = [
     ["createTestStep", createTestStep],
@@ -506,6 +599,7 @@ describe("builders — what a release carries over", () => {
     ["createCrossEngineStep", createCrossEngineStep],
     ["createWorkerdStep", createWorkerdStep],
     ["createPlaywrightProjectStep", (options) => createPlaywrightProjectStep({ ...options, project: "integration" })],
+    ["createPlaywrightSetStep", (options) => createPlaywrightSetStep({ ...options, projects: ["workerd", "firefox"] })],
   ];
   it.each(suites)("%s carries by default, and `releaseCarries: false` leaves the mark off", (_name, build) => {
     expect([build({}).releaseCarries, build({ releaseCarries: true }).releaseCarries]).toEqual([true, true]);

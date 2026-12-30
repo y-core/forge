@@ -2698,7 +2698,7 @@ export const rules = defineRules([
   },
   {
     id: "forge-test-leaves-no-temp",
-    statement: "`test` and `test:workerd` shall fail when their suite leaves an entry in its `TMPDIR`.",
+    statement: "`test` and `test:workerd:cross-engine` shall fail when their suite leaves an entry in its `TMPDIR`.",
     detectors: [
       { kind: "step", label: "test" },
       { kind: "test", path: "src/tooling/gate/builders.test.ts" },

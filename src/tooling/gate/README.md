@@ -376,6 +376,26 @@ createCloudflareWorkerSteps({
 
 Outside the preset, merge `createPlaywrightProjectStep({ project: "integration" })` into the tier you choose.
 
+## Running several Playwright projects at once
+
+`createPlaywrightSetStep` runs the projects you name in one `playwright test`, so they share its workers instead of waiting for one another. Use it
+in place of the rows that run those projects one at a time:
+
+```ts
+import { createCloudflareWorkerSteps, createPlaywrightSetStep, mergeTiers } from "@y-core/forge/tooling/gate";
+
+mergeTiers(createCloudflareWorkerSteps({ browser: true, workerd: false }), {
+  push: [createPlaywrightSetStep({ projects: ["workerd", "firefox", "webkit"] })],
+})
+```
+
+- **The set needs the memory of all its projects together.** If a run fills the memory or its specs start to time out, lower the limits or take a
+  project out of the set.
+- **Set the worker limits in your `playwright.config.ts`**, because the row passes none: `workers` at the top level caps the whole run, and
+  `workers` on a project caps that project.
+- The row requires what each named project needs: the workerd runtime, the compat server for Firefox and WebKit, and the Playwright server for any
+  other project. `requires` replaces all of them.
+
 ## Writing your own check
 
 A check takes a config and returns findings rather than printing and exiting, so one function serves a row, a script and a test:

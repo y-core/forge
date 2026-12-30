@@ -31,7 +31,7 @@ export type {
 // reads `domain` off Playwright's socks channel Proxy, gets a method stub, throws, and the tunnel's first request closes the browser.
 preloadNodeDomain();
 
-/** The project names `createBrowserStep`, `createCrossEngineStep` and `createWorkerdStep` pass to `--project`. @public */
+/** The project names `createBrowserStep`, `createCrossEngineStep` and `createWorkerdStep` pass to `--project`, and `createPlaywrightSetStep` accepts. @public */
 export const PROJECTS = { chromium: "chromium", firefox: "firefox", webkit: "webkit", workerd: "workerd" } as const;
 
 /** The Chromium project: `Desktop Chrome` on the full browser. @public */

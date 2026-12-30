@@ -142,6 +142,11 @@ export const RED_PROOF_EXEMPT: readonly RedProofExemption[] = [
     reason: "git fails here only where the repository breaks between two calls, because the calls before it answered",
   },
   {
+    file: "src/tooling/gate/builders.ts",
+    code: "tempCaches: PLAYWRIGHT_TEMP_CACHES,\n    ...resolveRequires(options.requires, createWorkerdRequirement(options.hint)),",
+    reason: "it moved the cache list and the workerd requirement into shared code, so the row it builds is the same",
+  },
+  {
     file: "src/tooling/gate/carry.ts",
     code: "isForgePackage(cwd)",
     reason: "its test runs a copy of forge read from disk, which holds the unaltered source",

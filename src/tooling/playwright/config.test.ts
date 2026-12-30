@@ -1,13 +1,19 @@
 import { afterAll, describe, expect, it } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 
+// warden-allow libs-testing-no-config-test — the subject is the repository's specs, which the table's push rows must all run
+import { stepsConfig } from "../../../config/steps.config";
 import { composeDevProfile, readDevSettings } from "../cf/dev/settings";
 import { createBrowserStep, createCrossEngineStep, createWorkerdStep } from "../gate/builders";
+import { findPlaywrightEntries } from "../gate/checks/reachable-files-parse";
+import { collectFiles } from "../gate/checks/source-scan";
+import type { PlaywrightEntryConfig } from "../gate/checks/types";
+import { flattenStepTiers } from "../gate/tiers";
 import {
   createChromiumProject,
   createCrossEngineProjects,
@@ -22,7 +28,7 @@ import {
 // warden-allow code-rules-import-alias — compares each re-export against its home, which share one name
 import { enableLocalOrigins as enableOrigins } from "./local-origins";
 // warden-allow code-rules-import-alias — compares each re-export against its home, which share one name
-import { isPlaywrightProbe as isProbe } from "./probe";
+import { isPlaywrightProbe as isProbe, PLAYWRIGHT_PROBE_VAR } from "./probe";
 // warden-allow code-rules-import-alias — compares each re-export against its home, which share one name
 import { readPlaywrightServers as readServers } from "./servers";
 
@@ -111,6 +117,61 @@ describe("the projects", () => {
     );
     const declared = [createChromiumProject(), ...createCrossEngineProjects(compat), createWorkerdProject()].map((project) => project.name);
     expect(declared).toEqual(selected);
+  });
+});
+
+describe("forge's push rows over its own specs", () => {
+  type Project = NonNullable<PlaywrightEntryConfig["projects"]>[number] & { name?: string; grep?: unknown };
+
+  const root = resolve(import.meta.dir, "../../..");
+  const SPEC_PATTERNS = [/^src\/.*\.browser\.ts$/, /^tests\/workerd\/.*\.workerd\.ts$/];
+
+  async function loadConfigUnderProbe(): Promise<Omit<PlaywrightEntryConfig, "projects"> & { projects: readonly Project[] }> {
+    const before = process.env[PLAYWRIGHT_PROBE_VAR];
+    process.env[PLAYWRIGHT_PROBE_VAR] = "1";
+    try {
+      const loaded = (await import(pathToFileURL(join(root, "playwright.config.ts")).href)) as { default: PlaywrightEntryConfig };
+      return { ...loaded.default, projects: loaded.default.projects ?? [] };
+    } finally {
+      if (before === undefined) delete process.env[PLAYWRIGHT_PROBE_VAR];
+      else process.env[PLAYWRIGHT_PROBE_VAR] = before;
+    }
+  }
+
+  const projectsAndExtraArgs = flattenStepTiers({ push: stepsConfig.tiers.push ?? [] })
+    .flatMap((step) => (step.cmd?.[0] === "playwright" ? step.cmd.slice(2) : []))
+    .map((arg) => arg.replace(/^--project=/, ""));
+
+  const files = ["src", "tests", "warden", "config", "scripts"].flatMap((dir) => collectFiles(root, dir, (name) => /\.[cm]?[jt]sx?$/.test(name)));
+
+  function registersPlaywrightTests(file: string): boolean {
+    const source = readFileSync(join(root, file), "utf-8");
+    return /^\s*test(?:\.describe(?:\.\w+)?)?\(/m.test(source) && !source.includes('from "bun:test"');
+  }
+
+  it("select each project playwright.config.ts declares exactly once", async () => {
+    const { projects } = await loadConfigUnderProbe();
+
+    expect([...projectsAndExtraArgs].sort()).toEqual(projects.map((project) => project.name ?? "").sort());
+  });
+
+  it.each(SPEC_PATTERNS)("run every spec matching %p whole, in a project that keeps no case back by its tag", async (pattern) => {
+    const config = await loadConfigUnderProbe();
+    const whole = config.projects.filter((project) => projectsAndExtraArgs.includes(project.name ?? "") && project.grep === undefined);
+    const run = new Set(
+      findPlaywrightEntries(root, "playwright.config.ts", { ...config, projects: whole }, new Set(files)).map((entry) => entry.file),
+    );
+    const specs = files.filter((file) => pattern.test(file));
+
+    expect(specs).not.toEqual([]);
+    expect(specs.filter((file) => !run.has(file))).toEqual([]);
+  });
+
+  it("miss no Playwright spec under another name or directory", () => {
+    const specs = files.filter(registersPlaywrightTests);
+
+    expect(specs).not.toEqual([]);
+    expect(specs.filter((file) => !SPEC_PATTERNS.some((pattern) => pattern.test(file)))).toEqual([]);
   });
 });
 

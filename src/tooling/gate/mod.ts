@@ -47,6 +47,7 @@ export {
   createNoBuildStep,
   createPackagingStep,
   createPlaywrightProjectStep,
+  createPlaywrightSetStep,
   createQueryBudgetStep,
   createReachableFilesStep,
   createRedProofStep,

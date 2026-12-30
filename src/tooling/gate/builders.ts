@@ -420,6 +420,8 @@ const OWN_BUILDER_PROJECTS = new Set(["chromium", "firefox", "webkit", "workerd"
 
 const PROJECT_NAME = /^[a-z][a-z0-9-]*$/i;
 
+const PLAYWRIGHT_TEMP_CACHES = ["playwright-transform-cache-*"];
+
 /** The server requirement a project step answers unless `requires` replaces it; the preset's `integration` row adds an app's own after it. */
 export function createProjectServerRequirement(): StepRequirement {
   return createBrowserRequirement(PRIMARY_SERVER);
@@ -444,6 +446,60 @@ export function createPlaywrightProjectStep(options: PlaywrightStepOptions & { p
   };
 }
 
+function createWorkerdRequirement(hint = "run `bun install` — `wrangler` brings the workerd runtime with it"): StepRequirement {
+  // The probe targets the runtime, not the test runner: the `playwright` CLI is a devDependency and
+  // always present, so probing it would pass vacuously and let every spec fail at harness start.
+  return { tool: "workerd", probe: hasWorkerd, hint };
+}
+
+function createCompatServerRequirement(): StepRequirement {
+  return createBrowserRequirement(COMPAT_SERVER);
+}
+
+const PROJECT_REQUIREMENTS = new Map<string, () => StepRequirement>([
+  ["workerd", () => createWorkerdRequirement()],
+  ["firefox", createCompatServerRequirement],
+  ["webkit", createCompatServerRequirement],
+]);
+
+function createSetRequirements(projects: readonly string[]): StepRequirement[] {
+  const builders = new Set(projects.map((project) => PROJECT_REQUIREMENTS.get(project.toLowerCase()) ?? createProjectServerRequirement));
+  return [...builders].map((build) => build());
+}
+
+function assertProjectSet(projects: readonly string[]): void {
+  if (projects.length === 0) throw new Error("createPlaywrightSetStep: `projects` is empty; name each project the row runs");
+  const seen = new Set<string>();
+  for (const project of projects) {
+    if (!PROJECT_NAME.test(project)) {
+      throw new Error(`createPlaywrightSetStep: project "${project}" is not a plain identifier: a letter, then letters, digits or hyphens`);
+    }
+    const name = project.toLowerCase();
+    if (seen.has(name)) {
+      throw new Error(`createPlaywrightSetStep: project "${project}" is named twice; name it once, since Playwright ignores letter case`);
+    }
+    seen.add(name);
+  }
+}
+
+/** One `playwright test` under node over every project in `projects`, behind what each one needs, always run whole; throws on no project, one named twice in any letter case, or a name that is not a plain identifier. @public */
+export function createPlaywrightSetStep(
+  options: PlaywrightStepOptions & { projects: readonly string[]; label?: string; leavesNoTemp?: boolean },
+): CommandStep {
+  const { projects } = options;
+  assertProjectSet(projects);
+  return {
+    label: options.label ?? `test:${projects.join("+")}`,
+    tail: 120,
+    cmd: ["playwright", "test", ...projects.map((project) => `--project=${project}`)],
+    ...(options.leavesNoTemp === true ? { leavesNoTemp: true } : {}),
+    tempCaches: PLAYWRIGHT_TEMP_CACHES,
+    ...resolveRequires(options.requires, createSetRequirements(projects)),
+    results: PLAYWRIGHT_RESULTS,
+    ...resolveReleaseCarries(options.releaseCarries, true),
+  };
+}
+
 /** `playwright test --project=workerd` over `sources` (default every spec the project matches), behind the workerd runtime, always run whole. @public */
 export function createWorkerdStep(
   options: { hint?: string; leavesNoTemp?: boolean; sources?: readonly string[] } & PlaywrightStepOptions = {},
@@ -454,14 +510,8 @@ export function createWorkerdStep(
     // Node, never bun: under bun `createTestHarness` loses the `cf` blob miniflare's own `undici` carries, and no request is ever answered.
     cmd: ["playwright", "test", "--project=workerd", ...(options.sources ?? [])],
     ...(options.leavesNoTemp === true ? { leavesNoTemp: true } : {}),
-    tempCaches: ["playwright-transform-cache-*"],
-    // The probe targets the runtime, not the test runner: the `playwright` CLI is a devDependency and
-    // always present, so probing it would pass vacuously and let every spec fail at harness start.
-    ...resolveRequires(options.requires, {
-      tool: "workerd",
-      probe: hasWorkerd,
-      hint: options.hint ?? "run `bun install` — `wrangler` brings the workerd runtime with it",
-    }),
+    tempCaches: PLAYWRIGHT_TEMP_CACHES,
+    ...resolveRequires(options.requires, createWorkerdRequirement(options.hint)),
     ...resolveReleaseCarries(options.releaseCarries, true),
   };
 }

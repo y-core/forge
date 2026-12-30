@@ -51,6 +51,9 @@ All notable changes to `@y-core/forge` are documented here. The format follows
   `QueryOperation`, `QueryOperationRun`, `QueryBudget` and `QueryAllowance`.
 - **`testing/d1` also exports `createQueryRecorder`, which keeps each statement a binding sends, and `evaluateQueryBudget`, which judges recordings of
   your own.** Their types are `QueryRecorder`, `QueryRecording`, `RecordedStatement`, `OperationRuns` and `QueryBudgetCase`.
+- **`createPlaywrightSetStep({ projects })` in `tooling/gate` runs several Playwright projects in one `playwright test`**, which can take less time
+  than a row for each. Put it in place of those rows, and set the worker limits in your `playwright.config.ts`
+  ([how](src/tooling/gate/README.md#running-several-playwright-projects-at-once)).
 - **`forge red-proof --file <path> --remove '<code>' -- <test command>` proves that a test command fails without a piece of code**, on a copy of the
   working tree that it removes afterwards.
 - **`SECURITY.md` says how to report a vulnerability privately**, and that only the latest release receives fixes.

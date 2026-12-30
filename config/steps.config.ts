@@ -25,7 +25,6 @@ import {
   createConfigFileStep,
   createConstantCasingStep,
   createContrastStep,
-  createCrossEngineStep,
   createCrossEngineTagsStep,
   createCssSourcesStep,
   createCssTokensStep,
@@ -47,6 +46,7 @@ import {
   createNamespaceGraphStep,
   createNodeExportsStep,
   createPackagingStep,
+  createPlaywrightSetStep,
   createQueryBudgetStep,
   createReachableFilesStep,
   createRedProofStep,
@@ -58,7 +58,6 @@ import {
   createTypeAwareLintStep,
   createTypecheckStep,
   createUnusedExportsStep,
-  createWorkerdStep,
 } from "../src/tooling/gate/builders";
 import { BUNDLE_FIXER, listNodeBundles } from "../src/tooling/gate/checks/bundle";
 import { MODERN_CSS_DEFERRED } from "../src/tooling/gate/checks/modern-css-deferred";
@@ -483,7 +482,11 @@ const TIERS: StepTiers = {
     createRedProofStep(RED_PROOF),
   ],
   runtime: [createTierRef("unit"), ...dbSteps.runtime, createQueryBudgetStep({ root: repoRoot })],
-  push: [createTierRef("runtime"), createBrowserStep(), createWorkerdStep({ leavesNoTemp: true }), createCrossEngineStep()],
+  push: [
+    createTierRef("runtime"),
+    createBrowserStep(),
+    createPlaywrightSetStep({ projects: ["workerd", "firefox", "webkit"], label: "test:workerd:cross-engine", leavesNoTemp: true }),
+  ],
 };
 
 export const stepsConfig = defineStepsConfig({

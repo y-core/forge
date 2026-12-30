@@ -7,7 +7,8 @@ audience: consumer
 # `@y-core/forge/tooling/playwright`
 
 Use this subpath in your app's `playwright.config.ts` to read the devctl Playwright servers and declare the projects that the gate's
-`createBrowserStep`, `createCrossEngineStep` and `createWorkerdStep` select. Timeouts, viewport, reporters and setup projects stay in your config.
+`createBrowserStep`, `createCrossEngineStep`, `createWorkerdStep` and `createPlaywrightSetStep` select. Timeouts, viewport, reporters, worker limits
+and setup projects stay in your config.
 
 ```ts
 import { createChromiumProject, enableLocalOrigins, readPlaywrightServers } from "@y-core/forge/tooling/playwright";

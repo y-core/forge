@@ -75,17 +75,20 @@ replacement for miniflare's `undici` drops the `cf` blob, so the proxy never for
 ([`src/testing/README.md`](../src/testing/README.md#running-a-suite-in-the-real-workers-runtime)). forge's Playwright wrapper,
 `tests/workerd/harness.fixture.ts`, stays unpublished, because publishing it would make `@playwright/test` a forge peer.
 
-**The set runs at `push`, whole, and `test` does not reach `tests/workerd/`**, because a spec there needs a runtime and `unit` runs on a
-machine with none.
+**The set runs at `push`, whole, in the row `test:workerd:cross-engine` (§1g), and `test` does not reach `tests/workerd/`**, because a spec there
+needs a runtime and `unit` runs on a machine with none.
 
 <!-- rule:forge-workerd-binding-structural --> A Workers global binding type would pull `@cloudflare/workers-types` into a program that forge types
 structurally.
 
 ### 1g. The cross-engine subset
 
-**This subset runs on Firefox and WebKit as `test:browser:cross-engine`, a `push` row**, so a push to `main` and a tag wait on it: forge
+**This subset runs on Firefox and WebKit in `test:workerd:cross-engine`, a `push` row**, so a push to `main` and a tag wait on it: forge
 ships the UI an application signs off against there. For an application those engines run every spec
 ([`TESTING.md`](../warden/canon/apps/TESTING.md#6e-one-tier-per-moment) §6e).
+
+**One `playwright test` runs the subset beside the workerd set (§1f), and Chromium keeps a row of its own**, because all four projects together
+exceeded 85% of the memory limit. `playwright.config.ts` holds the worker limits; measure the time and the peak memory again before you raise one.
 
 **A spec joins the subset when its assertion reads what the engine computes.** That covers layout and anchor placement, top-layer and popover
 behavior, forced colors and UA styling, resolved color, no-script defaults, and focus heuristics. **It stays Chromium-only when a second engine
